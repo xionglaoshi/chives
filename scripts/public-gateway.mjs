@@ -3,7 +3,7 @@ import {promises as fs, createReadStream} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {join} from 'node:path';
 import {homedir} from 'node:os';
-import {randomBytes, scrypt, timingSafeEqual} from 'node:crypto';
+import {createHash, randomBytes, scrypt, timingSafeEqual} from 'node:crypto';
 import {promisify} from 'node:util';
 import {createGzip} from 'node:zlib';
 import {pipeline} from 'node:stream';
@@ -16,6 +16,7 @@ const credentials=JSON.parse(await fs.readFile(process.env.CHIVES_ENTRY_CREDENTI
 const salt=Buffer.from(credentials.salt,'hex'), digest=Buffer.from(credentials.digest,'hex');
 if(salt.length!==16 || digest.length!==32) throw Error('Invalid gateway credentials');
 const derive=promisify(scrypt);
+const proxyAuth=createHash('sha256').update('chives-public-proxy:').update(credentials.digest).digest('hex');
 const origin='https://150.158.11.154';
 const sessionCookie='__Secure-chives';
 const scope='; Path=/chives/; HttpOnly; Secure; SameSite=Strict';
@@ -72,7 +73,7 @@ async function workbenchOnline() {
   });
 }
 function api(req,res,path){
-  const headers={host:'127.0.0.1:8888'};
+  const headers={host:'127.0.0.1:8888','x-chives-public-auth':proxyAuth};
   for(const name of ['accept','content-type','content-length','last-event-id','range','if-none-match',
     'x-chives-kernel-manager','sec-fetch-site','x-file-name']) {
     if(req.headers[name]) headers[name]=req.headers[name];
@@ -133,6 +134,7 @@ async function handle(req,res){
     sessions.delete(token);res.setHeader('Set-Cookie',sessionCookie+'='+scope+'; Max-Age=0');res.setHeader('Location','/chives/');return finish(res,303);
   }
   if(!(sessions.get(token)>Date.now()))return p==='/chives/' && read?showLogin(res):finish(res,401);
+  if(p==='/chives/api/local-access' || p.startsWith('/chives/api/local-access/'))return finish(res,404);
   if(p.startsWith('/chives/api/')){
     const portrait=read && /^\/chives\/api\/internal\/style-portraits\/[a-z0-9-]+\.jpg$/.test(p);
     if(p.startsWith('/chives/api/internal/') && !portrait)return finish(res,403);

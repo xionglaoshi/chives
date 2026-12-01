@@ -16,6 +16,7 @@ import {previewExcerpt} from './settings/profile-excerpt.js';
 import { isPermanentBot, BotEmployment, transferActiveWatches } from './bots/employment.js';
 import { migrateCeoFiles, migrateRoleFiles } from './bots/ceo-migration.js';
 import { DEFAULT_ENTRY_BOT_ID as coordinatorId } from './bots/registry.js';
+import {localAccess} from './settings/local-access.js';
 import {preferences,parsePreferences,preferenceKey} from './settings/workbench.js';
 import {backupPersonal,restorePersonal} from './settings/personal-backup.js';
 import {ModelLibrary, tuningOf, type BotModelPick} from './settings/model-library.js';
@@ -1015,6 +1016,8 @@ export function createApp(options: CreateAppOptions): ChivesApp {
   ];
 
 
+  const guardLocalAccess = localAccess(store, config.repoRoot, () => preferences(store).name, () => sse.closeAll());
+
   const handle = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
     try {
       if (!isLoopbackHost(request.headers.host)) {
@@ -1025,6 +1028,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
       const url = new URL(request.url ?? '/', 'http://127.0.0.1');
       const path = url.pathname;
       const method = request.method ?? 'GET';
+      if (await guardLocalAccess(request, response, path, method)) return;
 
       if (!path.startsWith('/api/internal/') && request.headers.authorization?.startsWith('Bearer ') &&
           sessions.verify(request.headers.authorization.slice(7).trim())) {

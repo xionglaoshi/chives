@@ -1,9 +1,10 @@
+const chartScript = document.currentScript.src;
 (async function () {
   const chart = document.querySelector('#chart');
   const value = document.querySelector('#value');
   const date = document.querySelector('#quotedate');
   async function fetchSnapshot() {
-    const response = await fetch('/chives/entry/csi300.json', {cache: 'no-store'});
+    const response = await fetch(new URL('csi300.json', chartScript), {cache: 'no-store'});
     if (!response.ok) throw Error('index unavailable');
     const snapshot = await response.json();
     if (snapshot.symbol !== '000300' || !Array.isArray(snapshot.points) || snapshot.points.length < 2) throw Error('invalid index');

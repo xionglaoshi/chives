@@ -10,6 +10,45 @@ export function Row({title,hint,children}:{title:string;hint?:string|undefined;c
 export function Picker({label,value,choices,onChange}:{label:string;value:string;choices:string[][];onChange:(s:string)=>void}){
  return <select aria-label={label} value={value} onChange={e=>onChange(e.target.value)}>{choices.map(([v,n])=><option key={v} value={v}>{n}</option>)}</select>;
 }
+function LocalAccessSettings(){
+ const [enabled,setEnabled]=useState<boolean>(),[password,setPassword]=useState('');
+ const [message,setMessage]=useState(''),[busy,setBusy]=useState(false);
+ const endpoint=appPath('/api/local-access/settings');
+ useEffect(()=>{
+  const controller=new AbortController();
+  void fetch(endpoint,{headers:{'X-Chives-Kernel-Manager':'local'},signal:controller.signal})
+   .then(async response=>{
+    if(!response.ok)throw Error('无法读取本地访问密码状态，请刷新后重试。');
+    setEnabled((await response.json() as {enabled:boolean}).enabled);
+   }).catch(error=>{if(!controller.signal.aborted)setMessage(String(error.message));});
+  return ()=>controller.abort();
+ },[endpoint]);
+ async function update(value:string){
+  setBusy(true);
+  setMessage('');
+  try{
+   const response=await fetch(endpoint,{method:'POST',headers:{'X-Chives-Kernel-Manager':'local'},
+    body:new URLSearchParams({password:value})});
+   if(!response.ok)throw Error((await response.json()).error?.message??'保存失败，请重试。');
+   setPassword('');
+   setEnabled(Boolean(value));
+   if(value)window.location.assign(appPath('/api/local-access/login'));
+   else setMessage('本地访问密码已关闭');
+  }catch(error){setMessage(String(error));}
+  finally{setBusy(false);}
+ }
+ return <form className="desk-card" onSubmit={event=>{event.preventDefault();if(!busy&&enabled!==undefined&&password.trim())void update(password);}}>
+  <Row title="本地访问密码" hint={enabled?'已启用。保存新密码后需重新登录。':'设置后，打开本地工作台时需输入密码。'}>
+   <input aria-label="本地访问密码" type="password" autoComplete="new-password"
+    maxLength={256} value={password} onChange={event=>setPassword(event.target.value)} placeholder={enabled?'输入新密码':'设置访问密码'}/>
+  </Row>
+  <div className="desk-actions">
+   <span role="status">{message}</span>
+   {enabled&&<button type="button" disabled={busy} onClick={()=>void update('')}>关闭密码验证</button>}
+   <button className="desk-primary" disabled={busy||enabled===undefined||!password.trim()}>保存密码</button>
+  </div>
+ </form>;
+}
 export function ProfileCard({p,save}:{p:Preferences;save:Save}){
  const [draft,set]=useState({name:p.name,email:p.email,phone:p.phone,avatar:p.avatar});const [msg,notice]=useState('');
  const avatar=async(file?:File)=>{if(!file)return;try{
@@ -17,10 +56,10 @@ export function ProfileCard({p,save}:{p:Preferences;save:Save}){
   const image=await createImageBitmap(file);const canvas=document.createElement('canvas');canvas.width=192;canvas.height=192;
   const side=Math.min(image.width,image.height);canvas.getContext('2d')!.drawImage(image,(image.width-side)/2,(image.height-side)/2,side,side,0,0,192,192);image.close();set({...draft,avatar:canvas.toDataURL('image/png')});notice('头像已就绪，保存后生效');
  }catch(e){notice(String(e));}};
- return <form onSubmit={async e=>{e.preventDefault();try{await save(draft);notice('用户资料已保存');}catch(e){notice(String(e));}}}>
+ return <><form onSubmit={async e=>{e.preventDefault();try{await save(draft);notice('用户资料已保存');}catch(e){notice(String(e));}}}>
  <div className="desk-profile"><div className="desk-avatar">{draft.avatar?<img alt="用户头像" src={draft.avatar}/>:<span>{draft.name.slice(0,1)||'我'}</span>}</div><div><strong>{draft.name||'本机用户'}</strong><p>您的个人资料仅用于为您提供服务，未经您的同意，Chives 不会向第三方披露。</p><label className="desk-upload" data-init-target="profile">更换头像<input type="file" accept="image/png,image/jpeg,image/webp" onChange={e=>void avatar(e.target.files?.[0])}/></label></div></div>
  {([['name','名称','text'],['email','邮箱','email'],['phone','电话','tel']] as const).map(([key,title,type])=><Row key={key} title={title}><input data-init-target="profile" type={type} aria-label={title} maxLength={180} value={draft[key]} onChange={e=>set({...draft,[key]:e.target.value})} placeholder={'填写'+title}/></Row>)}
- <div className="desk-actions"><span role="status">{msg}</span><button className="desk-primary">保存资料</button></div></form>;
+ <div className="desk-actions"><span role="status">{msg}</span><button className="desk-primary">保存资料</button></div></form>{appPath('/')==='/'&&<LocalAccessSettings/>}</>;
 }
 type History={questions:{content:string;date:string}[];stocks:{code:string;name:string}[];memories:{bot:string;title:string;body:string}[]};
 export function UserHistory(){const [h,set]=useState<History|null>(null),[err,error]=useState('');
