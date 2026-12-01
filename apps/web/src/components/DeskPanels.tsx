@@ -37,6 +37,18 @@ function LocalAccessSettings(){
   }catch(error){setMessage(String(error));}
   finally{setBusy(false);}
  }
+ async function logout(){
+  setBusy(true);
+  setMessage('');
+  try{
+   const response=await fetch(appPath('/api/local-access/logout'),{method:'POST'});
+   if(!response.ok)throw Error('退出登录失败，请重试。');
+   window.location.replace(appPath('/api/local-access/login'));
+  }catch(error){
+   setMessage(String(error));
+   setBusy(false);
+  }
+ }
  return <form className="desk-card" onSubmit={event=>{event.preventDefault();if(!busy&&enabled!==undefined&&password.trim())void update(password);}}>
   <Row title="本地访问密码" hint={enabled?'已启用。保存新密码后需重新登录。':'设置后，打开本地工作台时需输入密码。'}>
    <input aria-label="本地访问密码" type="password" autoComplete="new-password"
@@ -44,6 +56,7 @@ function LocalAccessSettings(){
   </Row>
   <div className="desk-actions">
    <span role="status">{message}</span>
+   {enabled&&<button type="button" disabled={busy} onClick={()=>void logout()}>退出登录</button>}
    {enabled&&<button type="button" disabled={busy} onClick={()=>void update('')}>关闭密码验证</button>}
    <button className="desk-primary" disabled={busy||enabled===undefined||!password.trim()}>保存密码</button>
   </div>

@@ -40,7 +40,7 @@ async function form(request: IncomingMessage) {
 
 export function localAccess(store: Store, repoRoot: string, name: () => string, onChange: () => void) {
   let credential = store.settings.get<{salt: string; hash: string}>(key);
-  const sessions = new Map<string, number>();
+  const sessions = new Map<string, {expires: number; streams: Set<ServerResponse>}>();
   let attempts = 0;
   let retryAt = 0;
   const assets = join(repoRoot, 'deploy/public');
@@ -85,8 +85,13 @@ export function localAccess(store: Store, repoRoot: string, name: () => string, 
     if (path === '/api/health' || path.startsWith('/api/internal/')) return false;
     response.setHeader('Cache-Control', 'no-store');
     const token = /(?:^|;\s*)chives_local_session=([\w-]+)(?:;|$)/.exec(request.headers.cookie ?? '')?.[1];
-    const unlocked = !credential || (token !== undefined && (sessions.get(token) ?? 0) > Date.now());
+    const session = token ? sessions.get(token) : undefined;
+    const unlocked = !credential || (session?.expires ?? 0) > Date.now();
     if (!isEntry) {
+      if (unlocked && session && path === '/api/events' && method === 'GET') {
+        session.streams.add(response);
+        response.once('close', () => session.streams.delete(response));
+      }
       if (unlocked || fromPublicGateway(request)) return false;
       send(response, 401, '请先输入本地访问密码');
       return true;
@@ -107,6 +112,11 @@ export function localAccess(store: Store, repoRoot: string, name: () => string, 
       response.end(method === 'HEAD' ? undefined : data);
     } else if (path === base + '/check' && method === 'GET') {
       send(response, unlocked ? 204 : 401);
+    } else if (path === base + '/logout' && method === 'POST') {
+      if (token) sessions.delete(token);
+      for (const stream of session?.streams ?? []) stream.end();
+      cookie(response, '', 0);
+      send(response, 204);
     } else if (path === base + '/login' && ['GET', 'HEAD'].includes(method)) {
       if (unlocked) { response.writeHead(303, {Location: '/'}); response.end(); }
       else showLogin(request, response);
@@ -129,10 +139,10 @@ export function localAccess(store: Store, repoRoot: string, name: () => string, 
           showLogin(request, response, 401, '密码有误，请再试一次。');
         } else {
           attempts = 0;
-          for (const [id, expiry] of sessions) if (expiry <= Date.now()) sessions.delete(id);
+          for (const [id, active] of sessions) if (active.expires <= Date.now()) sessions.delete(id);
           if (token) sessions.delete(token);
           const session = randomBytes(32).toString('base64url');
-          sessions.set(session, Date.now() + sessionLifetime * 1000);
+          sessions.set(session, {expires: Date.now() + sessionLifetime * 1000, streams: new Set()});
           cookie(response, session, sessionLifetime);
           response.writeHead(303, {Location: '/'});
           response.end();
@@ -156,7 +166,7 @@ export function localAccess(store: Store, repoRoot: string, name: () => string, 
         const next = password ? {
           salt: salt.toString('hex'), hash: (await derive(password, salt, 32) as Buffer).toString('hex'),
         } : undefined;
-        if (credential !== before || (before && (!token || (sessions.get(token) ?? 0) <= Date.now()))) {
+        if (credential !== before || (before && (!token || (sessions.get(token)?.expires ?? 0) <= Date.now()))) {
           send(response, 409, '登录状态已改变，请刷新后重试');
           return true;
         }
