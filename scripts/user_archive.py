@@ -231,6 +231,28 @@ def snapshot(user, db, fields):
     interview_summary=user.parent/"user-archive-state/interview-summary.md"
     if interview_summary.is_file():
         prefix += "\n<!-- ceo-interview -->\n"+interview_summary.read_text().strip()+"\n<!-- /ceo-interview -->\n"
+    daily_changes = db.execute("""
+        SELECT d.attribute,d.new_value,d.reason,b.source_path
+        FROM decisions d JOIN batches b USING(source_id)
+        WHERE b.source_id LIKE 'daily-%' AND d.decision='applied' AND d.old_value<>d.new_value
+          AND d.seq=(SELECT MAX(p.seq) FROM decisions p WHERE p.attribute=d.attribute AND p.decision='applied')
+        ORDER BY d.seq DESC LIMIT 6
+    """).fetchall()
+    if daily_changes:
+        prefix += "\n## 近期已采纳变化\n"
+        for key, value, reason, source in daily_changes:
+            prefix += f"- {fields[key]['label']}更新为 {value}。{reason[:180]} [依据]({source})\n"
+    if pending:
+        prefix += "\n## 当前待核事项\n"
+        for key, reason in list(pending.items())[-6:]:
+            prefix += f"- {fields[key]['label']}。{reason[:180]}\n"
+        prefix += "- [查看全部待核属性](reviews/待确认属性.md)\n"
+    recent_path = user.parent/"user-archive-state/ceo-recent.json"
+    if recent_path.is_file():
+        recent = json.loads(recent_path.read_text())
+        active = [item for group in recent.values() for item in group["items"] if not item.get("resolved")]
+        if active:
+            prefix += f"\n[近期记忆与未结事项](recent-memory.md)（{len(active)} 条）\n"
     publish(user/"user-index.md",prefix+"\n"+MAP)
     reviewed=user/"reviews/interview-result.json"
     if reviewed.exists():

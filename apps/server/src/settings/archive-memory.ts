@@ -1,4 +1,5 @@
 import {existsSync,readFileSync} from 'node:fs';
+import {DatabaseSync} from 'node:sqlite';
 import {join} from 'node:path';
 import type {Store} from '../store/index.js';
 import {MemoryService} from '../memory/service.js';
@@ -13,7 +14,7 @@ const midnight=(day:string)=>Date.parse(day+'T00:00:00+08:00');
 const key='ceo.archive.daily.';
 type Access={enabled:boolean;portfolio:boolean;roles:{id:string;role:string}[]};
 type Scope={day:string;after:number};
-type Input={evidence:Evidence;document:{day:string;readAt:string;roles:Access['roles'];memories:Record<string,ReturnType<MemoryService['list']>>;recent:unknown};after:number;more:boolean;access:string};
+type Input={evidence:Evidence;document:{day:string;readAt:string;roles:Access['roles'];memories:Record<string,ReturnType<MemoryService['list']>>;recent:unknown; priorAttributes:unknown; userIndex:string};after:number;more:boolean;access:string};
 
 export class ArchiveMemory {
   private timer?:ReturnType<typeof setInterval>;
@@ -36,11 +37,14 @@ export class ArchiveMemory {
   stop(){this.stopped=true;if(this.timer)clearInterval(this.timer);}
   private async collect(scope:Scope,access:Access):Promise<Input>{
     const {day,after}=scope,begin=midnight(day);
-    const rows=this.store.db.prepare(`SELECT m.rowid n,m.id,m.role,m.content,m.created_at,m.bot_id,m.task_id FROM messages m
-      JOIN tasks t ON t.id=m.task_id WHERE m.rowid>? AND m.created_at>=? AND m.created_at<? AND m.kind='text' AND m.role IN ('user','bot')
+    const messageQuery=`SELECT m.rowid n,m.id,m.role,m.content,m.created_at,m.bot_id,m.task_id FROM messages m
+      JOIN tasks t ON t.id=m.task_id WHERE m.kind='text' AND m.role IN ('user','bot')
       AND t.depth=0 AND t.delegated=0 AND (t.origin IS NULL OR EXISTS
-        (SELECT 1 FROM messages u WHERE u.task_id=t.id AND u.role='user' AND u.kind='text')) AND COALESCE(t.segment_reason,'')<>? ORDER BY m.rowid LIMIT 51`)
-      .all(after,new Date(begin).toISOString(),new Date(begin+DAY).toISOString(),sampleReportSegment);
+        (SELECT 1 FROM messages u WHERE u.task_id=t.id AND u.role='user' AND u.kind='text')) AND COALESCE(t.segment_reason,'')<>?`;
+    const rows=this.store.db.prepare(messageQuery+' AND m.rowid>? AND m.created_at>=? AND m.created_at<? ORDER BY m.rowid LIMIT 51')
+      .all(sampleReportSegment,after,new Date(begin).toISOString(),new Date(begin+DAY).toISOString());
+    const history=this.store.db.prepare(messageQuery+' AND m.created_at>=? AND m.created_at<? AND (m.created_at<? OR m.rowid<=?) ORDER BY m.created_at DESC,m.rowid DESC LIMIT 60')
+      .all(sampleReportSegment,new Date(begin-30*DAY).toISOString(),new Date(begin+DAY).toISOString(),new Date(begin).toISOString(),after);
     const evidence:Evidence={},allowed=new Set(access.roles.map(b=>b.id));
     let end=after,size=0;
     for(const row of rows.slice(0,50)){
@@ -50,16 +54,32 @@ export class ArchiveMemory {
       evidence[String(row.id)]={role:row.role,text:row.content,bot:row.bot_id,at:row.created_at,task:row.task_id,message:row.id};
       size+=String(row.content).length;
     }
+    for(const row of history){
+      if(!allowed.has(String(row.bot_id)))continue;
+      evidence[String(row.id)]={role:row.role,text:String(row.content).slice(0,800),bot:row.bot_id,at:row.created_at,task:row.task_id,message:row.id,carryForward:true};
+    }
     const at=this.now();
-    if(access.portfolio&&after===0){
+    if(access.portfolio){
       const snapshot=await this.portfolio(new Date(begin+DAY-1));
       evidence.portfolio={role:'snapshot',readAt:at.toISOString(),...snapshot};
-      if(Array.isArray(snapshot.liveTrades))snapshot.liveTrades.forEach((trade,i)=>{evidence['trade-'+(i+1)]={role:'trade',record:trade};});
+      if(Array.isArray(snapshot.liveTrades))snapshot.liveTrades.slice(0,120).forEach((trade,i)=>{evidence['trade-'+(i+1)]={role:'trade',record:trade};});
     }
     const memories=Object.fromEntries(access.roles.map(b=>[b.id,this.memory.list(b.id)]));
     const recentPath=join(this.reviewer.dir,'user-archive-state/ceo-recent.json');
-    const recent=existsSync(recentPath)?readJson(recentPath):{};
-    return {document:{day,readAt:at.toISOString(),roles:access.roles,memories,recent},evidence,after:end,more:rows.some(row=>Number(row.n)>end),access:JSON.stringify(access)};
+    type RecentGroup={at:string;items:{text:string;refs:string[];resolved?:boolean}[]};
+    const recent=existsSync(recentPath)?readJson<Record<string,RecentGroup>>(recentPath):{};
+    const openRecent=Object.fromEntries(Object.entries(recent).flatMap(([source,group])=>
+      group.items.flatMap((item,index)=>item.resolved?[]:[[source+':'+index,{...item,at:group.at}]])));
+    const archiveDb=new DatabaseSync(join(this.reviewer.dir,'user/reviews/attribute-proposals.sqlite'),{readOnly:true});
+    let priorAttributes;
+    try{
+      priorAttributes=archiveDb.prepare(`SELECT d.attribute,d.new_value,d.decision,d.reason,d.evidence,b.source_id,b.origin,b.effective_at
+        FROM decisions d JOIN batches b USING(source_id) WHERE d.seq=(
+          SELECT MAX(p.seq) FROM decisions p WHERE p.attribute=d.attribute AND p.decision=d.decision)
+        ORDER BY d.attribute,d.decision`).all();
+    }finally{archiveDb.close();}
+    const userIndex=readFileSync(join(this.reviewer.dir,'user/user-index.md'),'utf8').slice(0,6000);
+    return {document:{day,readAt:at.toISOString(),roles:access.roles,memories,recent:openRecent,priorAttributes,userIndex},evidence,after:end,more:rows.some(row=>Number(row.n)>end),access:JSON.stringify(access)};
   }
   private publishStaff(job:ReviewJob,input:Input){
     const roles=new Set(input.document.roles.map(b=>b.id));

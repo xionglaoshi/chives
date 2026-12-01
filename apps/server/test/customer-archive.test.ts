@@ -154,3 +154,43 @@ it('reuses a live archive, sends changed files, and refreshes after resume or co
     expect(await ask()).toContain('attributes/values.json');
   }finally{await app.close();rmSync(dir,{recursive:true,force:true});}
 });
+
+it('collects prior-day evidence and old reasons, publishes all three files, and closes only with evidence',async()=>{
+  const dir=temp(),app=createApp({config:config(dir),startSchedulers:false});
+  const clock=new Date('2026-11-28T00:01:00+08:00');
+  try{
+    const stamp='2026-11-15T12:00:00.000Z';
+    const reviewer=new CustomerReviewer(dir,root,async prompt=>{
+      const input=JSON.parse(prompt.split('资料包（JSON）\n').at(-1)!);
+      expect(input.evidence.history.carryForward).toBe(true);
+      expect(input.evidence.today.role).toBe('user');
+      expect(input.document.priorAttributes).toEqual(expect.arrayContaining([expect.objectContaining({reason:expect.stringContaining('旧依据'),new_value:'11'})]));
+      expect(input.document.recent['daily-old:0'].text).toBe('等待结案的旧事项');
+      return JSON.stringify({overview:'更新仓位上限，等待行业上限补证',attributes:[
+        {id:'A17',value:13,reason:'跨日核对客户明确确认',refs:['history','today'],explicitFact:true},
+        {id:'A18',value:null,reason:'缺行业上限',refs:['today']}
+      ],recent:[{text:'跟进下一期财报',refs:['today']}],preferences:[],longTerm:[],
+      closures:[{id:'daily-old:0',text:'客户确认完成',refs:['today']}]});
+    });
+    for(const [id,createdAt] of [['history','2026-11-25T04:00:00Z'],['today','2026-11-27T04:00:00Z']]){
+      const task=app.store.tasks.create({botId:'ceo',startedAt:createdAt});
+      app.store.messages.append({id,botId:'ceo',taskId:task.id,role:'user',kind:'text',content:'确认仓位上限与事项进度',createdAt});
+    }
+    const empty={overview:'整理',attributes:[],recent:[],preferences:[],longTerm:[],staff:[],resolved:[],retire:[]};
+    reviewer.publish({id:'daily-old',kind:'daily',at:stamp,evidence:{old:{role:'user',message:'old'}},
+      review:{...empty,attributes:[{id:'A17',value:11,reason:'旧依据',refs:['old'],explicitFact:true}],
+        recent:[{text:'等待结案的旧事项',refs:['old']}]}});
+    reviewer.publish({id:'daily-intermediate',kind:'daily',at:'2026-11-25T12:00:00Z',evidence:{},review:empty});
+    const read=(name:string)=>readFileSync(join(dir,'user',name),'utf8');
+    expect(read('recent-memory.md')).toContain('等待结案的旧事项');
+    const task=new ArchiveMemory(app.store,reviewer,app.memory,()=>({enabled:true,portfolio:true,roles:[{id:'ceo',role:'总经理'}]}),async()=>({}),()=>clock);
+    await task.tick();
+    expect(task.status().through).toBe('2026-11-27');
+    expect(JSON.parse(read('attributes/values.json')).max_single_position_pct).toBe(13);
+    expect(read('recent-memory.md')).toContain('跟进下一期财报');
+    expect(read('recent-memory.md')).not.toContain('等待结案的旧事项');
+    expect(read('user-index.md')).toContain('13');
+    expect(read('user-index.md')).toContain('缺行业上限');
+    expect(read('user-index.md')).toContain('sources/daily-2026-11-27-0-facts.json');
+  }finally{await app.close();rmSync(dir,{recursive:true,force:true});}
+});

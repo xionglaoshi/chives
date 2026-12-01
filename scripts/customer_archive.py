@@ -1,6 +1,6 @@
 """Publish the CEO's locally validated review and rebuild its readable projections."""
 from contextlib import closing
-from datetime import datetime, timedelta
+
 from hashlib import sha256
 import json
 import re
@@ -103,24 +103,24 @@ def persist(data, job):
             replace_section(user/"preferences/instructions.md","ceo-interview", "\n".join("- "+r["text"]+citation for r in prefs))
             accepted = [r["id"] for r in job["report"] if r["status"]=="已采纳"]
             publish(state/"interview-summary.md", f"{stamp[:10]} 总经理复核了完整访谈（P2 评测问卷）。本次采纳 {len(accepted)} 项。逐项依据见 [赋值对照](reviews/赋值对照.md)，差异见 [待确认属性](reviews/待确认属性.md)。")
-        snapshot(user,db,fields)
         recent_path = state/"ceo-recent.json"
         recent = json.loads(recent_path.read_text()) if recent_path.exists() else {}
+        closures = {row["id"]: row for row in out.get("closures", [])
+                    if evidence_ok(row, job["evidence"])}
         for old_ref, group in recent.items():
-            for i,r in enumerate(group["items"]):
-                if kind=="daily" and old_ref+":"+str(i) in out.get("resolved",[]) and group["at"]<=stamp:
-                    r["resolved"]=True
-        recent[ref] = {"at":stamp, "items":out["recent"]}
-        latest = max(datetime.fromisoformat(x["at"].replace("Z","+00:00")) for x in recent.values())
-        recent = {k:v for k,v in recent.items() if datetime.fromisoformat(v["at"].replace("Z","+00:00")) >= latest-timedelta(days=7) and (kind!="intake" or not k.startswith("intake-") or k==ref)}
-        publish(recent_path,dump(recent))
+            for i, row in enumerate(group["items"]):
+                closure = closures.get(f"{old_ref}:{i}")
+                if kind == "daily" and closure and group["at"] <= stamp:
+                    row["resolved"] = True
+                    row["closure"] = {"source": ref, **closure}
+        recent.setdefault(ref, {"at": stamp, "items": out["recent"]})
+        publish(recent_path, dump(recent))
         lines = []
         for k,v in sorted(recent.items(), key=lambda x:x[1]["at"], reverse=True):
-            for r in v["items"]:
+            for i,r in enumerate(v["items"]):
                 if r.get("resolved"): continue
-                source_kind="P2 评测问卷" if k.startswith("intake-") else "每日言行整理"
-                line=f"- {r['text']}（{source_kind}，{v['at'][:10]}，{k}，{', '.join(r['refs'])}）"
-                if sum(map(len,lines))+len(line) <= 2200: lines.append(line)
+                source_kind = "P2 评测问卷" if k.startswith("intake-") else "每日言行整理"
+                lines.append(f"- {r['text']}（{source_kind}，{v['at'][:10]}，{k}:{i}，{', '.join(r['refs'])}）")
         replace_section(user/"recent-memory.md","ceo-recent","\n".join(lines))
         for item in out["longTerm"]:
             title = item["title"].strip()
@@ -130,6 +130,7 @@ def persist(data, job):
             token=sha256((ref+title+str(item["refs"])).encode()).hexdigest()[:24]
             replace_section(page,token,item["text"]+f"（{category}，{stamp[:10]}，[来源](../../sources/{ref}.json)，{', '.join(item['refs'])}）")
         if out["longTerm"]: reindex(user)
+        snapshot(user,db,fields)
         if kind=="intake":
             current={"version":4,"updated":stamp,"revision":ref,"overview":out["overview"],"findings":job["report"],
                      "document":job["document"],"preferences":prefs,"recent":out["recent"]}

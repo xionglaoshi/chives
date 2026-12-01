@@ -15,8 +15,9 @@ const output=z.object({overview:z.string().trim().min(1).max(1500),attributes:z.
   preferences:z.array(note).max(8),longTerm:z.array(theme).max(12),
   staff:z.array(note.extend({bot:z.string(),quote:z.string().min(2).max(220),title:z.string().min(1).max(70)})).max(20).default([]),
   resolved:z.array(z.string()).max(40).default([]),
+  closures:z.array(note.extend({id:z.string().min(1).max(120)})).max(40).default([]),
   retire:z.array(z.object({bot:z.string(),slug:z.string(),reason:text})).max(40).default([])});
-export type Review = z.infer<typeof output>;
+export type Review = Omit<z.infer<typeof output>,'closures'> & {closures?:z.infer<typeof output>['closures']};
 export interface ReviewJob {id:string;kind:'intake'|'daily';at:string;evidence:Evidence;document?:unknown;preset?:string;review:Review}
 
 export function readJson<T>(path:string):T {return JSON.parse(readFileSync(path,'utf8')) as T;}
@@ -40,7 +41,7 @@ export class CustomerReviewer {
         const result=output.parse(JSON.parse(response.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'')));
         const ids=new Set(result.attributes.map(row=>row.id));
         if(ids.size!==result.attributes.length||dictionary.length!==37||dictionary.some(f=>kind==='intake'&&!ids.has(f.id))) throw Error('请为 A01 至 A37 各给一个结果。');
-        for(const item of [...result.attributes,...result.recent,...result.preferences,...result.longTerm,...result.staff]){
+        for(const item of [...result.attributes,...result.recent,...result.preferences,...result.longTerm,...result.staff,...result.closures]){
           if(item.refs.some(ref=>!Object.hasOwn(evidence,ref))) throw Error('引用必须使用资料包中的来源编号。');
         }
         return result;

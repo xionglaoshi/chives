@@ -824,7 +824,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
     roles:registry.list().filter(b=>mayReadUser(b.id)).map(({id,role})=>({id,role})),
   }),async at=>{
     const current=portfolioFields(await liveLedger(),'ceo');
-    const {trades,positionChanges}=desk.behavior(at,undefined,'live',1);
+    const {trades,positionChanges}=desk.behavior(at,undefined,'live',30);
     return {currentHoldings:current,basis:'本人工作台账本，未由券商核验。历史只以当日有记录的来源为准。',
       currentWatchlist:watchlist.read().map(({code,name})=>({code,name})),liveTrades:trades,positionChanges};
   },now);
