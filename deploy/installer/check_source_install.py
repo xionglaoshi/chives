@@ -136,6 +136,15 @@ def check(work, target):
             print(f"Portfolio adapter exit {adapter.returncode}: {adapter.stderr}", file=sys.stderr)
             raise
         assert read("/api/settings/desk/watchlist") == []
+        assessment = read("/api/settings/desk/assessment")
+        assert assessment["result"] is None and "sample" not in assessment
+        user = root / "user-data/user"
+        attributes = json.loads((user / "attributes/values.json").read_text(encoding="utf-8"))
+        assert attributes and all(value is None for value in attributes.values())
+        assert not (user / "recent-memory.md").read_text(encoding="utf-8").strip()
+        assert not list((user / "wiki").rglob("*.md"))
+        assert not list((root / "user-data/bots").glob("*/memory/*.md"))
+
         channels = read("/api/settings/desk/channels")
         weixin, = (channel for channel in channels if channel["id"] == "weixin")
         assert weixin["qr"] and not weixin["configured"] and not weixin["enabled"]

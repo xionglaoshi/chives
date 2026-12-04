@@ -130,35 +130,6 @@ function summarizeReport(report:StyleReport) {
 
 // A fictional response set used only for the preview. It never enters the user's
 // stored record, backup or Bot context and requires no model request on page load.
-const exampleChoices:Record<string,number> = {
-  '01':1,'02':2,'03':1,'04':0,'06':0,'08':3,'09':3,'10':3,'11':2,'12':3,'14':3,'15':3,
-  '16':2,'17':1,'18':2,'19':1,'20':2,'21':3,'23':4,'24':0,'25':0,'26':1,'27':1,'28':3,
-  '29':1,'30':1,'31':0,'32':0,'33':1,'34':0,'35':0,'36':1,'37':0,'38':1,'39':0,'40':4,
-  '41':2,'43':2,'44':1,'49':1,'50':1,'51':2,'53':3,'57':0,'58':3,'59':0,'63':0,'64':0,'65':2,
-};
-const exampleNotes:Record<string,string> = {
-  '31':'我会用可持续现金流列出不同买价能容忍的增长假设。',
-  '44':'先把大客户的账龄与期后回款核对，再看放宽账期能解释多少增长。',
-  '49':'我会先看原始公告，再找下一期经营数据验证。',
-  '65':'T1：核对客户回款和资本回报后，在估算价值以下买入。T2：观察到新店回报可复制，等待估值回落后分次建立头寸。',
-};
-const sampleOverview = [
-  '您说，买入前会先看企业怎样使用赚来的钱，还会算一算：如果未来增长比预期慢一些，现在的买价是否依然合理。这两条回答放在一起，说明您愿意长期持有一家企业，但这份耐心有个前提——公司得持续把利润变成看得见的经营回报。股价涨了一段，对您来说还不足以证明当初买对了。',
-  '您提到，遇到利润增长、现金却迟迟没到账的公司，会先看大客户欠了多久，后来又实际付了多少。这是您研究里值得保留的习惯。下一次读季报时，您可以拿上次的判断来对照：如果客户按期付款，原来的解释就多了一条支持；如果账期越来越长，就值得回头看看增长是怎么来的。',
-  '再看您对亏损的回答。您有账户以外的备用金，这笔钱也能放较长时间；但在两种都有盈利机会的情境里，您选了波动较小的一种。这提示我们，资金允许您等多久，和您愿意看着账户回撤多深，是两条不同的边界。您又偏好集中跟踪少数公司，如果它们恰好依赖同一类客户，几笔看似独立的投资可能同时让您感到压力。',
-  '还有一件事，单凭这份答卷看不清楚：当公司经营平稳、股价却持续下跌时，您会在哪一刻重新考虑？如果愿意，可以补一笔亲身经历，写下当时打算等到什么信号、最后又因为什么采取行动。这样下次解读时，就能把您认可的方法和实际做法放在一起看。'
-].join('\n\n');
-
-let sample: {report:StyleReport,overview:string} | undefined;
-function sampleReport() {
-  if (!sample) {
-    const answers:StyleAnswers = Object.fromEntries(Object.entries(exampleChoices).map(([id, choice]) =>
-      [id,{choice,...(exampleNotes[id]?{note:exampleNotes[id]}:{})}]));
-    sample = {report:buildStyleReport(answers),overview:sampleOverview};
-  }
-  return sample;
-}
-
 export class StyleAssessment {
   constructor(private store:Store, private provider:ModelProviderStore, private defaultModel:()=>string){}
   private current(){return this.store.settings.get<AssessmentRecord>(assessmentKey);}
@@ -181,7 +152,7 @@ export class StyleAssessment {
         model:record.model,summary:record.summary,answers:record.answers,materials:record.materials.map(m=>m.name)};
     })() : {version:1,updated:record.updated,model:record.model,grade:record.grade,summary:record.summary,
       answers:record.answers,materials:record.materials.map(m=>m.name)};
-    return {questions:questionBank,result,sample:sampleReport()};
+    return {questions:questionBank,result};
   }
 
   async evaluate(body:Record<string,unknown>){

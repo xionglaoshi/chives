@@ -4,7 +4,7 @@ import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
 import {StyleAssessment,summarize,AssessmentFormatError} from './style-assessment.js';
-import {cardsForBot,evaluationInput,interviewExample,interview,interviewAnswers,makeProfile,materialsSchema,profilePath,readProfile,reportView,rubric,writeProfile} from './interview-profile.js';
+import {cardsForBot,evaluationInput,interview,interviewAnswers,makeProfile,materialsSchema,profilePath,readProfile,reportView,rubric,writeProfile} from './interview-profile.js';
 import type {InterviewAnswers,Correction} from './interview-profile.js';
 import type {ModelProviderStore} from './model-provider.js';
 import type {Store} from '../store/index.js';
@@ -24,7 +24,7 @@ export class ProfileService {
  view(){
   const p=readProfile(this.dir);
   const result=p?reportView(p):this.legacy.view().result;
-  return {questions:interview,result,...(!result?{sample:interviewExample()}:{})};
+  return {questions:interview,result};
  }
  private draftContext(){
   const profile=readProfile(this.dir);

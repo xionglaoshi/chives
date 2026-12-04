@@ -10,7 +10,6 @@ type Insight=keyof typeof labels;
 type View={
   questions:InterviewQuestion[];
   result:{scope?:string;version:number;answered?:number;findings?:{id:string;label:string;status:string;value:unknown;reason:string;refs:string[]}[];preferences?:{text:string}[];recent?:{text:string}[];updated:string;grade:number|null;summary:Record<Insight,string>;overview?:string;report?:Report;model:string;answers:Answers;materials:string[]}|null;
-  sample?:{report:Report;overview:string};
 };
 export async function preview(file:File){
   if(file.size>4*1024*1024)throw Error(file.name+' 超过 4 MB。');
@@ -76,6 +75,5 @@ export function StyleAssessment({interviewReturn='settings',onAskExpert}:{interv
     </article>}
     {!mode&&result?.report&&result.overview&&<StyleReport onAskExpert={onAskExpert} updated={result.updated} report={result.report} overview={result.overview}/>}
     {!mode&&result?.version===1&&<section><h3>上次评估 · 旧版问卷</h3><p>Chives 研究参考 C{result.grade}。重新评测后可查看风格解读与人物匹配。</p>{Object.entries(labels).map(([k,label])=><p key={k}><strong>{label}</strong>　{result.summary[k as Insight]}</p>)}</section>}
-    {!mode&&data?.sample&&!result&&<StyleReport onAskExpert={onAskExpert} report={data.sample.report} overview={data.sample.overview} example/>}
   </div>;
 }

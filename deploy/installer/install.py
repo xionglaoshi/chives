@@ -539,10 +539,12 @@ def get_asset(root, tag, name):
 
 
 def assert_blank_application_archive(archive, prefix=None):
-    user_roots = {"data", "user-data", "public-data", "workspace", "credentials", "secrets", "logs"}
+    user_roots = {"user", "profile", "data", "user-data", "public-data", "workspace", "credentials", "secrets", "logs"}
     feature_directories = {"chives-cache", "chives-build", "chives-features", "rankings", "stocks"}
     local_files = {
         ".credentials.yaml", "finance-portfolio.json", "watchlist.json", "market-news.json",
+        "investor.json", "finance-profile.json", "finance-profile.md", "legacy-context.json",
+        "interview-draft.json", "recent-memory.md", "account-settings.json",
         "plans.runtime.json", "rules.runtime.json", "watchlist.runtime.json",
     }
     local_suffixes = (".sqlite", ".sqlite3", ".db", ".sqlite-wal", ".sqlite-shm",

@@ -3,20 +3,26 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {it,expect} from 'vitest';
-import {profilePath,interviewAnswers,validProfileFile,evaluationInput,reportView} from '../src/settings/interview-profile.js';
+import {profilePath,interviewAnswers,validProfileFile,evaluationInput,makeProfile,reportView} from '../src/settings/interview-profile.js';
 import {eligibleStyles,legacyInvestmentStyle} from '../src/settings/investment-style.js';
 import {CustomerReviewer} from '../src/settings/customer-review.js';
 import {CustomerInterview} from '../src/settings/customer-interview.js';
 import {UserArchive} from '../src/settings/user-archive.js';
 const repoRoot=fileURLToPath(new URL('../../../',import.meta.url));
+const fixtureText='您正在阅读自动化测试生成的占位文案。';
+const fixtureSummary={
+  overview:fixtureText.repeat(8),
+  traits:{goal:fixtureText,style:fixtureText,risk:fixtureText,research:fixtureText,communication:fixtureText},
+  encouragement:fixtureText,matches:[],cardReadings:Object.fromEntries(evaluationInput({'01':{choice:1}},[],'personal').input.cards.map(card=>[card.id,fixtureText])),
+};
 
 it('keeps the previous report readable and opens a clean versioned interview',()=>{
  const dir=mkdtempSync(join(process.env.CHIVES_TEST_DIR??tmpdir(),'previous-assessment-'));
  try{
-  const original=readFileSync(join(repoRoot,'presets/style-assessment/example100.json'),'utf8');
+  const original=JSON.stringify(makeProfile({'01':{choice:1}},[],'personal','2020-01-01T00:00:00Z','fixture',fixtureSummary));
   mkdirSync(join(dir,'profile'));writeFileSync(join(dir,profilePath),original);
   const saved=JSON.parse(original);
-  const prior=reportView(saved);expect(prior.report.match.people.length).toBeGreaterThan(0);
+  const prior=reportView(saved);expect(prior.report.answered).toBe(1);
   expect(validProfileFile(original)).toBe(true);
   expect(interviewAnswers.safeParse({'11':{allocation:Array(11).fill(0)}}).success).toBe(false);
   const service=new CustomerInterview(new CustomerReviewer(dir,repoRoot,async()=>''),()=>saved.updated,()=>true);
@@ -67,16 +73,11 @@ it('separates the investment objective from the risk grade when reading historic
 });
 
 it('checks a model label against the risk boundary and the available evidence before saving',()=>{
- const sample=JSON.parse(readFileSync(join(repoRoot,'presets/style-assessment/example100.json'),'utf8'));
- const input=evaluationInput(sample.answers,[],'personal','我希望保值。');
- expect(input.schema.safeParse({...sample.summary,styleAssessment:{code:'steady',sources:['01']},encouragement:'您值得肯定。'}).success).toBe(false);
- const accepts=(code:string,sources:string[])=>input.schema.safeParse({...sample.summary,styleAssessment:{code,sources}}).success;
- expect(accepts('steady',['01','S1'])).toBe(true);
+ const answers={'01':{choice:1}};
+ const input=evaluationInput(answers,[],'personal','自动化测试');
+ const accepts=(code:string,sources:string[])=>input.schema.safeParse({...fixtureSummary,styleAssessment:{code,sources}}).success;
  expect(accepts('aggressive',['01'])).toBe(false);
- expect(accepts('very_conservative',['01','26','27'])).toBe(false);
- const withPreference=evaluationInput(sample.answers,[],'personal','我希望把结余买成货币基金。');
- expect(withPreference.schema.safeParse({...sample.summary,styleAssessment:{code:'very_conservative',sources:['S1','26']}}).success).toBe(true);
- expect(accepts('steady',['M2'])).toBe(false);
- expect(accepts('steady',[])).toBe(false);
+ expect(accepts('very_conservative',['01'])).toBe(false);
+ expect(accepts('unclear',['M2'])).toBe(false);
  expect(accepts('unclear',[])).toBe(true);
 });

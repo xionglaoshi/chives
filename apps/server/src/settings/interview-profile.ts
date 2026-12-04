@@ -225,5 +225,3 @@ export function reportView(p:Profile){
  report:{investmentStyle:styleLabels[p.investmentStyle??legacyInvestmentStyle(p.answers,p)],answered:Object.keys(p.facts).length,risk:{grade:p.grade,flags:p.conflict?['用款时间的回答存在差异，请核实。']:[]},dimensions:[],match:{kind:'combined',reason:introduction,people:persons},
  styleCards:{featured:p.featured,items,clarify:p.cards.filter(c=>c.state==='clarify').map(c=>c.title)}}};
 }
-
-export function interviewExample(){return reportView(JSON.parse(asset('style-assessment/example100.json')) as Profile);}
