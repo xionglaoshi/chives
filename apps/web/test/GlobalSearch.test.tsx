@@ -16,7 +16,7 @@ describe('global search', () => {
     expect(searchEntries('思考强度',[])[0]?.destination).toEqual({hash:'#/settings?tab=models'});
     expect(searchEntries('卸载',[])).toContainEqual(expect.objectContaining({title:'卸载',destination:expect.objectContaining({source:'INSTALL.md',body:expect.stringContaining('yes')})}));
     expect(searchEntries('/MODEL',[])[0]?.title).toBe('/model');
-    expect(searchEntries('热门榜单',[])[0]?.destination).toEqual({hash:'#/workspace/trends'});
+    expect(searchEntries('机会榜单',[])[0]?.destination).toEqual({hash:'#/workspace/trends'});
   });
   it('opens the selected command by keyboard and keeps the query on return', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({hits:[],more:false})));

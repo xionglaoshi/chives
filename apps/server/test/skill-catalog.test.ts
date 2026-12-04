@@ -49,7 +49,7 @@ function walk(dir: string): string[] {
 function skillDirectories(): Map<string, string> {
   const found = new Map<string, string>();
   for (const entry of readdirSync(skillsRoot, { withFileTypes: true })) {
-    if (!entry.isDirectory()) continue;
+    if (!entry.isDirectory() || entry.name==='strategies') continue;
     const dir = join(skillsRoot, entry.name);
     expect(existsSync(join(dir, 'SKILL.md')), `missing skills/${entry.name}/SKILL.md`).toBe(true);
     found.set(entry.name, dir);

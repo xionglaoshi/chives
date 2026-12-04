@@ -107,7 +107,7 @@ export function Sidebar({
     panel.style.setProperty('--account-width', `${width}px`);
   }
   function chooseAccountAction(action: () => void) {
-    accountMenu.current?.hidePopover();
+    accountMenu.current?.hidePopover?.();
     action();
   }
 

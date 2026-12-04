@@ -3,10 +3,10 @@ import { describe, expect, it } from 'vitest';
 import { readRoute, routeHash, settingsHash } from '../src/utils/routes';
 
 describe('routes', () => {
-  it('opens the market board from the root or its workspace link', () => {
-    for (const hash of ['', '#/', '#/workspace/market']) {
-      expect(readRoute(hash)).toEqual({name:'workspace',tool:'market'});
-    }
+  it('opens opportunity boards by default and opens the market via its own link',()=>{
+    for (const hash of ['', '#/', '#/workspace/trends'])
+      expect(readRoute(hash)).toEqual({name:'workspace',tool:'trends'});
+    expect(readRoute('#/workspace/market')).toEqual({name:'workspace',tool:'market'});
   });
 
   it('parses and renders the settings route', () => {

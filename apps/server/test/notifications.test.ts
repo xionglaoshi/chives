@@ -51,7 +51,7 @@ afterEach(async () => {
 });
 
 describe('notify_user', () => {
-  it('persists a notification and a distinct timeline row, and does not pop up for a foreground turn', async () => {
+  it('keeps a foreground notice in the timeline without inbox or system delivery', async () => {
     const ctx = await setup();
     const result = ctx.service.notify({
       botId: 'expert',
@@ -67,7 +67,7 @@ describe('notify_user', () => {
     const notice = messages.find((message) => message.kind === 'notice');
     expect(notice?.meta?.['notification']).toBe(true);
     expect(notice?.content).toContain('柳工放量');
-    expect(ctx.events).toContain('notification.created');
+    expect(ctx.events).not.toContain('notification.created');
     expect(ctx.calls).toHaveLength(0);
   });
 

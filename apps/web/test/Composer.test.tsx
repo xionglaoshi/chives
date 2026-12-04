@@ -52,7 +52,7 @@ describe('Composer', () => {
     expect(onStop).toHaveBeenCalledTimes(1);
   });
 
-  it('disables the input and explains why while the server is unreachable', () => {
+  it('keeps the draft editable and blocks submission while the server is unreachable', () => {
     const onSend = vi.fn();
     render(
       <Composer
@@ -68,7 +68,7 @@ describe('Composer', () => {
       />
     );
     const input = screen.getByLabelText('给 Bot 发消息') as HTMLTextAreaElement;
-    expect(input.disabled).toBe(true);
+    expect(input.disabled).toBe(false);
     fireEvent.keyDown(input, { key: 'Enter' });
     expect(onSend).not.toHaveBeenCalled();
     expect(screen.getByText('连不上 Chives 服务，恢复后才能发送。')).toBeTruthy();

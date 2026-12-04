@@ -8,7 +8,7 @@ import { closeServer, listen, repoRoot, testConfig } from './support.js';
 it('keeps the CEO as the permanent Bot and reserves hiring for the owner', async () => {
   const root = mkdtempSync(join(tmpdir(), 'chives-ceo-'));
   const config = { ...testConfig(join(root, 'data')), botsDir: join(root, 'bots') };
-  for (const name of ['ceo', '_shared']) {
+  for (const name of ['ceo','analyst','trader','cro','cio','_shared']) {
     cpSync(join(repoRoot, 'bots', name), join(config.botsDir, name), { recursive: true });
   }
   const app = createApp({ config, startSchedulers: false });
@@ -19,14 +19,14 @@ it('keeps the CEO as the permanent Bot and reserves hiring for the owner', async
     const employment = '/api/settings/desk/employment';
     const headers = { 'Content-Type': 'application/json', 'X-Chives-Kernel-Manager': 'local' };
     const roster = await fetch(base + employment, { headers }).then(response => response.json());
-    expect(roster).toEqual([{ id: 'ceo', name: '总经理', hired: true, permanent: true }]);
+    expect(roster).toContainEqual({ id: 'ceo', name: '总经理', hired: true, permanent: true });
     const rejected = await fetch(base + employment, {
-      method: 'PUT', headers, body: JSON.stringify({ expected: { ceo: true }, hiredIds: [] }),
+      method: 'PUT', headers, body: JSON.stringify({ expected: Object.fromEntries(roster.map((bot:{id:string;hired:boolean})=>[bot.id,bot.hired])), hiredIds: [] }),
     });
     expect(rejected.status).toBe(400);
     const botEdit = await fetch(base + employment, {
       method: 'PUT', headers: { ...headers, Authorization: 'Bearer ' + token },
-      body: JSON.stringify({ expected: { ceo: true }, hiredIds: ['ceo'] }),
+      body: JSON.stringify({ expected: Object.fromEntries(roster.map((bot:{id:string;hired:boolean})=>[bot.id,bot.hired])), hiredIds: ['ceo'] }),
     });
     expect(botEdit.status).toBe(403);
   } finally {

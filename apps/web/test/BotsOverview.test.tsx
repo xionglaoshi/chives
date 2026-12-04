@@ -46,21 +46,12 @@ describe('BotsOverview', () => {
       />
     );
 
-    const stats = screen.getByLabelText('Bot 概览统计');
-    expect(stats.textContent).toContain('2');
-    expect(stats.textContent).toContain('个 Bot');
-    expect(stats.textContent).toContain('1');
-    expect(stats.textContent).toContain('个工作中');
-    expect(stats.textContent).toContain('项待批准');
-
-    expect(screen.getByText('4 项 · idea-generation、morning-note、portfolio-diagnosis 等')).toBeTruthy();
-    expect(screen.getByText('A 股行情与财务、分钟线与快照、模拟盘')).toBeTruthy();
-    expect(screen.getByText('数据员、research')).toBeTruthy();
-    expect(screen.getByText('8 条 · 最近更新 2026-11-16')).toBeTruthy();
-    expect(screen.getByText('还没有记忆')).toBeTruthy();
-    expect(screen.getByText('deepseek-v4.1-flash')).toBeTruthy();
-    expect(screen.getByText('~/Chives/bots/expert/workspace')).toBeTruthy();
-    expect(screen.getAllByText('暂无').length).toBeGreaterThanOrEqual(2);
+    const stats = screen.getByRole('group',{name:'Bot 在岗概览'});
+    expect(stats.textContent).toContain('共 2 位');
+    expect(stats.textContent).toContain('2 位在岗');
+    expect(screen.getByRole('heading',{name:'投资专家'})).toBeTruthy();
+    expect(screen.getByText('默认入口')).toBeTruthy();
+    expect(screen.getByRole('link',{name:'投资专家的现有任务'}).getAttribute('href')).toContain('bot=expert');
   });
 
   it('calls the conversation and profile callbacks', () => {
@@ -77,10 +68,10 @@ describe('BotsOverview', () => {
       />
     );
 
-    fireEvent.click(screen.getAllByRole('button', { name: '对话' })[0] as HTMLElement);
-    expect(onOpenConversation).toHaveBeenCalledWith('expert');
-    fireEvent.click(screen.getAllByRole('button', { name: '查看资料' })[0] as HTMLElement);
-    expect(onOpenProfile).toHaveBeenCalledWith('expert');
+    fireEvent.click(screen.getAllByRole('button',{name:'Bot 数据'})[0]!);
+    expect(onOpenProfile).toHaveBeenCalledWith('expert','data');
+    fireEvent.click(screen.getAllByRole('button',{name:'工具管理'})[0]!);
+    expect(onOpenProfile).toHaveBeenCalledWith('expert','tools');
   });
 
   it('weakens background bot cards', () => {

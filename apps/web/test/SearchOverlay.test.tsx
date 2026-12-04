@@ -244,8 +244,7 @@ describe('SearchOverlay', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '查看完整过程' }));
     expect(await screen.findByText('完整过程')).toBeTruthy();
-    fireEvent.click(await screen.findByRole('button', { name: /工作了/ }));
-    expect(await screen.findByText('cn_get_quote_snapshot')).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /cn_get_quote_snapshot/ })).toBeTruthy();
     expect(screen.getByText('看下贵州茅台三季报')).toBeTruthy();
   });
 

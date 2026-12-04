@@ -5,7 +5,7 @@ import type {Store} from '../src/store/index.js';
 
 it('keeps capacity distinct from trades and retains the previous assessment on failure',async()=>{
   const store={settings:new Map<string,unknown>()} as unknown as Store;
-  const provider={read:()=>({api:'openai-completions',baseURL:'http://example.invalid'}),currentKey:()=>'fixture'} as ModelProviderStore;
+  const provider={read:()=>({api:'openai-completions',baseURL:'http://example.invalid'}),currentKey:()=>'fixture',meteredFetch:(_bot:string,_model:string,run:()=>Promise<Response>)=>run()} as ModelProviderStore;
   const service=new StyleAssessment(store,provider,()=>'test');
   const summary={philosophy:'价值',style:'长期',industries:'待确认',analogy:'证据不足',riskBehavior:'仅作参考',evidence:'问卷'};
   const fetcher=vi.fn(async()=>Response.json({choices:[{message:{content:JSON.stringify(summary)}}]}));

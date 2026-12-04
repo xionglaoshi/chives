@@ -10,16 +10,16 @@ import type {
 import { App } from '../src/App';
 import { emptyTimeline, jsonResponse, makeBot, MockEventSource, resetEventSources } from './testUtils';
 
-const expertBot = makeBot();
+const ceoBot = makeBot({id:'ceo'});
 const bots = [
-  expertBot,
+  ceoBot,
   makeBot({ id: 'research', name: '研究员', background: true, avatar: { emblem: 'bars', tone: 'ink' } })
 ];
 
-function expertProfile(): BotProfile {
+function ceoProfile(): BotProfile {
   return {
-    bot: expertBot,
-    role: expertBot.role,
+    bot: ceoBot,
+    role: ceoBot.role,
     personaSummary: '你是面向 A 股的个人投资研究助手。',
     skills: [],
     mcp: [],
@@ -29,17 +29,17 @@ function expertProfile(): BotProfile {
     memoryPolicy: { user: 'read', bot: 'read-write' },
     tradingGuard: false,
     model: 'deepseek-v4.1-flash',
-    workspace: { path: '/Users/me/Chives/bots/expert/workspace', fileCount: 0, totalBytes: 0 },
+    workspace: { path: '/Users/me/Chives/bots/ceo/workspace', fileCount: 0, totalBytes: 0 },
     recentDeliverables: [],
     memory: { count: 0, limit: 200, items: [], available: true, updatedAt: null },
-    defaults: { name: '投资专家', avatar: expertBot.avatar }
+    defaults: { name: '投资专家', avatar: ceoBot.avatar }
   };
 }
 
 function pageWithMessages(): TimelinePage {
   const task: TaskDto = {
     id: 't1',
-    botId: 'expert',
+    botId: 'ceo',
     title: '已有任务',
     status: 'done',
     harnessSessionId: null,
@@ -50,7 +50,7 @@ function pageWithMessages(): TimelinePage {
   const messages: MessageDto[] = [
     {
       id: 'm1',
-      botId: 'expert',
+      botId: 'ceo',
       taskId: 't1',
       role: 'user',
       kind: 'text',
@@ -61,7 +61,7 @@ function pageWithMessages(): TimelinePage {
     },
     {
       id: 'm2',
-      botId: 'expert',
+      botId: 'ceo',
       taskId: 't1',
       role: 'bot',
       kind: 'text',
@@ -78,16 +78,16 @@ function createFetch(timeline: TimelinePage = emptyTimeline()) {
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if (url === '/api/bots') return jsonResponse(bots);
-    if (url === '/api/bots/expert/profile') return jsonResponse(expertProfile());
-    if (url.startsWith('/api/bots/expert/files')) {
+    if (url === '/api/bots/ceo/profile') return jsonResponse(ceoProfile());
+    if (url.startsWith('/api/bots/ceo/files')) {
       return jsonResponse({ dir: '', files: [] });
     }
     if (url.startsWith('/api/bots/research/timeline')) return jsonResponse(emptyTimeline());
-    if (url.startsWith('/api/bots/expert/timeline')) return jsonResponse(timeline);
-    if (url === '/api/bots/expert/messages' && init?.method === 'POST') {
+    if (url.startsWith('/api/bots/ceo/timeline')) return jsonResponse(timeline);
+    if (url === '/api/bots/ceo/messages' && init?.method === 'POST') {
       return jsonResponse({ messageId: 'm1', taskId: 't1' }, 202);
     }
-    if (url === '/api/bots/expert/cancel' && init?.method === 'POST') {
+    if (url === '/api/bots/ceo/cancel' && init?.method === 'POST') {
       return jsonResponse({ taskId: 't1' }, 202);
     }
     return jsonResponse({ error: { code: 'not_found', message: 'not found' } }, 404);
@@ -97,7 +97,7 @@ function createFetch(timeline: TimelinePage = emptyTimeline()) {
 beforeEach(() => {
   resetEventSources();
   vi.stubGlobal('EventSource', MockEventSource);
-  window.history.replaceState(null, '', '/#/bot/expert');
+  window.history.replaceState(null, '', '/#/bot/ceo');
 });
 
 afterEach(() => {
@@ -112,19 +112,19 @@ describe('App', () => {
     vi.stubGlobal('fetch', fetchMock);
     render(<App />);
 
-    expect(await screen.findByRole('heading', { name: '今天想盯哪只股票？' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: /看看我的持仓风险/ }));
+    expect(await screen.findByRole('heading', { name: '今天想研究什么？' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /今天盘面怎么样/ }));
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
-        '/api/bots/expert/messages',
+        '/api/bots/ceo/messages',
         expect.objectContaining({
           method: 'POST',
-          body: JSON.stringify({ text: '看看我的持仓风险' })
+          body: JSON.stringify({ text: '今天盘面怎么样' })
         })
       );
     });
-    expect(await screen.findByText('看看我的持仓风险')).toBeTruthy();
+    expect(await screen.findByText('今天盘面怎么样')).toBeTruthy();
   });
 
   it('renders an existing timeline instead of the first-run page', async () => {
@@ -132,14 +132,14 @@ describe('App', () => {
     render(<App />);
 
     expect(await screen.findByText('已有的回复')).toBeTruthy();
-    expect(screen.queryByRole('heading', { name: '今天想盯哪只股票？' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: '今天想研究什么？' })).toBeNull();
   });
 
   it('routes SSE events by bot id without reconnecting when switching bots', async () => {
     const fetchMock = createFetch();
     vi.stubGlobal('fetch', fetchMock);
     render(<App />);
-    await screen.findByRole('heading', { name: '今天想盯哪只股票？' });
+    await screen.findByRole('heading', { name: '今天想研究什么？' });
 
     expect(MockEventSource.instances).toHaveLength(1);
     const source = MockEventSource.instances[0];
@@ -150,11 +150,11 @@ describe('App', () => {
         type: 'message.created',
         id: 7,
         at: '2026-11-16T10:00:00.000Z',
-        botId: 'expert',
+        botId: 'ceo',
         taskId: null,
         message: {
           id: 'm9',
-          botId: 'expert',
+          botId: 'ceo',
           taskId: null,
           role: 'bot',
           kind: 'text',
@@ -178,41 +178,41 @@ describe('App', () => {
   it('keeps the text and explains a 409 instead of adding a failed bubble', async () => {
     const base = createFetch();
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      if (String(input) === '/api/bots/expert/messages' && init?.method === 'POST') {
+      if (String(input) === '/api/bots/ceo/messages' && init?.method === 'POST') {
         return jsonResponse({ error: { code: 'bot_busy', message: 'bot is busy' } }, 409);
       }
       return base(input, init);
     });
     vi.stubGlobal('fetch', fetchMock);
     render(<App />);
-    await screen.findByRole('heading', { name: '今天想盯哪只股票？' });
+    await screen.findByRole('heading', { name: '今天想研究什么？' });
 
-    fireEvent.click(screen.getByRole('button', { name: /看看我的持仓风险/ }));
-    expect((await screen.findByRole('alert')).textContent).toContain('上一个任务还在进行');
+    fireEvent.click(screen.getByRole('button', { name: /今天盘面怎么样/ }));
+    expect((await screen.findByText(/上一个任务还在进行/)).textContent).toContain('上一个任务还在进行');
     const input = screen.getByLabelText('给 Bot 发消息') as HTMLTextAreaElement;
-    expect(input.value).toBe('看看我的持仓风险');
+    expect(input.value).toBe('今天盘面怎么样');
   });
 
   it('shows a retry action when posting a message fails', async () => {
     const base = createFetch();
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      if (String(input) === '/api/bots/expert/messages' && init?.method === 'POST') {
+      if (String(input) === '/api/bots/ceo/messages' && init?.method === 'POST') {
         throw new Error('offline');
       }
       return base(input, init);
     });
     vi.stubGlobal('fetch', fetchMock);
     render(<App />);
-    await screen.findByRole('heading', { name: '今天想盯哪只股票？' });
-    fireEvent.click(screen.getByRole('button', { name: /看看我的持仓风险/ }));
+    await screen.findByRole('heading', { name: '今天想研究什么？' });
+    fireEvent.click(screen.getByRole('button', { name: /今天盘面怎么样/ }));
     expect(await screen.findByText('发送失败')).toBeTruthy();
-    expect(screen.getByRole('button', { name: '重试' })).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: '重试' }).some(node=>node.closest('.timeline'))).toBe(true);
   });
 
   it('shows a retrying banner when the server is unreachable', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
     render(<App />);
-    expect(await screen.findByText(/连不上 Chives 服务/)).toBeTruthy();
+    expect(await screen.findAllByText(/连不上 Chives 服务/)).toBeTruthy();
     expect(screen.getByRole('button', { name: '立即重试' })).toBeTruthy();
   });
 
@@ -221,18 +221,19 @@ describe('App', () => {
     window.history.replaceState(null, '', '#/bots');
     render(<App />);
 
-    expect(await screen.findByRole('heading', { name: /人才市场/ })).toBeTruthy();
-    fireEvent.click(screen.getAllByRole('button', { name: '查看资料' })[0] as HTMLElement);
-    await waitFor(() => expect(window.location.hash).toBe('#/bot/expert/profile'));
-    expect(await screen.findByRole('heading', { name: '投资专家' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: /Bot市场/ })).toBeTruthy();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Bot 数据' })[0] as HTMLElement);
+    await waitFor(() => expect(window.location.hash).toBe('#/bot/ceo/profile?view=data'));
+    expect(await screen.findByRole('heading', { name: '投资专家 · Bot 数据' })).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: '去对话' }));
-    await waitFor(() => expect(window.location.hash).toBe('#/bot/expert'));
-    expect(await screen.findByRole('heading', { name: '今天想盯哪只股票？' })).toBeTruthy();
+    expect(screen.getByRole('link',{name:/返回 Bot 市场/}).getAttribute('href')).toBe('#/bots');
+    fireEvent.click(screen.getByRole('button',{name:/^投资专家，/}));
+    await waitFor(() => expect(window.location.hash).toBe('#/bot/ceo'));
+    expect(await screen.findByRole('heading', { name: '今天想研究什么？' })).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: /人才市场/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Bot市场/,hidden:true }));
     await waitFor(() => expect(window.location.hash).toBe('#/bots'));
-    expect(await screen.findByRole('heading', { name: /人才市场/ })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: /Bot市场/ })).toBeTruthy();
   });
 
 
@@ -240,7 +241,7 @@ describe('App', () => {
     const base = createFetch(pageWithMessages());
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
-      if (url.startsWith('/api/bots/expert/search')) {
+      if (url.startsWith('/api/bots/ceo/search')) {
         return jsonResponse({
           query: '茅台',
           totalGroups: 1,
@@ -248,7 +249,7 @@ describe('App', () => {
           groups: [
             {
               taskId: 't1',
-              botId: 'expert',
+              botId: 'ceo',
               botName: '投资专家',
               title: '已有任务',
               lastActivityAt: '2026-11-16T10:00:00.000Z',
@@ -268,7 +269,7 @@ describe('App', () => {
       if (url === '/api/tasks/t1/reopen' && init?.method === 'POST') {
         return jsonResponse({
           id: 't1',
-          botId: 'expert',
+          botId: 'ceo',
           title: '已有任务',
           status: 'done',
           harnessSessionId: null,
@@ -281,7 +282,7 @@ describe('App', () => {
       if (url === '/api/tasks/t1/reopen/cancel' && init?.method === 'POST') {
         return jsonResponse({
           id: 't1',
-          botId: 'expert',
+          botId: 'ceo',
           title: '已有任务',
           status: 'done',
           harnessSessionId: null,
@@ -328,7 +329,7 @@ describe('App', () => {
     const fetchMock = createFetch();
     vi.stubGlobal('fetch', fetchMock);
     render(<App />);
-    await screen.findByRole('heading', { name: '今天想盯哪只股票？' });
+    await screen.findByRole('heading', { name: '今天想研究什么？' });
     const callsBefore = fetchMock.mock.calls.length;
     const source = MockEventSource.instances[0];
 
@@ -337,8 +338,8 @@ describe('App', () => {
         type: 'bot.updated',
         id: 12,
         at: '2026-11-16T10:00:00.000Z',
-        botId: 'expert',
-        bot: { ...expertBot, name: '阿金', avatar: { emblem: 'lamp', tone: 'jade' } }
+        botId: 'ceo',
+        bot: { ...ceoBot, name: '阿金', avatar: { emblem: 'lamp', tone: 'jade' } }
       });
     });
 

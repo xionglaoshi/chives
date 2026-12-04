@@ -4,7 +4,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { MessageDto, NotificationDto } from '@chives/server/protocol';
 
 import { BotList } from '../src/components/BotList';
-import { ChatHeader } from '../src/components/ChatHeader';
 import { WatchCard, watchFromMessage } from '../src/components/WatchCard';
 import { makeBot } from './testUtils';
 
@@ -75,66 +74,9 @@ describe('watch UI', () => {
   it('marks bots with active watches and unread notifications', () => {
     const bot = makeBot({ id: 'expert', name: '投资专家', watchCount: 2, unreadNotifications: 1 });
     const { container } = render(<BotList bots={[bot]} selectedId={null} onSelect={() => {}} />);
-    expect(screen.getByText('盯盘 2')).toBeTruthy();
-    expect(container.querySelector('.bot-row__unread')).not.toBeNull();
-    expect(screen.getByRole('button', { name: /2 条盯盘/ })).toBeTruthy();
-  });
-
-  it('renders one button per global panel and drops the old watch label', () => {
-    const onTogglePanel = vi.fn();
-    render(
-      <ChatHeader
-        onOpenOperator={() => undefined}
-        ceo={makeBot({
-          id: 'expert',
-          name: '投资专家',
-          watchCount: 2,
-          panels: ['market', 'portfolio', 'watches']
-        })}
-        runningTask={null}
-        bots={[makeBot({watchCount:2})]}
-        onTogglePanel={onTogglePanel}
-      />
-    );
     expect(screen.queryByText('盯盘 2')).toBeNull();
-    expect(screen.queryByRole('button', { name: '盯盘 2 条' })).toBeNull();
-    const buttons = screen.getAllByRole('button');
-    expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual([
-      '与投资专家对话',
-      '通知',
-      '全局搜索',
-      '盯盘',
-      '持仓',
-      '行情'
-    ]);
-    fireEvent.click(screen.getByRole('button', { name: '盯盘' }));
-    expect(onTogglePanel).toHaveBeenCalledWith('watches');
+    expect(container.querySelector('.bot-row__unread')).not.toBeNull();
+    expect(screen.getByRole('button', { name: /1 条未读通知/ })).toBeTruthy();
   });
 
-  it('hides the watch badge when the count is zero', () => {
-    render(
-      <ChatHeader
-        onOpenOperator={() => undefined}
-        ceo={makeBot({ id: 'expert', name: '投资专家', panels: ['watches'], watchCount: 0 })}
-        runningTask={null}
-      />
-    );
-    expect(screen.getByRole('button', { name: '盯盘' }).textContent).toBe('');
-  });
-
-  it('shows the unread bell and the notification list', () => {
-    render(
-      <ChatHeader
-        onOpenOperator={() => undefined}
-        ceo={makeBot({ id: 'expert', name: '投资专家' })}
-        runningTask={null}
-        notifications={[notice]}
-        unreadCount={1}
-      />
-    );
-    expect(screen.getByRole('button', { name: /1 条未读/ })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: /1 条未读/ }));
-    expect(screen.getByText(/柳工放量/)).toBeTruthy();
-    expect(screen.getByText(/现价 8.62/)).toBeTruthy();
-  });
 });

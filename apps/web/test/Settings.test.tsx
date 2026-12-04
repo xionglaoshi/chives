@@ -79,6 +79,7 @@ function createFetch(options: Options = {}) {
     }
     if (url === '/api/settings/proactive') return jsonResponse(proactive);
     if (url === '/api/settings/routines?scope=all') return jsonResponse(routines);
+    if (url === '/api/settings/tasks') return jsonResponse(routines.map(routine=>({...routine,kind:'routine',canEnable:true})));
     if (url === '/api/settings/runtime') return jsonResponse(runtime());
     if (url === '/api/settings/models' && init?.method === 'PUT') {
       return jsonResponse(models((body?.['value'] as string | null) ?? null));
@@ -113,23 +114,17 @@ describe('Settings', () => {
 
     expect(await screen.findByRole('heading', { name: '用户资料' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button',{name:'风格评估',exact:true}));
-    await screen.findByText('完成问卷后，即可查看风险承受能力和风格偏好。');
-    const open=vi.spyOn(window,'open').mockImplementation(()=>null);
-    const begin=screen.getByRole('button',{name:'开始评测'});
-    await waitFor(()=>expect(begin.hasAttribute('disabled')).toBe(false));
-    fireEvent.click(begin);
-    expect(open).toHaveBeenCalledWith(expect.stringContaining('interview=1'),'chives-style-interview');
-    open.mockRestore();
+    await screen.findByText(/由总经理通过一次访谈了解/);
+    expect((screen.getByRole('button',{name:'开始评测'}) as HTMLButtonElement).disabled).toBe(false);
     expect(screen.queryByRole('combobox')).toBeNull();
-    fireEvent.click(screen.getByRole('button',{name:'补充资料更新评估'}));
+    fireEvent.click(screen.getByRole('button',{name:'补充资料',exact:true}));
     expect(screen.getByRole('button',{name:'去填问卷'})).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button',{name:'消息权限',exact:true}));
     expect(screen.queryByText('高级')).toBeNull();
     fireEvent.click(screen.getByRole('button',{name:'任务管理',exact:true}));
-    expect(await screen.findByRole('switch',{name:'投资专家 · 盘前简报'})).toBeTruthy();
-    expect(screen.getByRole('switch',{name:'全部定时任务'})).toBeTruthy();
-    expect(screen.getByText('高级')).toBeTruthy();
+    expect(await screen.findByRole('switch',{name:'启用 投资专家：盘前简报'})).toBeTruthy();
+    expect(screen.getByRole('button',{name:'编辑 投资专家：盘前简报'})).toBeTruthy();
     expect(screen.queryByLabelText(/每天自动分析的上限/)).toBeNull();
     expect(screen.queryByRole('switch',{name:'允许Bot开启自动分析'})).toBeNull();
     fireEvent.click(screen.getByRole('button',{name:'权限设置',exact:true}));
@@ -197,7 +192,9 @@ describe('Settings', () => {
         onOpenSettings={onOpenSettings}
       />
     );
-    const button = screen.getByRole('button', { name: '设置' });
+    const menu=screen.getByLabelText('用户菜单');
+    menu.showPopover?.();
+    const button = screen.getByRole('button', { name: '设置',hidden:true });
     expect(button.getAttribute('aria-current')).toBe('page');
     fireEvent.click(button);
     expect(onOpenSettings).toHaveBeenCalledTimes(1);

@@ -239,12 +239,12 @@ interface Harness {
 
 async function startApp(): Promise<Harness> {
   const directory = await mkdtemp(join(tmpdir(), 'chives-search-api-'));
-  cleanups.push(() => rm(directory, { recursive: true, force: true }));
   const app = createApp({ config: testConfig(directory), driver: new FakeDriver() });
   const baseUrl = await listen(app.server);
   cleanups.push(async () => {
     await closeServer(app.server);
     await app.close();
+    await rm(directory,{recursive:true,force:true});
   });
   return { app, baseUrl };
 }

@@ -358,47 +358,14 @@ describe('BotProfile', () => {
     expect(screen.getByRole('button', { name: '重试' })).toBeTruthy();
   });
 
-  it('opens the editor and applies a saved bot summary', async () => {
-    const saved = { ...expert, name: '阿金', avatar: { emblem: 'lamp', tone: 'gold' } };
-    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      if (url === '/api/bots/expert/profile') return jsonResponse(profileFor(expert));
-      if (url.startsWith('/api/bots/expert/files')) return jsonResponse(filesFor());
-      if (url === '/api/bots/expert' && init?.method === 'PATCH') return jsonResponse(saved);
-      return jsonResponse({ error: { code: 'not_found', message: 'not found' } }, 404);
-    });
-    vi.stubGlobal('fetch', fetchMock);
-    const onBotUpdated = vi.fn();
-    render(
-      <BotProfile
-        bot={expert}
-        onOpenConversation={() => {}}
-        onBotUpdated={onBotUpdated}
-        onOpenDeliverable={() => {}}
-        activeDeliverableId={null}
-      />
-    );
-    await screen.findByText('共 3 个文件 · 2.0 KB');
-    fireEvent.click(screen.getByRole('button', { name: '编辑头像与称呼' }));
-    expect(await screen.findByRole('dialog', { name: '编辑头像与称呼' })).toBeTruthy();
-    fireEvent.change(screen.getByLabelText('称呼'), { target: { value: '阿金' } });
-    fireEvent.click(screen.getByRole('radio', { name: '明灯' }));
-    fireEvent.click(screen.getByRole('button', { name: '保存' }));
-    await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalledWith(
-        '/api/bots/expert',
-        expect.objectContaining({
-          method: 'PATCH',
-          body: JSON.stringify({ displayName: '阿金', avatar: { emblem: 'lamp', tone: 'gold' } })
-        })
-      );
-    });
-    await waitFor(() => expect(onBotUpdated).toHaveBeenCalledWith(saved));
-    expect(screen.queryByRole('dialog')).toBeNull();
+  it('shows developer-managed identity without an editor',async()=>{
+    const fetchMock=stubFetch(profileFor(expert));vi.stubGlobal('fetch',fetchMock);
+    render(<BotProfile bot={expert} onOpenConversation={vi.fn()} onOpenDeliverable={vi.fn()}/>);
+    expect(await screen.findByRole('heading',{name:'投资专家'})).toBeTruthy();
+    expect(screen.queryByRole('button',{name:'编辑头像与称呼'})).toBeNull();
+    expect(fetchMock.mock.calls.some(([,init])=>init?.method==='PATCH')).toBe(false);
   });
-});
 
-describe('BotProfile memory', () => {
   const memoryItems: BotMemoryItem[] = [
     {
       slug: 'm-pref',

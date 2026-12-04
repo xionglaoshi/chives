@@ -407,6 +407,7 @@ describe('App preview layout', () => {
       return jsonResponse({ error: { code: 'not_found', message: 'not found' } }, 404);
     });
     vi.stubGlobal('fetch', fetchMock);
+    window.history.replaceState(null,'','/#/bot/expert');
     render(<App />);
 
     const card = await screen.findByRole('button', { name: /茅台.md/ });

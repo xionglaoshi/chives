@@ -130,7 +130,7 @@ describe('HTTP API', () => {
     const { baseUrl } = await startApp();
     const health = await fetch(`${baseUrl}/api/health`);
     expect(health.status).toBe(200);
-    await expect(health.json()).resolves.toEqual({ ok: true });
+    await expect(health.json()).resolves.toMatchObject({ ok: true, browserState: { generation: expect.any(String), adoptLegacy: expect.any(Boolean) } });
 
     const bots = (await (await fetch(`${baseUrl}/api/bots`)).json()) as Array<{
       id: string;
@@ -558,10 +558,12 @@ describe('fake harness end to end', () => {
       lastModelError: { code: string; taskId: string; message: string } | null;
     };
     expect(status.ok).toBe(true);
-    expect(status.engines).toEqual([
-      { port: 8865, name: 'cn-watch', healthy: true },
-      { port: 8866, name: 'market-watch', healthy: false },
-      { port: 8867, name: 'chives-hub', healthy: false },
+    expect(status.engines).toMatchObject([
+      { port: 8865, name: 'chives-radar', healthy: true },
+      { port: 8866, name: 'chives-compass', healthy: false },
+      { port: 8867, name: 'chives-signals', healthy: false },
+      { port: 8868, name: 'chives-data', healthy: false },
+      { port: 8869, name: 'chives-strategy', healthy: false },
     ]);
     expect(status.lastModelError).toMatchObject({
       code: 'model_quota',

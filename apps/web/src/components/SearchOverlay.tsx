@@ -14,7 +14,7 @@ import { fetchTask, searchTimeline } from '../api/client';
 import { fileName } from '../utils/deliverables';
 import { formatDateLabel, formatTime } from '../utils/format';
 import { Markdown } from './Markdown';
-import { TaskProgress } from './TaskProgress';
+import { TaskProgress, ToolStepList } from './TaskProgress';
 import './SearchOverlay.css';
 
 type SearchState =
@@ -185,6 +185,7 @@ function ProcessPanel({
                 <span className="search-summary__time">{detail.task.status}</span>
               </div>
               <TaskProgress task={detail.task} tools={detail.toolEvents} />
+              {detail.toolEvents.length>0&&<ToolStepList tools={detail.toolEvents} now={Date.now()}/>}
               <div className="search-process__messages">
                 {detail.messages.map((message) =>
                   message.role === 'user' ? (

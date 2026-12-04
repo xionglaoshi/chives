@@ -34,12 +34,12 @@ describe('loadBots', () => {
   const registry = loadBots(botsDir, catalog);
 
   it('loads the five isolated test manifests', () => {
-    expect(registry.list().map((bot) => bot.id)).toEqual([
-      'expert',
+    expect(registry.list().map((bot) => bot.id).sort()).toEqual([
       'equity-analyst',
+      'expert',
+      'report-builder',
       'research',
       'zhushenglang',
-      'report-builder',
     ]);
     for (const bot of registry.list()) {
       expect(registry.get(bot.id)).toBe(bot);

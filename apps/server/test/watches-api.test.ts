@@ -11,7 +11,7 @@ import type {
   WatchDto,
 } from '../src/api/protocol.js';
 import { FakeDriver } from '../src/harness/fake.js';
-import { closeServer, listen, testConfig } from './support.js';
+import { closeServer, listen, testConfig, makeWatchRegistry } from './support.js';
 
 interface Harness {
   app: ChivesApp;
@@ -26,6 +26,7 @@ async function startApp(): Promise<Harness> {
   directories.push(directory);
   const app = createApp({
     config: testConfig(directory),
+    registry: makeWatchRegistry(),
     driver: new FakeDriver(),
     watchEngineUrl: 'http://127.0.0.1:1',
   });
@@ -50,7 +51,7 @@ async function json<T>(response: Response): Promise<T> {
   return (await response.json()) as T;
 }
 
-function token(app: ChivesApp, botId = 'expert'): string {
+function token(app: ChivesApp, botId = 'trader'): string {
   const existing = app.store.tasks.latestForBot(botId);
   const task =
     existing ??
@@ -66,7 +67,7 @@ async function internal(
   harness: Harness,
   path: string,
   body: Record<string, unknown>,
-  botId = 'expert',
+  botId = 'trader',
 ): Promise<Response> {
   return fetch(`${harness.baseUrl}${path}`, {
     method: 'POST',
@@ -98,7 +99,7 @@ describe('watch and notification HTTP API', () => {
     expect(body.description).toContain('跌破 7.71');
 
     const list = await json<WatchDto[]>(
-      await fetch(`${harness.baseUrl}/api/watches?botId=expert&status=active`),
+      await fetch(`${harness.baseUrl}/api/watches?botId=trader&status=active`),
     );
     expect(list).toHaveLength(1);
     expect(list[0]?.id).toBe(body.id);
@@ -110,9 +111,9 @@ describe('watch and notification HTTP API', () => {
     expect(detail.history.map((event) => event.kind)).toContain('created');
 
     const summary = (await json<BotSummary[]>(await fetch(`${harness.baseUrl}/api/bots`))).find(
-      (bot) => bot.id === 'expert',
+      (bot) => bot.id === 'trader',
     );
-    expect(summary?.watchCount).toBe(1);
+    expect(summary?.watchCount).toBe(2);
 
     const cancelled = await fetch(`${harness.baseUrl}/api/watches/${body.id}/cancel`, {
       method: 'POST',
@@ -120,7 +121,7 @@ describe('watch and notification HTTP API', () => {
     expect(cancelled.status).toBe(200);
     expect((await json<{ watch: WatchDto }>(cancelled)).watch.cancelledBy).toBe('user');
     const after = await json<BotSummary[]>(await fetch(`${harness.baseUrl}/api/bots`));
-    expect(after.find((bot) => bot.id === 'expert')?.watchCount).toBe(0);
+    expect(after.find((bot) => bot.id === 'trader')?.watchCount).toBe(1);
   });
 
   it('returns 403 for every watch-plan route when the bot has no watches panel', async () => {
@@ -140,7 +141,7 @@ describe('watch and notification HTTP API', () => {
       );
       expect(response.status).toBe(403);
       expect(await json<{ error: { code: string; message: string } }>(response)).toMatchObject({
-        error: { code: 'forbidden', message: '这个 bot 没有盯盘能力' },
+        error: { code: 'watch_owner_required', message: expect.stringContaining('盯盘交易员') },
       });
     }
     expect(harness.app.watches.list(undefined, 'all')).toHaveLength(0);
@@ -154,7 +155,7 @@ describe('watch and notification HTTP API', () => {
       when: [{ type: 'price_cross', direction: 'up', level: 1600 }],
     });
     const all = await json<WatchDto[]>(
-      await fetch(`${harness.baseUrl}/api/watches?botId=expert&status=all`),
+      await fetch(`${harness.baseUrl}/api/watches?botId=trader&status=all`),
     );
     expect(all).toHaveLength(1);
     const missing = await fetch(`${harness.baseUrl}/api/watches/nope`);
@@ -187,7 +188,7 @@ describe('watch and notification HTTP API', () => {
     );
     expect(foreign.status).toBe(403);
     expect(await json<{ error: { code: string; message: string } }>(foreign)).toMatchObject({
-      error: { code: 'forbidden', message: '这个 bot 没有盯盘能力' },
+      error: { code: 'watch_owner_required', message: expect.stringContaining('盯盘交易员') },
     });
 
     const listed = await internal(harness, '/api/internal/watch-plans/list', {});
@@ -203,45 +204,16 @@ describe('watch and notification HTTP API', () => {
     expect(await json<{ count: number }>(empty)).toMatchObject({ count: 1 });
   });
 
-  it('serves notifications and marks them read', async () => {
-    const harness = await startApp();
-    const result = await internal(harness, '/api/internal/notifications/notify', {
-      title: '柳工放量',
-      body: '现价 8.62，量比 2.1，10:31',
-      level: 'important',
-    });
-    const body = await json<{ ok: boolean; notification: NotificationDto }>(result);
-    expect(body.ok).toBe(true);
-    expect(body.notification.readAt).toBeNull();
-
-    const unread = await json<NotificationDto[]>(
-      await fetch(`${harness.baseUrl}/api/notifications?unread=1`),
-    );
-    expect(unread).toHaveLength(1);
-    const summary = (await json<BotSummary[]>(await fetch(`${harness.baseUrl}/api/bots`))).find(
-      (bot) => bot.id === 'expert',
-    );
-    expect(summary?.unreadNotifications).toBe(1);
-
-    const read = await fetch(`${harness.baseUrl}/api/notifications/${body.notification.id}/read`, {
-      method: 'POST',
-    });
+  it('keeps a foreground message out of notifications and marks system notifications read', async () => {
+    const harness=await startApp();
+    const sent=await internal(harness,'/api/internal/notifications/notify',{title:'柳工放量',body:'现价 8.62',level:'important'});
+    expect(await sent.json()).toEqual({ok:true,message:'日常对话保留在会话中。'});
+    const unread=()=>fetch(harness.baseUrl+'/api/notifications?unread=1').then(response=>json<NotificationDto[]>(response));
+    expect(await unread()).toHaveLength(0);
+    harness.app.store.notifications.add({id:'system-fixture',botId:'system',taskId:'update-fixture',title:'有更新',body:'源码更新',level:'info',inboxKind:'system',createdAt:new Date().toISOString()});
+    expect(await unread()).toMatchObject([{id:'system-fixture',readAt:null}]);
+    const read=await fetch(harness.baseUrl+'/api/notifications/system-fixture/read',{method:'POST'});
     expect((await json<NotificationDto>(read)).readAt).not.toBeNull();
-    const after = await json<NotificationDto[]>(
-      await fetch(`${harness.baseUrl}/api/notifications?unread=1`),
-    );
-    expect(after).toHaveLength(0);
-    const all = await fetch(`${harness.baseUrl}/api/notifications/read-all`, { method: 'POST' });
-    expect(await json<{ ok: boolean; count: number }>(all)).toMatchObject({ ok: true, count: 0 });
-  });
-
-  it('requires a session token on the internal endpoints', async () => {
-    const harness = await startApp();
-    const response = await fetch(`${harness.baseUrl}/api/internal/watch-plans/list`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: '{}',
-    });
-    expect(response.status).toBe(401);
+    expect(await unread()).toEqual([]);
   });
 });

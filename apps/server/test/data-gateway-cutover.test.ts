@@ -71,12 +71,10 @@ describe('data gateway cutover', () => {
     for (const keyword of ['万元', 'volume_lots', 'amount_wan', '1 手 = 100 股', '单位换算']) {
       expect(rules).not.toContain(keyword);
     }
-    expect(rules).toContain('字段名后缀就是单位');
-    expect(rules).toContain('status:"partial"');
-    expect(rules).toContain('status:"unavailable"');
-    expect(rules).toContain('basis');
-    expect(rules).toContain('stale:true');
-    expect(rules).toContain('market_northbound');
+    expect(rules).toContain('行情数字注明交易所、日期、有效行情时间及单位');
+    expect(rules).toContain('行情延迟、披露滞后或关键字段缺失时说清影响');
+    const dataPrep=readFileSync(join(repoRoot,'skills/subagent-roles/references/data-prep.md'),'utf8');
+    expect(dataPrep).toContain('字段名后缀就是单位');
     expect(rules).not.toContain('每个结论性数字都标注来源');
   });
 });

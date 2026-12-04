@@ -147,7 +147,7 @@ describe('DshDriver', () => {
     const { store, driver, logPath } = await setup('resume-fail', {
       sessionCredentialFor: () => 'issued-session-token',
     });
-    const bot = makeBot({ mcp: ['cn_data'], panels: ['market', 'portfolio', 'watches'] });
+    const bot = makeBot({ id:'trader', mcp: ['cn_data'], panels: ['market', 'portfolio', 'watches'] });
     const task = store.tasks.create({ botId: bot.id, startedAt: new Date().toISOString() });
     store.tasks.setHarnessSession(task.id, 'missing-session');
     const stale = store.tasks.get(task.id);
@@ -165,7 +165,7 @@ describe('DshDriver', () => {
     const chives = created?.params?.mcpServers?.find((server) => server.name === 'chives');
     expect(chives?.env).toContainEqual({ name: 'CHIVES_SESSION_TOKEN', value: 'issued-session-token' });
     expect(chives?.env).toContainEqual({ name: 'CHIVES_API', value: 'http://127.0.0.1:8880' });
-    expect(chives?.env).toContainEqual({ name: 'CHIVES_FEATURES', value: 'watches' });
+    expect(chives?.env).toContainEqual({ name: 'CHIVES_FEATURES', value: 'watches,no-delegates' });
   });
 
   it('reuses a session already live in the same process without resuming it again', async () => {

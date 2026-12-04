@@ -201,7 +201,7 @@ describe('/api/settings/model-provider', () => {
     expect(cleared).toMatchObject({ active: false, keyConfigured: false });
   });
 
-  it('saves a composer selection for one bot and restores global inheritance', async () => {
+  it('keeps individual Bot model selection read-only and follows the global connection', async () => {
     app=createApp({config:testConfig(tempDir()),driver:new FakeDriver()});
     const base=await listen(app.server);
     const put=(path:string,body:unknown)=>fetch(base+path,{
@@ -214,12 +214,9 @@ describe('/api/settings/model-provider', () => {
     expect(JSON.stringify(menu)).not.toContain('fixture-only');
     const {connection,model}=menu.choices[0]!;
     const selection=await put(path,{connection,model,tuning:{reasoningEffort:'max'}});
-    expect(await selection.json()).toMatchObject({followsGlobal:false,model,tuning:{reasoningEffort:'max'}});
-    expect((await put(path,{connection,model,tuning:{fastMode:true}})).status).toBe(400);
+    expect(selection.status).toBe(403);
+    expect(await selection.json()).toMatchObject({error:{code:'bot_definition_read_only'}});
     const saved=await (await fetch(base+path+'?view=current')).json();
-    expect(saved.current.tuning.reasoningEffort).toBe('max');
-    const peer=await (await fetch(base+'/api/bots/research/composer-model?view=current')).json();
-    expect(peer.current).toMatchObject({followsGlobal:true,tuning:{}});
-    expect(await (await put(path,{followGlobal:true})).json()).toEqual(menu.global);
+    expect(saved.current).toMatchObject({followsGlobal:true,tuning:{}});
   });
 });

@@ -8,6 +8,7 @@ export function AdviceInbox({bot,revision,open}:{bot:string;revision:number;open
  useEffect(()=>{
   const control=new AbortController();let sequence=0;
   function refresh(){const seq=++sequence;void fetchAdvice(bot,limit,control.signal).then(p=>{
+    if(!Array.isArray(p?.entries))throw new Error('请示及建议返回格式无效');
     if(!control.signal.aborted&&seq===sequence){setPage(p);setError(false);}
   }).catch(()=>{if(!control.signal.aborted&&seq===sequence)setError(true);});}
   refresh();const timer=setInterval(refresh,20000);window.addEventListener('focus',refresh);

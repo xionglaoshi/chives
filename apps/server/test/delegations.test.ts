@@ -260,15 +260,14 @@ describe('delegation API', () => {
       status: 'done',
     });
 
-    // The child ran under research but must not appear in its timeline.
+    // The assigned work remains available from the receiving desk.
     const targetTimeline = await fetch(`${harness.baseUrl}/api/bots/research/timeline`);
     const targetPage = (await targetTimeline.json()) as {
       messages: Array<{ taskId: string | null }>;
       tasks: Array<{ id: string }>;
     };
-    expect(targetPage.messages).toHaveLength(0);
-    expect(targetPage.tasks).toHaveLength(0);
-    expect((targetPage as { toolEvents?: unknown[] }).toolEvents).toHaveLength(0);
+    expect(targetPage.messages.some(message=>message.taskId===child.id)).toBe(true);
+    expect(targetPage.tasks.some(task=>task.id===child.id)).toBe(true);
 
     // GET /api/tasks/:id exposes the child's tools and final message for expansion.
     const detailResponse = await fetch(`${harness.baseUrl}/api/tasks/${child.id}`);

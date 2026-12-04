@@ -12,7 +12,7 @@ import {mountConnections} from '../src/settings/mcp-connections.js';
 import {createApp} from '../src/app.js';
 import {closeServer,listen,repoRoot,testConfig} from './support.js';
 
-it('installs, grants, invokes, revokes and removes a private MCP connection',async()=>{
+it('installs, protects Bot definitions, invokes, revokes and removes a private MCP connection',async()=>{
  const data=await mkdtemp(join(tmpdir(),'chives-mcp-')), app=createApp({config:testConfig(data)});
  const url=await listen(app.server),api=url+'/api/settings/desk/capabilities',assets=url+'/api/bots/expert/assets';
  const headers={'Content-Type':'application/json','X-Chives-Kernel-Manager':'local'};
@@ -31,8 +31,8 @@ it('installs, grants, invokes, revokes and removes a private MCP connection',asy
   const {profile,options}=await (await fetch(assets)).json();
   expect(options.mcp).toContain(entry.id);expect(profile.mcp).not.toContain(entry.id);
   profile.mcp.push(entry.id);
-  expect((await fetch(assets,{method:'PUT',headers,body:JSON.stringify(profile)})).status).toBe(200);
-  expect((await get()).connections[0].bots).toHaveLength(1);
+  expect((await fetch(assets,{method:'PUT',headers,body:JSON.stringify(profile)})).status).toBe(403);
+  expect((await get()).connections[0].bots).toEqual([]);
   const [bridge]=mountConnections(data,profile.mcp);
   client=await connect({command:bridge.command,args:bridge.args,env:{}});
   expect((await client.listTools()).tools.map(t=>t.name)).toContain('profile_get');

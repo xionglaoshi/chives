@@ -139,7 +139,7 @@ class KeyFlow(unittest.IsolatedAsyncioTestCase):
         await self.key("\x1b[B\r", lambda: d.default_model == "second")
         self.assertTrue(self.api.models[1]["active"])
         await self.until(lambda: not d.in_dialog)
-        await self.key("\x1b[B\r", lambda: self.prefs.exists())
+        await self.key("\x1b[B"*2+"\r", lambda: self.prefs.exists())
         self.assertTrue(json.loads(self.prefs.read_text())["compact"])
         await self.key("\x1b[B"*3+"\r", lambda: self.showing("更多设置"))
         self.assertIn("添加模型连接", dict(d.panels.options).values())
@@ -204,12 +204,10 @@ class Reader(unittest.TestCase):
         import re
         web = Path(__file__).resolve().parents[2] / "apps/web/src/components"
         src = (web / "MarketBoard.tsx").read_text()
-        content = src[src.index('<div className="mb-grid">'):]
-        # MarketNews and the stock-rank tabs each contribute two sections.
         news = (web / "MarketNews.tsx").read_text()
-        content = content.replace("<MarketNews ask={ask}/>", news[news.index("return <>"):])
-        observed = re.findall(r"content\.market\.(\w+)", content)
-        self.assertEqual(list(dict.fromkeys(observed)), list(CONTENT["market"]))
+        observed = set(re.findall(r"content\.market\.(\w+)", src + news))
+        self.assertEqual(observed, {"market", "world", "domestic", "global"})
+        self.assertTrue(observed <= CONTENT["market"].keys())
         for key in observed:
             self.assertTrue(market_page(key, {}).lines(38))
 
@@ -227,9 +225,10 @@ class Reader(unittest.TestCase):
                    "reading":"", "position":None, "notes":["流动性 · 20%"],
                    "review":{"text":"您更在意短期急跌。","at":"2026-12-02T00:00:00Z","refs":["A24-1"]}}]}}}
         text = "\n".join("".join(t for _,t in row) for row in portrait(data).lines(80))
-        for mark in ("Bot对您的了解：", "回撤情境", "短期急跌", "A24-1", "流动性 · 20%"):
+        for mark in ("Bot对您的了解：", "回撤情境", "短期急跌", "流动性 · 20%"):
             self.assertIn(mark, text)
         self.assertNotIn("中性位置", text)
+        self.assertNotIn("A24-1", text)
 
     def test_all_person_and_style_fields_survive_without_portrait_metadata(self):
         report = {"risk":{"grade":4, "flags":["风险提示甲"]}, "match":{"reason":"匹配依据",

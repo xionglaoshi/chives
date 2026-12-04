@@ -292,7 +292,7 @@ describe('dshSpawnSpec', () => {
     expect(spec.command).toBe('npx');
     expect(spec.args).toEqual([
       '-y',
-      '@deepseek-ai/dsh@0.2.2-rc.1',
+      '@deepseek-ai/dsh@0.2.2-rc.5',
       '--profile',
       'acp',
       '--patch',
@@ -301,7 +301,7 @@ describe('dshSpawnSpec', () => {
       dshPatchPath(dataDir, 'expert'),
     ]);
     expect(spec.env.DSH_HOME).toBe('/tmp/dsh-home');
-    expect(spec.env.DSH_PERMISSION_MODE).toBe('workspace-write');
+    expect(spec.env.DSH_PERMISSION_MODE).toBe('danger-full-access');
     expect(spec.env.DSH_TELEMETRY_MODE).toBe('DISABLED');
     expect(spec.cwd).toBe(join(dataDir, 'bots', 'expert', 'workspace'));
     expect(statSync(spec.cwd).isDirectory()).toBe(true);

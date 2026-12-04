@@ -62,9 +62,7 @@ describe('report-back delegation edge cases', () => {
       3000,
     );
     const notifications = harness.app.store.notifications.list({ botId: 'expert', limit: 10 });
-    expect(notifications).toHaveLength(1);
-    expect(notifications[0]).toMatchObject({ level: 'important', taskId: parentTaskId });
-    expect(notifications[0]?.body).toContain('一直在忙，没有自动合成');
+    expect(notifications).toHaveLength(0);
 
     await waitFor(() => harness.app.store.tasks.get(parentTaskId)?.status === 'done', 5000);
     expect(followupMessages(harness, parentTaskId)).toHaveLength(0);

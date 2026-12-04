@@ -7,15 +7,12 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createApp, type ChivesApp } from '../src/app.js';
 import type {
   BotProfile,
-  BotSummary,
-  ServerEvent,
   WorkspaceFileList,
 } from '../src/api/protocol.js';
 import {
   closeServer,
   listen,
   testConfig,
-  waitFor,
 } from './support.js';
 
 const directories: string[] = [];
@@ -94,21 +91,16 @@ function seedDeliverable(app: ChivesApp, botId: string, path: string): void {
 }
 
 describe('bot profile API', () => {
-  it('offers the entire installed catalog and preserves each expert’s selection across requests', async () => {
+  it('shows the installed asset catalog and rejects changes to a Bot definition', async () => {
     const { baseUrl } = await startApp(await tempDir('chives-skill-mode-'));
-    const url = baseUrl + '/api/bots/expert';
-    const { options, profile } = await (await fetch(url + '/assets')).json();
-    expect(options.skills).toEqual(expect.arrayContaining(['dcf-model', 'daily-review', 'investor-lenses']));
-    expect(profile.skillMode).toBe('selected');
-    for (const skillMode of ['all', 'selected']) {
-      const saved = await fetch(url + '/assets', {
-        method: 'PUT', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...profile, skillMode, skills: ['dcf-model'] }),
-      });
-      expect(saved.status).toBe(200);
-      const effective: BotProfile = await (await fetch(url + '/profile')).json();
-      expect(effective.skills.map(skill => skill.name)).toEqual(skillMode === 'all' ? options.skills : ['dcf-model']);
-    }
+    const url = baseUrl + '/api/bots/expert/assets';
+    const { options, profile } = await (await fetch(url)).json();
+    expect(options.skills).toEqual(expect.arrayContaining(['dcf-model','daily-review','investor-lenses']));
+    const response=await fetch(url,{method:'PUT',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({...profile,skillMode:'all',skills:['dcf-model']})});
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({error:{code:'bot_definition_read_only'}});
+    expect((await (await fetch(url)).json()).profile).toEqual(profile);
   });
 
   it('returns manifest data, skill descriptions, workspace stats, and placeholders', async () => {
@@ -160,21 +152,6 @@ describe('bot profile API', () => {
     });
   });
 
-  it('reflects a renamed delegate in profile and summary', async () => {
-    const dataDir = await tempDir('chives-profile-delegate-');
-    const { baseUrl } = await startApp(dataDir);
-    const patch = await fetch(`${baseUrl}/api/bots/research`, {
-      method: 'PATCH',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ displayName: '小数据' }),
-    });
-    expect(patch.status).toBe(200);
-
-    const profile = (await (
-      await fetch(`${baseUrl}/api/bots/expert/profile`)
-    ).json()) as BotProfile;
-    expect(profile.canDelegateTo.find((entry) => entry.id === 'research')?.name).toBe('小数据');
-  });
 
   it('lists one workspace directory level newest first and guards traversal', async () => {
     const dataDir = await tempDir('chives-profile-files-');
@@ -235,90 +212,18 @@ describe('bot profile API', () => {
 });
 
 describe('PATCH /api/bots/:id', () => {
-  it('saves display name and avatar, publishes bot.updated, and survives a restart', async () => {
-    const dataDir = await tempDir('chives-patch-');
-    const first = await startApp(dataDir);
-    const events: ServerEvent[] = [];
-    first.app.bus.subscribe((event) => events.push(event));
-
-    const response = await fetch(`${first.baseUrl}/api/bots/expert`, {
-      method: 'PATCH',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        displayName: '  阿金  ',
-        avatar: { emblem: 'px-chart-line', tone: 'jade' },
-      }),
-    });
-    expect(response.status).toBe(200);
-    const summary = (await response.json()) as BotSummary;
-    expect(summary.name).toBe('阿金');
-    expect(summary.avatar).toEqual({ emblem: 'px-chart-line', tone: 'jade' });
-    await waitFor(() => events.some((event) => event.type === 'bot.updated'));
-    const updated = events.find((event) => event.type === 'bot.updated');
-    expect(updated).toMatchObject({
-      botId: 'expert',
-      bot: { id: 'expert', name: '阿金', avatar: { emblem: 'px-chart-line', tone: 'jade' } },
-    });
-
-    const bots = (await (await fetch(`${first.baseUrl}/api/bots`)).json()) as BotSummary[];
-    expect(bots.find((bot) => bot.id === 'expert')?.name).toBe('阿金');
-
+  it('rejects name and avatar mutations and retains manifest defaults across restart', async () => {
+    const dataDir=await tempDir('chives-patch-readonly-');
+    const first=await startApp(dataDir);
+    for(const body of [{displayName:'阿金',avatar:{emblem:'shield',tone:'ink'}},{displayName:null,avatar:null}]){
+      const response=await fetch(first.baseUrl+'/api/bots/expert',{method:'PATCH',
+        headers:{'content-type':'application/json'},body:JSON.stringify(body)});
+      expect(response.status).toBe(403);
+      expect(await response.json()).toMatchObject({error:{code:'bot_definition_read_only'}});
+    }
     await stop(first);
-    const second = await startApp(dataDir);
-    const after = (await (await fetch(`${second.baseUrl}/api/bots`)).json()) as BotSummary[];
-    expect(after.find((bot) => bot.id === 'expert')).toMatchObject({
-      name: '阿金',
-      avatar: { emblem: 'px-chart-line', tone: 'jade' },
-    });
-  });
-
-  it('restores manifest defaults with nulls without touching bot.yaml', async () => {
-    const dataDir = await tempDir('chives-patch-default-');
-    const { baseUrl } = await startApp(dataDir);
-    await fetch(`${baseUrl}/api/bots/equity-analyst`, {
-      method: 'PATCH',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ displayName: '天平', avatar: { emblem: 'shield', tone: 'ink' } }),
-    });
-    const restored = await fetch(`${baseUrl}/api/bots/equity-analyst`, {
-      method: 'PATCH',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ displayName: null, avatar: null }),
-    });
-    expect(restored.status).toBe(200);
-    await expect(restored.json()).resolves.toMatchObject({
-      name: '个股分析师',
-      avatar: { emblem: 'scale', tone: 'silver' },
-    });
-
-    const manifest = (await (
-      await fetch(`${baseUrl}/api/bots/equity-analyst/profile`)
-    ).json()) as BotProfile;
-    expect(manifest.bot.name).toBe('个股分析师');
-    expect(manifest.defaults.avatar).toEqual({ emblem: 'scale', tone: 'silver' });
-  });
-
-  it('validates name length, newlines, avatar values, and unknown fields', async () => {
-    const dataDir = await tempDir('chives-patch-invalid-');
-    const { baseUrl } = await startApp(dataDir);
-    const patch = (body: unknown): Promise<Response> =>
-      fetch(`${baseUrl}/api/bots/expert`, {
-        method: 'PATCH',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(body),
-      });
-
-    expect((await patch({ displayName: '   ' })).status).toBe(400);
-    expect((await patch({ displayName: '一二三四五六七八九十一二三' })).status).toBe(400);
-    expect((await patch({ displayName: '一\n二' })).status).toBe(400);
-    expect((await patch({ avatar: { emblem: 'nope', tone: 'gold' } })).status).toBe(400);
-    expect((await patch({ avatar: { emblem: 'crown', tone: 'pink' } })).status).toBe(400);
-    expect((await patch({ avatar: { emblem: 'crown' } })).status).toBe(400);
-    expect((await patch({ displayName: '好看', extra: true })).status).toBe(400);
-    expect((await patch({})).status).toBe(400);
-    expect((await patch({ displayName: 3 })).status).toBe(400);
-
-    const twelve = await patch({ displayName: '一二三四五六七八九十一二' });
-    expect(twelve.status).toBe(200);
+    const second=await startApp(dataDir);
+    const profile:BotProfile=await (await fetch(second.baseUrl+'/api/bots/expert/profile')).json();
+    expect(profile.bot).toMatchObject({name:profile.defaults.name,avatar:profile.defaults.avatar});
   });
 });

@@ -6,10 +6,10 @@ import { App } from '../src/App';
 import { Timeline } from '../src/components/Timeline';
 import { emptyTimeline, jsonResponse, makeBot, MockEventSource, resetEventSources } from './testUtils';
 
-const bot = makeBot();
+const bot = makeBot({id:'ceo'});
 const task: TaskDto = {
   id: 't1',
-  botId: 'expert',
+  botId: 'ceo',
   title: '已有任务',
   status: 'done',
   harnessSessionId: null,
@@ -19,7 +19,7 @@ const task: TaskDto = {
 };
 const oldMessage: MessageDto = {
   id: 'm0',
-  botId: 'expert',
+  botId: 'ceo',
   taskId: 't1',
   role: 'bot',
   kind: 'text',
@@ -42,7 +42,7 @@ function profile(): BotProfile {
     memoryPolicy: { user: 'read', bot: 'read-write' },
     tradingGuard: false,
     model: 'deepseek-v4.1-flash',
-    workspace: { path: '/tmp/expert', fileCount: 0, totalBytes: 0 },
+    workspace: { path: '/tmp/ceo', fileCount: 0, totalBytes: 0 },
     recentDeliverables: [],
     memory: { count: 0, limit: 200, items: [], available: true, updatedAt: null },
     defaults: { name: bot.name, avatar: bot.avatar }
@@ -56,7 +56,7 @@ function page(): TimelinePage {
 beforeEach(() => {
   resetEventSources();
   vi.stubGlobal('EventSource', MockEventSource);
-  window.history.replaceState(null, '', '/');
+  window.history.replaceState(null, '', '/#/bot/ceo');
 });
 
 afterEach(() => {
@@ -76,17 +76,17 @@ describe('uploads in App', () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       if (url === '/api/bots') return jsonResponse([bot]);
-      if (url.startsWith('/api/bots/expert/timeline')) return jsonResponse(emptyTimeline());
+      if (url.startsWith('/api/bots/ceo/timeline')) return jsonResponse(emptyTimeline());
       if (url === '/api/notifications?limit=50') return jsonResponse([]);
       if (url === '/api/settings/proactive') return jsonResponse({});
-      if (url === '/api/bots/expert/uploads' && init?.method === 'POST') {
+      if (url === '/api/bots/ceo/uploads' && init?.method === 'POST') {
         return jsonResponse(attachment, 200);
       }
       return jsonResponse({ error: { code: 'not_found', message: 'not found' } }, 404);
     });
     vi.stubGlobal('fetch', fetchMock);
     render(<App />);
-    expect(await screen.findByRole('heading', { name: '今天想盯哪只股票？' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: '今天想研究什么？' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '上传文件' })).toBeTruthy();
 
     const file = new File(['# note\n'], 'note.md', { type: 'text/markdown' });
@@ -95,7 +95,7 @@ describe('uploads in App', () => {
     });
     expect(await screen.findByText('note.md')).toBeTruthy();
     expect(
-      fetchMock.mock.calls.some(([url]) => String(url) === '/api/bots/expert/uploads')
+      fetchMock.mock.calls.some(([url]) => String(url) === '/api/bots/ceo/uploads')
     ).toBe(true);
   });
 
@@ -109,14 +109,14 @@ describe('uploads in App', () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       if (url === '/api/bots') return jsonResponse([bot]);
-      if (url.startsWith('/api/bots/expert/timeline')) return jsonResponse(page());
-      if (url === '/api/bots/expert/profile') return jsonResponse(profile());
+      if (url.startsWith('/api/bots/ceo/timeline')) return jsonResponse(page());
+      if (url === '/api/bots/ceo/profile') return jsonResponse(profile());
       if (url === '/api/notifications?limit=50') return jsonResponse([]);
       if (url === '/api/settings/proactive') return jsonResponse({});
-      if (url === '/api/bots/expert/uploads' && init?.method === 'POST') {
+      if (url === '/api/bots/ceo/uploads' && init?.method === 'POST') {
         return jsonResponse(attachment, 200);
       }
-      if (url === '/api/bots/expert/messages' && init?.method === 'POST') {
+      if (url === '/api/bots/ceo/messages' && init?.method === 'POST') {
         return jsonResponse({ messageId: 'm1', taskId: 't1' }, 202);
       }
       return jsonResponse({ error: { code: 'not_found', message: 'not found' } }, 404);
@@ -133,7 +133,7 @@ describe('uploads in App', () => {
     fireEvent.drop(conversation as Element, { dataTransfer: { files: [file], types: ['Files'] } });
 
     await waitFor(() => expect(screen.getByText('chart.png')).toBeTruthy());
-    const uploadCall = fetchMock.mock.calls.find(([url]) => String(url) === '/api/bots/expert/uploads');
+    const uploadCall = fetchMock.mock.calls.find(([url]) => String(url) === '/api/bots/ceo/uploads');
     expect(uploadCall?.[1]?.headers).toMatchObject({
       'x-file-name': 'chart.png'
     });
@@ -144,7 +144,7 @@ describe('uploads in App', () => {
     await waitFor(() => {
       const call = fetchMock.mock.calls.find(
         ([url, init]) =>
-          String(url) === '/api/bots/expert/messages' &&
+          String(url) === '/api/bots/ceo/messages' &&
           (init as RequestInit | undefined)?.method === 'POST'
       );
       expect(call).toBeDefined();
@@ -162,11 +162,11 @@ describe('uploads in App', () => {
         type: 'message.created',
         id: 9,
         at: '2026-11-17T08:00:00.000Z',
-        botId: 'expert',
+        botId: 'ceo',
         taskId: 't1',
         message: {
           id: 'm9',
-          botId: 'expert',
+          botId: 'ceo',
           taskId: 't1',
           role: 'user',
           kind: 'text',
@@ -179,7 +179,7 @@ describe('uploads in App', () => {
     });
     const card = await screen.findByTitle('chart.png');
     expect(card.querySelector('img')?.getAttribute('src')).toContain(
-      '/api/bots/expert/files/content?path=uploads%2F20261117%2Fchart.png'
+      '/api/bots/ceo/files/content?path=uploads%2F20261117%2Fchart.png'
     );
     fireEvent.click(card);
     expect(await screen.findByLabelText('交付物预览')).toBeTruthy();
@@ -189,7 +189,7 @@ describe('uploads in App', () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url === '/api/bots') return jsonResponse([bot]);
-      if (url.startsWith('/api/bots/expert/timeline')) return jsonResponse(page());
+      if (url.startsWith('/api/bots/ceo/timeline')) return jsonResponse(page());
       if (url === '/api/notifications?limit=50') return jsonResponse([]);
       if (url === '/api/settings/proactive') return jsonResponse({});
       return jsonResponse({ error: { code: 'not_found', message: 'not found' } }, 404);
@@ -202,10 +202,9 @@ describe('uploads in App', () => {
     fireEvent.drop(document.querySelector('.conversation') as Element, {
       dataTransfer: { files: [file], types: ['Files'] }
     });
-    const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toContain('不支持的文件类型：evil.exe');
+    expect(await screen.findByText(/不支持的文件类型：evil.exe/)).toBeTruthy();
     expect(
-      fetchMock.mock.calls.some(([url]) => String(url) === '/api/bots/expert/uploads')
+      fetchMock.mock.calls.some(([url]) => String(url) === '/api/bots/ceo/uploads')
     ).toBe(false);
   });
 });
@@ -213,7 +212,7 @@ describe('uploads in App', () => {
 describe('Timeline attachments', () => {
   const userMessage: MessageDto = {
     id: 'm1',
-    botId: 'expert',
+    botId: 'ceo',
     taskId: 't1',
     role: 'user',
     kind: 'text',
@@ -232,7 +231,7 @@ describe('Timeline attachments', () => {
     const onOpenAttachment = vi.fn();
     render(
       <Timeline
-        botId="expert"
+        botId="ceo"
         messages={[userMessage]}
         tasks={{ t1: task }}
         toolEvents={{}}

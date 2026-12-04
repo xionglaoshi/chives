@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { DeliverableDto, MessageDto, TaskDto, ToolEventDto } from '@chives/server/protocol';
+import { ToolStepList } from '../src/components/TaskProgress';
 import { Timeline } from '../src/components/Timeline';
 import { initialTimelineState, timelineReducer } from '../src/hooks/useTimeline';
 
@@ -114,7 +115,7 @@ describe('Timeline', () => {
     const { container } = render(<Timeline {...baseProps} />);
     expect(screen.getByText('昨天')).toBeTruthy();
     expect(screen.getByText('今天')).toBeTruthy();
-    expect(screen.getByText('贵州茅台三季报点评')).toBeTruthy();
+    expect(screen.getByRole('separator',{name:'新任务'})).toBeTruthy();
 
     const numeric = screen.getByText('51.53 元');
     expect(numeric.tagName).toBe('TD');
@@ -146,13 +147,8 @@ describe('Timeline', () => {
     expect(onRetryTask).toHaveBeenCalledWith('t1');
   });
 
-  it('expands a task row to tool steps and truncates output at 2000 characters', () => {
-    const { container } = render(<Timeline {...baseProps} />);
-    const workToggle = screen.getByRole('button', { name: /工作了/ });
-    expect(workToggle.getAttribute('aria-expanded')).toBe('false');
-
-    fireEvent.click(workToggle);
-    expect(workToggle.getAttribute('aria-expanded')).toBe('true');
+  it('expands a tool step in the full process and truncates output at 2000 characters', () => {
+    const { container } = render(<ToolStepList tools={baseProps.toolEvents.t1} now={Date.now()}/>);
     const toolToggle = screen.getByRole('button', { name: /cn_get_quote_snapshot/ });
     fireEvent.click(toolToggle);
 
@@ -165,7 +161,7 @@ describe('Timeline', () => {
   });
 
 
-  it('puts a running task\'s progress row right after the latest follow-up', () => {
+  it('shows a progress row below each user turn, including the latest follow-up', () => {
     const running: TaskDto = { ...task, status: 'running', endedAt: null };
     const followUp: MessageDto = {
       ...userMessage,
@@ -180,11 +176,11 @@ describe('Timeline', () => {
     const order = [...container.querySelectorAll('.timeline__task, [data-message-id]')].map(
       (node) => node.getAttribute('data-message-id') ?? 'progress'
     );
-    expect(order).toEqual(['m1', 'm2', 'm3', 'progress']);
-    expect(screen.getByRole('button', { name: /工作中/ })).toBeTruthy();
+    expect(order).toEqual(['m1','progress','m2','m3','progress']);
+    expect(screen.getByText(/我正在结合您的用户画像/)).toBeTruthy();
   });
 
-  it('keeps a finished task\'s progress row after its first message', () => {
+  it('keeps a separate progress row for each completed turn', () => {
     const followUp: MessageDto = { ...userMessage, id: 'm3', createdAt: isoToday(10, 5), seq: 3 };
     const { container } = render(
       <Timeline {...baseProps} messages={[userMessage, botMessage, followUp]} />
@@ -192,7 +188,7 @@ describe('Timeline', () => {
     const order = [...container.querySelectorAll('.timeline__task, [data-message-id]')].map(
       (node) => node.getAttribute('data-message-id') ?? 'progress'
     );
-    expect(order).toEqual(['m1', 'progress', 'm2', 'm3']);
+    expect(order).toEqual(['m1','progress','m2','m3','progress']);
   });
 
   it('marks a searched message for scrolling and highlight', () => {
@@ -217,7 +213,7 @@ describe('Timeline', () => {
   });
 
 
-  it('marks each task boundary and exposes a closed task conclusion on hover', () => {
+  it('marks each boundary with a plain new-task separator', () => {
     const secondTask: TaskDto = {
       ...task,
       id: 't2',
@@ -249,10 +245,9 @@ describe('Timeline', () => {
         tasks={{ t1: task, t2: secondTask }}
       />
     );
-    expect(screen.getByText('新任务 · 贵州茅台三季报点评')).toBeTruthy();
-    const divider = screen.getByText('新任务 · 宁德时代小结').closest('.timeline__task-divider');
-    expect(divider?.getAttribute('title')).toBe('增速放缓，毛利率承压');
-    expect(divider?.getAttribute('role')).toBe('separator');
+    const dividers=screen.getAllByRole('separator',{name:'新任务'});
+    expect(dividers).toHaveLength(2);
+    expect(dividers.map(divider=>divider.textContent)).toEqual(['新任务','新任务']);
   });
 
   it('asks for an older page when scrolled to the top', () => {
@@ -449,7 +444,7 @@ describe('timelineReducer drafts', () => {
     expect(state.messages.some((message) => message.content === '你好，世界')).toBe(true);
   });
 
-  it('ignores drafts from a delegated child task (they are published under the root bot)', () => {
+  it('retains delegated drafts delivered to the current conversation', () => {
     let state = timelineReducer(initialTimelineState, { type: 'reset', botId: 'expert' });
     state = {
       ...state,
@@ -476,7 +471,7 @@ describe('timelineReducer drafts', () => {
         text: '我现在开始取数'
       }
     });
-    expect(state.draft).toBeNull();
+    expect(state.draft).toMatchObject({taskId:'child-1',text:'我现在开始取数'});
   });
 
   it('renders a follow-up separator that expands the matching delegation rows', () => {

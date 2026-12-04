@@ -11,8 +11,8 @@ describe('loadConfig', () => {
     expect(config.maxProcesses).toBe(5);
     expect(config.idleMs).toBe(600_000);
     expect(config.approvalTimeoutMs).toBe(600_000);
-    expect(config.paperStateDir).toBeUndefined();
-    expect(config.dataDir).toBe(join(config.repoRoot, 'data'));
+    expect(config.paperStateDir).toBe(join(config.dataDir,'paper'));
+    expect(config.dataDir).toBe(join(config.repoRoot, 'user-data'));
     expect(loadConfig({ CHIVES_DATA_DIR: '  ' }).dataDir).toBe(config.dataDir);
     expect(config.gatewayUrl).toBe('http://127.0.0.1:8868');
   });

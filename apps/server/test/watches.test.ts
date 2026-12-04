@@ -13,10 +13,11 @@ import type { Orchestrator } from '../src/orchestrator.js';
 import { Orchestrator as OrchestratorClass } from '../src/orchestrator.js';
 import { Store } from '../src/store/index.js';
 import { WatchService, WatchValidationError } from '../src/watches/index.js';
+import { watchInboxPage } from '../src/watches/inbox.js';
 import { AlertService } from '../src/alerts/service.js';
 import type { AlertView } from '../src/alerts/service.js';
 import type { AlertsConfig } from '../src/alerts/index.js';
-import { closeServer, listen, makeRegistry, waitFor } from './support.js';
+import { closeServer, listen, makeWatchRegistry, waitFor } from './support.js';
 
 const cleanups: Array<() => Promise<void>> = [];
 
@@ -128,7 +129,7 @@ async function setup(options: { engine: FakeEngine; now?: { value: Date } }) {
   const store = Store.open(dataDir);
   const bus = new EventBus();
   const driver = new CapturingDriver();
-  const registry = makeRegistry();
+  const registry = makeWatchRegistry();
   const now = (): Date => options.now?.value ?? new Date('2026-11-17T02:00:00.000Z');
   const orchestrator: Orchestrator = new OrchestratorClass({
     registry,
@@ -216,7 +217,7 @@ describe('watch plans', () => {
   it('creates the Plan JSON cn-watch expects and a timeline card without confirmation', async () => {
     const engine = await fakeEngine();
     const ctx = await setup({ engine });
-    const watch = await ctx.watches.create('expert', null, baseInput);
+    const watch = await ctx.watches.create('trader', null, baseInput);
     expect(watch.id).toMatch(/^[a-z0-9]{24}$/);
     expect(watch.status).toBe('active');
     expect(watch.conditionText).toContain('000528.SZ');
@@ -245,8 +246,8 @@ describe('watch plans', () => {
   it('overwrites the same id on edit and records before/after in the history', async () => {
     const engine = await fakeEngine();
     const ctx = await setup({ engine });
-    const watch = await ctx.watches.create('expert', null, baseInput);
-    const result = await ctx.watches.update('expert', null, watch.id, {
+    const watch = await ctx.watches.create('trader', null, baseInput);
+    const result = await ctx.watches.update('trader', null, watch.id, {
       when: [{ type: 'price_cross', direction: 'up', level: 8.69 }],
       note: '站上确认',
     });
@@ -271,8 +272,8 @@ describe('watch plans', () => {
   it('removes the plan and soft-deletes on delete', async () => {
     const engine = await fakeEngine();
     const ctx = await setup({ engine });
-    const watch = await ctx.watches.create('expert', null, baseInput);
-    const deleted = await ctx.watches.cancelByBot('expert', null, watch.id);
+    const watch = await ctx.watches.create('trader', null, baseInput);
+    const deleted = await ctx.watches.cancelByBot('trader', null, watch.id);
     expect(deleted.status).toBe('cancelled');
     expect(deleted.cancelledBy).toBe('bot');
     expect(engine.calls.some((call) => call.path === '/plans/remove')).toBe(true);
@@ -297,37 +298,30 @@ describe('watch plans', () => {
     ];
     for (const patch of invalid) {
       await expect(
-        ctx.watches.create('expert', null, { ...baseInput, ...patch } as never),
+        ctx.watches.create('trader', null, { ...baseInput, ...patch } as never),
       ).rejects.toBeInstanceOf(WatchValidationError);
     }
     await expect(
       ctx.watches.create('report-builder', null, baseInput),
-    ).rejects.toMatchObject({ code: 'background_bot' });
+    ).rejects.toMatchObject({ code: 'watch_owner_required' });
     expect(engine.calls.some((call) => call.path === '/plans/upsert')).toBe(false);
   });
 
-  it('enforces 20 active watches per bot and 25 chives plans in total', async () => {
+  it('enforces the trader watch limit and rejects other desks', async () => {
     const engine = await fakeEngine();
     const ctx = await setup({ engine });
     for (let index = 0; index < 20; index += 1) {
-      await ctx.watches.create('expert', null, {
+      await ctx.watches.create('trader', null, {
         ...baseInput,
         code: `6005${String(index).padStart(2, '0')}.SH`,
         label: `w${index}`,
       });
     }
-    await expect(ctx.watches.create('expert', null, baseInput)).rejects.toMatchObject({
+    await expect(ctx.watches.create('trader', null, baseInput)).rejects.toMatchObject({
       code: 'too_many_watches',
     });
-    for (let index = 0; index < 5; index += 1) {
-      await ctx.watches.create('equity-analyst', null, {
-        ...baseInput,
-        code: `6006${String(index).padStart(2, '0')}.SH`,
-        label: `x${index}`,
-      });
-    }
-    await expect(ctx.watches.create('research', null, baseInput)).rejects.toMatchObject({
-      code: 'too_many_watches',
+    await expect(ctx.watches.create('equity-analyst', null, baseInput)).rejects.toMatchObject({
+      code: 'watch_owner_required',
     });
   });
 
@@ -335,7 +329,7 @@ describe('watch plans', () => {
     const engine = await fakeEngine();
     engine.reject = { code: 'invalid_condition', message: 'price_cross.level 超出范围', field: 'stock[0].level' };
     const ctx = await setup({ engine });
-    await expect(ctx.watches.create('expert', null, baseInput)).rejects.toMatchObject({
+    await expect(ctx.watches.create('trader', null, baseInput)).rejects.toMatchObject({
       code: 'invalid_condition',
       message: expect.stringContaining('price_cross.level'),
     });
@@ -345,7 +339,7 @@ describe('watch plans', () => {
   it('keeps active with sync_error while the engine is down and later pushes', async () => {
     const engine = await fakeEngine();
     const ctx = await setup({ engine });
-    const watch = await ctx.watches.create('expert', null, baseInput);
+    const watch = await ctx.watches.create('trader', null, baseInput);
     engine.fail = true;
     await ctx.watches.tick();
     expect(ctx.store.watches.get(watch.id)?.status).toBe('active');
@@ -388,7 +382,7 @@ describe('watch plans', () => {
     const engine = await fakeEngine();
     const holder = { value: new Date('2026-11-17T02:00:00.000Z') };
     const ctx = await setup({ engine, now: holder });
-    const watch = await ctx.watches.create('expert', null, { ...baseInput, expiresInDays: 1 });
+    const watch = await ctx.watches.create('trader', null, { ...baseInput, expiresInDays: 1 });
     holder.value = new Date('2026-11-18T02:00:01.000Z');
     await ctx.watches.tick();
     expect(ctx.store.watches.get(watch.id)?.status).toBe('expired');
@@ -400,7 +394,7 @@ describe('watch triggers', () => {
   it('wakes the owning bot with the required prompt pieces and removes a one-shot plan', async () => {
     const engine = await fakeEngine();
     const ctx = await setup({ engine });
-    const watch = await ctx.watches.create('expert', null, baseInput);
+    const watch = await ctx.watches.create('trader', null, baseInput);
     const result = await ctx.watches.handleTrigger({
       planId: `chives-${watch.id}`,
       alert: alertFor(`chives-${watch.id}`),
@@ -422,16 +416,16 @@ describe('watch triggers', () => {
     expect(prompt).toContain('8.7');
     expect(ctx.store.watches.get(watch.id)?.status).toBe('triggered');
     expect(engine.plans.has(`chives-${watch.id}`)).toBe(false);
-    await waitFor(() => ctx.store.tasks.findRunning('expert') === undefined);
+    await waitFor(() => ctx.store.tasks.findRunning('trader') === undefined);
   });
 
   it('queues a trigger while the bot is busy and wakes it when that task ends', async () => {
     const engine = await fakeEngine();
     const ctx = await setup({ engine });
-    const watch = await ctx.watches.create('expert', null, baseInput);
+    const watch = await ctx.watches.create('trader', null, baseInput);
     ctx.watches.start();
     const busy = ctx.store.tasks.create({
-      botId: 'expert',
+      botId: 'trader',
       title: '用户正在对话',
       startedAt: ctx.now().toISOString(),
       depth: 0,
@@ -448,19 +442,19 @@ describe('watch triggers', () => {
     expect(ctx.store.watches.events(watch.id).map((event) => event.kind)).toContain('trigger_queued');
 
     const done = ctx.store.tasks.finish(busy.id, 'done', ctx.now().toISOString());
-    ctx.bus.publish({ type: 'task.updated', botId: 'expert', taskId: busy.id, task: toTaskDto(done) });
+    ctx.bus.publish({ type: 'task.updated', botId: 'trader', taskId: busy.id, task: toTaskDto(done) });
     await waitFor(() => ctx.store.watches.get(watch.id)?.status === 'triggered');
     const triggered = ctx.store.watches.get(watch.id);
     expect(triggered?.triggerTaskId).not.toBeNull();
     expect(ctx.store.tasks.get(triggered?.triggerTaskId ?? '')?.title).toBe('盯盘触发 · 柳工 · 跌破 7.71');
     expect(ctx.watches.pendingWatchIds()).toEqual([]);
-    await waitFor(() => ctx.store.tasks.findRunning('expert') === undefined);
+    await waitFor(() => ctx.store.tasks.findRunning('trader') === undefined);
   });
 
   it('catches up a one-shot watch the engine already shows as triggered', async () => {
     const engine = await fakeEngine();
     const ctx = await setup({ engine });
-    const watch = await ctx.watches.create('expert', null, baseInput);
+    const watch = await ctx.watches.create('trader', null, baseInput);
     const plan = engine.plans.get(`chives-${watch.id}`);
     if (plan === undefined) throw new Error('plan missing');
     plan.state = 'execute';
@@ -468,16 +462,16 @@ describe('watch triggers', () => {
     await waitFor(() => ctx.store.watches.get(watch.id)?.status === 'triggered');
     const prompt = ctx.driver.prompts[0] ?? '';
     expect(prompt).toContain('补触发');
-    await waitFor(() => ctx.store.tasks.findRunning('expert') === undefined);
+    await waitFor(() => ctx.store.tasks.findRunning('trader') === undefined);
   });
 
   it('gives up a trigger queued for over 30 minutes and notifies the user instead', async () => {
     const engine = await fakeEngine();
     const clock = { value: new Date('2026-11-17T02:00:00.000Z') };
     const ctx = await setup({ engine, now: clock });
-    const watch = await ctx.watches.create('expert', null, baseInput);
+    const watch = await ctx.watches.create('trader', null, baseInput);
     ctx.store.tasks.create({
-      botId: 'expert',
+      botId: 'trader',
       title: '长任务',
       startedAt: clock.value.toISOString(),
       depth: 0,
@@ -492,8 +486,8 @@ describe('watch triggers', () => {
     await ctx.watches.flushPending();
     expect(ctx.store.watches.get(watch.id)?.status).toBe('triggered');
     expect(ctx.store.watches.get(watch.id)?.triggerTaskId).toBeNull();
-    const notes = ctx.store.notifications.list({ unreadOnly: true, limit: 10 });
-    expect(notes.some((note) => note.body.includes('bot 一直在忙'))).toBe(true);
+    const notes=watchInboxPage(ctx.store.db,'condition',null).entries;
+    expect(notes.some(note=>note.body.includes('Bot 正忙'))).toBe(true);
     expect(ctx.watches.pendingWatchIds()).toEqual([]);
   });
 
@@ -501,7 +495,7 @@ describe('watch triggers', () => {
     const engine = await fakeEngine();
     const holder = { value: new Date('2026-11-17T02:00:00.000Z') };
     const ctx = await setup({ engine, now: holder });
-    const watch = await ctx.watches.create('expert', null, { ...baseInput, repeat: true });
+    const watch = await ctx.watches.create('trader', null, { ...baseInput, repeat: true });
     const first = await ctx.watches.handleTrigger({
       planId: `chives-${watch.id}`,
       alert: alertFor(`chives-${watch.id}`),
@@ -510,7 +504,7 @@ describe('watch triggers', () => {
     expect(first.status).toBe('started');
     expect(ctx.store.watches.get(watch.id)?.status).toBe('active');
     holder.value = new Date('2026-11-17T02:10:00.000Z');
-    await waitFor(() => ctx.store.tasks.findRunning('expert') === undefined);
+    await waitFor(() => ctx.store.tasks.findRunning('trader') === undefined);
     const second = await ctx.watches.handleTrigger({
       planId: `chives-${watch.id}`,
       alert: alertFor(`chives-${watch.id}`),
@@ -524,13 +518,13 @@ describe('watch triggers', () => {
       now: holder.value,
     });
     expect(third.status).toBe('started');
-    await waitFor(() => ctx.store.tasks.findRunning('expert') === undefined);
+    await waitFor(() => ctx.store.tasks.findRunning('trader') === undefined);
   });
 
   it('only mirrors engine_state for await_confirm', async () => {
     const engine = await fakeEngine();
     const ctx = await setup({ engine });
-    const watch = await ctx.watches.create('expert', null, baseInput);
+    const watch = await ctx.watches.create('trader', null, baseInput);
     const result = await ctx.watches.handleTrigger({
       planId: `chives-${watch.id}`,
       alert: alertFor(`chives-${watch.id}`, { to: 'await_confirm' }),
@@ -545,17 +539,16 @@ describe('watch triggers', () => {
     const engine = await fakeEngine();
     const ctx = await setup({ engine });
     ctx.store.settings.set('proactive', { enabled: true, dailyLimit: 0, observeOnly: false });
-    const watch = await ctx.watches.create('expert', null, baseInput);
+    const watch = await ctx.watches.create('trader', null, baseInput);
     const result = await ctx.watches.handleTrigger({
       planId: `chives-${watch.id}`,
       alert: alertFor(`chives-${watch.id}`),
       now: ctx.now(),
     });
     expect(result).toEqual({ status: 'skipped', reason: 'auto_analysis_disabled' });
-    const rows = ctx.store.notifications.list({ limit: 10 });
+    const rows=watchInboxPage(ctx.store.db,'condition',null).entries;
     expect(rows).toHaveLength(1);
-    expect(rows[0]?.level).toBe('important');
-    expect(rows[0]?.title).toContain('盯盘已触发');
+    expect(rows[0]?.title).toContain(watch.label);
     expect(rows[0]?.body).toContain('自动分析已关闭');
     expect(ctx.store.messages.listByKind('notice').some((message) => message.meta?.['code'] === 'auto_analysis_disabled')).toBe(true);
     expect(ctx.store.watches.get(watch.id)?.status).toBe('triggered');
@@ -564,12 +557,12 @@ describe('watch triggers', () => {
   it('rejects edits and deletes of another bot’s watch', async () => {
     const engine = await fakeEngine();
     const ctx = await setup({ engine });
-    const watch = await ctx.watches.create('expert', null, baseInput);
+    const watch = await ctx.watches.create('trader', null, baseInput);
     await expect(
       ctx.watches.update('research', null, watch.id, { note: 'x' }),
-    ).rejects.toMatchObject({ code: 'not_found' });
+    ).rejects.toMatchObject({ code: 'watch_owner_required' });
     await expect(ctx.watches.cancelByBot('research', null, watch.id)).rejects.toMatchObject({
-      code: 'not_found',
+      code: 'watch_owner_required',
     });
   });
 });
@@ -579,7 +572,7 @@ describe('alert routing', () => {
   it('routes chives- plan alerts to the owning bot and keeps card- alerts skipped', async () => {
     const engine = await fakeEngine();
     const ctx = await setup({ engine });
-    const watch = await ctx.watches.create('expert', null, baseInput);
+    const watch = await ctx.watches.create('trader', null, baseInput);
     const alertsConfig: AlertsConfig = {
       sources: [
         {
@@ -590,7 +583,7 @@ describe('alert routing', () => {
           batchLimit: 100,
         },
       ],
-      routes: [{ source: 'cn-watch', ruleId: '*', code: '*', bot: 'expert' }],
+      routes: [{ source: 'cn-watch', ruleId: '*', code: '*', bot: 'trader' }],
       limits: {
         cooldownSeconds: 1800,
         maxAlertAgeSeconds: 300,
@@ -619,7 +612,7 @@ describe('alert routing', () => {
       id: 2,
     });
     await service.tick();
-    await waitFor(() => ctx.store.tasks.findRunning('expert') === undefined);
+    await waitFor(() => ctx.store.tasks.findRunning('trader') === undefined);
     const started = ctx.store.tasks.listWithErrorCode(10);
     expect(started).toHaveLength(0);
     const events = ctx.store.alertEvents.list(10);

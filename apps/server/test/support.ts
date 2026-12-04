@@ -1,5 +1,6 @@
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { BotRegistry as Registry } from '../src/bots/registry.js';
 import { fileURLToPath } from 'node:url';
 
 import { buildCatalog, loadBots, type BotManifest, type BotRegistry } from '../src/bots/index.js';
@@ -76,4 +77,9 @@ export function makeBot(overrides: Partial<BotManifest> = {}): BotManifest {
     trading_guard: false,
     ...overrides,
   };
+}
+
+export function makeWatchRegistry():BotRegistry {
+  const registry=makeRegistry();
+  return new Registry([...registry.list(),makeBot({id:'trader',name:'盯盘交易员',panels:['watches']})],new Map([...registry.list().map(bot=>[bot.id,registry.personaText(bot.id)] as const),['trader','盯盘交易员']]),'');
 }

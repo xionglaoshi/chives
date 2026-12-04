@@ -189,12 +189,14 @@ describe('settings runtime, model and keys', () => {
     );
     expect(runtime.harness.name).toBe('Fake Harness');
     expect(runtime.harness.version).toBeNull();
-    expect(runtime.engines).toEqual([
+    expect(runtime.engines).toMatchObject([
       { port: 8865, healthy: true },
       { port: 8866, healthy: false },
       { port: 8867, healthy: true },
+      { port: 8868, healthy: true },
+      { port: 8869, healthy: true },
     ]);
-    expect(runtime.bots.find((bot) => bot.id === 'expert')?.process).toBe('running');
+    expect(runtime.bots.find((bot) => bot.id === 'expert')?.process).toBe('not_started');
     expect(runtime.bots.find((bot) => bot.id === 'research')?.process).toBe('not_started');
   });
 

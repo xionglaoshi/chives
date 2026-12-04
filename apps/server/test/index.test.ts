@@ -38,7 +38,7 @@ describe('createApp', () => {
     const response = await fetch(`${baseUrl}/api/health`);
 
     expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toEqual({ ok: true });
+    await expect(response.json()).resolves.toMatchObject({ ok: true, browserState: { generation: expect.any(String), adoptLegacy: expect.any(Boolean) } });
   });
 
   it('materializes each bot skill directory at startup', async () => {
