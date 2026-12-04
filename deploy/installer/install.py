@@ -233,7 +233,9 @@ def service_specs(release, node, python, user):
     specs = {
         "gateway": (packages / "chives-data", [python, "-m", "chives_data", "serve", "--host", "127.0.0.1", "--port", "8868"]),
         "strategy": (packages / "chives-strategy", [python, "-m", "chives_strategy", "--host", "127.0.0.1", "--port", "8869"]),
-        "server": (apps / "server", [node, apps / "server/node_modules/tsx/dist/cli.mjs", "src/main.ts"]),
+        # Load TypeScript directly so the tsx CLI does not need an IPC socket
+        # under the installation path (macOS limits Unix socket path length).
+        "server": (apps / "server", [node, "--import", "tsx", "src/main.ts"]),
         "web": (apps / "web", [node, apps / "web/node_modules/vite/bin/vite.js", "preview", "--host", "127.0.0.1", "--port", "8888", "--strictPort"]),
     }
     for name, package, module, config in (

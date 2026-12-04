@@ -63,7 +63,7 @@ def check(work, target):
                    env={**os.environ, "CHIVES_INSTALL_BUILD_ONLY": "1"}, check=True)
     release, = (root / "releases").iterdir()
     assert (release / ".installed").is_file()
-    node, _, env = installer.runtime(root, release)
+    node, python, env = installer.runtime(root, release)
     check_public_entry_tools(release, node, env)
     assert Path(env["CHIVES_DATA_DIR"]) == root / "user-data"
     assert Path(env["CHIVES_WORKSPACE_DIR"]) == root / "workspace"
@@ -124,11 +124,19 @@ def check(work, target):
                 vite.wait()
 
     log = work / "server.log"
+    server_dir, server_command = installer.service_specs(release, node, python, root / "user-data")["server"]
+    server_env = env.copy()
+    if sys.platform == "darwin":
+        # Exercise a normal macOS installation path longer than a Unix socket name can be.
+        long_tmp = work / ("service-temp-" + "x" * 100)
+        long_tmp.mkdir()
+        server_env.update(TMPDIR=str(long_tmp), TMP=str(long_tmp), TEMP=str(long_tmp))
+
     @contextmanager
     def running_server():
         with log.open("a", encoding="utf-8") as output:
-            process = subprocess.Popen([str(node), "dist/main.js"], cwd=release / "apps/server",
-                                       env=env, stdout=output, stderr=output)
+            process = subprocess.Popen(server_command, cwd=server_dir,
+                                       env=server_env, stdout=output, stderr=output)
             try:
                 for _ in range(40):
                     if process.poll() is not None:
