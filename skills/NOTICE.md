@@ -6,6 +6,8 @@
 
 [投研技能、行情组件的原始署名与许可全文](RESEARCH-LICENSES.md)列出对应技能、组件版本和改编范围。
 
+[出厂内置插件的上游源码与改编范围](../packages/builtin-research/NOTICE.md)。
+
 ## 通讯频道扫码与协议适配
 
 部分配对函数及协议适配参考 [Nous Research / Hermes Agent](https://github.com/NousResearch/hermes-agent/tree/8d70b88abd68fd58833ba0fc1f78ab209d213ed8)。

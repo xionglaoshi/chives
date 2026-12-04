@@ -22,7 +22,8 @@ export class ArchiveMemory {
   private stopped=false;
   private nextAttempt=0;
   constructor(private store:Store,private reviewer:CustomerReviewer,private memory:MemoryService,
-    private access:()=>Access,private portfolio:(date:Date)=>Promise<Record<string,unknown>>,private now=()=>new Date()){}
+    private access:()=>Access,private portfolio:(date:Date)=>Promise<Record<string,unknown>>,private now=()=>new Date(),private completed?:(day:string,report:string)=>void){}
+  get running(){return this.busy;}
   status(){
     const through=this.store.settings.get<string>(key+'through')??null;
     return {kind:'archive' as const,id:'ceo-daily',botId:'ceo',title:'每日客户档案整理',enabled:true,
@@ -121,8 +122,12 @@ export class ArchiveMemory {
         this.reviewer.publish(saved.job);
         this.publishStaff(saved.job,saved.input);
         const completedDay=scope.day;
+        const reportKey=key+'report/'+completedDay;
+        const parts=this.store.settings.get<Record<string,string>>(reportKey)??{};
+        parts[saved.job.id]=saved.job.review.overview;
+        this.store.settings.set(reportKey,parts);
         scope=saved.input.more?{day:scope.day,after:saved.input.after}:{day:dateAt(midnight(scope.day)+DAY),after:0};
-        if(!saved.input.more)this.store.settings.set(key+'through',completedDay);
+        if(!saved.input.more){this.completed?.(completedDay,completedDay+' 客户档案整理报告\n\n'+Object.values(parts).join('\n\n'));this.store.settings.delete(reportKey);this.store.settings.set(key+'through',completedDay);}
         this.store.settings.set(key+'cursor',scope);this.store.settings.delete(key+'error');
       }
     }catch(error){

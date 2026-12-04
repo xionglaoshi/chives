@@ -40,7 +40,7 @@ case "${1:-status}" in
       touch "$RUN/.user-state-migrated" || exit 1
     fi
     rm -f "$PID"
-    ( cd "$PKG" && exec nohup "$PY" -m chives_radar --config "$CFG" --out-dir "$STATE" >>"$LOG" 2>&1 ) &
+    ( cd "$PKG" && trap '' HUP && exec "$PY" -m chives_radar --config "$CFG" --out-dir "$STATE" >>"$LOG" 2>&1 </dev/null ) &
     echo $! >"$PID"
     for _ in $(seq 1 20); do sleep 0.5; health >/dev/null && break; done
     if alive && health >/dev/null; then echo "已启动 (pid $(cat "$PID"), 127.0.0.1:$PORT)"; else echo "启动失败，见 $LOG"; tail -5 "$LOG"; exit 1; fi ;;

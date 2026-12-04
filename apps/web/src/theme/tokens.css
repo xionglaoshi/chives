@@ -16,6 +16,8 @@
   --color-line-strong: #3a352f;
   --color-overlay: rgba(0, 0, 0, 0.4);
 
+  --dock-count-surface: radial-gradient(circle at 32% 23%, #44454a, #222326 42%, #101012 85%);
+
   /* Text */
   --color-text: #ede8df;
   --color-text-secondary: #b5aea2;
@@ -141,7 +143,6 @@
   --color-bg: #ffffff;
   --color-nav: #f7f7f8;
   --search-mark-bg: #e1e2e4;
-  --panel-badge-fg: #ffffff;
   --anchor-highlight-bg: #f2f2f3;
   --anchor-highlight-border: #cecfd2;
   --color-panel: #ffffff;

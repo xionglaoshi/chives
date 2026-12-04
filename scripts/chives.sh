@@ -60,7 +60,7 @@ start_one() { # name dir cmd...
   local name="$1" dir="$2"; shift 2
   if alive "$name"; then echo "$name 已在运行 (pid $(cat "$RUN/$name.pid"))"; return 0; fi
   # Redirect the whole group (not just the command) so no inherited fd keeps a caller's pipe open.
-  (cd "$dir" && exec nohup "$@") >"$RUN/$name.log" 2>&1 </dev/null &
+  (cd "$dir" && trap '' HUP && exec "$@") >"$RUN/$name.log" 2>&1 </dev/null &
   echo $! >"$RUN/$name.pid"
   echo "$name 启动中 (pid $(cat "$RUN/$name.pid"))，日志 $RUN/$name.log"
 }
@@ -149,7 +149,13 @@ case "${1:-status}" in
     start_engine gateway || true
     start_engine strategy || true
     start_one server "$ROOT/apps/server" "$ROOT/apps/server/node_modules/.bin/tsx" src/main.ts
-    start_one web "$ROOT/apps/web" "$ROOT/apps/web/node_modules/.bin/vite" --host 127.0.0.1 --port "$WEB_PORT" --strictPort
+    web_mode=(preview)
+    if [[ "${CHIVES_SHARED_FRONTEND:-0}" = 1 ]]; then
+      web_mode=(preview --outDir "$ROOT/runtime/public-dist")
+    elif ! alive web; then
+      (cd "$ROOT/apps/web" && "$ROOT/apps/web/node_modules/.bin/vite" build) >>"$RUN/build.log" 2>&1 || { echo "网页构建失败，见 $RUN/build.log"; exit 2; }
+    fi
+    start_one web "$ROOT/apps/web" "$ROOT/apps/web/node_modules/.bin/vite" "${web_mode[@]}" --host 127.0.0.1 --port "$WEB_PORT" --strictPort
     for _ in $(seq 1 40); do up "http://127.0.0.1:$SERVER_PORT/api/health" && up "http://127.0.0.1:$WEB_PORT/" && break; sleep 0.5; done
     up "http://127.0.0.1:$SERVER_PORT/api/health" && echo "server 就绪 http://127.0.0.1:$SERVER_PORT" || echo "server 未就绪，见 $RUN/server.log"
     up "http://127.0.0.1:$WEB_PORT/" && echo "web 就绪 http://127.0.0.1:$WEB_PORT" || echo "web 未就绪，见 $RUN/web.log"

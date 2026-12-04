@@ -257,6 +257,7 @@ export function toNotificationDto(record: NotificationRecord): NotificationDto {
     taskId: record.taskId,
     title: record.title,
     body: record.body,
+    inboxKind:record.inboxKind??null,messageId:record.messageId??null,
     level: record.level,
     createdAt: record.createdAt,
     readAt: record.readAt,

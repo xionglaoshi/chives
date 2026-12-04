@@ -1,6 +1,7 @@
 [
   {
     "id": "C01",
+    "interviewFields": ["A23", "A29"],
     "title": "您希望这笔钱替您完成什么？",
     "required": [
       "01"
@@ -17,6 +18,7 @@
   },
   {
     "id": "C02",
+    "interviewFields": ["A15"],
     "title": "这笔钱最早什么时候要用？",
     "required": [
       "04"
@@ -31,6 +33,7 @@
   },
   {
     "id": "C03",
+    "interviewFields": ["A16"],
     "title": "急用钱时，哪部分真的动得了？",
     "required": [
       "11",
@@ -47,6 +50,7 @@
   },
   {
     "id": "C04",
+    "interviewFields": ["A22"],
     "title": "下一笔调整靠新钱，还是靠存量？",
     "required": [
       "15",
@@ -61,6 +65,7 @@
   },
   {
     "id": "C05",
+    "interviewFields": ["A19", "A24"],
     "title": "亏到哪一步，您开始睡不好？",
     "required": [
       "26"
@@ -74,6 +79,7 @@
   },
   {
     "id": "C06",
+    "interviewFields": [],
     "title": "急跌、慢跌和久套，哪种更难受？",
     "required": [
       "72"
@@ -87,6 +93,7 @@
   },
   {
     "id": "C07",
+    "interviewFields": ["A24"],
     "title": "多大的波动，值得您争取更高回报？",
     "required": [
       "27"
@@ -100,6 +107,7 @@
   },
   {
     "id": "C08",
+    "interviewFields": ["A33"],
     "title": "遇到过的那次回撤，您先做了什么？",
     "required": [
       "33",
@@ -114,6 +122,7 @@
   },
   {
     "id": "C09",
+    "interviewFields": ["A25"],
     "title": "您过去买入，最常想赚哪一种钱？",
     "required": [
       "51"
@@ -128,6 +137,7 @@
   },
   {
     "id": "C10",
+    "interviewFields": ["A25"],
     "title": "企业分红还是扩张，您先看哪本账？",
     "required": [
       "52"
@@ -141,6 +151,7 @@
   },
   {
     "id": "C11",
+    "interviewFields": ["A27"],
     "title": "好公司贵了，您还会买吗？",
     "required": [
       "53"
@@ -154,6 +165,7 @@
   },
   {
     "id": "C12",
+    "interviewFields": ["A31"],
     "title": "个股、主动基金与指数，您怎么分工？",
     "required": [
       "57"
@@ -168,6 +180,7 @@
   },
   {
     "id": "C13",
+    "interviewFields": ["A25", "A34"],
     "title": "什么让您愿意迈出第一步？",
     "required": [
       "51",
@@ -183,6 +196,7 @@
   },
   {
     "id": "C14",
+    "interviewFields": ["A28"],
     "title": "盈利以后，什么让您继续拿住？",
     "required": [
       "76"
@@ -195,6 +209,7 @@
   },
   {
     "id": "C15",
+    "interviewFields": ["A28", "A36"],
     "title": "哪条新证据会让您重新考虑退出？",
     "required": [
       "74"
@@ -210,6 +225,7 @@
   },
   {
     "id": "C16",
+    "interviewFields": [],
     "title": "上次换仓，新的标的胜在哪里？",
     "required": [
       "60"
@@ -224,6 +240,7 @@
   },
   {
     "id": "C17",
+    "interviewFields": ["A03"],
     "title": "您的行业判断从哪里来？",
     "required": [
       "42",
@@ -239,6 +256,7 @@
   },
   {
     "id": "C18",
+    "interviewFields": ["A01"],
     "title": "看见利润增长，您会追到哪笔钱？",
     "required": [
       "46"
@@ -251,6 +269,7 @@
   },
   {
     "id": "C19",
+    "interviewFields": [],
     "title": "遇到关联交易，您从哪里找线索？",
     "required": [
       "47"
@@ -264,6 +283,7 @@
   },
   {
     "id": "C20",
+    "interviewFields": ["A07"],
     "title": "三条报道，到底有几个来源？",
     "required": [
       "61"
@@ -277,6 +297,7 @@
   },
   {
     "id": "C21",
+    "interviewFields": ["A07"],
     "title": "从听到传闻到行动，中间隔着几步？",
     "required": [
       "64"
@@ -291,6 +312,7 @@
   },
   {
     "id": "C22",
+    "interviewFields": [],
     "title": "行情走了、您还空仓，什么会改变等待？",
     "required": [
       "75"
@@ -304,6 +326,7 @@
   },
   {
     "id": "C23",
+    "interviewFields": [],
     "title": "连续亏损后，第三笔有什么变化？",
     "required": [
       "79"
@@ -318,6 +341,7 @@
   },
   {
     "id": "C24",
+    "interviewFields": ["A35", "A36"],
     "title": "信号失效时，您给自己多少裁量？",
     "required": [
       "77"
@@ -331,6 +355,7 @@
   },
   {
     "id": "C25",
+    "interviewFields": ["A13", "A24"],
     "title": "财务上等得起，心里也等得起吗？",
     "required": [
       "04",
@@ -354,6 +379,7 @@
   },
   {
     "id": "C26",
+    "interviewFields": [],
     "title": "现有配置，有多少是您主动选的？",
     "required": [
       "11",
@@ -370,6 +396,7 @@
   },
   {
     "id": "C27",
+    "interviewFields": ["A20"],
     "title": "工资和股票，会一起过冬吗？",
     "required": [
       "20",
@@ -384,6 +411,7 @@
   },
   {
     "id": "C28",
+    "interviewFields": ["A22", "A16"],
     "title": "如果下一笔钱没来，计划还能继续吗？",
     "required": [
       "15",
@@ -400,6 +428,7 @@
   },
   {
     "id": "C29",
+    "interviewFields": ["A15", "A26", "A32"],
     "title": "资金能放多久，最近一笔实际拿了多久？",
     "required": [
       "04",
@@ -415,6 +444,7 @@
   },
   {
     "id": "C30",
+    "interviewFields": ["A17"],
     "title": "历史最高仓位，放在今天的限额旁是什么样？",
     "required": [
       "37",
@@ -429,6 +459,7 @@
   },
   {
     "id": "C31",
+    "interviewFields": ["A01"],
     "title": "您读报表的把握，具体体现在哪里？",
     "required": [
       "45",
@@ -443,6 +474,7 @@
   },
   {
     "id": "C32",
+    "interviewFields": ["A30"],
     "title": "喜欢的研究方法，每周能做到哪一步？",
     "required": [
       "56",

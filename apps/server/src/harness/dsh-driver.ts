@@ -1,3 +1,4 @@
+import { strategyProcessKey, taskStrategyIds } from '../strategies/skill-catalog.js';
 /** dsh-backed harness: one long-lived ACP process per bot, sessions resume when possible. */
 
 import { botWorkspace } from '../deliverables/files.js';
@@ -162,7 +163,7 @@ export class DshDriver implements HarnessDriver, TemporaryPromptDriver, HiddenPr
   /** Which task owns each ACP session, so a permission request can be routed. */
   private readonly sessionTasks = new Map<string, TaskRecord>();
   private readonly configured = new WeakSet<AcpClient>();
-  private readonly exitWatched = new WeakSet<AcpClient>();
+  private readonly clientsByBot = new Map<string, Map<AcpClient, string>>();
   /** Sessions running a hidden prompt: permissions are rejected and drafts swallowed. */
   private readonly hiddenSessions = new Set<string>();
   /** Prompts in flight per bot, so a model reload never kills a running turn. */
@@ -189,9 +190,12 @@ export class DshDriver implements HarnessDriver, TemporaryPromptDriver, HiddenPr
       });
       this.pool.onCrashed((event) => {
         try {
-          this.options.processMonitor?.markError(event.key);
           const bot = this.bots.get(event.key);
-          if (bot !== undefined) this.options.onCrash?.(bot, event);
+          if (bot) {
+            const keys = this.clientsByBot.get(bot.id)?.values() ?? [];
+            if (![...keys].some(key => key !== event.key)) this.options.processMonitor?.markError(bot.id);
+            this.options.onCrash?.(bot, event);
+          }
         } catch {
           // Crash reporting must never break pool bookkeeping.
         }
@@ -200,12 +204,14 @@ export class DshDriver implements HarnessDriver, TemporaryPromptDriver, HiddenPr
     return this.pool;
   }
 
-  private spawnSpec(bot: BotManifest): AcpSpawnSpec {
+  private spawnSpec(bot: BotManifest, strategyIds: string[] = [],meetingRecordOnly=false): AcpSpawnSpec {
     bot = this.options.effectiveBot?.(bot) ?? bot;
     const injected = this.options.spawnSpecFor;
     if (injected !== undefined) return injected(bot);
     const spawnOptions: DshSpawnOptions = {
-      personaText: this.options.personaTextFor(bot),
+      strategyIds,
+      meetingRecordOnly,
+      personaText: meetingRecordOnly?'你是本场会议的'+bot.name+'。仅使用本次任务附带的材料，准确区分提议、用户原话和实际回报。':this.options.personaTextFor(bot),
       dataDir: this.options.dataDir,
       dshHome: this.options.dshHome,
       modelOverlay: this.options.modelOverlay,
@@ -213,8 +219,6 @@ export class DshDriver implements HarnessDriver, TemporaryPromptDriver, HiddenPr
       ...(this.options.env === undefined ? {} : { env: this.options.env }),
       ...(this.options.routes === undefined ? {} : { routes: this.options.routes }),
     };
-    if (this.options.attachmentsRead) spawnOptions.attachmentsRead=this.options.attachmentsRead();
-    if (this.options.workspaceWrite) spawnOptions.workspaceWrite = this.options.workspaceWrite();
     const runtime = this.options.modelRuntime?.(bot);
     if (runtime !== undefined) {spawnOptions.modelRuntime = runtime; spawnOptions.model = runtime.route;}
     const spec=dshSpawnSpec(bot, spawnOptions);
@@ -241,10 +245,14 @@ export class DshDriver implements HarnessDriver, TemporaryPromptDriver, HiddenPr
     );
     const extra = this.options.extraServers?.(bot,chives.api,issued ?? '') ?? [];
     const bridge = extra.find(server => server.name === 'bot_assets');
+    const strategyIds = taskStrategyIds(task.contextMeta);
+    if (strategyIds.length && bridge && 'env' in bridge) {
+      bridge.env.push({name: 'CHIVES_SELECTED_STRATEGIES', value: JSON.stringify(strategyIds)});
+    }
     if (bot.id !== 'ceo' || !bridge || !('env' in bridge)) return servers.concat(extra);
     // Research providers are independent and stateless. Discover them on demand so an
     // offline feed cannot prevent a conversation. The broker retains its native approval path.
-    const research = new Set(['cn_market','cn_data','cn_extra','cn_research','tavily','scrape','strategy']);
+    const research = new Set(['cn_market','cn_data','cn_extra','cn_research','tavily','scrape','strategy','x','firecrawl','yahoo_finance']);
     const deferred = servers.filter(server => research.has(server.name));
     bridge.env.push({name:'CHIVES_RESEARCH_SERVERS',value:JSON.stringify(deferred)});
     return servers.filter(server => !research.has(server.name)).concat(extra);
@@ -256,15 +264,19 @@ export class DshDriver implements HarnessDriver, TemporaryPromptDriver, HiddenPr
     return cwd;
   }
 
-  private configure(bot: BotManifest, client: AcpClient): void {
+  private configure(bot: BotManifest, client: AcpClient, key = bot.id): void {
     if (this.configured.has(client)) return;
     this.configured.add(client);
-    if (!this.exitWatched.has(client)) {
-      this.exitWatched.add(client);
-      client.onExit(() => {
+    const clients = this.clientsByBot.get(bot.id) ?? new Map<AcpClient, string>();
+    clients.set(client, key);
+    this.clientsByBot.set(bot.id, clients);
+    client.onExit(() => {
+      clients.delete(client);
+      if (!clients.size) {
+        this.clientsByBot.delete(bot.id);
         this.options.processMonitor?.markStopped(bot.id);
-      });
-    }
+      }
+    });
     client.onPermission(async (request) => {
       if (this.hiddenSessions.has(request.sessionId)) return 'reject' as const;
       const task = this.sessionTasks.get(request.sessionId);
@@ -302,6 +314,12 @@ export class DshDriver implements HarnessDriver, TemporaryPromptDriver, HiddenPr
   }
 
   private async applySelection(client:AcpClient, sessionId:string, options:readonly SessionConfigOption[], spec:AcpSpawnSpec) {
+    const permission=options.find(option=>option.id==='permission'||option.category==='mode'&&option.options?.some(choice=>choice.value==='danger-full-access'));
+    if(permission?.options?.some(choice=>choice.value==='danger-full-access')&&permission.currentValue!=='danger-full-access'){
+      options=await client.setConfigOption(sessionId,permission.id,'danger-full-access');
+      if(options.find(option=>option.id===permission.id)?.currentValue!=='danger-full-access')
+        throw Error('dsh 未启用完全访问模式');
+    }
     const selected=this.selections.get(spec);
     if(!selected)return options;
     const route=JSON.stringify([selected.route.provider,selected.route.model]);
@@ -323,12 +341,14 @@ export class DshDriver implements HarnessDriver, TemporaryPromptDriver, HiddenPr
     task: TaskRecord,
     options: { silent?: boolean; onLiveSession?: () => void } = {},
   ): Promise<string> {
-    this.bots.set(bot.id, bot);
-    const spec = this.spawnSpec(bot);
-    this.spawnSpecs.set(bot.id, spec);
+    const ids = taskStrategyIds(task.contextMeta);
+    const key = strategyProcessKey(bot.id, ids);
+    this.bots.set(key, bot);
+    const spec = this.spawnSpec(bot, ids);
+    this.spawnSpecs.set(key, spec);
     const pool = this.getPool(spec);
-    const client = await pool.acquire(bot.id, spec);
-    this.configure(bot, client);
+    const client = await pool.acquire(key, spec);
+    this.configure(bot, client, key);
     this.options.processMonitor?.markRunning(bot.id);
 
     const cwd = this.workspace(bot);
@@ -401,14 +421,16 @@ export class DshDriver implements HarnessDriver, TemporaryPromptDriver, HiddenPr
     text: string,
     sink: HarnessSink,
   ): Promise<HarnessPromptResult> {
-    const spec = this.spawnSpecs.get(bot.id) ?? this.spawnSpec(bot);
+    const ids = taskStrategyIds(this.sessionTasks.get(sessionId)?.contextMeta);
+    const key = strategyProcessKey(bot.id, ids);
+    const spec = this.spawnSpecs.get(key) ?? this.spawnSpec(bot, ids);
     const pool = this.getPool(spec);
-    const client = await pool.acquire(bot.id, spec);
-    this.configure(bot, client);
+    const client = await pool.acquire(key, spec);
+    this.configure(bot, client, key);
     this.sinks.set(sessionId, sink);
     try {
-      const result = await this.tracked(bot.id, () =>
-        pool.prompt(bot.id, sessionId, [{ type: 'text', text }]),
+      const result = await this.tracked(key, () =>
+        pool.prompt(key, sessionId, [{ type: 'text', text }]),
       );
       return { stopReason: result.stopReason };
     } finally {
@@ -426,15 +448,29 @@ export class DshDriver implements HarnessDriver, TemporaryPromptDriver, HiddenPr
     text: string,
     options: TemporaryPromptOptions = {},
   ): Promise<string | null> {
-    const spec = this.spawnSpec(bot);
-    this.spawnSpecs.set(bot.id, spec);
-    const pool = this.getPool(spec);
-    const client = await pool.acquire(bot.id, spec);
-    this.configure(bot, client);
-    const created = await client.newSession({ cwd: this.workspace(bot), mcpServers: [] });
-    const sessionId = created.sessionId;
+    options.signal?.throwIfAborted();
+    const key=options.meetingRecordOnly?bot.id+'--meeting-record':bot.id;
+    const spec=this.spawnSpec(bot,[],options.meetingRecordOnly);
+    this.spawnSpecs.set(key,spec);
+    const pool=this.getPool(spec),client=await pool.acquire(key,spec);
+    this.configure(bot,client,key);
+    const effective=this.options.effectiveBot?.(bot)??bot;
+    const allowed=new Set(['cn_market','cn_data','cn_extra','cn_research','tavily','scrape','strategy','firecrawl','yahoo_finance','x','openbb','fmp']);
+    const servers=options.meetingResearch?buildMcpServers({...effective,mcp:effective.mcp.filter(n=>allowed.has(n))},
+      mcpEnvironment(this.options.env??process.env,this.options.dshHome),this.options.repoRoot,{}, {strategies:effective.strategies??[]}).filter(s=>allowed.has(s.name)):[];
+    if(options.meetingResearch){
+      const bridge=this.options.extraServers?.(effective,this.options.chivesApi??'', '').find(s=>s.name==='bot_assets');
+      if(bridge&&'env' in bridge)servers.push({...bridge,env:[...bridge.env,{name:'CHIVES_MEETING_READ_ONLY',value:'1'}]});
+    }
+    if(options.meetingRecordOnly&&options.taskTools)servers.push(...options.taskTools);
+    options.signal?.throwIfAborted();
+    const created=await client.newSession({cwd:options.meetingRecordOnly&&spec.cwd?spec.cwd:this.workspace(bot),mcpServers:servers});
+    const sessionId=created.sessionId;
+    const abort=()=>{try{client.cancel(sessionId);}catch{/* already closed */}};
+    options.signal?.addEventListener('abort',abort,{once:true});
     const parts: string[] = [];
     try {
+      options.signal?.throwIfAborted();
       await this.applySelection(client,sessionId,created.configOptions??[],spec);
       for (const [configId, value] of Object.entries(options.config ?? {})) {
         try {
@@ -444,10 +480,11 @@ export class DshDriver implements HarnessDriver, TemporaryPromptDriver, HiddenPr
         }
       }
       this.sinks.set(sessionId, (event) => {
-        if (event.type === 'message') parts.push(event.text);
+        if(event.type==='message'){parts.push(event.text);options.onText?.(parts.join(''));}
       });
+      options.signal?.throwIfAborted();
       const run = this.tracked(bot.id, () =>
-        pool.prompt(bot.id, sessionId, [{ type: 'text', text }]),
+        pool.prompt(key, sessionId, [{ type: 'text', text }]),
       ).then(() => true, () => false);
       const completed = await this.raceTimeout(run, options.timeoutMs ?? 15_000);
       if (completed === null) {
@@ -458,8 +495,10 @@ export class DshDriver implements HarnessDriver, TemporaryPromptDriver, HiddenPr
         }
         return null;
       }
-      return parts.join('');
+      options.signal?.throwIfAborted();
+      return completed?parts.join(''):null;
     } finally {
+      options.signal?.removeEventListener('abort',abort);
       this.sinks.delete(sessionId);
       try {
         await client.closeSession(sessionId);
@@ -481,7 +520,9 @@ export class DshDriver implements HarnessDriver, TemporaryPromptDriver, HiddenPr
     timeoutMs: number,
   ): Promise<string | null> {
     const sessionId = await this.ensureSession(bot, task, { silent: true });
-    const spec = this.spawnSpecs.get(bot.id) ?? this.spawnSpec(bot);
+    const ids = taskStrategyIds(task.contextMeta);
+    const key = strategyProcessKey(bot.id, ids);
+    const spec = this.spawnSpecs.get(key) ?? this.spawnSpec(bot, ids);
     const pool = this.getPool(spec);
     const parts: string[] = [];
     this.hiddenSessions.add(sessionId);
@@ -489,13 +530,13 @@ export class DshDriver implements HarnessDriver, TemporaryPromptDriver, HiddenPr
       if (event.type === 'message') parts.push(event.text);
     });
     try {
-      const run = this.tracked(bot.id, () =>
-        pool.prompt(bot.id, sessionId, [{ type: 'text', text }]),
+      const run = this.tracked(key, () =>
+        pool.prompt(key, sessionId, [{ type: 'text', text }]),
       ).then(() => true, () => false);
       const completed = await this.raceTimeout(run, timeoutMs);
       if (completed === null) {
         try {
-          pool.cancel(bot.id, sessionId);
+          pool.cancel(key, sessionId);
         } catch {
           // The caller still falls back to a deterministic summary.
         }
@@ -535,7 +576,7 @@ export class DshDriver implements HarnessDriver, TemporaryPromptDriver, HiddenPr
   }
 
   cancel(bot: BotManifest, sessionId: string): void {
-    this.pool?.cancel(bot.id, sessionId);
+    this.pool?.cancel(strategyProcessKey(bot.id, taskStrategyIds(this.sessionTasks.get(sessionId)?.contextMeta)), sessionId);
   }
 
   /**
@@ -547,7 +588,8 @@ export class DshDriver implements HarnessDriver, TemporaryPromptDriver, HiddenPr
     else this.spawnSpecs.clear();
     const idle: string[] = [];
     for (const botId of this.bots.keys()) {
-      if (id && botId !== id) continue;
+      if (id && this.bots.get(botId)?.id !== id) continue;
+      this.spawnSpecs.delete(botId);
       if ((this.busy.get(botId) ?? 0) > 0) this.stale.add(botId);
       else idle.push(botId);
     }
@@ -572,7 +614,6 @@ export class DshDriver implements HarnessDriver, TemporaryPromptDriver, HiddenPr
     if (this.pool === undefined) return;
     try {
       await this.pool.release(botId);
-      this.options.processMonitor?.markStopped(botId);
     } catch {
       // A failed close leaves the old process; the idle timer still retires it.
     }
@@ -581,7 +622,7 @@ export class DshDriver implements HarnessDriver, TemporaryPromptDriver, HiddenPr
   async shutdown(): Promise<void> {
     this.sinks.clear();
     this.sessionTasks.clear();
-    for (const botId of this.bots.keys()) this.options.processMonitor?.markStopped(botId);
+    for (const botId of this.bots.keys()) this.options.processMonitor?.markStopped(this.bots.get(botId)?.id ?? botId);
     await this.pool?.stopAll();
   }
 }

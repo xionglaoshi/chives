@@ -7,7 +7,7 @@ metadata:
 
 # X (Twitter) API
 
-Read-only access to X content through five MCP tools. Use it for sentiment on tickers, executive announcements, launches, event tracking and qualitative research alongside filings and market data.
+Read-only access to X content through six MCP tools. Use it for sentiment on tickers, executive announcements, launches, event tracking and qualitative research alongside filings and market data.
 
 > **Not for single-post URL lookups.** If the user hands you a specific X post URL and just wants its text or context, use web_fetch on the URL — no API budget, no rate limit. Reach for this skill when the task is **search, aggregation, or thread traversal**.
 
@@ -50,7 +50,7 @@ The primary use case is **search**; `x_search_recent` and `x_counts_recent` are 
 | `x_get_user` | A user profile and metrics | one resource | Handle without `@`, ≤15 chars; a leading `@` is accepted and stripped. |
 | `x_user_posts` | A user's recent posts | default 10, max 100 (minimum 5) | Needs the numeric `user_id` from `x_get_user`, not the handle. |
 
-**There is no full-archive search and no dedicated conversation endpoint.** `x_search_recent` covers the last 7 days only. For a thread, hydrate the root with `x_get_post`, then search `conversation_id:<id>` in `x_search_recent`; the root itself is not returned by that search. A thread older than 7 days is out of reach for this tool set — use web_search or tavily_search and label the source and its date.
+Use `x_search_all` for older posts when the account has full-archive access. To recover a conversation, read its root with `x_get_post` and search `conversation_id:<id>` within the required date range. Report an entitlement error when the account cannot access the archive.
 
 ## Examples
 

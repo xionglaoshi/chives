@@ -19,7 +19,7 @@ REMOTE = "ssh://git@ssh.github.com:443/xionglaoshi/chives.git"
 STOPPED = "熊翔已停用便捷安装Chives的功能，请与熊翔本人联系"
 SCRIPTS = {"macos.sh", "linux.sh", "windows.ps1", "install.py"}
 PATHS = (
-    "apps", "bots", "config", "gateways", "overlays", "packages", "patches", "presets", "scripts", "skills",
+    "apps", "bots", "config", "featured-data", "gateways", "overlays", "packages", "patches", "presets", "scripts", "skills",
     "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "tsconfig.base.json",
     "eslint.config.js", "LICENSE",
 )

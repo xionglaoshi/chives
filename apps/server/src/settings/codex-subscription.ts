@@ -1,3 +1,4 @@
+import {CallReceipt} from './billing.js';
 import {execFile,spawn} from 'node:child_process';
 import {createInterface} from 'node:readline';
 import {join} from 'node:path';
@@ -26,9 +27,13 @@ export class CodexSubscription {
   });
  }
  async status(){return {...await this.call<{authorized:boolean;models:string[];capabilities:Record<string,ModelCapabilities>}>('status'),failed:this.loginError};}
- complete(model:string,instructions:string,text:string,tuning:ModelTuning={}){
-  return this.call<{text:string;sent:{model:string;effort:string|null;tier:string|null};served:{model:string|null;effort:string|null;tier:string|null}|null}>('complete',model,
+ async complete(model:string,instructions:string,text:string,tuning:ModelTuning={},bot='unassigned'){
+  const receipt=new CallReceipt(this.data,bot,model);let usage:unknown,servedModel:unknown;
+  try{
+  const result=await this.call<{text:string;failed?:boolean;usage?:unknown;sent:{model:string;effort:string|null;tier:string|null};served:{model:string|null;effort:string|null;tier:string|null}|null}>('complete',model,
     {instructions,text,reasoningEffort:tuning.reasoningEffort,fastMode:tuning.fastMode});
+    usage=result.usage;servedModel=result.served?.model;if(result.failed)throw failure();return result;
+  }finally{receipt.finish(usage,servedModel);}
  }
  login(device=false){
   if(this.flow)return this.flow;

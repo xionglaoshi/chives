@@ -28,6 +28,7 @@ export interface ComposerProps {
   disabledReason?: string;
   /** Bot whose workspace holds the pending uploads. */
   botId?: string;
+  strategyPicker?: ReactElement | null;
   attachments?: readonly MessageAttachmentDto[];
   onAddFiles?: (files: File[]) => void;
   onRemoveAttachment?: (path: string) => void;
@@ -113,6 +114,7 @@ export function Composer({
   disabled = false,
   disabledReason,
   botId,
+  strategyPicker,
   attachments = [],
   onAddFiles,
   onRemoveAttachment,
@@ -180,6 +182,7 @@ export function Composer({
   };
 
   const handlePaste = (event: ClipboardEvent<HTMLTextAreaElement>): void => {
+    if(disabled || uploading)return;
     const clipboard = event.clipboardData;
     let pasted = Array.from(clipboard?.files ?? []);
     if (pasted.length === 0) {
@@ -242,6 +245,7 @@ export function Composer({
             </svg>
           )}
         </button>
+        {strategyPicker}
         <div className="composer__input-slot">
           <textarea
             id="chives-composer"
@@ -254,7 +258,6 @@ export function Composer({
             onKeyDown={handleKeyDown}
             onPaste={handlePaste}
             autoFocus={autoFocus}
-            disabled={disabled}
             aria-describedby={disabled ? 'chives-composer-disabled' : inlineSuggestion ? 'chives-inline-suggestion' : undefined}
           />
           {inlineSuggestion && (

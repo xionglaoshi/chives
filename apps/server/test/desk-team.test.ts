@@ -10,8 +10,9 @@ import type {Orchestrator,ProactiveTaskInput} from '../src/orchestrator.js';
 import type {NotificationService} from '../src/notifications/service.js';
 import {Handoffs,authorizedThresholds} from '../src/delegations/handoffs.js';
 import {DeskInputs} from '../src/dashboard/desk-inputs.js';
-import {RoutineService} from '../src/routines/service.js';
+import {macHasFullWake,RoutineService} from '../src/routines/service.js';
 import {morningId,reviewId,legacyBriefingPrompt,morningRoutineId} from '../src/routines/initial-briefing.js';
+import {readWatchInbox,watchInboxPage,watchInboxUnread} from '../src/watches/inbox.js';
 import {TechnicalWatches,type TechnicalOptions} from '../src/watches/technical.js';
 import {createApp} from '../src/app.js';
 import {loadConfig} from '../src/config.js';
@@ -95,9 +96,12 @@ it('installs each employed director’s default once and preserves pauses, edits
 
 it('dispatches each director once at its trading-day time and skips a weekday without a session',async()=>{
   let at=new Date('2026-11-27T08:00:00+08:00');
-  const dispatch=vi.fn(async()=>({taskId:'fixture',messageId:'receipt'}));
+  const dispatch=vi.fn(async(botId:string,input:{taskId:string})=>{
+    store.tasks.create({id:input.taskId,botId,startedAt:at.toISOString(),origin:'routine'});
+    return {taskId:input.taskId,messageId:'receipt'};
+  });
   const scheduler=new RoutineService({registry,store,repoRoot:root,now:()=>at,
-    tradingDays:new Set(['2026-11-27']),orchestrator:{submitProactive:dispatch} as unknown as Orchestrator});
+    tradingDays:new Set(['2026-11-27']),canStartBriefing:()=>true,orchestrator:{submitProactive:dispatch} as unknown as Orchestrator});
   scheduler.syncManifest();
   for(const stamp of ['2026-11-27T08:30','2026-11-27T08:30','2026-11-27T16:30','2026-11-30T08:30','2026-11-30T16:30']){
     at=new Date(stamp+':00+08:00');await scheduler.tick();
@@ -106,6 +110,44 @@ it('dispatches each director once at its trading-day time and skips a weekday wi
     ['cio',expect.objectContaining({title:'盘前简报',meta:expect.objectContaining({routineId:morningId})})],
     ['cro',expect.objectContaining({title:'复盘简报',meta:expect.objectContaining({routineId:reviewId})})],
   ]);
+});
+
+it('defers dark wakes, retries failed briefings inside the window, and records only one completed result',async()=>{
+  expect(macHasFullWake('"System Capabilities" = 9')).toBe(false);
+  expect(macHasFullWake('"System Capabilities" = 15')).toBe(true);
+  expect(macHasFullWake('')).toBe(false);
+  let at=new Date('2026-11-27T08:00:00+08:00'), awake=false;
+  const dispatch=vi.fn(async(botId:string,input:{taskId:string})=>{
+    store.tasks.create({id:input.taskId,botId,startedAt:at.toISOString(),origin:'routine'});
+    return {taskId:input.taskId,messageId:'receipt'};
+  });
+  const opts={registry,store,repoRoot:root,now:()=>at,canStartBriefing:()=>awake,
+    tradingDays:new Set(['2026-11-27']),orchestrator:{submitProactive:dispatch} as unknown as Orchestrator};
+  let scheduler=new RoutineService(opts);
+  scheduler.syncManifest();
+  at=new Date('2026-11-27T08:30:00+08:00');
+  await scheduler.tick();expect(dispatch).not.toHaveBeenCalled();
+  expect(scheduler.get(morningId)?.nextRunAt).toBe(at.toISOString());
+  at=new Date('2026-11-27T08:33:00+08:00');awake=true;
+  await scheduler.tick();
+  const first=dispatch.mock.calls[0]![1].taskId;
+  expect(scheduler.get(morningId)?.lastRunAt).toBeNull();
+  scheduler=new RoutineService(opts);
+  await scheduler.tick();expect(dispatch).toHaveBeenCalledTimes(1);
+  store.tasks.finish(first,'failed',at.toISOString(),'harness_unavailable');
+  await scheduler.tick();expect(dispatch).toHaveBeenCalledTimes(1);
+  at=new Date('2026-11-27T08:34:00+08:00');
+  await scheduler.tick();expect(dispatch).toHaveBeenCalledTimes(2);
+  const second=dispatch.mock.calls[1]![1].taskId;
+  store.messages.append({id:'briefing-complete',botId:'cio',taskId:second,role:'bot',kind:'text',content:'盘前简报已生成',createdAt:at.toISOString()});
+  store.tasks.finish(second,'done',at.toISOString());
+  await scheduler.tick();await scheduler.tick();
+  expect(scheduler.get(morningId)?.lastRunAt).toBe(at.toISOString());
+  expect(dispatch).toHaveBeenCalledTimes(2);
+  at=new Date('2026-11-27T16:30:00+08:00');awake=false;await scheduler.tick();
+  at=new Date('2026-11-27T16:46:00+08:00');awake=true;await scheduler.tick();
+  expect(dispatch).toHaveBeenCalledTimes(2);
+  expect(scheduler.get(reviewId)?.lastRunAt).toBeNull();
 });
 
 it('migrates an existing morning report and preserves its ID, model prompt additions and pause',()=>{
@@ -170,6 +212,25 @@ it('publishes only fresh crossings, retains the timestamp and groups repeats and
   states.hired=true;states.calendar=false;await watch.tick();expect(notify).toHaveBeenCalledTimes(2);
 });
 
+it('writes readable trader notices when model analysis is unavailable',async()=>{
+  const {watch,states,options,notify}=fixture();
+  options.calculate=async()=>[
+    {name:'PSY12 与75',before:75,after:66.67,levelBefore:75,levelAfter:75,up:false},
+    {name:'成交量与前5周期均量的2倍',before:90000,after:50000,levelBefore:80000,levelAfter:70000,up:false},
+  ];
+  await watch.tick();
+  states.offset=5;
+  await watch.tick();
+  const summary=notify.mock.calls[0]?.[0].body as string;
+  expect(summary).toContain('宁德时代（300750.SZ）');
+  expect(summary).toContain('5分钟 K 线收于 10.00 元');
+  expect(summary).toContain('最近12根 K 线中上涨的比例从 75% 变为 66.67%，跌破 75%');
+  expect(summary).toContain('跌破前5根 K 线平均成交量的2倍');
+  expect(summary).not.toContain('T02:');
+  const message=store.messages.listByKind('text').find(m=>m.botId==='trader');
+  expect(message?.content).toContain('留意下一根5分钟 K 线收盘时，信号是否仍然成立。');
+});
+
 it('evaluates the last completed bar at market close and waits for a new signal after a missing feed',async()=>{
   const {options,states,notify}=fixture();
   const close=Date.parse('2026-11-27T15:00:00+08:00');
@@ -220,4 +281,112 @@ it('uses only closing fund ranks observed on that trading day and records genuin
   await desk.captureClosingFlows(close,collect);await desk.captureClosingFlows(close,collect);expect(collect).toHaveBeenCalledTimes(4);
   const result=desk.closingFlows(['2026-11-26','2026-11-27'],'out');
   expect(result[0]?.rows).toBeNull();expect(result[2]?.rows).toEqual([{code:'300750.SZ'}]);
+});
+
+it('rechecks a failed closing bar after restart and does not replay its signals',async()=>{
+  const {watch,options,notify}=fixture();
+  const close=Date.parse('2026-11-27T15:00:00+08:00');
+  let at=close;
+  let stale=false;
+  let unavailable=false;
+  options.now=()=>new Date(at);
+  options.bars=vi.fn(async()=>{
+    if(unavailable)throw new Error('行情网关返回 HTTP 503');
+    return {timeBasis:'end' as const,stale,bars:Array.from({length:65},(_,i)=>({
+      time:new Date(close+(i-64)*300_000).toISOString(),open:10,high:11,low:9,close:10,volume_shares:100}))};
+  });
+  delete options.quote;
+  const calculate=vi.fn(options.calculate);
+  options.calculate=calculate;
+  await watch.tick();
+  at+=60_000;
+  unavailable=true;
+  await watch.tick();
+  expect(watch.list()[0]?.state).toBe('行情源暂不可用');
+  expect(store.settings.get('technical.lastFailure.300750.SZ')).toMatchObject({stage:'fetch'});
+  unavailable=false;
+  const restored=new TechnicalWatches(options);
+  at+=2*3600_000;
+  stale=true;
+  await restored.tick();
+  expect(restored.list()[0]?.state).toBe('行情延迟或停牌');
+  stale=false;
+  at+=300_000;
+  calculate.mockRejectedValueOnce(new Error('技术指标服务暂不可用'));
+  await restored.tick();
+  expect(restored.list()[0]?.state).toBe('技术指标计算失败');
+  at+=300_000;
+  store.db.exec("CREATE TRIGGER fail_bar_write BEFORE UPDATE OF bar_time ON technical_watches BEGIN SELECT RAISE(ABORT,'test write failure'); END");
+  await restored.tick();
+  expect(restored.list()[0]?.state).toBe('盯盘结果保存失败');
+  expect(store.settings.get('technical.lastFailure.300750.SZ')).toMatchObject({stage:'persist',reason:'test write failure'});
+  store.db.exec('DROP TRIGGER fail_bar_write');
+  at+=300_000;
+  await restored.tick();
+  expect(restored.list()[0]?.state).toBe('监测中');
+  expect(notify).not.toHaveBeenCalled();
+  expect(store.db.prepare('SELECT COUNT(*) AS n FROM technical_events').get()?.n).toBe(0);
+  at+=300_000;
+  await restored.tick();
+  expect(calculate).toHaveBeenCalledTimes(3);
+});
+
+it('retries an uncommitted live bar and publishes its fresh crossing once',async()=>{
+  const {watch,options,states,notify}=fixture();
+  delete options.quote;
+  const start=options.now().getTime();
+  let barAt=start;
+  options.bars=async()=>({timeBasis:'end',stale:false,bars:Array.from({length:65},(_,i)=>({
+    time:new Date(barAt+(i-64)*300_000).toISOString(),open:10,high:11,low:9,close:10,volume_shares:100}))});
+  const calculate=vi.fn(options.calculate);
+  options.calculate=calculate;
+  await watch.tick();
+  states.offset=5;
+  barAt+=300_000;
+  calculate.mockRejectedValueOnce(new Error('计算暂时不可用'));
+  await watch.tick();
+  expect(watch.list()[0]?.state).toBe('技术指标计算失败');
+  expect(notify).not.toHaveBeenCalled();
+  states.offset=6;
+  await watch.tick();
+  expect(watch.list()[0]?.state).toBe('监测中');
+  states.offset=7;
+  await watch.tick();
+  expect(calculate).toHaveBeenCalledTimes(2);
+  expect(notify).toHaveBeenCalledTimes(1);
+});
+
+it('keeps condition triggers and delivered trader analyses in distinct, readable inbox pages',async()=>{
+  const add=(kind:'created'|'triggered'|'trigger_queued',botId='trader')=>store.watches.addEvent({
+    watchId:'rule',botId,kind,actor:'system',taskId:null,before:null,
+    after:{label:'跌破约定价格',messageId:'trigger-notice'},detail:'条件已满足',createdAt:now().toISOString(),
+  });
+  add('created');add('triggered','cio');
+  const other=watchInboxPage(store.db,'condition',null).entries[0]!;
+  expect(other.botId).toBe('cio');expect(watchInboxUnread(store.db)).toBe(1);
+  readWatchInbox(store.db,other.id,now().toISOString());
+  add('trigger_queued');add('trigger_queued');
+  const queued=watchInboxPage(store.db,'condition',null).entries.filter(x=>x.botId==='trader');
+  expect(queued).toHaveLength(1);
+  expect(watchInboxUnread(store.db)).toBe(1);
+  for(let i=0;i<8;i++)add('triggered');
+  const {watch,states}=fixture();
+  await watch.tick();states.offset=5;await watch.tick();
+  const condition=watchInboxPage(store.db,'condition',null);
+  expect(condition.entries).toHaveLength(6);
+  expect(condition.entries[0]).toMatchObject({title:'跌破约定价格',messageId:'trigger-notice',readAt:null});
+  const older=watchInboxPage(store.db,'condition',condition.next);
+  expect(older.entries).toHaveLength(3);
+  expect([...condition.entries,...older.entries].map(x=>x.id)).toContain(queued[0]?.id);
+  expect(new Set([...condition.entries,...older.entries].map(x=>x.id)).size).toBe(9);
+  const analysis=watchInboxPage(store.db,'analysis',null).entries;
+  expect(analysis).toHaveLength(1);
+  expect(analysis[0]?.body).toContain('宁德时代');
+  expect(analysis[0]?.messageId).toBeTruthy();
+  expect(watchInboxUnread(store.db)).toBe(9);
+  for(let i=0;i<2;i++)expect(readWatchInbox(store.db,analysis[0]!.id,now().toISOString()).unread).toBe(8);
+  expect(watchInboxPage(store.db,'analysis',null).entries[0]?.readAt).toBe(now().toISOString());
+  expect(readWatchInbox(store.db,null,now().toISOString()).unread).toBe(0);
+  add('triggered');
+  expect(watchInboxUnread(store.db)).toBe(1);
 });

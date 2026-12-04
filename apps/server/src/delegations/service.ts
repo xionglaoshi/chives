@@ -1,6 +1,7 @@
 /** Bot-to-bot delegation: whitelist, depth, concurrency, execution and waiting. */
 
 import { randomUUID } from 'node:crypto';
+import { transaction } from '../store/db.js';
 
 import type { BotRegistry } from '../bots/index.js';
 import type { DelegationDto, DelegationStatus, ServerEvent } from '../api/protocol.js';
@@ -139,11 +140,7 @@ function metaStatus(meta: JsonRecord | null): DelegationStatus | undefined {
     : undefined;
 }
 
-/**
- * A delegated child task is invisible to the target bot's timeline. It is
- * announced only in the initiator's timeline through a `kind=delegation`
- * message whose `meta` mirrors {@link DelegationDto}.
- */
+/** Tracks outgoing requests, received assignments, and report-back rounds. */
 export class DelegationService {
   private readonly registry: BotRegistry;
   private readonly store: Store;
@@ -243,37 +240,45 @@ export class DelegationService {
     const startedAt = this.now().toISOString();
     const reportBack = input.reportBack !== false;
     const round = this.orchestrator.currentRound(parent.id);
-    const child = this.store.tasks.create({
-      botId: target.id,
-      title: `委派：${input.brief.trim().slice(0, 70)}`,
-      startedAt,
-      parentTaskId: parent.id,
-      depth: identity.depth + 1,
-      delegated: true,
-      brief: input.brief,
-    });
-    const delegation: DelegationDto = {
-      delegationId: randomUUID(),
-      parentTaskId: parent.id,
-      targetBotId: target.id,
-      targetBotName: target.name,
-      childTaskId: child.id,
-      brief: input.brief,
-      reportBack,
-      status: 'running',
-      startedAt,
-      endedAt: null,
-      error: null,
-    };
-    const message = this.store.messages.append({
-      id: randomUUID(),
-      botId: parent.botId,
-      taskId: parent.id,
-      role: 'bot',
-      kind: 'delegation',
-      content: `委派给 ${target.name}：${input.brief}`,
-      meta: this.dtoMeta(delegation, round),
-      createdAt: startedAt,
+    const {child, delegation, message, received} = transaction(this.store.db, () => {
+      const child = this.store.tasks.create({
+        botId: target.id,
+        title: `委派：${input.brief.trim().slice(0, 70)}`,
+        startedAt,
+        parentTaskId: parent.id,
+        depth: identity.depth + 1,
+        delegated: true,
+        brief: input.brief,
+      });
+      if (parent.contextMeta?.strategyIds) this.store.tasks.setContextMeta(child.id, {strategyIds: parent.contextMeta.strategyIds});
+      const delegation: DelegationDto = {
+        delegationId: randomUUID(),
+        parentTaskId: parent.id,
+        targetBotId: target.id,
+        targetBotName: target.name,
+        childTaskId: child.id,
+        brief: input.brief,
+        reportBack,
+        status: 'running',
+        startedAt,
+        endedAt: null,
+        error: null,
+      };
+      const message = this.store.messages.append({
+        id: randomUUID(),
+        botId: parent.botId,
+        taskId: parent.id,
+        role: 'bot',
+        kind: 'delegation',
+        content: `委派给 ${target.name}：${input.brief}`,
+        meta: this.dtoMeta(delegation, round),
+        createdAt: startedAt,
+      });
+      const received = this.store.messages.append({
+        id: randomUUID(), botId: target.id, taskId: child.id, role: 'system', kind: 'notice',
+        content: input.brief, meta: {delegatedBy: parent.botId, delegatedByName: initiator.name}, createdAt: startedAt,
+      });
+      return {child: this.store.tasks.get(child.id) ?? child, delegation, message, received};
     });
     this.records.set(child.id, {
       messageId: message.id,
@@ -301,7 +306,8 @@ export class DelegationService {
       message: toMessageDto(message),
     });
 
-    void this.orchestrator.startDelegatedTask(child, input.brief);
+    this.publish({type:'message.created',botId:target.id,taskId:child.id,message:toMessageDto(received)});
+    this.orchestrator.startDelegatedTask(child, input.brief);
     const timeoutMs =
       input.timeoutMinutes !== undefined ? input.timeoutMinutes * 60_000 : this.childTimeoutMs;
     if (timeoutMs > 0) {
@@ -480,7 +486,7 @@ export class DelegationService {
 
   private failureDetail(child: TaskRecord): string {
     const messages = this.store.messages.listByTask(child.id);
-    const notice = [...messages].reverse().find((message) => message.kind === 'notice');
+    const notice = [...messages].reverse().find((message) => message.kind === 'notice' && !message.meta?.delegatedBy);
     if (notice !== undefined) return notice.content;
     return `子任务以 ${child.status} 结束`;
   }
@@ -504,7 +510,7 @@ export class DelegationService {
       ...(record === undefined ? {} : { report_back: record.reportBack }),
     };
     if (status === 'done') {
-      const final = [...this.store.messages.listByTask(id)].reverse().find((message) => message.role === 'bot');
+      const final = [...this.store.messages.listByTask(id)].reverse().find((message) => message.role === 'bot' && message.kind === 'text');
       if (final !== undefined) result.result = final.content;
     }
     if (status === 'failed') {
@@ -716,7 +722,7 @@ export class DelegationService {
       }
       const final = [...this.store.messages.listByTask(id)]
         .reverse()
-        .find((message) => message.role === 'bot');
+        .find((message) => message.role === 'bot' && message.kind === 'text');
       results.push({
         id,
         botId: task.botId,

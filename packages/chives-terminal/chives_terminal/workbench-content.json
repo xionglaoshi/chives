@@ -11,14 +11,7 @@
     "portfolio": "我的持仓"
   },
   "hotspots": {
-    "changeField": {
-      "global": "shareChange",
-      "emerging": "r5",
-      "popular": "r5",
-      "in": "r5",
-      "out": "r5"
-    },
-    "defaultChangeField": "r30"
+    "changeField": "r5"
   },
   "survey": {
     "text": "深交所 2016 年调查的 5,628 名个人投资者中，42.8% 偏向追涨，57.2% 偏向抄底。",

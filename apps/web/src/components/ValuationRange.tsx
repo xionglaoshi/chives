@@ -1,46 +1,37 @@
-import {useEffect,useState} from 'react';
-import {desk} from './deskApi';
 import './ValuationRange.css';
 
-export type EstimateRange = {low:number|null;high:number|null;valuationKind?:string;score?:number|null};
+export type EstimateKind = 'value'|'outlook';
+type ResultStatus={state:'queued'|'working'|'done'|'error';day:string;asOf?:string;basis?:string;error?:string};
+export type EstimateRange = {value?:ResultStatus|null;outlook?:ResultStatus|null;low:number|null;high:number|null;valuationKind?:string;score?:number|null};
 const format = new Intl.NumberFormat('zh-CN',{maximumFractionDigits:2});
 
 function valuationComparison(estimate: EstimateRange|undefined|null, price: number|undefined|null) {
   const low = estimate?.low, high = estimate?.high;
   if (typeof low !== 'number' || typeof high !== 'number' ||
       !Number.isFinite(low) || !Number.isFinite(high) || low <= 0 || low > high) return null;
-  const priced = typeof price === 'number' && Number.isFinite(price) && price > 0;
-  return {low, high, below:priced && price < low, above:priced && price > high, priced};
+  if (typeof price !== 'number' || !Number.isFinite(price) || price <= 0)
+    return {low, high, tone:'unpriced', comparison:null};
+  const tone = price < low ? 'below' : price > high ? 'above' : 'inside';
+  const reference = tone === 'below' ? low : tone === 'above' ? high : low + (high-low)/2;
+  const gap = Math.abs((price-reference)/reference);
+  if (tone === 'inside' && gap <= Number.EPSILON)
+    return {low, high, tone, comparison:'现价与估值中位数持平'};
+  const label = tone === 'below' ? '估值下限' : tone === 'above' ? '估值上限' : '估值中位数';
+  const percent = format.format(gap*100);
+  return {low, high, tone, comparison:`现价${price<reference?'低于':'高于'}${label} ${percent==='0'?'<0.01':percent}%`};
 }
 
 export function ValuationRange({estimate,price,showCurrency=true,showComparison=false}: {estimate:EstimateRange|undefined|null;price:number|undefined|null;showCurrency?:boolean;showComparison?:boolean}) {
   const range=valuationComparison(estimate,price);
-  if(!range)return estimate?'依据不足':'暂无已发布估值';
-  const tone=range.below?'below':range.above?'above':range.priced?'inside':'unpriced';
-  const boundary=range.below?range.low:range.above?range.high:null;
+  if(!range)return emptyResult(estimate?.value);
   return <>
-    <span className={'valuation-range--'+tone}>{showCurrency && '¥'}{format.format(range.low)}–{format.format(range.high)}</span>
-    {showComparison && boundary!==null && typeof price==='number' &&
-      <small className="valuation-range__comparison">现价{range.below?'低于估值下限':'高于估值上限'} {format.format(Math.abs(price/boundary-1)*100)}%</small>}
+    <span className={'valuation-range--'+range.tone}>{showCurrency && '¥'}{format.format(range.low)}–{format.format(range.high)}</span>
+    {showComparison && range.comparison && <small className="valuation-range__comparison">{range.comparison}</small>}
   </>;
 }
 
-export function useValuationAccessDenied() {
-  const [denied,setDenied]=useState(false);
-  useEffect(()=>{
-    let active=true;
-    const read=()=>void desk<{denied:boolean}>('feature-access')
-      .then(result=>{if(active)setDenied(result.denied);}).catch(()=>{});
-    read();
-    const timer=window.setInterval(read,60_000);
-    return ()=>{active=false;window.clearInterval(timer);};
-  },[]);
-  return denied;
-}
-
-export function ValuationNotice({denied}:{denied:boolean}) {
-  if(denied)return <small className="valuation-notice" role="status">依据不足：没有凭证能访问 Chives 数据库。</small>;
-  return <small className="valuation-notice">AI估算的合理股价及后市AI预测均由Chives基于该股公开数据、近一年交易数据、外围对标市场、行业动态及国家政策等37个因素复合估算而出，历史数据回测平均准确率仅为64.7%。AI会犯错，数据仅供投研参考，请勿作为投资依据。</small>;
+export function ValuationNotice() {
+  return <small className="valuation-notice">个股研究员估算合理股价，盯盘交易员预测未来 20 个交易日的走势。可手动测算，交易日收盘后自动更新。结果仅供研究参考。</small>;
 }
 
 function OutlookFaces({score}:{score:number}) {
@@ -62,5 +53,23 @@ function OutlookFaces({score}:{score:number}) {
 }
 
 export function ValuationOutlook({estimate}: {estimate: EstimateRange|null|undefined}) {
-  return estimate?.score == null ? (estimate ? '依据不足' : '待测算') : <OutlookFaces score={estimate.score}/>;
+  return estimate?.score == null ? emptyResult(estimate?.outlook) : <OutlookFaces score={estimate.score}/>;
+}
+
+const insufficient='Chives现有能力无法得出测算结果';
+function emptyResult(status:ResultStatus|null|undefined){
+  return status?.asOf||status?.state==='done'?insufficient:'尚未执行测算';
+}
+export function estimatePending(status:ResultStatus|null|undefined){
+  return status?.state==='queued'||status?.state==='working';
+}
+export function EstimateCell({kind,estimate,price,unavailable}:{kind:EstimateKind;estimate:EstimateRange|null|undefined;price?:number|null;unavailable?:string|undefined}){
+  const status=estimate?.[kind];
+  const detail=[status?.asOf,status?.basis,status?.error].filter(Boolean).join(' · ');
+  const lastInsufficient=status?.error?.startsWith('本期依据不足，保留上次结果。');
+  const state=unavailable||(status?.state==='queued'?'已排队':status?.state==='working'?'测算中…':
+    status?.state==='error'?(lastInsufficient?insufficient:'测算失败，可重新测算'):null);
+  return <div className="portfolio-estimate" title={detail||undefined}>
+    {state??(kind==='value'?<ValuationRange estimate={estimate} price={price} showCurrency={false} showComparison/>:<ValuationOutlook estimate={estimate}/>)}
+  </div>;
 }

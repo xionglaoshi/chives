@@ -54,3 +54,55 @@
 .ir-section-heading button{font:inherit;font-size:.8rem;font-weight:550;color:inherit;border:0;border-radius:5px;padding:4px 9px;background:color-mix(in srgb,currentColor 6%,transparent);cursor:pointer}
 .ir-section-heading button:hover{background:color-mix(in srgb,currentColor 12%,transparent)}
 .ir-section-heading button:disabled{opacity:.55;cursor:default}
+
+.style-assessment .desk-assess .desk-primary:hover { background: var(--desk-ink); }
+
+.assessment-archive {
+  width: min(46rem, calc(100% - 2rem));
+  max-height: min(84dvh, 54rem);
+  padding: 0;
+  border: 1px solid var(--desk-line);
+  border-radius: 12px;
+  background: var(--color-bg);
+  color: var(--desk-ink);
+}
+.assessment-archive[open] { display: flex; flex-direction: column; }
+.assessment-archive::backdrop { background: #0006; }
+.assessment-archive > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px clamp(16px, 4vw, 28px);
+  border-bottom: 1px solid var(--desk-line);
+}
+.assessment-archive h2 { margin: 0; font-size: 1.25rem; }
+.assessment-archive__body {
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  padding: 0 clamp(16px, 4vw, 28px) 20px;
+}
+.assessment-archive__body h3 { margin: 24px 0 0; }
+.assessment-archive__body article { padding: 14px 0; border-bottom: 1px solid var(--desk-line); }
+.assessment-archive__body h4 { margin: 0; font-size: 1rem; }
+
+.assessment-upload {display:flex; align-items:center; justify-content:space-between; gap:12px; margin-block:8px;}
+.assessment-upload span {min-width:0; overflow-wrap:anywhere;}
+.assessment-upload button {flex:none;}
+
+.ir-manager-overview {display:flex; align-items:flex-start; gap:clamp(10px,2vw,18px); margin-top:16px;}
+.ir-manager-overview img {width:clamp(42px,7vw,64px); height:auto; aspect-ratio:4/5; object-fit:contain; flex:none;}
+.investor-report .ir-manager-overview p {margin:0; min-width:0; white-space:pre-line;}
+.ir-interview-note {border-top:1px solid var(--desk-line); padding-top:8px;}
+.ir-interview-note span {display:block;}
+
+.profile-gaps { min-width:0; }
+.profile-gaps__heading { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px 16px; }
+.profile-gaps__heading h4 { margin:0; }
+.profile-gaps__heading small { font-weight:400; }
+.profile-gaps ul { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr)); align-items:start; gap:0 20px; list-style:none; padding:0; margin:10px 0; }
+.profile-gaps li { border-top:1px solid var(--color-line); min-width:0; }
+.profile-gaps li details { margin:0; }
+.profile-gaps summary { cursor:pointer; padding:9px 0; }
+.profile-gaps summary small { margin-inline-start:8px; color:var(--color-text-muted); }
+.profile-gaps li p { font-size:.9rem; margin:0 0 10px; line-height:1.65; }

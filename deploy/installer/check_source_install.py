@@ -17,6 +17,40 @@ import install as installer
 REPO = Path(__file__).resolve().parents[2]
 
 
+
+def check_public_entry_tools(release, node, env):
+    for relative in (
+        "scripts/private-entry-host.py",
+        "scripts/private-entry-boot.py",
+        "scripts/public-gateway.mjs",
+        "deploy/public/login.html",
+    ):
+        assert (release / relative).is_file(), relative
+
+    subprocess.run(
+        [str(node), "--input-type=module", "-e", "await import('ssh2')"],
+        cwd=release / "apps/server", env=env, check=True, timeout=15,
+    )
+    subprocess.run(
+        [str(node), "--input-type=module", "-e", """
+import assert from 'node:assert/strict';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+const client = new Client({ name: 'source-install-check', version: '1.0.0' });
+try {
+  await client.connect(new StdioClientTransport({
+    command: process.execPath, args: ['public-entry-task.mjs'],
+  }));
+  const { tools } = await client.listTools();
+  assert.deepEqual(tools.map(tool => tool.name), ['apply_server_request']);
+} finally {
+  await client.close();
+}
+"""],
+        cwd=release / "packages/chives-mcp", env=env, check=True, timeout=15,
+    )
+
+
 def check(work, target):
     archive = work / "source.tar.gz"
     root = work / ".chives"
@@ -30,6 +64,7 @@ def check(work, target):
     release, = (root / "releases").iterdir()
     assert (release / ".installed").is_file()
     node, _, env = installer.runtime(root, release)
+    check_public_entry_tools(release, node, env)
     assert Path(env["CHIVES_DATA_DIR"]) == root / "user-data"
     assert Path(env["CHIVES_WORKSPACE_DIR"]) == root / "workspace"
     assert Path(env["CN_DAILY_STORE_DB"]).is_relative_to(root / "public-data/mechanical-cache")
@@ -119,6 +154,7 @@ def check(work, target):
                         process.wait()
 
     with running_server():
+        assert read("/api/public-access") == {"servers": []}
         initial_generation = read("/api/health")["browserState"]["generation"]
         state = read("/api/settings/desk/initialization")
         for key in ("model", "portrait", "profile", "holdings", "watchlist", "weixin", "watch", "briefing"):

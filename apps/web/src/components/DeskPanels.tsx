@@ -10,58 +10,6 @@ export function Row({title,hint,children}:{title:string;hint?:string|undefined;c
 export function Picker({label,value,choices,onChange}:{label:string;value:string;choices:string[][];onChange:(s:string)=>void}){
  return <select aria-label={label} value={value} onChange={e=>onChange(e.target.value)}>{choices.map(([v,n])=><option key={v} value={v}>{n}</option>)}</select>;
 }
-function LocalAccessSettings(){
- const [enabled,setEnabled]=useState<boolean>(),[password,setPassword]=useState('');
- const [message,setMessage]=useState(''),[busy,setBusy]=useState(false);
- const endpoint=appPath('/api/local-access/settings');
- useEffect(()=>{
-  const controller=new AbortController();
-  void fetch(endpoint,{headers:{'X-Chives-Kernel-Manager':'local'},signal:controller.signal})
-   .then(async response=>{
-    if(!response.ok)throw Error('无法读取本地访问密码状态，请刷新后重试。');
-    setEnabled((await response.json() as {enabled:boolean}).enabled);
-   }).catch(error=>{if(!controller.signal.aborted)setMessage(String(error.message));});
-  return ()=>controller.abort();
- },[endpoint]);
- async function update(value:string){
-  setBusy(true);
-  setMessage('');
-  try{
-   const response=await fetch(endpoint,{method:'POST',headers:{'X-Chives-Kernel-Manager':'local'},
-    body:new URLSearchParams({password:value})});
-   if(!response.ok)throw Error((await response.json()).error?.message??'保存失败，请重试。');
-   setPassword('');
-   setEnabled(Boolean(value));
-   if(value)window.location.assign(appPath('/api/local-access/login'));
-   else setMessage('本地访问密码已关闭');
-  }catch(error){setMessage(String(error));}
-  finally{setBusy(false);}
- }
- async function logout(){
-  setBusy(true);
-  setMessage('');
-  try{
-   const response=await fetch(appPath('/api/local-access/logout'),{method:'POST'});
-   if(!response.ok)throw Error('退出登录失败，请重试。');
-   window.location.replace(appPath('/api/local-access/login'));
-  }catch(error){
-   setMessage(String(error));
-   setBusy(false);
-  }
- }
- return <form className="desk-card" onSubmit={event=>{event.preventDefault();if(!busy&&enabled!==undefined&&password.trim())void update(password);}}>
-  <Row title="本地访问密码" hint={enabled?'已启用。保存新密码后需重新登录。':'设置后，打开本地工作台时需输入密码。'}>
-   <input aria-label="本地访问密码" type="password" autoComplete="new-password"
-    maxLength={256} value={password} onChange={event=>setPassword(event.target.value)} placeholder={enabled?'输入新密码':'设置访问密码'}/>
-  </Row>
-  <div className="desk-actions">
-   <span role="status">{message}</span>
-   {enabled&&<button type="button" disabled={busy} onClick={()=>void logout()}>退出登录</button>}
-   {enabled&&<button type="button" disabled={busy} onClick={()=>void update('')}>关闭密码验证</button>}
-   <button className="desk-primary" disabled={busy||enabled===undefined||!password.trim()}>保存密码</button>
-  </div>
- </form>;
-}
 export function ProfileCard({p,save}:{p:Preferences;save:Save}){
  const [draft,set]=useState({name:p.name,email:p.email,phone:p.phone,avatar:p.avatar});const [msg,notice]=useState('');
  const avatar=async(file?:File)=>{if(!file)return;try{
@@ -72,7 +20,7 @@ export function ProfileCard({p,save}:{p:Preferences;save:Save}){
  return <><form onSubmit={async e=>{e.preventDefault();try{await save(draft);notice('用户资料已保存');}catch(e){notice(String(e));}}}>
  <div className="desk-profile"><div className="desk-avatar">{draft.avatar?<img alt="用户头像" src={draft.avatar}/>:<span>{draft.name.slice(0,1)||'我'}</span>}</div><div><strong>{draft.name||'本机用户'}</strong><p>您的个人资料仅用于为您提供服务，未经您的同意，Chives 不会向第三方披露。</p><label className="desk-upload" data-init-target="profile">更换头像<input type="file" accept="image/png,image/jpeg,image/webp" onChange={e=>void avatar(e.target.files?.[0])}/></label></div></div>
  {([['name','名称','text'],['email','邮箱','email'],['phone','电话','tel']] as const).map(([key,title,type])=><Row key={key} title={title}><input data-init-target="profile" type={type} aria-label={title} maxLength={180} value={draft[key]} onChange={e=>set({...draft,[key]:e.target.value})} placeholder={'填写'+title}/></Row>)}
- <div className="desk-actions"><span role="status">{msg}</span><button className="desk-primary">保存资料</button></div></form>{appPath('/')==='/'&&<LocalAccessSettings/>}</>;
+ <div className="desk-actions"><span role="status">{msg}</span><button className="desk-primary">保存资料</button></div></form></>;
 }
 type History={questions:{content:string;date:string}[];stocks:{code:string;name:string}[];memories:{bot:string;title:string;body:string}[]};
 export function UserHistory(){const [h,set]=useState<History|null>(null),[err,error]=useState('');
@@ -87,7 +35,7 @@ export function DisplayPrefs({p,save}:{p:Preferences;save:Save}){
 export function Behavior({p,save,page}:{p:Preferences;save:Save;page:string}){
  const check=(key:keyof Preferences,label:string,hint:string)=><Row title={label} hint={hint}><input aria-label={label} type="checkbox" role="switch" checked={!!p[key]} onChange={e=>void save({[key]:e.target.checked}).catch(()=>{})}/></Row>;
  return page==='chat'?<>{check('showProcess','显示实时思考摘要','显示内核公开返回的推理片段。')}{check('showTools','显示工具调用','在对话中展开本轮工具执行步骤。')}<Row title="任务执行期间的新消息" hint="排队会等本轮结束。优先引导会结束当前轮次，优先处理新要求。"><Picker label="新消息方式" value={p.busyMode} onChange={v=>void save({busyMode:v}).catch(()=>{})} choices={[['queue','顺序排队'],['interrupt','优先引导']]}/></Row></>:<>
- {check('attachmentsRead','向 Bot 提供工作区附件','允许将选中的工作区文件随消息交给 Bot 阅读。')}{check('workspaceWrite','工作区写入','控制本地报告保存工具和 dsh 工作区写入模式。')}{check('databaseRead','查询本地资料库','控制 Bot 的表格抽样查询工具。')}{check('memoryWrite','写入 Bot 记忆','关闭后只允许读取已有记忆。')}{check('portfolioAccess','访问持仓服务','关闭后下轮任务不再挂载私人持仓 MCP。')}</>;
+ {check('attachmentsRead','向 Bot 提供工作区附件','允许将选中的工作区文件随消息交给 Bot 阅读。')}<Row title="DSH 本机文件权限" hint="DSH 可读写运行 Chives 的系统账号有权访问的文件，无需逐次批准。"><span>完全访问</span></Row>{check('workspaceWrite','报告保存工具','控制 Chives 的报告保存工具。')}{check('databaseRead','查询本地资料库','控制 Bot 的表格抽样查询工具。')}{check('memoryWrite','写入 Bot 记忆','关闭后只允许读取已有记忆。')}{check('portfolioAccess','访问持仓服务','关闭后下轮任务不再挂载私人持仓 MCP。')}</>;
 }
 export function HelpDesk(){
  const [query,setQuery]=useState('');
@@ -129,46 +77,22 @@ export function Backup(){
    {msg&&<p role="status">{msg}</p>}
  </>;
 }
-const componentNames:Record<string,string>={app:'Chives 主体',skills:'技能',tools:'投研工具',factors:'因子库',databases:'随仓发布的数据库资料'};
-const updateStates:Record<string,string>={unpublished:'仓库尚未发布',current:'已是最新版本',conflict:'存在本地改动，请核对差异',available:'可更新'};
-type UpdateSnapshot={items:{id:string;state:string;count:number}[];updated?:string[]};
-
+type Job={state?:string;message?:string;finished?:number};
+type Report={revision:string;installed:string;count:number;changedRevision:boolean;protected:boolean;summary:string[];job?:Job};
 export function Updates({auto,save}:{auto:boolean;save:Save}){
- const [snapshot,setSnapshot]=useState<UpdateSnapshot|null>(null);
- const [message,setMessage]=useState(''),[pending,setPending]=useState('');
- async function toggle(enabled:boolean){
-   setPending('toggle');
-   try{await save({autoUpdateOnCheck:enabled});}catch(e){setMessage(String(e));}
-   finally{setPending('');}
- }
- async function run(id?:string){
-   setPending(id??'check');setMessage('');
-   try{
-     const action=id?'update':auto?'check-and-update':'check';
-     const result=await desk<UpdateSnapshot>('updates','POST',{action,id});
-     setSnapshot(result);
-     const selected=result.items.filter(item=>!id||id==='all'||item.id===id);
-     const updated=result.updated??[];
-     const text=updated.length?'已更新'+updated.map(key=>componentNames[key]).join('、')+'。':
-       id&&id!=='all'?componentNames[id]+'：'+updateStates[selected[0]!.state]+'。':'已完成检查。';
-     const conflict=selected.some(item=>item.state==='conflict');
-     setMessage(text+(conflict&&(!id||id==='all')?'有本地改动的组件已保留。':'')+
-       (updated.includes('app')?'请重新启动工作台以加载主体更新。':''));
-   }catch(e){setMessage(String(e));}finally{setPending('');}
- }
- return <>
-   <Row title="自动更新" hint="开启后，点击「检查更新」会将可更新的组件安装到本机。">
-     <input type="checkbox" role="switch" aria-label="自动更新" checked={auto} disabled={!!pending} onChange={e=>void toggle(e.target.checked)}/>
-   </Row>
-   <div className="desk-actions">
-     <button disabled={!!pending} onClick={()=>void run()}>{pending==='check'?'正在检查…':'检查更新'}</button>
-     {snapshot?.items.some(item=>item.state==='available')&&<button className="desk-primary" disabled={!!pending} onClick={()=>void run('all')}>全部更新</button>}
-   </div>
-   {Object.entries(componentNames).map(([id,name])=>{
-     const item=snapshot?.items.find(item=>item.id===id);
-     const hint=item?.state==='available'?'可更新 '+item.count+' 个文件':item?updateStates[item.state]:'尚未检查';
-     return <Row key={id} title={name} hint={hint}><button disabled={!!pending} aria-label={'更新'+name} onClick={()=>void run(id)}>{pending===id?'更新中…':'更新'}</button></Row>;
-   })}
-   <p role="status">{message}</p>
- </>;
+ const [report,set]=useState<Report>(),[job,setJob]=useState<Job>({}),[pending,wait]=useState(false),[error,say]=useState('');
+ useEffect(()=>{let alive=true;const load=async()=>{try{const r=await desk<Report>('updates');if(alive){set(r);setJob(r.job??{});say('');}}catch(e){if(alive)say(e instanceof Error?e.message:String(e));}};
+ void load();const id=setInterval(()=>void load(),120000);return()=>{alive=false;clearInterval(id);};},[]);
+ useEffect(()=>{if(!auto&&job.state!=='installing')return;let alive=true;const id=setInterval(async()=>{try{const j=await desk<Job>('updates','POST',{action:'status'});if(!alive||!j.state||j.state===job.state&&j.finished===job.finished)return;setJob(j);
+ if(j.state==='done'||j.state==='current'){const r=await desk<Report>('updates');if(alive)set(r);}
+ }catch{/* The workbench can restart during activation. Keep polling. */}},job.state==='installing'?2500:7000);return()=>{alive=false;clearInterval(id);};},[auto,job.state,job.finished]);
+ async function run(){wait(true);say('');try{const r=await desk<Report>('updates','POST',{action:'update'});set(r);setJob(r.job?.state?r.job:{state:r.protected?'protected':'current'});}catch(e){say(e instanceof Error?e.message:String(e));}finally{wait(false);}}
+ return <section aria-label="Chives 仓库更新">
+ <Row title="自动更新" hint="开启后，启动及运行期间发现 GitHub main 更新会自动安装。持仓、会话及私人设置保留在本机。">
+ <input type="checkbox" role="switch" aria-label="自动更新" checked={auto} disabled={pending} onChange={async e=>{const enabled=e.target.checked;wait(true);try{await save({autoUpdateOnCheck:enabled});}catch(err){say(String(err));}finally{wait(false);}}}/></Row>
+ <div className="desk-actions"><button disabled={pending||job.state==='installing'} onClick={()=>void run()}>{pending?'处理中…':job.state==='installing'?'正在更新…':'手动更新'}</button></div>
+ <h3>与 GitHub main 的差异</h3>
+ {report?.summary.map((s,i)=><p key={i}>{s}</p>)}{!report&&!error&&<p>正在比对本机与仓库…</p>}
+ {report&&<small>仓库版本 {report.revision.slice(0,8)}</small>}
+ <p role="status">{error||({installing:'正在安装。工作台重启后会自动恢复连接。',done:'上次整库更新已完成。',current:'已完成检查。',protected:'开发改动已保留。',error:job.message??'更新失败，可重试。'}[job.state??'']??'')}</p></section>;
 }

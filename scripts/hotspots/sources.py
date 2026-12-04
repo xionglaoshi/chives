@@ -27,8 +27,8 @@ AGENT = {'User-Agent':'Mozilla/5.0 (compatible; Chives local market research)','
 
 def get(url, params=None, *, payload=None, overseas=False):
     opts = dict(headers=AGENT,timeout=(6,18))
-    if overseas:
-        opts.update(proxies={'https':os.getenv('CHIVES_OVERSEAS_PROXY','http://127.0.0.1:7897')})
+    if overseas and os.getenv('CHIVES_OVERSEAS_PROXY'):
+        opts.update(proxies={'https':os.environ['CHIVES_OVERSEAS_PROXY']})
     for attempt in range(2):
         try:
             r=requests.post(url,json=payload,**opts) if payload else requests.get(url,params=params,**opts)
@@ -116,7 +116,7 @@ def ratings():
         positive=[r for r in ratings_by_broker.values() if r['emRatingName'] in {'买入','增持','推荐','强推'}]
         if not positive:continue
         last=max(positive,key=lambda r:r['publishDate'])
-        ranked.append(((len(positive),last['publishDate'],c),row(c,f'{len(positive)}家',f'{last["orgSName"]} · {last["emRatingName"]}',
+        ranked.append(((len(positive),last['publishDate'],c),row(c,str(len(positive)),f'{last["orgSName"]} · {last["emRatingName"]}',
             'https://data.eastmoney.com/report/info/'+last['infoCode']+'.html',recommendingBrokers=sorted(r['orgSName'] for r in positive),
             recent=sum(r['publishDate'][:10]>=str(TODAY-timedelta(days=6)) for r in positive))))
     items=[r for _,r in sorted(ranked,key=lambda x:x[0],reverse=True)]
@@ -170,7 +170,10 @@ def popular():
     return board('散户热搜榜','东财当前百强样本 · 近30天每日排名积分，越靠前、持续越久排位越高。',POPULAR,items),{r['code']:r for r in items}
 
 def zh(*args):
-    out=subprocess.run(['/opt/homebrew/bin/zhihu-cli',*args],capture_output=True,timeout=45)
+    override=os.getenv('CHIVES_ZHIHU_CLI')
+    bundled=ROOT/'apps/server/node_modules/zhihu-cli/scripts/cli.js'
+    command=[override] if override else [os.getenv('CHIVES_NODE','node'), str(bundled)]
+    out=subprocess.run([*command,*args],capture_output=True,timeout=45)
     j=json.loads(out.stdout)
     if not j.get('ok'):raise ValueError('知乎读取失败')
     return j['data']
@@ -199,5 +202,5 @@ def authors():
     items=[]
     for c,posts in stats.items():
         authors_n=len({x[0] for x in posts.values()});comments=sum(x[1] for x in posts.values());best=max(posts.values(),key=lambda x:x[1])
-        items.append(((comments,authors_n,len(posts)),row(c,f'{comments}贴',f'{len(posts)} 篇回答 · {comments} 条跟帖 · {best[3]}',best[2],comments=comments)))
+        items.append(((comments,authors_n,len(posts)),row(c,str(comments),f'{len(posts)} 篇回答 · {comments} 条跟帖 · {best[3]}',best[2],comments=comments)))
     return board('大V热议榜',f'知乎投资话题作者样本 · ≥千名关注者 · {qualified}位 · 近30天回答标题及摘要精确匹配。雪球本期未覆盖。','https://www.zhihu.com/',[r for _,r in sorted(items,key=lambda x:x[0],reverse=True)])

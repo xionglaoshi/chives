@@ -1,0 +1,28 @@
+[Unit]
+Description=Chives server trial HTTPS upstream
+Wants=chives-trial.service
+After=chives-trial.service
+
+[Service]
+Type=simple
+User=chives-entry
+Group=chives-entry
+UMask=0077
+WorkingDirectory=/opt/chives-trial/current
+Environment=CHIVES_ENTRY_ROOT=/opt/chives-trial/current
+Environment=CHIVES_ENTRY_CREDENTIALS=/etc/chives-trial/access.json
+Environment=CHIVES_LOGIN_CHART=/var/lib/chives-market/csi300.json
+ExecStart=/opt/chives-trial/node/bin/node /opt/chives-trial-entry/public-gateway.mjs
+Restart=on-failure
+RestartSec=3s
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+InaccessiblePaths=/opt/chives-trial/user-data /opt/chives-trial/workspace /srv/chives-feature-work
+
+[Install]
+WantedBy=multi-user.target

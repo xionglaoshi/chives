@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import type { MessageDto } from '@chives/server/protocol';
+import { ForwardReplyButton } from './ForwardReplyButton';
+import type { BotSummary, MessageDto } from '@chives/server/protocol';
 import { formatTime } from '../utils/format';
 
 // ACP usage describes the context window. This is only an estimate of visible output.
@@ -10,7 +11,7 @@ function estimateReplyTokens(text: string): number {
 
 let stopActiveSpeech: (() => void) | undefined;
 
-export function ReplyFooter({ message, content }: {message: MessageDto; content: RefObject<HTMLDivElement>}) {
+export function ReplyFooter({ message, content, bots = [] }: {bots?: readonly BotSummary[]; message: MessageDto; content: RefObject<HTMLDivElement>}) {
   const [notice, setNotice] = useState('');
   const [speaking, setSpeaking] = useState(false);
   const speech = useRef<SpeechSynthesisUtterance | null>(null);
@@ -91,6 +92,7 @@ export function ReplyFooter({ message, content }: {message: MessageDto; content:
           {speaking ? '停止朗读' : '朗读'}
         </button>
       )}
+      <ForwardReplyButton message={message} bots={bots} />
       {notice && <span role="status">{notice}</span>}
     </footer>
   );

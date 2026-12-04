@@ -1,3 +1,5 @@
+import {PublicEntry} from './PublicEntry';
+import {UserDataLibrary} from './UserDataLibrary';
 import { ResponsiveNavigation } from './ResponsiveNavigation';
 import {CapabilitiesDesk} from './CapabilitiesDesk';
 import {TaskManagement} from './TaskManagement';
@@ -30,8 +32,9 @@ import { KernelManager } from './KernelManager';
 import { RuntimeProcesses } from './RuntimeProcesses';
 import {ModelsDesk} from './ModelsDesk';
 import {ChannelSettings} from './ChannelSettings';
-import {Row,ProfileCard,UserHistory,DisplayPrefs,Behavior,Backup,Updates,HelpDesk} from './DeskPanels';
+import {Row,ProfileCard,DisplayPrefs,Behavior,Backup,Updates,HelpDesk} from './DeskPanels';
 import {desk,applyDesk,type Preferences} from './deskApi';
+import {UsageBill} from './UsageBill';
 import {SettingsNav,sections} from './SettingsNav';
 import './SettingsDesk.css';
 import { applyAppearance, DEFAULT_APPEARANCE, watchSystemTheme } from '../theme/appearance';
@@ -57,13 +60,14 @@ function initialAppearance(): AppearanceSettingsDto {
 }
 
 export interface SettingsProps {
+  ceoPortraitId?:string;
   onAskExpert: AskExpert;
   initializeModel?:boolean;
   onModelInitialized?:()=>void;
   onOpenProfile: (botId: string) => void;
 }
 
-export function Settings({ onOpenProfile,onAskExpert,initializeModel=false,onModelInitialized }: SettingsProps): ReactElement {
+export function Settings({ ceoPortraitId='man-01',onOpenProfile,onAskExpert,initializeModel=false,onModelInitialized }: SettingsProps): ReactElement {
   const fromHash=()=>new URLSearchParams(window.location.hash.split('?')[1]).get('tab') ?? 'account';
   const [page,select]=useState(fromHash),[prefs,setPrefs]=useState<Preferences|null>(null),[deskError,deskErr]=useState('');
   useEffect(()=>{const update=()=>select(fromHash());window.addEventListener('hashchange',update);
@@ -191,10 +195,12 @@ export function Settings({ onOpenProfile,onAskExpert,initializeModel=false,onMod
     <ResponsiveNavigation label={english ? 'Settings navigation' : '设置目录'} shortLabel={english ? 'Menu' : '目录'} closeLabel={english ? 'Close menu' : '关闭目录'}>
       {close => <SettingsNav page={page} english={english} go={id => { close(); go(id); }}/>}
     </ResponsiveNavigation>
-    <section className="desk-content" key={page}><div className="desk-page"><header className="desk-header"><p>{english?groupNames[group.label]:group.label}</p><h2>{english?settingsEnglish[item[0]!]![0]:item[1]}</h2><p>{english?settingsEnglish[item[0]!]![1]:item[2]}</p></header>
+    <section className="desk-content" key={page}><div className="desk-page">{page!=='history'&&<header className="desk-header"><p>{english?groupNames[group.label]:group.label}</p><h2>{english?settingsEnglish[item[0]!]![0]:item[1]}</h2><p>{english?settingsEnglish[item[0]!]![1]:item[2]}</p></header>}
     {deskError&&<p role="alert">{deskError}</p>}
     {page==='account'&&prefs&&<ProfileCard p={prefs} save={save}/>}
-    {page==='history'&&<UserHistory/>}
+    {page==='history'&&<UserDataLibrary/>}
+    {page==='public-entry'&&<PublicEntry/>}
+    {page==='billing'&&<UsageBill/>}
     {page==='channels'&&<ChannelSettings/>}
     {page==='capabilities'&&<CapabilitiesDesk onOpenProfile={onOpenProfile}/>}
     {page==='models'&&<ModelsDesk initialize={initializeModel} onInitialized={onModelInitialized}/>}
@@ -214,7 +220,7 @@ export function Settings({ onOpenProfile,onAskExpert,initializeModel=false,onMod
       {proactiveError&&<p role="alert">{proactiveError}</p>}
     </>}
     {page==='backup'&&<Backup/>}
-    {page==='risk'&&<StyleAssessment onAskExpert={onAskExpert}/>}
+    {page==='risk'&&<StyleAssessment ceoPortraitId={ceoPortraitId} onAskExpert={onAskExpert}/>}
         {page==='messages'&&<section className="settings__section" aria-labelledby="settings-proactive">
           <h2 className="settings__section-title" id="settings-proactive">
             主动消息
@@ -369,7 +375,7 @@ export function Settings({ onOpenProfile,onAskExpert,initializeModel=false,onMod
               >
                 在访达中显示
               </button>
-              {import.meta.env.BASE_URL === '/chives/' && (
+              {appPath('/') !== '/' && (
                 <form method="post" action={appPath('/logout')}>
                   <button type="submit" className="settings__button">退出登录</button>
                 </form>

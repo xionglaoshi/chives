@@ -1,3 +1,5 @@
+import { DEFAULT_REPO_ROOT } from './harness/dsh.js';
+import { selectedStrategies, strategyPrompt, taskStrategyIds, strategyProcessKey } from './strategies/skill-catalog.js';
 import { botWorkspace } from './deliverables/files.js';
 import { isSampleStyleReport, sampleReportSegment, styleReportAttachment } from './settings/style-report-turn.js';
 /** One conversation turn: select a task, drive the harness, persist and publish events. */
@@ -87,11 +89,11 @@ export function chooseTask(
 }
 
 interface ActiveTurn {
+  reviewingInterview?: boolean;
   taskId: string;
   botId: string;
-  /** Timeline that receives this turn's SSE events (the initiator for a delegated child). */
-  eventBotId: string;
   delegated: boolean;
+  assignmentDraft?: {text:string;committed:boolean};
   sessionId: string | null;
   cancelled: boolean;
   crashNoticed: boolean;
@@ -131,7 +133,14 @@ interface PendingApproval {
   rootBotId: string;
 }
 
+export interface SupplementBatch {id:string;files:{name:string;path:string;sha256:string}[]}
+interface InterviewRequest {memoryThrough?:number;revision:string;attachments:MessageAttachmentDto[];supplement?:SupplementBatch}
+type InterviewHandler=(request:InterviewRequest,preset:string,review:(prompt:string)=>Promise<string>,assertActive:()=>void)=>Promise<string>;
+
 export interface OrchestratorOptions {
+  strategyRoot?: string;
+  strategySnapshot?: () => Promise<Record<string, unknown> | null>;
+  interviewTurn?: InterviewHandler;
   styleReportTurn?: (botId: string, text: string, attachment: MessageAttachmentDto, messageId: string, sink: HarnessSink, profile?:string) => Promise<string>;
   profileCommand?: (botId:string,text:string,taskId:string)=>Promise<string|null>;
   profileNotice?: (botId:string,text:string) => Promise<string>;
@@ -217,6 +226,7 @@ export class Orchestrator {
   /** Last UTC day a per-bot scratch cleanup ran in this process. */
   private readonly scratchCleanupDays = new Map<string, string>();
 
+  private readonly interviewTurn: OrchestratorOptions['interviewTurn'];
   private readonly styleReportTurn: OrchestratorOptions['styleReportTurn'];
   private readonly profileCommand: OrchestratorOptions['profileCommand'];
   private readonly profileNotice: OrchestratorOptions['profileNotice'];
@@ -224,7 +234,13 @@ export class Orchestrator {
   private readonly profileForTurn: OrchestratorOptions['profileForTurn'];
   private readonly executionFor: OrchestratorOptions['executionFor'];
 
+  private readonly strategyRoot: string;
+  private readonly strategySnapshot: OrchestratorOptions['strategySnapshot'];
+
   constructor(options: OrchestratorOptions) {
+    this.strategyRoot = options.strategyRoot ?? DEFAULT_REPO_ROOT;
+    this.strategySnapshot = options.strategySnapshot;
+    this.interviewTurn=options.interviewTurn;
     this.styleReportTurn=options.styleReportTurn;
     this.profileCommand=options.profileCommand;
     this.profileNotice=options.profileNotice;
@@ -329,6 +345,9 @@ export class Orchestrator {
     text: string,
     attachments: readonly MessageAttachmentDto[] = [],
     messageId?: string,
+    clarificationTaskId?: string,
+    strategyIds: string[] = [],
+    inspirationMessageId?:string,
   ): Promise<SubmitResult> {
     const bot = this.requireHired(botId);
     if (this.submitting.has(botId) || this.store.tasks.findRunning(botId) !== undefined) {
@@ -336,10 +355,52 @@ export class Orchestrator {
     }
     this.submitting.add(botId);
     try {
-      return await this.submitLocked(bot, text, attachments, messageId);
+      const target=clarificationTaskId ? this.clarificationTask(botId,clarificationTaskId) : undefined;
+      if(target && (target.closedAt || this.store.tasks.latestForBot(bot.id)?.id!==target.id))
+        await this.reopenTask(target.id);
+      return await this.submitLocked(bot, text, attachments, messageId,undefined,target,strategyIds,inspirationMessageId);
     } finally {
       this.submitting.delete(botId);
     }
+  }
+
+  get reviewingInterview():boolean {
+    return this.active.get('ceo')?.reviewingInterview===true;
+  }
+
+  async submitInterview(revision:string,prepare:()=>{preset:string;attachments:MessageAttachmentDto[]},supplement?:SupplementBatch):Promise<SubmitResult>{
+    const messageId=supplement?'supplement-'+supplement.id:'interview-'+revision;
+    return this.submitArchiveRequest(messageId,prepare,{revision,supplement});
+  }
+
+  submitMemoryRefresh(job:string,through:number) {
+    return this.submitArchiveRequest('memory-refresh-'+job,()=>({preset:'请整理我的短期记忆，核对新增、保留与结束的事项，并列出依据。',attachments:[]}),
+      {revision:job,memoryThrough:through});
+  }
+
+  submitClarification(digest:string,prepare:()=>{preset:string;attachments:MessageAttachmentDto[]}) {
+    return this.submitArchiveRequest('attribute-gaps-'+digest,prepare);
+  }
+
+  clarificationTask(botId:string,id:string) {
+    const task=this.store.tasks.get(id);
+    if(botId!=='ceo'||task?.botId!==botId||task.contextMeta?.attributeClarification!==true)
+      throw new AppError(400,'invalid_clarification_task','请从风格评估重新打开待核属性会话。');
+    return task;
+  }
+
+  private async submitArchiveRequest(messageId:string,prepare:()=>{preset:string;attachments:MessageAttachmentDto[]},
+    review?:{revision:string;memoryThrough?:number;supplement?:SupplementBatch|undefined}):Promise<SubmitResult>{
+    const bot=this.requireHired('ceo');
+    const existing=this.store.messages.get(messageId);
+    if(existing?.taskId&&existing.botId===bot.id)return {messageId,taskId:existing.taskId};
+    if(this.submitting.has(bot.id)||this.store.tasks.findRunning(bot.id))throw new AppError(409,'bot_busy','总经理正在处理其他任务，请稍后重试。');
+    this.submitting.add(bot.id);
+    try{
+      const {preset,attachments}=prepare();
+      const interview=review?{revision:review.revision,attachments,...(review.memoryThrough===undefined?{}:{memoryThrough:review.memoryThrough}),...(review.supplement?{supplement:review.supplement}:{})}:undefined;
+      return await this.submitLocked(bot,preset,attachments,messageId,interview,review?undefined:'new');
+    }finally{this.submitting.delete(bot.id);}
   }
 
   private async submitLocked(
@@ -347,17 +408,25 @@ export class Orchestrator {
     text: string,
     attachments: readonly MessageAttachmentDto[],
     messageId?: string,
+    interview?: InterviewRequest,
+    clarification?: TaskRecord | 'new',
+    strategyIds: string[] = [],
+    inspirationMessageId?:string,
   ): Promise<SubmitResult> {
     const botId = bot.id;
     const now = this.now();
     const latest = this.store.tasks.latestForBot(botId);
-    const report = this.styleReportTurn && styleReportAttachment(attachments);
+    const strategyTitles = selectedStrategies(this.strategyRoot, strategyIds).map(skill => skill.title);
+    const report = !strategyIds.length && !interview && !clarification && this.styleReportTurn && styleReportAttachment(attachments);
     if (report && attachments.length !== 1) {
       throw new AppError(400, 'report_attachments', '风格报告解读每轮只接受当前章节附件。');
     }
-    const decision = report
+    const decision = clarification ? (clarification==='new'
+      ? {kind:'new' as const,reason:'attribute_clarification'}
+      : {kind:'continue' as const,reason:'attribute_clarification',previous:clarification})
+      : interview ? {kind:'new' as const,reason:interview.memoryThrough!==undefined?'manual_memory':'customer_interview'} : report
       ? {kind:'new' as const, reason:isSampleStyleReport(report) ? sampleReportSegment : 'style_report'}
-      : latest?.segmentReason === sampleReportSegment
+      : (latest?.segmentReason === sampleReportSegment || latest?.segmentReason === 'manual_memory')
         ? {kind:'new' as const, reason:'after_style_report_sample'}
         : await this.segmentation.decide(botId, text, now);
     this.requireHired(botId);
@@ -370,7 +439,7 @@ export class Orchestrator {
     } else {
       task = this.store.tasks.create({
         botId,
-        title: text.trim().slice(0, 80) || fallbackTitle.slice(0, 80),
+        title: interview?.memoryThrough!==undefined ? '整理短期记忆' : clarification==='new' ? '访谈 · 待核实用户属性' : interview?.supplement ? '补充资料 · 更新用户档案' : interview ? '客户访谈 · 更新用户画像' : text.trim().slice(0, 80) || fallbackTitle.slice(0, 80),
         startedAt: now.toISOString(),
         depth: 0,
         delegated: false,
@@ -394,7 +463,7 @@ export class Orchestrator {
       role: 'user',
       kind: 'text',
       content: text,
-      meta: attachments.length === 0 ? null : { attachments: [...attachments] },
+      meta: attachments.length === 0 && !strategyIds.length && !interview ? null : { ...(attachments.length || interview ? {attachments: [...attachments]} : {}), ...(strategyIds.length ? {strategyIds, strategyTitles} : {}), ...(interview ? {interviewRevision:interview.revision,...(interview.memoryThrough===undefined?{}:{memoryThrough:interview.memoryThrough}),...(interview.supplement?{supplement:interview.supplement}:{})} : {}) },
       createdAt: now.toISOString(),
     });
     if (!report) this.segmentation.recordUserSymbols(task.id, text);
@@ -404,7 +473,17 @@ export class Orchestrator {
     if (!report && !continuing) {
       const injection = this.segmentation.buildInjection(botId, message);
       promptText = injection.text;
-      contextMeta = { ...injection.meta };
+      contextMeta = { ...injection.meta, ...(clarification==='new'?{attributeClarification:true}:{}) };
+    }
+    // Proactive advice was written without a harness session. Ground the user's first reply.
+    if (!report && !interview && !clarification && (inspirationMessageId || latest?.origin==='inspiration' && !latest.harnessSessionId)) {
+      const parent=inspirationMessageId?this.store.messages.get(inspirationMessageId):this.store.messages.listByTask(latest!.id).find(m=>m.role==='bot'&&m.meta?.source==='inspiration');
+      if(parent?.botId===botId&&parent.meta?.source==='inspiration'&&/(?:少推|少发|暂停|暂时别|别再|等.{1,18}再(?:说|聊|提醒)|以后.{0,10}提醒|多关注这)/u.test(text)){
+        const key='inspiration/preferences/'+botId;
+        const previous=this.store.settings.get<{topic:string;instruction:string;at:string}[]>(key)??[];
+        this.store.settings.set(key,[...previous.slice(-11),{topic:parent.taskId?this.store.tasks.get(parent.taskId)?.title??'':'',instruction:text.slice(0,400),at:now.toISOString()}]);
+      }
+      if(parent?.botId===botId&&parent.meta?.source==='inspiration')promptText='本岗此前给用户的主动启发性提醒（历史资料）：\n'+parent.content+'\n\n'+promptText;
     }
     if (!report && this.memory !== undefined) {
       const cursor = contextMeta?.['memoryAuditCursor'];
@@ -428,6 +507,7 @@ export class Orchestrator {
     if (followupContext !== null) promptText = `${followupContext}\n\n${promptText}`;
     const attachmentPrompt = renderAttachmentPrompt(attachments);
     if (attachmentPrompt !== '') promptText = `${promptText}\n${attachmentPrompt}`;
+    if (strategyIds.length || contextMeta?.strategyIds) contextMeta = {...contextMeta, strategyIds};
     if (contextMeta !== null) {
       this.store.tasks.setContextMeta(task.id, contextMeta);
       task = this.store.tasks.get(task.id) ?? task;
@@ -436,7 +516,6 @@ export class Orchestrator {
     const turn: ActiveTurn = {
       taskId: task.id,
       botId,
-      eventBotId: botId,
       delegated: false,
       sessionId: task.harnessSessionId,
       cancelled: false,
@@ -472,7 +551,7 @@ export class Orchestrator {
     });
     this.setStatus(botId, 'starting');
 
-    this.launchTurn(bot, task.id, promptText, turn,text, report ? {attachment:report,messageId:message.id} : undefined);
+    this.launchTurn(bot, task.id, promptText, turn,text, report ? {attachment:report,messageId:message.id} : undefined,interview);
     return { messageId: message.id, taskId: task.id };
   }
 
@@ -556,7 +635,6 @@ export class Orchestrator {
     const turn: ActiveTurn = {
       taskId: stored.id,
       botId,
-      eventBotId: botId,
       delegated: false,
       sessionId: stored.harnessSessionId,
       cancelled: false,
@@ -717,7 +795,6 @@ export class Orchestrator {
       const turn: ActiveTurn = {
         taskId,
         botId: bot.id,
-        eventBotId: bot.id,
         delegated: false,
         sessionId: restarted.harnessSessionId,
         cancelled: false,
@@ -744,9 +821,14 @@ export class Orchestrator {
       });
       this.setStatus(bot.id, 'starting');
       const recorded = lastUser.meta?.['attachments'];
-      const report = this.styleReportTurn && Array.isArray(recorded) && styleReportAttachment(recorded);
-      this.launchTurn(bot, taskId, lastUser.content, turn, undefined,
-        report ? {attachment:report,messageId:lastUser.id} : undefined);
+      const report = !taskStrategyIds(task.contextMeta).length && !lastUser.meta?.interviewRevision && this.styleReportTurn && Array.isArray(recorded) && styleReportAttachment(recorded);
+      const revision=lastUser.meta?.interviewRevision;
+      const interview=typeof revision==='string'&&bot.id==='ceo'&&Array.isArray(recorded)
+        ? {revision,attachments:recorded as MessageAttachmentDto[],...(typeof lastUser.meta?.memoryThrough==='number'?{memoryThrough:lastUser.meta.memoryThrough}:{}),...(lastUser.meta?.supplement?{supplement:lastUser.meta.supplement as unknown as SupplementBatch}:{})} : undefined;
+      const retryText=(task.contextMeta?.attributeClarification || taskStrategyIds(task.contextMeta).length) && Array.isArray(recorded)
+        ? lastUser.content+'\n'+renderAttachmentPrompt(recorded as MessageAttachmentDto[]) : lastUser.content;
+      this.launchTurn(bot, taskId, retryText, turn, interview?lastUser.content:undefined,
+        report ? {attachment:report,messageId:lastUser.id} : undefined,interview);
       return { messageId: lastUser.id, taskId };
     } finally {
       this.submitting.delete(bot.id);
@@ -776,6 +858,17 @@ export class Orchestrator {
   async reloadModel(botId?:string): Promise<void> {
     const driver = this.driver as HarnessDriver & { reloadModel?: (id?:string) => Promise<void> };
     await driver.reloadModel?.(botId);
+  }
+
+  async meetingTurn(id:string,prompt:string,options:import('./harness/types.js').TemporaryPromptOptions,scope:'standard'|'meeting-record'='standard'){
+    const bot=this.requireHired(id);
+    const driver=this.driver as HarnessDriver & Partial<import('./harness/types.js').TemporaryPromptDriver>;
+    if(!driver.temporaryPrompt)throw new AppError(503,'meeting_model','岗位模型暂不可用');
+    const profile=scope==='meeting-record'?'':this.profileForTurn?.(id,'')??'';
+    const context=typeof profile==='string'?profile:renderCustomerContext(profile);
+    const result=await driver.temporaryPrompt(bot,[context,scope==='meeting-record'?'':this.memory?.renderInjection(id),prompt].filter(Boolean).join('\n\n'),scope==='meeting-record'?{...options,meetingRecordOnly:true,meetingResearch:false}:options);
+    if(!result?.trim())throw new AppError(503,'meeting_model','岗位没有返回完整答复，请重试。');
+    return result.trim();
   }
 
   async reviewCustomerArchive(prompt:string):Promise<string>{
@@ -819,7 +912,7 @@ export class Orchestrator {
     this.rounds.set(taskId, (this.rounds.get(taskId) ?? 1) + 1);
     const message = this.store.messages.append({
       id: randomUUID(),
-      botId: task.delegated ? this.rootTaskOf(task).botId : bot.id,
+      botId: bot.id,
       taskId,
       role: 'system',
       kind: 'proactive',
@@ -830,7 +923,6 @@ export class Orchestrator {
     const turn: ActiveTurn = {
       taskId,
       botId: bot.id,
-      eventBotId: message.botId,
       delegated: task.delegated,
       sessionId: restarted.harnessSessionId,
       cancelled: false,
@@ -860,8 +952,7 @@ export class Orchestrator {
   }
 
   /**
-   * Runs a child task in the target bot's process/workspace. It neither
-   * changes the target's user-facing status nor takes its user task slot.
+   * Runs a visible assignment in the target's workspace alongside its direct conversations.
    */
   startDelegatedTask(task: TaskRecord, brief: string): void {
     const bot = this.registry.get(task.botId);
@@ -870,11 +961,9 @@ export class Orchestrator {
       this.hooks?.onChildFinished(finished, bot ? '这位 Bot 尚未聘用' : `未知的 bot「${task.botId}」`);
       return;
     }
-    const parent = task.parentTaskId === null ? undefined : this.store.tasks.get(task.parentTaskId);
     const turn: ActiveTurn = {
       taskId: task.id,
       botId: bot.id,
-      eventBotId: parent?.botId ?? bot.id,
       delegated: true,
       sessionId: task.harnessSessionId,
       cancelled: false,
@@ -887,7 +976,13 @@ export class Orchestrator {
     };
     this.delegatedActive.set(task.id, turn);
     this.rounds.set(task.id, 1);
+    this.publish({type:'task.started',botId:bot.id,taskId:task.id,task:toTaskDto(task)});
     this.launchTurn(bot, task.id, brief, turn);
+  }
+
+  assignmentDrafts(botId:string) {
+    return [...this.delegatedActive.values()].flatMap(turn=>turn.botId===botId && turn.assignmentDraft
+      ? [{taskId:turn.taskId,...turn.assignmentDraft}] : []);
   }
 
   cancelDelegated(taskId: string): void {
@@ -937,7 +1032,9 @@ export class Orchestrator {
     turn: ActiveTurn,
     userText?:string,
     report?: {attachment: MessageAttachmentDto; messageId: string},
+    interview?:InterviewRequest,
   ): Promise<void> {
+    turn.reviewingInterview = interview !== undefined;
     const workspace =
       this.dataDir === undefined ? null : botWorkspace(this.dataDir, bot.id);
     if (workspace !== null) {
@@ -977,7 +1074,7 @@ export class Orchestrator {
       flushed = true;
       if (this.store.tasks.get(taskId)?.status !== 'running') return;
       for (const content of committed) {
-        this.appendBotMessage(bot.id, taskId, turn.eventBotId, content);
+        this.appendBotMessage(bot.id, taskId, content);
       }
     };
     let usage: {used:number;size:number}|undefined;
@@ -1012,31 +1109,36 @@ export class Orchestrator {
         phase = 'prompt';
         this.setStatus(bot.id, 'working');
         const answer = await this.styleReportTurn(bot.id, userText ?? text, report.attachment, report.messageId, sink,typeof profile==='object'?renderCustomerContext(profile):profile);
-        if (!turn.cancelled) this.appendBotMessage(bot.id, taskId, turn.eventBotId, answer);
+        if (!turn.cancelled) this.appendBotMessage(bot.id, taskId, answer);
         finish(turn.cancelled ? 'cancelled' : 'done');
         return;
       }
-      if(userText!==undefined&&this.profileCommand){
+      if(!interview&&userText!==undefined&&this.profileCommand){
         const receipt=await this.profileCommand(bot.id,userText,taskId);
         if(receipt!==null){
-          if(!turn.cancelled)this.appendBotMessage(bot.id,taskId,turn.eventBotId,receipt);
+          if(!turn.cancelled)this.appendBotMessage(bot.id,taskId,receipt);
           finish(turn.cancelled?'cancelled':'done');
           return;
         }
       }
-      if(userText!==undefined&&this.profileNotice){
+      if(!interview&&userText!==undefined&&this.profileNotice){
         const notice=await this.profileNotice(bot.id,userText);
         if(turn.cancelled){finish('cancelled');return;}
         if(notice){
-          this.appendBotMessage(bot.id,taskId,turn.eventBotId,notice);
+          this.appendBotMessage(bot.id,taskId,notice);
           text+='\n系统已向用户说明画像差异并给出澄清问题。继续处理本轮其他需求，勿重复提出更正。';
         }
       }
-      const execution = this.executionFor?.(bot.id);
+      const skills = selectedStrategies(this.strategyRoot, taskStrategyIds(task.contextMeta));
+      const snapshot = skills.length ? await this.strategySnapshot?.().catch(() => null) : null;
+      if (turn.cancelled) { finish('cancelled'); return; }
+      const configured = this.executionFor?.(bot.id);
+      const prior = this.store.settings.get<Record<string, unknown>>('execution/' + task.id);
+      const execution = skills.length ? {...configured, strategyIds: skills.map(skill => skill.id)}
+        : configured ?? (prior?.strategyIds ? {} : undefined);
       let sessionTask = task;
       if (execution) {
-        const key = 'execution/' + task.id;
-        const prior = this.store.settings.get(key);
+
         if (task.harnessSessionId && JSON.stringify(prior) !== JSON.stringify(execution)) {
           sessionTask = {...task, harnessSessionId: null};
           const recent = this.store.messages.listByTask(task.id)
@@ -1072,8 +1174,32 @@ export class Orchestrator {
         const changed=reusable?Object.fromEntries(Object.entries(profile).filter(([name,body])=>cached.files[name]!==body)):profile;
         if(Object.keys(changed).length)injection=renderCustomerContext(changed,reusable);
       }
+      if(interview){
+        if(!this.interviewTurn||!userText)throw new AppError(503,'interview','访谈归档服务不可用。');
+        const assertActive=()=>{
+          if(turn.cancelled||this.active.get(bot.id)!==turn)throw new AppError(409,'cancelled','本次归档已取消。');
+        };
+        this.appendSystem(bot.id,taskId,'notice',interview.memoryThrough!==undefined?'总经理正在核对短期记忆与最近的工作记录。':interview.supplement?'总经理正在辨认补充资料，核对与客户档案的关联。':'总经理正在核对答卷和现有档案。');
+        const receipt=await this.interviewTurn(interview,userText,async prompt=>{
+          assertActive();
+          const parts:string[]=[];
+          const context=typeof profile==='object'?renderCustomerContext(profile):profile;
+          const response=await this.driver.prompt(bot,sessionId,(context?context+'\n\n':'')+prompt,event=>{
+            if(event.type==='message')parts.push(event.text);
+            if(event.type==='usage'||event.type==='tool_start'||event.type==='tool_end')sink(event);
+          });
+          assertActive();
+          if(response.stopReason!=='end_turn')throw new AppError(422,'incomplete','总经理尚未完成归档，请在会话中重试。');
+          return parts.join('');
+        },assertActive);
+        assertActive();
+        this.appendBotMessage(bot.id,taskId,receipt);
+        finish('done');
+        return;
+      }
       const prompt=injection?injection+'\n\n本轮任务：\n'+text:text;
-      const result = await this.driver.prompt(bot, sessionId, prompt, sink);
+      const result = await this.driver.prompt(bot, sessionId,
+        skills.length ? strategyPrompt(skills, snapshot) + '\n\n本轮任务\n' + prompt : prompt, sink);
       flush();
       const status: TaskStatus =
         turn.cancelled || result.stopReason === 'cancelled' ? 'cancelled' : 'done';
@@ -1099,16 +1225,17 @@ export class Orchestrator {
       turn.error = failure.detail;
       turn.errorCode = failure.code;
       if (turn.cancelled) {
+        if(interview&&this.active.get(bot.id)!==turn)return;
         finish('cancelled');
         return;
       }
-      const notice = failureNotice(failure);
+      const notice = interview && error instanceof AppError ? error.message : failureNotice(failure);
       if (!turn.crashNoticed) {
         this.appendSystem(bot.id, taskId, 'notice', notice, failureMeta(failure));
       }
       this.publish({
         type: 'error',
-        botId: turn.eventBotId,
+        botId: turn.botId,
         taskId,
         code: failure.code,
         message: notice,
@@ -1244,7 +1371,7 @@ export class Orchestrator {
         });
         this.publish({
           type: 'tool.started',
-          botId: turn.eventBotId,
+          botId: turn.botId,
           taskId,
           tool: toToolEventDto(tool),
         });
@@ -1281,7 +1408,7 @@ export class Orchestrator {
         if (tool !== undefined) {
           this.publish({
             type: 'tool.ended',
-            botId: turn.eventBotId,
+            botId: turn.botId,
             taskId,
             tool: toToolEventDto(tool),
           });
@@ -1293,7 +1420,7 @@ export class Orchestrator {
         const usage = this.store.usage.add(taskId, event.used, event.size, this.now());
         this.publish({
           type: 'usage',
-          botId: turn.eventBotId,
+          botId: turn.botId,
           taskId,
           usage: toUsageDto(usage),
         });
@@ -1301,9 +1428,10 @@ export class Orchestrator {
       }
       case 'draft_reset': {
         if (turn.sessionId === null) return;
+        if(turn.delegated)turn.assignmentDraft={text:'',committed:false};
         this.publish({
           type: 'draft.reset',
-          botId: turn.eventBotId,
+          botId: turn.botId,
           taskId,
           sessionId: turn.sessionId,
           ...(event.attemptId === undefined ? {} : { attemptId: event.attemptId }),
@@ -1312,9 +1440,13 @@ export class Orchestrator {
       }
       case 'draft_delta': {
         if (turn.sessionId === null) return;
+        if(turn.delegated && event.kind==='text'){
+          const prior=turn.assignmentDraft;
+          turn.assignmentDraft={text:(prior?.committed?'':prior?.text??'')+event.text,committed:false};
+        }
         this.publish({
           type: 'draft.delta',
-          botId: turn.eventBotId,
+          botId: turn.botId,
           taskId,
           sessionId: turn.sessionId,
           kind: event.kind,
@@ -1325,9 +1457,10 @@ export class Orchestrator {
       }
       case 'draft_commit': {
         if (turn.sessionId === null) return;
+        if(turn.delegated)turn.assignmentDraft={text:event.text || turn.assignmentDraft?.text || '',committed:true};
         this.publish({
           type: 'draft.commit',
-          botId: turn.eventBotId,
+          botId: turn.botId,
           taskId,
           sessionId: turn.sessionId,
           text: event.text,
@@ -1402,10 +1535,9 @@ export class Orchestrator {
       turn.fallbackTimer = undefined;
       this.delegatedActive.delete(taskId);
     }
-    const eventBotId = turn?.eventBotId ?? current.botId;
     this.publish({
       type: 'task.updated',
-      botId: eventBotId,
+      botId: current.botId,
       taskId,
       task: toTaskDto(finished),
     });
@@ -1425,7 +1557,6 @@ export class Orchestrator {
   private appendBotMessage(
     botId: string,
     taskId: string,
-    eventBotId: string,
     content: string,
   ): MessageRecord {
     const message = this.store.messages.append({
@@ -1438,16 +1569,7 @@ export class Orchestrator {
       createdAt: this.now().toISOString(),
     });
     this.segmentation.recordBotSymbols(taskId, content);
-    // A delegated child's final answer belongs to `GET /api/tasks/:id`, not to
-    // the initiator's timeline as a standalone bot message.
-    if (eventBotId === botId) {
-      this.publish({
-        type: 'message.created',
-        botId: eventBotId,
-        taskId,
-        message: toMessageDto(message),
-      });
-    }
+    this.publish({type:'message.created',botId,taskId,message:toMessageDto(message)});
     return message;
   }
 
@@ -1468,14 +1590,7 @@ export class Orchestrator {
       ...(meta === undefined ? {} : { meta }),
       createdAt: this.now().toISOString(),
     });
-    if (this.store.tasks.get(taskId ?? '')?.delegated !== true) {
-      this.publish({
-        type: 'message.created',
-        botId,
-        taskId,
-        message: toMessageDto(message),
-      });
-    }
+    this.publish({type:'message.created',botId,taskId,message:toMessageDto(message)});
     return message;
   }
 
@@ -1750,6 +1865,8 @@ export class Orchestrator {
   private recordCrash(bot: BotManifest, event: CrashedEvent): void {
     const turn = this.active.get(bot.id);
     if (turn === undefined) return;
+    const ids = taskStrategyIds(this.store.tasks.get(turn.taskId)?.contextMeta);
+    if (event.key !== strategyProcessKey(bot.id, ids)) return;
     turn.crashNoticed = true;
     const exit = `code=${event.code ?? 'null'}，signal=${event.signal ?? 'null'}`;
     // A process that exits before this turn has a session never started properly: report it as unavailable.

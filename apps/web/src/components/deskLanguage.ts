@@ -1,6 +1,8 @@
 export const settingsEnglish:Record<string,[string,string]>={
+ 'public-entry':['Public access','Connect your private server to this workbench.'],
   account:['Profile','Manage your name, picture and contact information.'],
   risk:['Investment style assessment','Bots with profile access use your cash needs, loss tolerance and investing habits to tailor their views on opportunities, position sizes and risk.'],
+  billing:['Usage bill','Track model and Bot usage by day, week, or month.'],
   history:['Research history','Review your questions, securities and expert memories.'],
   messages:['Notifications','Choose when experts can send proactive messages.'],
   channels:['Messaging channels','Connect a messaging platform and choose a destination for alerts.'],
@@ -13,6 +15,6 @@ export const settingsEnglish:Record<string,[string,string]>={
   models:['Models','Connect a model, test it and choose the default.'],
   help:['Documentation','Answers to common questions about your workbench.'],
   backup:['Backup & import','Back up your personal settings or restore them on this Mac.'],
-  updates:['Updates','Compare component versions with the update repository.'],
+  updates:['Updates','Compare this installation with GitHub main and manage updates.'],
 };
 export const groupNames:Record<string,string>={'用户信息':'User','通用设置':'General','Agent 设置':'Agent','系统维护':'Maintenance'};

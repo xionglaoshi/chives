@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 import { backfillSearchIndex } from './search.js';
+import {backfillRoutineCompletionTitles} from './routine-report-title.js';
 
 export const DATABASE_FILE = 'chives.sqlite';
 
@@ -434,6 +435,106 @@ export const MIGRATIONS: readonly Migration[] = [
       }
     }
   },
+  db=>db.exec(`
+    CREATE TABLE watch_inbox_reads(id TEXT PRIMARY KEY, read_at TEXT NOT NULL);
+    CREATE VIEW watch_inbox AS
+      WITH condition_history AS (
+        SELECT id,watch_id,kind,
+          max(CASE WHEN kind IN ('triggered','created','cancelled','expired') THEN id END)
+            OVER (PARTITION BY watch_id ORDER BY id ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS previous_end
+        FROM watch_events WHERE bot_id='trader' AND kind IN ('triggered','trigger_queued','created','cancelled','expired')
+      ), occurrences AS (
+        SELECT min(id) AS first_id,max(id) AS last_id FROM condition_history
+        WHERE kind IN ('triggered','trigger_queued') GROUP BY watch_id,previous_end
+      )
+      SELECT 'condition:'||first.id AS id,'condition' AS kind,first.created_at AS createdAt,
+        coalesce(e.task_id,w.created_task_id) AS taskId,
+        coalesce(json_extract(e.after,'$.messageId'),
+          (SELECT m.id FROM messages m WHERE m.task_id=e.task_id AND m.bot_id='trader'
+           AND m.role='bot' AND m.kind='text' ORDER BY m.seq LIMIT 1)) AS messageId,
+        coalesce(nullif(t.title,''),nullif(json_extract(e.after,'$.label'),''),nullif(w.label,''),'条件触发提醒') AS title,e.detail AS detail
+      FROM occurrences o JOIN watch_events first ON first.id=o.first_id JOIN watch_events e ON e.id=o.last_id
+      LEFT JOIN watches w ON w.id=e.watch_id LEFT JOIN tasks t ON t.id=e.task_id
+      UNION ALL
+      SELECT 'analysis:'||e.task_id,'analysis',e.created_at,e.task_id,
+        posted.id,e.title,e.summary
+      FROM technical_events e JOIN tasks t ON t.id=e.task_id
+      JOIN messages posted ON posted.id=(SELECT m.id FROM messages m WHERE m.task_id=e.task_id AND m.bot_id='trader'
+        AND m.role='bot' AND m.kind='text' AND length(trim(m.content))>0 ORDER BY m.seq LIMIT 1)
+      WHERE e.delivered=1 AND t.bot_id='trader' AND t.origin='technical';
+    INSERT INTO watch_inbox_reads(id,read_at)
+      SELECT i.id,max(n.read_at) FROM watch_inbox i JOIN notifications n ON n.task_id=i.taskId
+      WHERE i.kind='analysis' AND n.bot_id='trader' AND n.read_at IS NOT NULL GROUP BY i.id;
+  `),
+  db=>db.exec(`
+    ALTER TABLE notifications ADD COLUMN inbox_kind TEXT;
+    ALTER TABLE notifications ADD COLUMN message_id TEXT;
+    UPDATE notifications SET inbox_kind='system',bot_id='system' WHERE task_id LIKE 'system:%';
+    UPDATE notifications SET inbox_kind='completion',
+      message_id=(SELECT m.id FROM messages m WHERE m.task_id=notifications.task_id AND m.role='bot'
+        AND m.kind IN ('text','deliverable') ORDER BY m.seq DESC LIMIT 1)
+    WHERE rowid IN (SELECT max(n.rowid) FROM notifications n JOIN tasks t ON t.id=n.task_id
+      WHERE t.status='done' AND t.bot_id=n.bot_id AND t.bot_id IN ('ceo','cio','cro','analyst')
+      AND t.origin IN ('routine','alert','handoff') GROUP BY n.task_id);
+    CREATE INDEX notifications_inbox_date ON notifications(created_at DESC) WHERE inbox_kind IS NOT NULL;
+  `),
+  db=>db.exec(`
+    CREATE TABLE inspiration_log(id TEXT PRIMARY KEY, at TEXT NOT NULL, bot TEXT NOT NULL, task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE, record TEXT NOT NULL);
+    CREATE INDEX inspiration_date ON inspiration_log(at);
+  `),
+  db=>db.exec(`
+    DROP VIEW watch_inbox;
+    CREATE VIEW watch_inbox AS
+      WITH condition_history AS (
+        SELECT id,bot_id,watch_id,kind,
+          max(CASE WHEN kind IN ('triggered','created','cancelled','expired') THEN id END)
+            OVER (PARTITION BY bot_id,watch_id ORDER BY id ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS previous_end
+        FROM watch_events WHERE kind IN ('triggered','trigger_queued','created','cancelled','expired')
+      ), occurrences AS (
+        SELECT min(id) AS first_id,max(id) AS last_id FROM condition_history
+        WHERE kind IN ('triggered','trigger_queued') GROUP BY bot_id,watch_id,previous_end
+      )
+      SELECT 'condition:'||first.id AS id,'condition' AS kind,first.created_at AS createdAt,
+        coalesce(e.task_id,w.created_task_id) AS taskId,
+        coalesce(json_extract(e.after,'$.messageId'),
+          (SELECT m.id FROM messages m WHERE m.task_id=e.task_id AND m.bot_id=e.bot_id
+           AND m.role='bot' AND m.kind='text' ORDER BY m.seq LIMIT 1)) AS messageId,
+        coalesce(nullif(t.title,''),nullif(json_extract(e.after,'$.label'),''),nullif(w.label,''),'条件触发提醒') AS title,e.detail AS detail,first.bot_id AS botId
+      FROM occurrences o JOIN watch_events first ON first.id=o.first_id JOIN watch_events e ON e.id=o.last_id
+      LEFT JOIN watches w ON w.id=e.watch_id LEFT JOIN tasks t ON t.id=e.task_id
+      UNION ALL
+      SELECT 'analysis:'||e.task_id,'analysis',e.created_at,e.task_id,
+        posted.id,e.title,e.summary,t.bot_id
+      FROM technical_events e JOIN tasks t ON t.id=e.task_id
+      JOIN messages posted ON posted.id=(SELECT m.id FROM messages m WHERE m.task_id=e.task_id AND m.bot_id=t.bot_id
+        AND m.role='bot' AND m.kind='text' AND length(trim(m.content))>0 ORDER BY m.seq LIMIT 1)
+      WHERE e.delivered=1 AND t.origin='technical';
+    CREATE TABLE advice_reads(message_id TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE, read_at TEXT NOT NULL);
+    INSERT OR IGNORE INTO notifications(id,bot_id,task_id,title,body,level,created_at,read_at,inbox_kind,message_id)
+      SELECT 'inspiration:'||id,bot,task_id,json_extract(record,'$.title'),json_extract(record,'$.body'),'info',at,
+        (SELECT read_at FROM watch_inbox_reads WHERE id='inspiration:'||l.id),'inspiration',id FROM inspiration_log l;
+    INSERT INTO notifications(id,bot_id,task_id,title,body,level,created_at,read_at,inbox_kind,message_id)
+      SELECT 'completed:'||t.id,t.bot_id,t.id,coalesce(nullif(t.title,''),'任务报告'),substr(m.content,1,160),'info',m.created_at,NULL,'completion',m.id
+      FROM tasks t JOIN messages m ON m.id=(SELECT id FROM messages WHERE task_id=t.id AND bot_id=t.bot_id
+        AND role='bot' AND kind IN ('text','deliverable') AND trim(content)!='' ORDER BY seq DESC LIMIT 1)
+      WHERE t.bot_id IN ('ceo','cio','cro','analyst','trader') AND t.status='done' AND t.origin IN ('routine','alert','handoff') AND t.delegated=0
+        AND NOT EXISTS(SELECT 1 FROM notifications n WHERE n.task_id=t.id AND n.inbox_kind='completion')
+        AND NOT EXISTS(SELECT 1 FROM watch_events w WHERE w.task_id=t.id)
+        AND NOT EXISTS(SELECT 1 FROM messages src WHERE src.task_id=t.id AND json_extract(src.meta,'$.source')='cn-watch')
+        AND NOT EXISTS(SELECT 1 FROM notifications n WHERE n.id='completed:'||t.id);
+    CREATE VIEW advice_items AS
+      SELECT n.bot_id botId,m.id messageId,n.title,n.inbox_kind kind,m.content,n.created_at createdAt
+        FROM notifications n JOIN messages m ON m.id=n.message_id AND m.bot_id=n.bot_id
+        WHERE n.inbox_kind IN ('completion','inspiration') AND trim(m.content)!=''
+      UNION ALL
+      SELECT w.botId,m.id,w.title,'completion',m.content,w.createdAt
+        FROM watch_inbox w JOIN tasks t ON t.id=w.taskId JOIN messages m ON m.id=(SELECT msg.id FROM messages msg
+          WHERE msg.task_id=t.id AND msg.bot_id=w.botId AND msg.role='bot' AND msg.kind IN ('text','deliverable')
+          AND trim(msg.content)!='' ORDER BY msg.seq LIMIT 1)
+        WHERE w.kind='condition' AND t.status='done' AND m.role='bot' AND trim(m.content)!=''
+        AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.message_id=m.id AND n.inbox_kind IN ('completion','inspiration'));
+  `),
+  backfillRoutineCompletionTitles,
 ];
 
 function ensureVersionTable(db: DatabaseSync): void {

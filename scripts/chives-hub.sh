@@ -58,7 +58,7 @@ PYTHON
     fi
     touch "$RUN/.user-state-migrated" || exit 1
     rm -f "$PID"
-    ( cd "$PKG" && PYTHONPATH="$PKG/src" exec nohup "$PY" -m chives_signals --config "$CFG" --out-dir "$RUN" --db-path "$STATE" >>"$LOG" 2>&1 ) &
+    ( cd "$PKG" && trap '' HUP && PYTHONPATH="$PKG/src" exec "$PY" -m chives_signals --config "$CFG" --out-dir "$RUN" --db-path "$STATE" >>"$LOG" 2>&1 </dev/null ) &
     echo $! >"$PID"
     for _ in $(seq 1 120); do sleep 0.5; health >/dev/null && break; done
     if alive && health >/dev/null; then

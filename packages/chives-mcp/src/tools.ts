@@ -309,15 +309,16 @@ export const CHIVES_TOOLS: readonly Tool[] = [
   {
     name: 'notify_user',
     description: [
-      '给用户发一条通知（铃铛列表 + 可能弹系统通知）。任何 bot 的任意任务都可调用。',
+      '定时、条件任务与转交的委托成功后由系统通知。四个非盯盘岗位承办客户一次性交办的工作时可在交付前登记 one_time_task=true，完成后只发一条。',
       '只在值得用户立即知道时调用：一句结论 + 关键数字 + 数据时间；不要复述整段分析。',
-      '前台用户正在对话的轮次里只记录到时间线，不弹系统通知。',
+      '平常的提问、讨论、澄清或寒暄直接回复，不调用此工具。盯盘信息进入独立的盯盘收件箱。',
       '限流：每个 bot 每小时最多 6 条，同一任务最多 2 条；超出会返回中文原因。',
       '通知不会下单，也不改变任何交易状态。',
     ].join(''),
     inputSchema: {
       ...JSON_OBJECT,
       properties: {
+        one_time_task: {type:'boolean',description:'仅客户明确交办的独立事项。普通问答不可设置。'},
         title: { type: 'string', description: '标题，最多 40 字' },
         body: { type: 'string', description: '正文：结论 + 关键数字 + 数据时间，最多 300 字' },
         level: {
@@ -654,7 +655,7 @@ export async function callTool(
         return invalid('level must be info, important, or urgent');
       }
       return {
-        value: await client.notifyUser({ title, body: bodyText, level }),
+        value: await client.notifyUser({ title, body: bodyText, level, ...(input.one_time_task===true?{one_time_task:true}:{}) }),
         isError: false,
       };
     }

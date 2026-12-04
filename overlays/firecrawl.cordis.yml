@@ -1,0 +1,12 @@
+- insert:
+    - id: fin-firecrawl
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: firecrawl
+        transport: stdio
+        command: /Users/xiong/.chives/packages/builtin-research/.venv/bin/python
+        args:
+          - -m
+          - chives_builtin.firecrawl
+        cwd: /Users/xiong/.chives/packages/builtin-research
+        failOnStartupError: true

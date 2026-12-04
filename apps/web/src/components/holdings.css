@@ -33,12 +33,11 @@
   .holdings-totals button { align-self: end; }
   .holdings-table { overflow: visible; }
   .holdings-table table, .holdings-table tbody { display: block; }
-  .holdings-table thead {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
+  .holdings-table thead { display: block; }
+  .holdings-table thead tr { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 16px; margin-bottom: 12px; }
+  .holdings-table th.estimate-column { display: block; border: 0; padding: 0; }
+  .holdings-table th:not(.estimate-column) {
+    position: absolute; width: 1px; height: 1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%);
   }
   .holdings-table tbody tr {
     display: grid;
@@ -78,7 +77,6 @@
   background: transparent; border-color: transparent; color: var(--color-text-secondary);
 }
 .holdings .holding-row-actions button:hover:enabled { background: var(--color-raised); }
-.holdings .holding-estimate button { padding: 2px 5px; margin-inline-start: 5px; font-size: .76rem; }
 @media (max-width: 720px) {
   .holdings .holding-row-actions button { width: 34px; height: 34px; }
 }

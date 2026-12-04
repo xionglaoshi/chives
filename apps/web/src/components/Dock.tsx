@@ -1,15 +1,10 @@
 import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import type { BotSummary, NotificationDto } from '@chives/server/protocol';
+import {fetchNotifications} from '../api/client';
 import { formatTime } from '../utils/format';
-import { WatchesPanel, type WatchesPanelProps } from './WatchesPanel';
+import {WatchInbox,type WatchInboxProps} from './WatchInbox';
 import {type InitializationStep} from './DockInitialization';
 import './Dock.css';
-
-const LEVEL_TEXT: Record<NotificationDto['level'], string> = {
-  info: '消息',
-  important: '重要',
-  urgent: '紧急'
-};
 
 function BellIcon(): ReactElement {
   return (
@@ -36,10 +31,10 @@ type DockProps = {
   onSearch: () => void;
   bots: readonly BotSummary[];
   notifications: NotificationDto[];
-  unreadCount: number;
+  systemUnread?:number;
   onMarkAllRead: () => Promise<void>;
   onOpenNotification: (notification: NotificationDto) => void;
-  watches: Omit<WatchesPanelProps, 'botId'>;
+  watchInbox: WatchInboxProps;
 };
 
 type DockTool = {
@@ -56,12 +51,21 @@ type DockTool = {
 
 function NotificationList({bots, notifications, onOpenNotification, close}: Pick<DockProps,
   'bots' | 'notifications' | 'onOpenNotification'> & {close: () => void}) {
+  const [older,setOlder]=useState<NotificationDto[]>([]);
+  const [finished,setFinished]=useState(false),[loading,setLoading]=useState(false),[error,setError]=useState(false);
+  const entries=[...new Map([...older,...notifications].map(n=>[n.id,n])).values()].sort((a,b)=>b.createdAt.localeCompare(a.createdAt));
+  async function more(){
+    const cursor=(older.at(-1)??notifications.at(-1))?.id;if(!cursor||loading)return;
+    setLoading(true);setError(false);
+    try{const next=await fetchNotifications({before:cursor,limit:50});setOlder(prev=>[...prev,...next]);setFinished(next.length<50);}
+    catch{setError(true);}finally{setLoading(false);}
+  }
   return (
     <>{notifications.length === 0 ? (
-      <div className="chat-header__panel-empty">还没有通知。盯盘触发后，值得你知道的结论会出现在这里。</div>
+      <div className="chat-header__panel-empty">暂无通知。任务完成或 Chives 有系统消息时，会出现在这里。</div>
     ) : (
       <ul className="chat-header__notification-list">
-        {notifications.map((notification) => (
+        {entries.map((notification) => (
           <li key={notification.id} className={notification.readAt === null ? 'is-unread' : ''}>
             <button
               type="button"
@@ -72,7 +76,7 @@ function NotificationList({bots, notifications, onOpenNotification, close}: Pick
             >
               <span className="chat-header__notification-labels">
                 <span className={`chat-header__notification-level chat-header__notification-level--${notification.level}`}>
-                  {LEVEL_TEXT[notification.level]}
+                  {notification.inboxKind==='system'?'系统通知':notification.inboxKind==='inspiration'?'主动提醒':'任务完成'}
                 </span>
                 {notification.readAt === null && <span className="chat-header__notification-unread">未读</span>}
               </span>
@@ -87,7 +91,7 @@ function NotificationList({bots, notifications, onOpenNotification, close}: Pick
           </li>
         ))}
       </ul>
-    )}</>
+    )}{notifications.length>=50&&!finished&&<button type="button" className="chat-header__panel-link" disabled={loading} onClick={()=>void more()}>{error?'重试加载更早通知':loading?'正在读取…':'更早通知'}</button>}</>
   );
 }
 
@@ -99,7 +103,7 @@ const dockTools: readonly DockTool[] = [
   },
   {
     id: 'notifications', label: '通知', defaultPinned: true,
-    icon: <BellIcon/>, count: props => props.unreadCount,
+    icon: <BellIcon/>, count: ({bots,systemUnread=0}) => bots.reduce((sum, bot) => sum + (bot.unreadNotifications ?? 0), systemUnread),
     actions: props => <button type="button" className="chat-header__panel-close" onClick={() => void props.onMarkAllRead()}>全部已读</button>,
     render: (props, close) => <NotificationList {...props} close={close}/>,
   },
@@ -109,10 +113,8 @@ const dockTools: readonly DockTool[] = [
       <circle cx="8" cy="8" r="4.8"/><circle cx="8" cy="8" r="1.6" fill="currentColor" stroke="none"/>
       <path d="M8 1.2v2M8 12.8v2M1.2 8h2M12.8 8h2"/>
     </svg>,
-    count: ({bots}) => bots.reduce((sum, bot) => sum + (bot.watchCount ?? 0), 0),
-    render: ({watches}, close) => <WatchesPanel {...watches} botId={undefined}
-      onEditWatch={(label, botId) => {close(); watches.onEditWatch(label, botId);}}
-      onLocateTask={(taskId, botId) => {close(); watches.onLocateTask(taskId, botId);}} />,
+    count: props => props.watchInbox.unread,
+    render: (props, close) => <WatchInbox inbox={props.watchInbox} close={close}/>,
   },
 ];
 
@@ -132,6 +134,16 @@ export function Dock(props: DockProps): ReactElement {
   const [addedTools, setAddedTools] = useState(readAddedTools);
   const [open, setOpen] = useState<string | null>(null);
   const root = useRef<HTMLElement>(null);
+  // The phone workbench button shares this edge with the dock, which can wrap.
+  useEffect(() => {
+    const header = root.current, app = header?.closest<HTMLElement>('.app');
+    if (!header || !app || typeof ResizeObserver === 'undefined') return;
+    const sync = () => app.style.setProperty('--dock-occupied-height', header.offsetHeight + 'px');
+    sync();
+    const observer = new ResizeObserver(sync);
+    observer.observe(header);
+    return () => { observer.disconnect(); app.style.removeProperty('--dock-occupied-height'); };
+  }, []);
   const initializedPanel = open === 'initialize' && initialization.length > 0;
   const expanded = props.searchOpen || (open === 'initialize' && !initializedPanel) ? null : open;
   const pinned = dockTools.filter(tool => tool.defaultPinned || addedTools.includes(tool.id));
@@ -183,13 +195,13 @@ export function Dock(props: DockProps): ReactElement {
         return <button key={tool.id} type="button"
           className={'chat-header__icon' + (isOpen ? ' chat-header__toggle--on' : '')}
           aria-label={tool.label} aria-expanded={isOpen} title={tool.title ?? tool.label}
-          aria-description={count > 0 ? (tool.id === 'notifications' ? count + ' 条未读' : count + ' 条盯盘') : undefined}
+          aria-description={count > 0 ? (tool.id === 'notifications' ? count + ' 条未读' : count + ' 条未读盯盘提醒') : undefined}
           onClick={() => {
             if ('openOverlay' in tool) {close(); tool.openOverlay(props);}
             else toggle(tool.id);
           }}>
           {tool.icon}<span>{tool.label}</span>
-          {count > 0 && <span aria-hidden="true" className="chat-header__panel-badge">{count > 9 ? '9+' : count}</span>}
+          {count > 0 && <span aria-hidden="true" className="chat-header__count" data-capped={count > 99 || undefined}>{count > 99 ? '99+' : count}</span>}
         </button>;
       })}
       <button type="button" className="chat-header__icon chat-header__icon--add" aria-label="添加工具" title="添加工具"

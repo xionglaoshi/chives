@@ -1,0 +1,7 @@
+@chives path /chives /chives/*
+handle @chives {
+    reverse_proxy 127.0.0.1:25829 {
+        header_up X-Chives-Client {remote_host}
+        flush_interval -1
+    }
+}

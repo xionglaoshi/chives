@@ -259,7 +259,14 @@ def configure(root, release, node, npm, npx, proxy):
     run([*command, "install", "--frozen-lockfile", "--store-dir", root/"cache/pnpm"], release, env, "按锁文件安装工作台依赖")
     run([*command, "-r", "--filter", "./apps/*", "--filter", "./packages/acp-client", "--filter", "./packages/chives-mcp",
          "run", "build"], release, env, "构建工作台和服务")
-    version = (release / "config/dsh-version").read_text().strip()
+    user,_=core.storage_directories(root)
+    pin=user/'harness/dsh/version';old=(root/'ready').read_text().strip() if (root/'ready').exists() else ''
+    initial=release/'config/dsh-version'
+    if old and Path(old).name==old and old not in ('.','..') and (root/'releases'/old/'config/dsh-version').is_file():initial=root/'releases'/old/'config/dsh-version'
+    version=(pin if pin.is_file() else initial).read_text().strip()
+    if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.+-]+)?',version):raise ValueError('本机 DSH 版本无效')
+    if not pin.exists():pin.parent.mkdir(parents=True,exist_ok=True);pin.write_text(version+'\n')
+    config['dsh_version']=version
     prefix = core.check_output(node, npm, "root", "-g", env=env)
     dsh = bin_entry(Path(prefix)/"@deepseek-ai/dsh/package.json", version, "dsh") if prefix else None
     if not dsh:
@@ -294,7 +301,7 @@ def configure(root, release, node, npm, npx, proxy):
         run([python, "scripts/user_archive.py", "--data", env["CHIVES_DATA_DIR"], "init"], release, env, "初始化共享用户档案")
 
 
-def install(root, archive, platform):
+def install(root, archive, platform, expected=None, rebuild=False):
     if platform not in NODE_HASHES or (root/".git").exists() or (root/"package.json").exists():
         raise RuntimeError("平台或安装目录不适用")
     (root/"logs").mkdir(exist_ok=True)
@@ -307,12 +314,18 @@ def install(root, archive, platform):
         commit = bundle.pax_headers.get("comment", "")
         ident = commit if re.fullmatch("[a-f0-9]{40}", commit) else core.file_hash(archive)
         release = releases / ("main-"+ident[:16]+"-"+platform)
+        prefix=bundle.next().name
+        if prefix not in ("chives-main","chives-"+commit) or expected is not None and commit!=expected:
+            raise ValueError("GitHub 快照版本不符")
+        if rebuild and release.exists():
+            import uuid
+            release=releases/("main-"+ident[:16]+"-"+uuid.uuid4().hex[:8]+"-"+platform)
         existing = (release/".installed").is_file()
         if not existing:
             dest = work / "source"
-            core.assert_blank_application_archive(bundle, prefix="chives-main")
+            core.assert_blank_application_archive(bundle, prefix=prefix)
             bundle.extractall(dest, filter="data")
-            app = dest / "chives-main"
+            app = dest / prefix
             for required in ("pnpm-lock.yaml", "package.json", "scripts/chives_cli.py"):
                 if not (app / required).is_file():
                     raise RuntimeError("仓库快照缺少 "+required)
@@ -323,9 +336,17 @@ def install(root, archive, platform):
             try:
                 print("    ✓ 源码及运行环境已就绪", flush=True)
                 core.stage(5, "安装项目依赖并构建")
+                # Capture the distributed bytes before the installer adapts paths for this machine.
+                import runpy
+                updater=Path(__file__).resolve().parents[2]/"scripts/repository_update.py"
+                if not updater.is_file():updater=release/"scripts/repository_update.py"
+                manifest_tools=runpy.run_path(str(updater)) if updater.is_file() else None
+                if manifest_tools:
+                    with tarfile.open(archive) as fresh:original=manifest_tools["inspect_bundle"](fresh,prefix)
                 with package_proxy(work) as proxy:
                     configure(root, release, node, npm, npx, proxy)
                 shutil.copyfile(core.__file__, release/"install.py")
+                if manifest_tools:manifest_tools["manifest"](release,commit,original)
                 (release/".installed").touch()
             except BaseException:
                 shutil.rmtree(release)

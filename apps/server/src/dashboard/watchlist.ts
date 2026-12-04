@@ -8,7 +8,7 @@ export type Estimate = {version: number; low: number|null; high: number|null; sc
 type Entry = {code: string; name: string; addedAt: string; source: 'manual'|'screen'; note: string;
   pending?: string; pendingDate?: string; estimates: Estimate[]};
 
-export const screeningPrompt = '接下来我会通过对话筛选股票。请先用几句话建议我可以从哪些维度筛选，例如近五年平均股息率和分红稳定性、盈利与现金流、估值、行业与主题（如 AI 产业链）、成交活跃度，以及与我当前持仓的行业重合度。请问我这次最看重什么、要筛哪个市场、有哪些必须满足的条件。等我给出条件后再运行筛选，简要列出候选股票、入选理由和关键指标。请让我以「确认加入用户关注：证券代码」确认要加入的股票，支持多个代码。确认后调用关注工具，告诉我新增及已在列表中的标的。自选股即用户关注。若筛选条件涉及 Chives 合理估值，使用 published_valuation 读取已发布数据，未发布时明确说明。';
+export const screeningPrompt = '接下来我会通过对话筛选股票。请先用几句话建议我可以从哪些维度筛选，例如近五年平均股息率和分红稳定性、盈利与现金流、估值、行业与主题（如 AI 产业链）、成交活跃度，以及与我当前持仓的行业重合度。请问我这次最看重什么、要筛哪个市场、有哪些必须满足的条件。等我给出条件后再运行筛选，简要列出候选股票、入选理由和关键指标。请让我以「确认加入自选股：证券代码」确认要加入的股票，支持多个代码。确认后调用关注工具，告诉我新增及已在列表中的标的。若筛选条件涉及 Chives 合理估值，使用 published_valuation 读取本机测算，未测算时明确说明，不使用公开策略或历史参考值填充。';
 
 export class Watchlist {
   private readonly file: string;
@@ -23,7 +23,7 @@ export class Watchlist {
       return data.entries;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
-      throw new AppError(409,'watchlist_invalid','用户关注文件异常，请先恢复备份。');
+      throw new AppError(409,'watchlist_invalid','自选股文件异常，请先恢复备份。');
     }
   }
   private write(entries: Entry[]) {
@@ -54,7 +54,7 @@ export class Watchlist {
   remove(code: string) {this.write(this.read().filter(item=>item.code!==code));}
   get(code: string) {
     const entry=this.read().find(item=>item.code===code);
-    if (!entry) throw new AppError(404,'watchlist_missing','该证券不在用户关注中。');
+    if (!entry) throw new AppError(404,'watchlist_missing','该证券不在自选股中。');
     return entry;
   }
 }

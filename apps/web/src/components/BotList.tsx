@@ -39,7 +39,8 @@ export function BotRow({ bot, selected, onSelect, onKeyDown, buttonRef, onMove }
   const suppressClick = useRef(false);
   const jobTitle = bot.name;
   const statusLabel = sidebarStatusLabel(bot);
-  const idle = bot.status === 'idle' && !(bot.waitingDelegations ?? 0);
+  const onAssignment = bot.status==='idle' && (bot.incomingDelegations??0)>0;
+  const idle = bot.status === 'idle' && !onAssignment && !(bot.waitingDelegations ?? 0);
   const count = approvalCount(bot);
   const unread = bot.unreadNotifications ?? 0;
   const classes = ['bot-row', `bot-row--${bot.status}`, `bot-row--${bot.background ? 'background' : 'foreground'}`];
@@ -80,7 +81,7 @@ export function BotRow({ bot, selected, onSelect, onKeyDown, buttonRef, onMove }
                 }}>{jobTitle}</span>
               {unread > 0 && <span className="bot-row__unread" aria-hidden="true">（{unread}）</span>}
             </span>
-            <span className={`bot-row__status bot-row__status--${STATUS_TONES[bot.status]}`}>
+            <span className={`bot-row__status bot-row__status--${STATUS_TONES[onAssignment?'working':bot.status]}`}>
               <span className="bot-row__dot" aria-hidden="true" />
               <span className={idle ? "bot-row__status-label bot-row__status-label--idle" : "bot-row__status-label"}>{statusLabel}</span>
             </span>
@@ -170,6 +171,7 @@ export function BotRail({ bots, selectedId, onSelect }: BotRailProps): ReactElem
         const jobTitle = bot.name;
         const count = approvalCount(bot);
         const selected = bot.id === selectedId;
+        const onAssignment=bot.status==='idle' && (bot.incomingDelegations??0)>0;
         return (
           <li key={bot.id} className="bot-rail__item">
             <button
@@ -186,7 +188,7 @@ export function BotRail({ bots, selectedId, onSelect }: BotRailProps): ReactElem
             >
               <img className="bot-rail__portrait" src={botPortraitUrl(bot.portraitId ?? 'man-01')} alt="" width={24} height={24} />
               <span
-                className={`bot-rail__status bot-rail__status--${STATUS_TONES[bot.status]}`}
+                className={`bot-rail__status bot-rail__status--${STATUS_TONES[onAssignment?'working':bot.status]}`}
                 aria-hidden="true"
               />
               {count > 0 ? (

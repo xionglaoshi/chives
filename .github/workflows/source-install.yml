@@ -6,6 +6,8 @@ on:
     paths:
       - '.github/workflows/source-install.yml'
       - 'deploy/installer/install.py'
+      - 'featured-data/**'
+      - 'apps/server/src/settings/feature-updates.ts'
       - 'deploy/installer/source.py'
       - 'deploy/installer/check_source_install.py'
       - 'deploy/installer/check_initialization_browser.py'

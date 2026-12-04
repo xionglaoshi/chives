@@ -1,4 +1,4 @@
-"""Install the Mac workbench and public entry LaunchAgents."""
+"""Install the loopback-only Mac development workbench LaunchAgents."""
 import os
 from pathlib import Path
 import plistlib
@@ -9,15 +9,10 @@ root = Path(__file__).resolve().parents[1]
 directory = Path.home() / "Library/LaunchAgents"
 domain = f"gui/{os.getuid()}"
 python = str(root / ".venv/bin/python")
-node = "/opt/homebrew/bin/node"
 jobs = {
     "local.chives.workbench": (["/bin/bash", str(root / "scripts/serve-chives.sh")], dict(KeepAlive=True)),
-    "local.chives.public-entry": ([node, str(root / "scripts/public-gateway.mjs")], dict(KeepAlive=True)),
     "local.chives.workbench-watchdog": ([python, str(root / "scripts/watch-public-workbench.py")], dict(StartInterval=30)),
-    "local.chives.public-build": ([python, str(root / "scripts/refresh-public-build.py")], dict(StartInterval=30)),
     "local.chives.market-news": ([python, str(root / "scripts/update-market-news.py")], dict(StartInterval=1800)),
-    "local.chives.public-market": ([python, str(root / "scripts/update-csi300.py")], dict(
-        StartCalendarInterval=[dict(Hour=16, Minute=30), dict(Hour=20, Minute=30)])),
 }
 (root / "runtime/tmp").mkdir(parents=True, exist_ok=True)
 for label, (command, schedule) in jobs.items():

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import os
 import threading
@@ -175,6 +176,7 @@ class PortfolioStore:
     def _document(self, state: PortfolioState) -> str:
         doc = {
             "version": PORTFOLIO_VERSION,
+            "mode": "live",
             "updated_at": state.updated_at,
             "as_of": state.as_of,
             "cash": state.cash,
@@ -183,6 +185,51 @@ class PortfolioStore:
         if state.trades:
             doc["trades"] = state.trades
         return json.dumps(doc, ensure_ascii=False, indent=2, sort_keys=False) + "\n"
+
+    def _sync_archive(self, ledger: dict[str, Any], content: bytes) -> None:
+        # The archive is a projection. Paper-broker accounts and fills have their own store.
+        path = self.profile_dir.parent / "user" / "portfolio" / "holdings.json"
+        if self.profile_dir.name != "profile" or not path.is_file():
+            return
+        archive = json.loads(path.read_text(encoding="utf-8"))
+        accounts = archive.get("accounts") if isinstance(archive, dict) else None
+        if not isinstance(accounts, list) or not all(isinstance(a, dict) for a in accounts):
+            raise ValueError("用户持仓档案格式异常")
+        rel = "profile/" + PORTFOLIO_FILENAME
+        snapshot = {k: ledger.get(k) for k in ("as_of", "updated_at", "cash", "positions")}
+        snapshot.update(id="workbench", mode="live", note="用户登记的真实持仓，未由券商核验。",
+                        source={"kind": "workbench_snapshot", "path": rel, "source_root": "CHIVES_DATA_DIR",
+                                "sha256": hashlib.sha256(content).hexdigest()})
+        def workbench(account: dict) -> bool:
+            return (account.get("id") in ("workbench", "legacy-paper") and
+                    isinstance(account.get("source"), dict) and account["source"].get("path") == rel)
+        others = [a for a in accounts if not workbench(a)]
+        coverage = archive.get("live_coverage")
+        if not coverage or coverage == "unknown":
+            coverage = "user_reported"
+        updated = dict(archive, accounts=[snapshot, *others], live_coverage=coverage)
+        if updated != archive:
+            atomic_write_text(path, json.dumps(updated, ensure_ascii=False, indent=2) + "\n", preserve_mode=True)
+
+    def refresh_workbench_archive(self) -> None:
+        """Upgrade an older workbench ledger without changing its amounts or effective date."""
+        if self.profile_dir.name != "profile" or not self.portfolio_path.is_file():
+            return
+        with self._locked():
+            if self._load().warnings:
+                return
+            content = self.portfolio_path.read_bytes()
+            ledger = json.loads(content)
+            if ledger.get("mode") != "live":
+                ledger["mode"] = "live"
+                for row in ledger["positions"]:
+                    # The old seed wrote this exact label in front of its cost-basis note.
+                    if str(row.get("note", "")).startswith("模拟持仓，按") and row["note"].endswith("不复权收盘价计成本"):
+                        row["note"] = row["note"].removeprefix("模拟持仓，")
+                text = json.dumps(ledger, ensure_ascii=False, indent=2) + "\n"
+                atomic_write_text(self.portfolio_path, text, preserve_mode=True)
+                content = text.encode("utf-8")
+            self._sync_archive(ledger, content)
 
     def apply(
         self,
@@ -233,5 +280,10 @@ class PortfolioStore:
             )
             if changed:
                 after.updated_at = _now()
-                atomic_write_text(self.portfolio_path, self._document(after))
+                text = self._document(after)
+                atomic_write_text(self.portfolio_path, text)
+                try:
+                    self._sync_archive(json.loads(text), text.encode("utf-8"))
+                except (OSError, ValueError) as exc:
+                    warnings.append({"code": "archive_sync", "message": f"持仓已保存，档案快照暂未同步：{exc}"})
             return Mutation(before=before, after=after, changed=changed, warnings=warnings)

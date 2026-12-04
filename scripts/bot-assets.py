@@ -13,6 +13,7 @@ from uuid import uuid4
 from datetime import date
 from urllib.parse import urlsplit
 from mcp.server.fastmcp import FastMCP
+from chives_builtin.documents import Format, Section, create_document
 from scrape_mcp.browser_actions import BrowserStep, research_page
 
 data = Path(sys.argv[1]).resolve()
@@ -38,7 +39,10 @@ with closing(sqlite3.connect(library)) as db:
 def read_skill(name: str = '') -> str:
     """List available skill names, or read the complete SKILL.md for one name."""
     library_root = repo / 'skills'
-    if profile.get('skillMode', os.environ.get('CHIVES_SKILL_MODE')) == 'all':
+    if 'CHIVES_SELECTED_STRATEGIES' in os.environ:
+        library_root = library_root / 'strategies'
+        candidates = json.loads(os.environ['CHIVES_SELECTED_STRATEGIES'])
+    elif profile.get('skillMode', os.environ.get('CHIVES_SKILL_MODE')) == 'all':
         candidates = (entry.name for entry in library_root.iterdir())
     else:
         mount = root / 'skills'
@@ -70,6 +74,11 @@ def save_report(title: str, markdown: str) -> str:
     with (directory/name).open('x') as f:
         f.write(markdown)
     return 'reports/'+name
+
+
+def export_research_document(title: str, format: Format, sections: list[Section]) -> str:
+    """在本岗位交付区生成 Word、Excel、PowerPoint、PDF 或可筛选的 HTML 报告。返回实际文件路径。"""
+    return create_document(workspace, title, format, sections)
 
 
 def internal_call(route, params):
@@ -173,7 +182,7 @@ def find_research(query: str = '', limit: int = 10) -> list[dict]:
         return [dict(row) for row in rows]
 
 
-tools=[read_skill,save_report,remember,recall_memory,inspect_database,find_research]
+tools=[read_skill,save_report,export_research_document,remember,recall_memory,inspect_database,find_research]
 if bot in ("research","ceo"):
     tools.append(publish_research)
 repo = Path(__file__).resolve().parent.parent
@@ -184,7 +193,7 @@ if any(key in selected for key in catalog):
     from equity_evidence.registry import TOOLS
     tools.extend(TOOLS)
 policy=json.loads(os.environ.get("CHIVES_ASSET_POLICY","{}"))
-for field, tool_name in (("workspaceWrite","save_report"),("workspaceWrite","publish_research"),("databaseRead","find_research"),("databaseRead","inspect_database"),("memoryWrite","remember")):
+for field, tool_name in (("workspaceWrite","save_report"),("workspaceWrite","export_research_document"),("workspaceWrite","publish_research"),("databaseRead","find_research"),("databaseRead","inspect_database"),("memoryWrite","remember")):
     if policy.get(field) is False:selected=[name for name in selected if name!=tool_name]
 async def browser_research(url: str, steps: list[BrowserStep] | None = None, screenshot: bool = False) -> dict:
     """Open a public research URL in fresh Chromium; return text, controls and final URL.
@@ -223,19 +232,25 @@ for tool in tools:
 if bot in {'analyst', 'cio'}:
     @server.tool()
     def published_valuation(code: str) -> dict:
-        """读取服务器已发布的合理股价和后市判断。证券代码带交易所后缀。"""
+        """读取本机个股研究员的合理股价与盯盘交易员的后市判断。没有已测算结果时返回空。证券代码带交易所后缀。"""
         return internal_call("published-valuation", {"code": code})
+
+if bot in {'ceo', 'analyst', 'trader', 'cro', 'cio'}:
+    @server.tool()
+    def preview_holdings_additions(rows: list[dict]) -> dict:
+        """用户要求向用户持仓添加数据时预览新增。每行含 code、name、qty（股）、cost_price（元/股），可含 note。展示新增明细及跳过项，原样给出 confirmation 供用户回复。仅确认后登记为真实持仓，不下单。"""
+        return internal_call("desk/holdings-preview", {"rows": rows})
 
 if bot in {'analyst', 'trader', 'cro', 'cio'}:
     @server.tool()
     def portfolio_snapshot() -> dict:
-        """只读获取用户持仓账本。行情和数据时间需用行情工具核对。"""
+        """只读获取用户登记的真实持仓。行情和数据时间需用行情工具核对。"""
         return internal_call("desk/portfolio", {})
 
 if bot in {'analyst', 'cro', 'cio', 'ceo'}:
     @server.tool()
     def user_watchlist(action: str = "read") -> dict | list:
-        """读取用户关注。总经理核对关注变动并取得本人明确确认后可添加，其他岗位只读。"""
+        """读取自选股。总经理核对关注变动并取得本人明确确认后可添加，其他岗位只读。"""
         return internal_call("desk/watchlist", {"action": action})
 
 if bot == 'ceo':
@@ -330,6 +345,34 @@ if bot == 'ceo':
         """客户提出改档时拟定近期事项 recent、长期偏好 preferences 或主题笔记 thesis/research/watch/review。逐字引用客户原话，向本人展示影响及确认短语。"""
         return internal_call('user/propose-note',dict(destination=destination,text=text,quote=quote,reason=reason))
 
+
+if policy.get('databaseRead',True) and bot in {'analyst','cio','ceo','cro','trader'}:
+    @server.tool()
+    def meeting_record(query: str = '', meeting_id: str = '', offset: int = 0) -> dict:
+        """搜索本人的历史会议，或按会议编号分页读回原发言、各岗观点和纪要。旧会议数据仅供参考。"""
+        folder = data / 'user' / 'meetings'
+        if folder.is_symlink() or not folder.is_dir(): return {'meetings': []}
+        records=[]
+        if meeting_id and not re.fullmatch(r'[a-f0-9-]{36}',meeting_id): raise ValueError('会议编号无效')
+        for f in sorted(folder.glob('*.md'), reverse=True):
+            identifier=f.stem[11:]
+            if f.is_symlink() or not re.fullmatch(r'[a-f0-9-]{36}',identifier) or (meeting_id and identifier!=meeting_id): continue
+            with f.open(encoding='utf8') as h:
+                title=h.readline().strip().lstrip('# ')
+                head=''.join(h.readline() for _ in range(7))
+                if '已结束' not in head: continue
+                if meeting_id:
+                    start=max(0,offset); h.seek(0); body=h.read().split('<!-- chives-meeting-v1 ',1)[0].rstrip()
+                    return {'title':title,'id':identifier,'text':body[start:start+6000],'nextOffset':start+6000 if start+6000<len(body) else None}
+                if not query or query.casefold() in (title+f.name).casefold(): records.append({'id':identifier,'date':f.name[:10],'title':title})
+                if len(records)>=40: break
+        return {'meetings':records}
+
+if os.environ.get('CHIVES_MEETING_READ_ONLY')=='1':
+    # Keep the participant's own configured read tools. The room service owns every write and delegation.
+    safe={'read_skill','recall_memory','inspect_database','find_research','meeting_record','read_document'}
+    for item in asyncio.run(server.list_tools()):
+        if item.name not in safe: server.remove_tool(item.name)
 
 if __name__=='__main__':
     server.run()

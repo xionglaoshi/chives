@@ -12,6 +12,9 @@ from user_archive import (REVIEW_DB, TOPICS, apply, definitions, dump, evidence_
                           locked, publish, reindex, snapshot, valid_value)
 
 
+from customer_style_cards import save_style_cards
+
+
 def replace_section(path, tag, body):
     before = path.read_text() if path.exists() else ""
     start, end = f"<!-- {tag} -->", f"<!-- /{tag} -->"
@@ -19,6 +22,16 @@ def replace_section(path, tag, body):
     block = start + "\n" + body.strip() + "\n" + end if body.strip() else ""
     after = pattern.sub(lambda _: block, before) if pattern.search(before) else (before.rstrip() + "\n\n" + block if block else before)
     publish(path, after.strip() + "\n" if after.strip() else "")
+
+
+def render_recent(user, recent):
+    lines = []
+    for k,v in sorted(recent.items(), key=lambda x:x[1]["at"], reverse=True):
+        for i,r in enumerate(v["items"]):
+            if r.get("resolved"): continue
+            source_kind = v.get("category") or ("P2 评测问卷" if k.startswith("intake-") else "每日言行整理")
+            lines.append(f"- {r['text']}（{source_kind}，{v['at'][:10]}，{k}:{i}，{', '.join(r['refs'])}）")
+    replace_section(user/"recent-memory.md","ceo-recent","\n".join(lines))
 
 
 def evidence_ok(item, evidence):
@@ -43,6 +56,16 @@ def persist(data, job):
             rows = out["attributes"]
             if len({r["id"] for r in rows}) != len(rows) or (kind == "intake" and {r["id"] for r in rows} != set(by_id)):
                 raise ValueError("属性清单不完整")
+            fresh = set(job.get("supplementRefs", []))
+            if fresh:
+                previous = json.loads((user/"reviews/interview-result.json").read_text())
+                if previous["updated"] != job["baseRevision"]:
+                    raise ValueError("正式画像在补充资料审查期间已更新")
+                job["prior"] = {k:previous[k] for k in ("overview", "findings", "preferences", "recent")}
+                # Only decisions citing a new file may change the archived profile.
+                for key in ("attributes", "preferences", "recent", "longTerm"):
+                    out[key] = [row for row in out[key] if fresh.intersection(row["refs"])]
+                rows = out["attributes"]
             decisions, declarations, report = {}, {}, []
             for row in rows:
                 f = by_id[row["id"]]
@@ -80,7 +103,7 @@ def persist(data, job):
                 if prior and evidence_rank(prior[1]) < evidence_rank(origin):
                     supported = False
                     reason += f"；保留既有 P{evidence_rank(prior[1])} 依据，" + ("本次描述相符。" if old==value else "分歧留待核实。")
-                reason = source_label + "，" + reason
+                reason = ("P2 访谈补充资料" if fresh else source_label) + "，" + reason
                 if not supported and value is not None and "复核" not in reason:
                     reason += "；本次证据未达到该维度的写入条件，请补充独立记录。"
                 bucket = declarations if origin=="dialogue" else decisions
@@ -96,13 +119,14 @@ def persist(data, job):
         packet, out = job["packet"], job["review"]
         apply(user, db, fields, packet)
         if job.get("declarations"): apply(user,db,fields,job["declarations"])
-        category = "P2 评测问卷" if kind == "intake" else "每日整理，逐项见原始记录"
+        category = ("P2 访谈补充资料" if job.get("prior") else "P2 评测问卷") if kind == "intake" else "每日整理，逐项见原始记录"
         citation = f"（{category}，{stamp[:10]}，[来源](../sources/{ref}.json)）"
         if kind == "intake":
             prefs = [r for r in out["preferences"] if "P01-2" in r["refs"] and job["evidence"]["P01-2"]["selected"] not in ("暂不设长期要求","记不清、暂不适用或不便回答")]
-            replace_section(user/"preferences/instructions.md","ceo-interview", "\n".join("- "+r["text"]+citation for r in prefs))
+            replace_section(user/"preferences/instructions.md",ref if job.get("prior") else "ceo-interview", "\n".join("- "+r["text"]+citation for r in prefs))
             accepted = [r["id"] for r in job["report"] if r["status"]=="已采纳"]
-            publish(state/"interview-summary.md", f"{stamp[:10]} 总经理复核了完整访谈（P2 评测问卷）。本次采纳 {len(accepted)} 项。逐项依据见 [赋值对照](reviews/赋值对照.md)，差异见 [待确认属性](reviews/待确认属性.md)。")
+            if not job.get("prior"):
+                publish(state/"interview-summary.md", f"{stamp[:10]} 总经理复核了完整访谈（P2 评测问卷）。本次采纳 {len(accepted)} 项。逐项依据见 [赋值对照](reviews/赋值对照.md)，差异见 [待确认属性](reviews/待确认属性.md)。")
         recent_path = state/"ceo-recent.json"
         recent = json.loads(recent_path.read_text()) if recent_path.exists() else {}
         closures = {row["id"]: row for row in out.get("closures", [])
@@ -113,15 +137,12 @@ def persist(data, job):
                 if kind == "daily" and closure and group["at"] <= stamp:
                     row["resolved"] = True
                     row["closure"] = {"source": ref, **closure}
-        recent.setdefault(ref, {"at": stamp, "items": out["recent"]})
+        manual_items = [r for k,g in recent.items() if k.startswith("manual-") for r in g["items"]]
+        known_manual = {r["text"].strip() for r in manual_items}
+        fresh = [r for r in out["recent"] if r["text"].strip() not in known_manual]
+        recent.setdefault(ref, {"at": stamp, "items": fresh, "category": category})
         publish(recent_path, dump(recent))
-        lines = []
-        for k,v in sorted(recent.items(), key=lambda x:x[1]["at"], reverse=True):
-            for i,r in enumerate(v["items"]):
-                if r.get("resolved"): continue
-                source_kind = "P2 评测问卷" if k.startswith("intake-") else "每日言行整理"
-                lines.append(f"- {r['text']}（{source_kind}，{v['at'][:10]}，{k}:{i}，{', '.join(r['refs'])}）")
-        replace_section(user/"recent-memory.md","ceo-recent","\n".join(lines))
+        render_recent(user, recent)
         for item in out["longTerm"]:
             title = item["title"].strip()
             if item["category"] not in TOPICS or not re.fullmatch(r"[\w（）() ·-]{1,48}",title): raise ValueError("主题页名称无效")
@@ -131,9 +152,18 @@ def persist(data, job):
             replace_section(page,token,item["text"]+f"（{category}，{stamp[:10]}，[来源](../../sources/{ref}.json)，{', '.join(item['refs'])}）")
         if out["longTerm"]: reindex(user)
         snapshot(user,db,fields)
+        save_style_cards(user, db, fields, job=job)
         if kind=="intake":
             current={"version":4,"updated":stamp,"revision":ref,"overview":out["overview"],"findings":job["report"],
                      "document":job["document"],"preferences":prefs,"recent":out["recent"]}
+            if "prior" in job:
+                prior = job["prior"]
+                if not any([job["report"], prefs, out["recent"], out["longTerm"]]) and "overview" in prior:
+                    current["overview"] = prior["overview"]
+                changes = {row["id"]: row for row in job["report"]}
+                current["findings"] = [changes.get(row["id"], row) for row in prior["findings"]]
+                for key in ("preferences", "recent"):
+                    current[key] = list({row["text"]: row for row in [*prior[key], *current[key]]}.values())
             publish(user/"reviews/interview-result.json",dump(current))
         latest_report=user/"reviews/interview-result.json"
         if latest_report.exists():
@@ -169,6 +199,16 @@ if __name__ == "__main__":
     os.umask(0o077)
     data=Path(sys.argv[1]).resolve()
     with locked(data):
+        if (data/"user-archive-state/desk/memory-pending.json").exists():
+            from user_data_desk import replay_memory
+            replay_memory(data)
         job=json.load(sys.stdin)
-        result=confirmed_note(data,job) if sys.argv[2:]==["confirmed-note"] else persist(data,job)
+        if sys.argv[2:] in (["init-style-cards"], ["refresh-legacy-cards"]):
+            user = data/"user"
+            initialize(user)
+            with closing(sqlite3.connect(user/REVIEW_DB)) as db:
+                save_style_cards(user, db, definitions(), seed=job, refresh_history=sys.argv[2]=="refresh-legacy-cards")
+            result = {"initialized": True}
+        else:
+            result=confirmed_note(data,job) if sys.argv[2:]==["confirmed-note"] else persist(data,job)
         print(json.dumps(result,ensure_ascii=False))

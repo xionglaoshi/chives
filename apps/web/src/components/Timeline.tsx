@@ -19,6 +19,7 @@ import { DeliverableCards } from './DeliverableCard';
 import { DelegationRow } from './DelegationRow';
 import { deliverablesFromMessage, embeddedImagePaths, formatFileSize } from '../utils/deliverables';
 import { formatDateLabel, formatTime, toDayKey } from '../utils/format';
+import { revealTimelineMessage } from '../utils/revealTimelineMessage';
 import { Markdown } from './Markdown';
 import { ReplyFooter } from './ReplyFooter';
 import { TaskProgress } from './TaskProgress';
@@ -28,6 +29,7 @@ export interface PendingMessage {
   id: string;
   text: string;
   status: 'sending' | 'failed';
+  strategyIds?: string[];
   attachments?: MessageAttachmentDto[];
 }
 
@@ -38,6 +40,7 @@ export interface TimelineProps {
   tasks: Record<string, TaskDto>;
   toolEvents: Record<string, ToolEventDto[]>;
   draft: DraftState | null;
+  assignmentDrafts?: Record<string,DraftState>;
   pending: PendingMessage[];
   hasMore: boolean;
   loadingOlder: boolean;
@@ -59,6 +62,7 @@ export interface TimelineProps {
 type Item =
   | { kind: 'date'; key: string; label: string }
   | { kind: 'divider'; key: string; task: TaskDto }
+  | { kind:'assignment'; key:string; task:TaskDto; receipt?:MessageDto }
   | { kind: 'message'; key: string; message: MessageDto }
   | { kind: 'task'; key: string; task: TaskDto; until?: string };
 
@@ -98,6 +102,17 @@ function buildItems(
       items.push({ kind: 'date', key: `date-${day}`, label: formatDateLabel(message.createdAt) });
     }
 
+    const ownTask=message.taskId?tasks[message.taskId]:undefined;
+    if(ownTask?.delegated && ownTask.botId===message.botId){
+      const receipt=message.role==='system' && typeof message.meta?.delegatedBy==='string';
+      if(!seenTasks.has(ownTask.id)){
+        seenTasks.add(ownTask.id);
+        seenDividers.add(ownTask.id);
+        items.push({kind:'assignment',key:'assignment-'+ownTask.id,task:ownTask,...(receipt?{receipt:message}:{})});
+        items.push({kind:'task',key:'progress-'+ownTask.id,task:ownTask});
+      }
+      if(receipt)continue;
+    }
     if (
       message.kind !== 'proactive' &&
       message.taskId !== null &&
@@ -110,6 +125,11 @@ function buildItems(
       }
     }
 
+    if(ownTask && message.kind==='proactive' && message.meta?.origin==='handoff'){
+      seenTasks.add(ownTask.id);
+      items.push({kind:'message',key:'message-'+message.id,message},{kind:'task',key:'task-'+ownTask.id,task:ownTask});
+      continue;
+    }
     if (message.role === 'user') {
       items.push({ kind: 'message', key: `message-${message.id}`, message });
       const task = message.taskId === null ? undefined : tasks[message.taskId];
@@ -172,6 +192,11 @@ function FollowUpDivider({
     return childId !== undefined && childIds.includes(childId);
   });
 
+  const conversations=childIds.flatMap(id=>{
+    const target=tasks[id]?.botId ?? rows.find(row=>childIdOf(row)===id)?.meta?.targetBotId;
+    return typeof target==='string'?[{id,target,name:bots.find(bot=>bot.id===target)?.name??target}]:[];
+  });
+
   return (
     <div className="timeline__followup" role="group" aria-label={message.content}>
       <button
@@ -190,6 +215,8 @@ function FollowUpDivider({
         </span>
         <span className="timeline__proactive-line" />
       </button>
+      {conversations.map(({id,target,name})=><a className="timeline__followup-link" key={id}
+        href={`#/bot/${encodeURIComponent(target)}?task=${encodeURIComponent(id)}`}>查看{name}会话</a>)}
       {open ? (
         <div className="timeline__followup-rows">
           {rows.map((row) => {
@@ -334,6 +361,7 @@ function MessageRow({
 }): ReactElement {
   if (message.role === 'user') {
     const attachments = attachmentsFromMessage(message);
+    const strategies = message.meta?.strategyTitles;
     return (
       <div className="timeline__user-row">
         {message.content === '' ? null : (
@@ -344,6 +372,7 @@ function MessageRow({
           botId={message.botId}
           onOpen={onOpenAttachment}
         />
+        {Array.isArray(strategies) && strategies.length > 0 && <div className="timeline__time">策略 · {strategies.join('、')}</div>}
         <div className="timeline__time">{formatTime(message.createdAt)}</div>
       </div>
     );
@@ -435,6 +464,7 @@ function MessageRow({
       code !== null &&
       code !== 'engine_unavailable' &&
       message.taskId !== null &&
+      !tasks[message.taskId]?.delegated &&
       onRetryTask !== undefined;
     return (
       <div
@@ -462,10 +492,11 @@ function MessageRow({
     );
   }
 
-  return <BotReply message={message} deliverables={deliverables} onOpenDeliverable={onOpenDeliverable} />;
+  return <BotReply bots={bots} message={message} deliverables={deliverables} onOpenDeliverable={onOpenDeliverable} />;
 }
 
-function BotReply({message, deliverables, onOpenDeliverable}: {
+function BotReply({message, bots, deliverables, onOpenDeliverable}: {
+  bots: readonly BotSummary[];
   message: MessageDto;
   deliverables: readonly DeliverableDto[];
   onOpenDeliverable?: ((deliverable: DeliverableDto, trigger: HTMLElement) => void) | undefined;
@@ -478,7 +509,7 @@ function BotReply({message, deliverables, onOpenDeliverable}: {
           {message.content}
         </Markdown>
       </div>
-      <ReplyFooter message={message} content={content} />
+      <ReplyFooter bots={bots} message={message} content={content} />
     </section>
   );
 }
@@ -490,6 +521,7 @@ export function Timeline({
   tasks,
   toolEvents,
   draft,
+  assignmentDrafts = {},
   pending,
   hasMore,
   loadingOlder,
@@ -518,7 +550,7 @@ export function Timeline({
   const prependRef = useRef<{ height: number; top: number } | null>(null);
   const firstMessageIdRef = useRef(messages[0]?.id ?? null);
 
-  const contentKey = `${messages.at(-1)?.id ?? ''}:${draft?.text.length ?? 0}:${pending.map((item) => item.id).join(',')}`;
+  const contentKey = `${messages.at(-1)?.id ?? ''}:${draft?.text.length ?? 0}:${Object.values(assignmentDrafts).map(d=>d.text.length).join(',')}:${pending.map((item) => item.id).join(',')}`;
 
   const scrollToBottom = (smooth: boolean): void => {
     const element = scrollRef.current;
@@ -535,10 +567,8 @@ export function Timeline({
   useEffect(() => {
     if (highlightMessageId === null) return;
     const container = scrollRef.current;
-    const target = container?.querySelector(`[data-message-id="${highlightMessageId}"]`);
-    if (target instanceof HTMLElement && typeof target.scrollIntoView === 'function') {
-      target.scrollIntoView({ block: 'center', behavior: 'smooth' });
-    }
+    const target = document.getElementById('timeline-message-'+highlightMessageId);
+    if (container && target && container.contains(target)) revealTimelineMessage(container,target);
   }, [highlightMessageId]);
 
   useLayoutEffect(() => {
@@ -581,6 +611,13 @@ export function Timeline({
   };
 
   const items = buildItems(messages, tasks);
+  // A long conversation may have paged past the receipt while the assignment is running.
+  for(const task of Object.values(tasks)){
+    if(task.delegated && task.botId===botId && task.status==='running' &&
+       !items.some(item=>item.kind==='assignment' && item.task.id===task.id)){
+      items.push({kind:'assignment',key:'assignment-'+task.id,task},{kind:'task',key:'progress-'+task.id,task});
+    }
+  }
   const delegationMessages = messages.filter((message) => message.kind === 'delegation');
   const embeddedImages = embeddedImagesByTask(messages);
   const allDeliverables = messages.flatMap((message) =>
@@ -627,6 +664,15 @@ export function Timeline({
                 </div>
               );
             }
+            if(item.kind==='assignment'){
+              const sender=item.receipt?.meta?.delegatedBy ?? item.task.delegatedBy;
+              const name=item.receipt?.meta?.delegatedByName ?? bots.find(bot=>bot.id===sender)?.name ?? sender;
+              return <section className="timeline__assignment" key={item.key}
+                id={item.receipt?'timeline-message-'+item.receipt.id:undefined} data-message-id={item.receipt?.id}>
+                <strong>{typeof name==='string'?`收到${name}的委派`:'收到委派'}</strong>
+                <p>{item.task.brief || item.task.title}</p>
+              </section>;
+            }
             if (item.kind === 'divider') {
               return (
                 <div
@@ -647,6 +693,10 @@ export function Timeline({
                   <TaskProgress task={item.task} tools={(toolEvents[item.task.id] ?? []).filter(tool =>
                     tool.startedAt >= item.task.startedAt && (item.until === undefined || tool.startedAt < item.until)
                   )} />
+                  {item.task.delegated && assignmentDrafts[item.task.id]?.text &&
+                    <div className="timeline__draft timeline__draft-text" role="status" aria-label="正在撰写委派答复">
+                      {assignmentDrafts[item.task.id]?.text}
+                    </div>}
                 </div>
               );
             }
@@ -655,6 +705,7 @@ export function Timeline({
                 key={item.key}
                 id={`timeline-message-${item.message.id}`}
                 data-message-id={item.message.id}
+                data-meeting-minutes={item.message.meta?.source==='meeting-minutes'?'true':undefined}
                 className={`timeline__anchor${
                   highlightMessageId === item.message.id ? ' timeline__anchor--highlight' : ''
                 }`}

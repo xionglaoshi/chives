@@ -111,7 +111,7 @@ export function DelegationRow({
   const shownTools = [...mergedTools.values()].sort((left, right) =>
     left.startedAt.localeCompare(right.startedAt)
   );
-  const finalMessages = (detail?.messages ?? []).filter((item) => item.role === 'bot');
+  const finalMessages = (detail?.messages ?? []).filter((item) => item.role === 'bot' && item.kind==='text');
   const resultBotId = targetBotId !== '' ? targetBotId : message.botId;
 
   return (
@@ -141,13 +141,15 @@ export function DelegationRow({
         <span className="delegation-row__status">
           {STATUS_LABELS[status]}
           {status === 'running'
-            ? ` · 结果返回后${initiatorName}会自动合成 · ${duration}`
+            ? ` · ${message.meta?.reportBack===false?'':`结果返回后${initiatorName}会自动合成 · `}${duration}`
             : status === 'done'
               ? ` · ${duration}`
               : ''}
         </span>
       </button>
 
+      {childTaskId && targetBotId && <a className="delegation-row__conversation"
+        href={`#/bot/${encodeURIComponent(targetBotId)}?task=${encodeURIComponent(childTaskId)}`}>查看{targetName}会话</a>}
       {open ? (
         <div className="delegation-row__detail">
           <div className="delegation-row__label">任务说明</div>

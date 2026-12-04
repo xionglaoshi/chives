@@ -1,7 +1,9 @@
+import {AdviceInbox} from './AdviceInbox';
+import type {AdviceItem} from '@chives/server/protocol';
 import { retiredRoutes } from '../utils/routes';
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
-import type { BotActivity, BotActivityPage, BotSummary, BotWorkbenchSection, ManagedTaskDto, TaskDto } from '@chives/server/protocol';
-import { fetchBotActivity, fetchManagedTasks, markBotReplyRead } from '../api/client';
+import type { BotSummary, BotWorkbenchSection, ManagedTaskDto, TaskDto } from '@chives/server/protocol';
+import { fetchManagedTasks } from '../api/client';
 import { botPortraitUrl } from './BotPortraitPicker';
 import './BotWorkbench.css';
 
@@ -11,18 +13,18 @@ const maxWidth = 530;
 const limitWidth = (value: number) => Math.min(maxWidth, Math.max(minWidth, value));
 
 const defaultSections: readonly BotWorkbenchSection[] = [
-  { kind: 'identity' }, { kind: 'tasks' }, { kind: 'activity' },
+  { kind: 'identity' }, { kind: 'tasks' },
 ];
 
 interface Props {
   bot: BotSummary;
   runningTask?: TaskDto | undefined;
-  revision: string;
   watchRevision: number;
   previewOpen: boolean;
   onClosePreview: () => void;
   onLocateTask: (id: string) => void;
-  onOpenActivity: (activity: BotActivity) => Promise<void> | void;
+  adviceRevision:number;
+  onAdvice:(item:AdviceItem)=>void;
 }
 
 export function BotWorkbench({ previewOpen, onClosePreview, ...props }: Props) {
@@ -96,10 +98,7 @@ export function BotWorkbench({ previewOpen, onClosePreview, ...props }: Props) {
       <strong>工作台</strong>
     </header>
     <div className="bot-workbench__content" id="bot-workbench-content">
-      <BotWorkbenchContent {...props} onOpenActivity={entry => {
-        setPhoneOpen(false);
-        return props.onOpenActivity(entry);
-      }} onLocateTask={id => {
+      <BotWorkbenchContent {...props} onAdvice={item=>{setPhoneOpen(false);props.onAdvice(item);}} onLocateTask={id => {
         setPhoneOpen(false);
         props.onLocateTask(id);
       }} />
@@ -107,18 +106,29 @@ export function BotWorkbench({ previewOpen, onClosePreview, ...props }: Props) {
   </aside>;
 }
 
-function BotWorkbenchContent({ bot, runningTask, revision, watchRevision, onLocateTask, onOpenActivity }:
+function taskStatus(task: ManagedTaskDto): '执行中' | '错误' | '已完成' | null {
+  switch (task.kind) {
+    case 'archive':
+      if (task.state === '整理中') return '执行中';
+      if (task.state.startsWith('已完成')) return '已完成';
+      if (task.state === '等待检查') return null;
+      return '错误';
+    case 'technical':
+      return ['行情源暂不可用', 'K线数据待核', '持仓数据待恢复', '待接证券行情', '技术指标计算失败', '盯盘结果保存失败'].includes(task.state)
+        ? '错误' : '执行中';
+    case 'watch':
+      return '执行中';
+    case 'routine':
+      return task.lastRunAt ? '已完成' : null;
+  }
+}
+
+function BotWorkbenchContent({ bot, runningTask, watchRevision, onLocateTask, adviceRevision,onAdvice }:
   Omit<Props, 'previewOpen' | 'onClosePreview'>) {
-  const sections = bot.workbench ?? defaultSections;
+  const sections = bot.workbench?.filter(section => section.kind !== 'activity') ?? defaultSections;
   const hasTasks = sections.some(section => section.kind === 'tasks');
-  const hasActivity = sections.some(section => section.kind === 'activity');
   const [tasks, setTasks] = useState<ManagedTaskDto[] | null>(null);
   const [tasksError, setTasksError] = useState(false);
-  const [activity, setActivity] = useState<BotActivityPage | null>(null);
-  const [activityError, setActivityError] = useState('');
-  const [loadingMore, setLoadingMore] = useState(false);
-  const moreRequest = useRef<AbortController | null>(null);
-  const marked = useRef(new Map<string, string>());
   const [retry, setRetry] = useState(0);
 
   useEffect(() => {
@@ -137,72 +147,6 @@ function BotWorkbenchContent({ bot, runningTask, revision, watchRevision, onLoca
     return () => { controller.abort(); window.clearInterval(timer); };
   }, [bot.id, hasTasks, watchRevision, retry]);
 
-  useEffect(() => {
-    if (!hasActivity) return;
-    const controller = new AbortController();
-    const refresh = () => {
-      void fetchBotActivity(bot.id, null, controller.signal).then(page => {
-        if (controller.signal.aborted) return;
-        setActivity(current => {
-          const entries = page.entries.map(entry => marked.current.has(entry.id)
-            ? { ...entry, readAt: marked.current.get(entry.id)! } : entry);
-          const boundary = entries.at(-1);
-          if (!page.next || !boundary || !current || current.entries.length <= 30) return { ...page, entries };
-          return { ...current, entries: entries.concat(current.entries.filter(entry =>
-            entry.createdAt < boundary.createdAt || (entry.createdAt === boundary.createdAt && entry.id < boundary.id))) };
-        });
-        setActivityError('');
-      }).catch(() => { if (!controller.signal.aborted) setActivityError('暂时无法读取动态。'); });
-    };
-    refresh();
-    const timer = window.setInterval(refresh, 20_000);
-    return () => { controller.abort(); window.clearInterval(timer); };
-  }, [bot.id, hasActivity, revision, retry]);
-
-  useEffect(() => () => moreRequest.current?.abort(), []);
-
-  async function loadMore() {
-    if (!activity?.next || moreRequest.current) return;
-    const controller = new AbortController();
-    moreRequest.current = controller;
-    setLoadingMore(true);
-    try {
-      const page = await fetchBotActivity(bot.id, activity.next, controller.signal);
-      if (controller.signal.aborted) return;
-      setActivity(current => {
-        const seen = new Set(current?.entries.map(entry => entry.id));
-        return { ...page, entries: [...(current?.entries ?? []), ...page.entries.filter(entry => !seen.has(entry.id))] };
-      });
-      setActivityError('');
-    } catch {
-      if (!controller.signal.aborted) setActivityError('暂时无法读取更多动态。');
-    } finally {
-      if (!controller.signal.aborted) setLoadingMore(false);
-      moreRequest.current = null;
-    }
-  }
-
-  async function open(entry: BotActivity) {
-    if (!entry.readAt && marked.current.has(entry.id)) return;
-    const readAt = new Date().toISOString();
-    if (!entry.readAt) {
-      marked.current.set(entry.id, readAt);
-      setActivity(current => current && { ...current,
-        entries: current.entries.map(row => row.id === entry.id ? { ...row, readAt } : row) });
-    }
-    try {
-      await Promise.all([
-        onOpenActivity(entry),
-        !entry.readAt && entry.kind === 'reply' ? markBotReplyRead(bot.id, entry.id) : undefined,
-      ]);
-    } catch {
-      marked.current.delete(entry.id);
-      setActivity(current => current && { ...current,
-        entries: current.entries.map(row => row.id === entry.id ? { ...row, readAt: entry.readAt } : row) });
-      setActivityError('已读状态未保存，请重试。');
-    }
-  }
-
   function renderSection(section: BotWorkbenchSection) {
     if (section.kind === 'identity') return <section key={section.kind} className="bot-workbench__identity" aria-label={section.title ?? '岗位档案'}>
       <img src={botPortraitUrl(bot.portraitId ?? 'man-01')} alt="" width="64" height="80" />
@@ -218,28 +162,17 @@ function BotWorkbenchContent({ bot, runningTask, revision, watchRevision, onLoca
           {bot.runningTaskId && <li><button type="button" onClick={() => onLocateTask(bot.runningTaskId!)}>
             {runningTask?.title || '当前会话任务'}<span>执行中</span>
           </button></li>}
-          {tasks?.map(task => <li key={`${task.kind}:${task.id}`}>
-            <a href={`#/settings?tab=tasks&kind=${task.kind}&task=${encodeURIComponent(task.id)}`}>
-              {task.title}<span>{task.kind === 'technical' || task.kind === 'archive' ? task.state : task.kind === 'watch' ? '监测中' : '待执行'}</span>
-            </a>
-          </li>)}
+          {tasks?.map(task => {
+            const status = taskStatus(task);
+            return <li key={`${task.kind}:${task.id}`}>
+              <a href={`#/settings?tab=tasks&kind=${task.kind}&task=${encodeURIComponent(task.id)}`}>
+                {task.title}{status && <span>{status}</span>}
+              </a>
+            </li>;
+          })}
         </ul>
       </section>;
-
-    return <section key={section.kind} aria-labelledby="bot-workbench-activity">
-        <h3 id="bot-workbench-activity">{section.title ?? '动态'}</h3>
-        {!activity && !activityError && <p>正在读取动态…</p>}
-        {activity?.entries.length === 0 && !activityError && <p>暂无动态</p>}
-        {activityError && <p role="alert">{activityError} <button type="button" onClick={() => setRetry(n => n + 1)}>重试</button></p>}
-        <ul>{activity?.entries.map(entry => <li key={`${entry.kind}:${entry.id}`}>
-          <button type="button" className={entry.readAt ? undefined : 'is-unread'}
-            aria-label={entry.readAt ? entry.title : `未读：${entry.title}`}
-            onClick={() => void open(entry)}>{entry.title}</button>
-        </li>)}</ul>
-        {activity?.next && <button type="button" disabled={loadingMore} onClick={() => void loadMore()}>
-          {loadingMore ? '正在读取…' : '更多动态'}
-        </button>}
-      </section>;
+    return null;
   }
 
   const pinned = sections[0]?.kind === 'identity' ? sections[0] : undefined;
@@ -247,6 +180,7 @@ function BotWorkbenchContent({ bot, runningTask, revision, watchRevision, onLoca
     {pinned && renderSection(pinned)}
     <div className="bot-workbench__scroll">
       {(pinned ? sections.slice(1) : sections).map(renderSection)}
+      <AdviceInbox bot={bot.id} revision={adviceRevision} open={onAdvice}/>
     </div>
   </>;
 }

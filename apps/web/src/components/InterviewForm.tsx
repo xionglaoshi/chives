@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {desk} from './deskApi';
 import {preview} from './StyleAssessment';
-import {appPath} from '../appPath';
+import {appPath,openCeoTask} from '../appPath';
 import './questionnaire.css';
 
 export type Answer={choice?:number;choices?:number[];allocation?:number[];skipped?:boolean|undefined;note?:string|undefined};
@@ -14,9 +14,18 @@ const answered=(a?:Answer)=>!!a&&!a.skipped&&(a.choice!==undefined||!!a.choices?
 const reportUrl=appPath(new URLSearchParams(window.location.search).get('from')==='workspace' ? '/#/workspace/portrait' : '/#/settings?tab=risk');
 
 export function QuestionnairePage(){
- const [data,setData]=useState<Interview>(),[error,setError]=useState('');
- useEffect(()=>{document.title='用户画像问卷 · Chives';let live=true;desk<Interview>('interview').then(v=>{if(live)setData(v);}).catch(e=>{if(live)setError(e.message);});return()=>{live=false;};},[]);
- return <main className="exam-page">{data?<InterviewForm data={data}/>:<p role="status">{error||'正在读取本机问卷…'}</p>}</main>;
+ const [data,setData]=useState<Interview>(),[error,setError]=useState(''),[attempt,retry]=useState(0);
+ useEffect(()=>{
+  document.title='用户画像问卷 · Chives';
+  let live=true;
+  desk<Interview>('interview').then(v=>{if(live)setData(v);}).catch(e=>{if(live)setError(e.message);});
+  return ()=>{live=false;};
+ },[attempt]);
+ return <main className="exam-page">{data?<InterviewForm data={data}/>:error?<section>
+  <h1>用户画像问卷</h1><p role="alert">{error}</p>
+  <div className="exam-head"><button onClick={()=>window.location.replace(reportUrl)}>返回风格评估</button>
+   <button className="exam-primary" onClick={()=>{setError('');retry(n=>n+1);}}>重试</button></div>
+ </section>:<p role="status">正在读取本机问卷…</p>}</main>;
 }
 
 function InterviewForm({data}:{data:Interview}){
@@ -60,8 +69,9 @@ function InterviewForm({data}:{data:Interview}){
   const missing=questions.findIndex(q=>!answered(state.current.answers[q.id]));
   if(missing!==-1){change({index:missing});setError('请先回答这一题。');return;}
   setBusy(true);setError('');
-  try{if(!revision.current)dirty.current=true;await flush();setStatus('总经理正在核对完整答卷并整理档案…');
-   await desk('interview-submit','POST',{revision:revision.current});window.location.replace(reportUrl);
+  try{if(!revision.current)dirty.current=true;await flush();setStatus('正在将 Markdown 答卷和建档委托发送给总经理…');
+   const {taskId}=await desk<{taskId:string}>('interview-submit','POST',{revision:revision.current});
+   openCeoTask(taskId,{questionnaire:true});
   }catch(e){setError((e as Error).message);setStatus('答卷已保留，可再次提交');setBusy(false);}
  }
  async function attach(files:File[]){
@@ -90,7 +100,7 @@ function InterviewForm({data}:{data:Interview}){
  <label className="exam-text">补充资料（选填）<input type="file" multiple accept=".csv,.tsv,.xlsx,.pdf,.docx,.txt,.md,.png,.jpg,.jpeg" onChange={e=>{const files=Array.from(e.target.files??[]);e.target.value='';void attach(files);}}/></label>
  {data.previousMaterials.length>0&&<p>已保存的资料会一同评估：{data.previousMaterials.join('、')}。可上传同名文件替换。</p>}
  {draft.materials.map((m,i)=><div key={m.name}><label className="exam-text">核对摘录 · {m.name}<textarea value={m.text} maxLength={12000} onChange={e=>change({materials:draft.materials.map((x,j)=>i===j?{...x,text:e.target.value}:x)})}/></label><button onClick={()=>change({materials:draft.materials.filter((_,j)=>j!==i)})}>移除</button></div>)}
- <p>提交后，总经理会核对整份答卷、自述和资料摘录，写入有依据的个人偏好和近期事项，并列出仍需核实的地方。</p></section>}
+ <p>提交后会打开总经理会话。完整答卷、自述和资料摘录将作为 Markdown 附件随建档委托一起发送，您可以在会话中查看进度和归档结果。</p></section>}
  <footer><button disabled={draft.index===0} onClick={()=>change({index:draft.index-1})}>上一题</button>
  {question?<button className="exam-primary" disabled={!answered(answer)} onClick={()=>change({index:draft.index+1})}>下一题</button>:<button className="exam-primary" onClick={()=>void submit()}>交给总经理建档</button>}</footer>
  </fieldset>}

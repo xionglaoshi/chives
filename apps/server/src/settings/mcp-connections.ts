@@ -5,6 +5,9 @@ import {z} from 'zod';
 import type {McpServer} from '@chives/acp-client';
 import {AppError} from '../errors.js';
 
+import { getProvider, providerSpecs } from './data-providers.js';
+import { savedLogin, forgetLogin } from './provider-oauth.js';
+
 const arg=z.string().max(8192).refine(s=>!s.includes('\0'));
 const pairs=z.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_-]{0,100}$/),arg);
 const remoteUrl=z.url().max(8192).refine(s=>{
@@ -24,7 +27,7 @@ export const templates=[
 ];
 const presetSchema=z.enum(['alphavantage','context7']);
 const entrySchema=z.object({id:z.string().regex(/^ext_[a-f0-9]{16}$/),name:z.string().trim().min(1).max(80),
-  enabled:z.boolean(),source:z.union([presetSchema,z.literal('custom')]),spec:descriptor,tools:z.array(z.string()),revision:z.string()});
+  enabled:z.boolean(),source:z.union([presetSchema,z.literal('custom'),z.literal('market')]),spec:descriptor,provider:z.string().optional(),marketAccess:z.boolean().optional(),oauthId:z.uuid().optional(),extra:z.array(descriptor).optional(),tools:z.array(z.string()),revision:z.string()});
 export type Entry=z.infer<typeof entrySchema>;
 export const approvedOnly=()=>process.env.CHIVES_MCP_POLICY==='approved';
 const file=(data:string)=>join(data,'secrets','mcp-connections.json');
@@ -43,6 +46,20 @@ function preset(id:string,token:unknown):McpDescriptor{
 }
 function permitted(e:Entry){
   if(!approvedOnly())return true;
+  if(e.source==='market'){
+    const p=getProvider(e.provider);
+    if(!p)return false;
+    return [e.spec,...e.extra??[]].every(spec=>{
+      if('command' in spec)return p.id==='llmquant-data' && spec.command==='npx'
+        && JSON.stringify(spec.args)===JSON.stringify(['--yes','@llmquant/data-mcp@0.7.1'])
+        && Object.keys(spec.env).every(k=>k==='LLMQUANT_API_KEY');
+      const endpoint=new URL(spec.url);
+      if(spec.type!=='http'||[...endpoint.searchParams.keys()].some(k=>k!==p.query))return false;
+      if(!Object.keys(spec.headers).every(k=>k===p.header))return false;
+      return p.urls.some(url=>url.includes('{key}')?p.id==='tushare' && endpoint.origin==='https://api.tushare.pro' && /^\/mcp\/token=[^/]+$/.test(endpoint.pathname):
+        endpoint.origin+endpoint.pathname===new URL(url).origin+new URL(url).pathname);
+    });
+  }
   if(e.source==='custom'||!('url' in e.spec))return false;
   const t=templates.find(t=>t.id===e.source),u=new URL(e.spec.url);
   return !!t && u.origin+u.pathname===t.url && e.spec.type==='http';
@@ -50,7 +67,7 @@ function permitted(e:Entry){
 export const installed=(data:string)=>read(data).filter(permitted);
 export const findEnabled=(data:string,id:string)=>installed(data).find(e=>e.id===id&&e.enabled);
 export function describeEntry(e:Entry){
-  return {id:e.id,name:e.name,enabled:e.enabled,source:e.source,tools:e.tools,revision:e.revision,
+  return {id:e.id,name:e.name,enabled:e.enabled,source:e.source,provider:e.provider,marketAccess:!!e.marketAccess,tools:e.tools,revision:e.revision,
     transport:'command' in e.spec?'stdio':e.spec.type==='sse'?'SSE':'HTTP'};
 }
 export function parseDraft(body:Record<string,unknown>,old?:Entry):Entry{
@@ -73,16 +90,44 @@ export function parseDraft(body:Record<string,unknown>,old?:Entry):Entry{
 export function updateEntry(data:string,entry:Entry,previous?:Entry){
   const all=read(data),i=all.findIndex(e=>e.id===entry.id);
   if(previous&&all[i]?.revision!==previous.revision)throw new AppError(409,'stale','连接已变更，请刷新后重试。');
-  if(all.some(e=>e.id!==entry.id&&(e.name===entry.name||(entry.source!=='custom'&&e.source===entry.source))))throw new AppError(409,'duplicate','此服务已经添加。');
+  if(all.some(e=>e.id!==entry.id&&(e.name===entry.name||(entry.source==='market'?e.source==='market'&&e.provider===entry.provider:entry.source!=='custom'&&e.source===entry.source))))throw new AppError(409,'duplicate','此服务已经添加。');
   entry.revision=randomUUID();
   if(i<0)all.push(entry);else all[i]=entry;
   write(data,all);
 }
-export function removeEntry(data:string,entry:Entry){write(data,read(data).filter(e=>e.id!==entry.id));}
+export function removeEntry(data:string,entry:Entry){write(data,read(data).filter(e=>e.id!==entry.id));if(entry.oauthId)forgetLogin(data,entry.oauthId);}
 export function mountConnections(data:string,ids:string[]):McpServer[]{
   if(!ids.some(id=>id.startsWith('ext_')))return [];
-  return installed(data).filter(e=>e.enabled&&ids.includes(e.id)).map(e=>({name:e.id,command:process.execPath,
-    args:[...(import.meta.url.endsWith('.ts')?['--import',import.meta.resolve('tsx'),join(import.meta.dirname,'mcp-bridge.ts')]:[join(import.meta.dirname,'mcp-bridge.js')]),data,e.id],env:approvedOnly()?[{name:'CHIVES_MCP_POLICY',value:'approved'}]:[]}));
+  return installed(data).filter(e=>e.enabled&&ids.includes(e.id)).flatMap(e=>[e.spec,...e.extra??[]].map((_,i)=>({
+    name:i?e.id+'_'+i:e.id,command:process.execPath,
+    args:[...(import.meta.url.endsWith('.ts')?['--import',import.meta.resolve('tsx'),join(import.meta.dirname,'mcp-bridge.ts')]:[join(import.meta.dirname,'mcp-bridge.js')]),data,e.id,String(i)],env:approvedOnly()?[{name:'CHIVES_MCP_POLICY',value:'approved'}]:[]
+  })));
+}
+
+export async function addProvider(data:string,id:unknown,key:unknown,oauthId?:string) {
+  const p=getProvider(id);
+  if(!p || (p.access==='oauth')!==!!oauthId)throw new AppError(400,'provider','请选择供应商对应的接入方式。');
+  const old=installed(data).find(e=>e.provider===p.id || (p.id==='alpha-vantage'&&e.source==='alphavantage'));
+  const specs=providerSpecs(p,key);
+  const {discover}=await import('./mcp-client.js');
+  // Subscriptions can cover only some of a vendor's data products.
+  const results=await Promise.allSettled(specs.map(spec=>{
+    const metadata=p.id==='hithink-finance' && 'url' in spec && spec.url.endsWith('/meta');
+    const check=metadata?{name:'get_meta_tickers_search',arguments:{q:'000001.SZ',limit:1}}:
+      p.id==='llmquant-data'?{name:'sec_13f_list_top_managers',arguments:{limit:1}}:undefined;
+    return discover(spec,oauthId?savedLogin(data,oauthId):undefined,check);
+  }));
+  // HiThink publishes tools/list without authentication. Its metadata lookup checks the shared key.
+  if(p.id==='hithink-finance' && results[p.urls.findIndex(url=>url.endsWith('/meta'))]?.status!=='fulfilled')
+    throw new AppError(422,'key_check','同花顺未接受证券检索验证，请核对密钥和数据权限。');
+  const usable=results.flatMap((r,i)=>r.status==='fulfilled'&&r.value.length?[{spec:specs[i]!,tools:r.value}]:[]);
+  if(!usable.length)throw new AppError(422,'provider_unavailable','未读取到可用工具。请核对凭证、订阅权限和供应商网络连接。');
+  const entry:Entry={id:old?.id??'ext_'+randomUUID().replaceAll('-','').slice(0,16),source:'market',provider:p.id,marketAccess:true,
+    name:p.publisher,enabled:true,revision:randomUUID(),spec:usable[0]!.spec,extra:usable.slice(1).map(x=>x.spec),
+    tools:[...new Set(usable.flatMap(x=>x.tools))],...(oauthId?{oauthId}:{})};
+  updateEntry(data,entry,old);
+  if(old?.oauthId && old.oauthId!==oauthId)forgetLogin(data,old.oauthId);
+  return {...describeEntry(entry),connected:usable.length,total:specs.length};
 }
 
 export async function manageConnection(data:string,body:Record<string,unknown>,official:readonly string[]){
@@ -93,13 +138,19 @@ export async function manageConnection(data:string,body:Record<string,unknown>,o
     const draft=parseDraft(body);
     if(official.includes(draft.name))throw new AppError(409,'reserved','该名称已用于内置服务。');
     draft.tools=await discover(draft.spec);
-    if(action==='add')updateEntry(data,draft);
+    if(action==='add'){if(body.marketAccess===true)draft.marketAccess=true;updateEntry(data,draft);}
     return describeEntry(draft);
   }
   const entry=installed(data).find(e=>e.id===body.id);
   if(!entry)throw new AppError(404,'unknown_connection','请选择已添加的第三方服务。');
   if(body.revision!==entry.revision)throw new AppError(409,'stale','连接已变更，请刷新后重试。');
-  if(action==='test')return {...describeEntry(entry),tools:await discover(entry.spec)};
+  if(action==='use-in-market' && entry.source==='alphavantage'){
+    const changed={...entry,enabled:true,marketAccess:true,tools:await discover(entry.spec)};
+    if(!changed.tools.length)throw new AppError(422,'no_tools','供应商没有返回可用工具。');
+    updateEntry(data,changed,entry);
+    return describeEntry(changed);
+  }
+  if(action==='test')return {...describeEntry(entry),tools:[...new Set((await Promise.all([entry.spec,...entry.extra??[]].map(spec=>discover(spec,entry.oauthId?savedLogin(data,entry.oauthId):undefined)))).flat())]};
   if(action==='delete'){removeEntry(data,entry);return {id:entry.id};}
   if(action==='toggle'&&typeof body.enabled==='boolean'){
     const changed={...entry,enabled:body.enabled};
@@ -107,6 +158,7 @@ export async function manageConnection(data:string,body:Record<string,unknown>,o
   }
   if(action==='replace'){
     const draft=parseDraft(body,entry);
+    if(entry.marketAccess)draft.marketAccess=true;
     if(official.includes(draft.name))throw new AppError(409,'reserved','该名称已用于内置服务。');
     draft.tools=await discover(draft.spec);
     updateEntry(data,draft,entry);return describeEntry(draft);

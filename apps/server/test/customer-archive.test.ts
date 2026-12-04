@@ -194,3 +194,159 @@ it('collects prior-day evidence and old reasons, publishes all three files, and 
     expect(read('user-index.md')).toContain('sources/daily-2026-11-27-0-facts.json');
   }finally{await app.close();rmSync(dir,{recursive:true,force:true});}
 });
+
+it('submits a readable interview attachment and the preset to one visible CEO task, with a retriable archive receipt',async()=>{
+  const dir=temp();
+  const driver=new FakeDriver();
+  let allowCompletion!:()=>void;
+  const waiting=new Promise<void>(done=>{allowCompletion=done;});
+  let attempt=0;
+  let modelPrompt='';
+  driver.prompt=async(bot,_session,prompt,sink)=>{
+    expect(bot.id).toBe('ceo');
+    modelPrompt=prompt;
+    await waiting;
+    if(++attempt===1)throw Error('模拟模型离线');
+    const {dictionary}=JSON.parse(prompt.split('资料包（JSON）\n').at(-1)!);
+    const review={overview:'按访谈逐项复核',preferences:[],recent:[],longTerm:[],
+      attributes:dictionary.map(({id}:{id:string})=>({id,value:null,reason:'需要核对记录。',refs:[id+'-1',id+'-2']}))};
+    sink({type:'message',text:JSON.stringify(review)});
+    return {stopReason:'end_turn'};
+  };
+  const app=createApp({config:config(dir),driver,startSchedulers:false});
+  try{
+    await new Promise<void>(r=>app.server.listen(0,'127.0.0.1',r));
+    const url='http://127.0.0.1:'+(app.server.address() as AddressInfo).port+'/api/settings/desk/';
+    const post=(path:string,payload:unknown)=>fetch(url+path,{method:'POST',headers:header,body:JSON.stringify(payload)});
+    const {draft,questions}=await fetch(url+'interview',{headers:header}).then(r=>r.json());
+    const answers=Object.fromEntries(questions.map((q:{id:string})=>[q.id,{choice:0,note:'我选择第一项。'}]));
+    const {revision}=await (await post('interview-draft',{...draft,answers,selfDescription:'关注未来三年',materials:[{name:'补充说明',text:'用于核实'}]})).json();
+    const accepted=await post('interview-submit',{revision});
+    expect(accepted.status).toBe(202);
+    const receipt=await accepted.json();
+    expect(await (await post('interview-submit',{revision})).json()).toEqual(receipt);
+    const {taskId,messageId}=receipt;
+    const message=app.store.messages.get(messageId)!;
+    expect(message).toMatchObject({taskId,botId:'ceo',role:'user'});
+    const attachment=(message.meta!.attachments as {path:string;name:string}[])[0]!;
+    const markdown=readFileSync(join(dir,'bots/ceo/workspace',attachment.path),'utf8');
+    expect(attachment.name).toBe('客户访谈答卷.md');
+    expect(markdown.match(/^### /gm)).toHaveLength(78);
+    for(const text of [questions[0].title,questions.at(-1).options[0],'- [x]','- [ ]','客户补充','关注未来三年','用于核实'])expect(markdown).toContain(text);
+    const preset=readFileSync(join(root,'presets/style-assessment/问卷提交委托.md'),'utf8').trim();
+    expect(message.content).toBe(preset);
+    expect(app.store.tasks.get(taskId)?.status).toBe('running');
+    await vi.waitFor(()=>expect(modelPrompt).toContain(markdown));
+    expect(modelPrompt).toContain(preset);
+    allowCompletion();
+    await vi.waitFor(()=>expect(app.store.tasks.get(taskId)?.status).toBe('failed'));
+    await app.orchestrator.retryTask(taskId);
+    await vi.waitFor(()=>expect(app.store.tasks.get(taskId)?.status).toBe('done'),{timeout:5000});
+    const messages=app.store.messages.listByTask(taskId);
+    expect(messages.filter(m=>m.role==='user')).toHaveLength(1);
+    expect(messages.filter(m=>m.role==='bot').at(-1)?.content).toContain('待核实（37 项）');
+    expect(JSON.parse(readFileSync(join(dir,'user/reviews/interview-result.json'),'utf8')).revision).toBe('intake-'+revision);
+    expect(await (await post('interview-submit',{revision})).json()).toEqual(receipt);
+  }finally{
+    allowCompletion();app.sse.closeAll();await new Promise<void>(r=>app.server.close(()=>r()));
+    await app.close();rmSync(dir,{recursive:true,force:true});
+  }
+});
+
+it('submits original supplement files, classifies each, and publishes only decisions citing new relevant evidence',async()=>{
+  const dir=temp(),driver=new FakeDriver();
+  const noteText='我连续两年核对了年报的来源，逐期标注了营业收入和净利润。';
+  let classifyCalls=0,reviewCalls=0,classifiedPrompt='';
+  driver.prompt=async(_bot,_session,prompt,sink)=>{
+    if(prompt.includes('先完成逐文件辨认')){
+      classifyCalls++;classifiedPrompt=prompt;
+      const inputs=JSON.parse(prompt.slice(prompt.lastIndexOf('\n\n[')+2));
+      sink({type:'message',text:JSON.stringify({files:inputs.map((f:{id:string;text:string})=>({
+        id:f.id,type:f.text.includes('年报')?'研究笔记':'食谱',relevant:f.text.includes('年报'),
+        relation:f.text.includes('年报')?'本人核对年报的研究习惯':'与投资档案无关',quote:f.text.includes('年报')?'年报':'',
+      }))})});
+    }else{
+      if(!prompt.includes('资料包（JSON）\n')){sink({type:'message',text:'隔离测试任务小结'});return {stopReason:'end_turn'};}
+      reviewCalls++;
+      const {dictionary,evidence}=JSON.parse(prompt.split('资料包（JSON）\n').at(-1)!);
+      if(reviewCalls===2)expect(evidence.M1).toMatchObject({name:'研究笔记.txt',text:noteText,path:expect.stringContaining('uploads/')});
+      sink({type:'message',text:JSON.stringify({overview:'复核客户证据。',attributes:dictionary.map(({id}:{id:string})=>({
+        id,value:reviewCalls===2&&id==='A01'?2:null,reason:reviewCalls===1?'初评依据':'本批复核',refs:[id+'-1',id+'-2',...(reviewCalls===2&&id==='A01'?['M1']:[])],
+      })),preferences:[],recent:[{text:reviewCalls===1?'原有近期约定':'跟进年报',refs:reviewCalls===1?['P02-1']:['M1']}],longTerm:[]})});
+    }
+    return {stopReason:'end_turn'};
+  };
+  const app=createApp({config:config(dir),driver,startSchedulers:false});
+  try{
+    await new Promise<void>(r=>app.server.listen(0,'127.0.0.1',r));
+    const base='http://127.0.0.1:'+(app.server.address() as AddressInfo).port;
+    const desk=base+'/api/settings/desk/';
+    const post=(section:string,body:unknown)=>fetch(desk+section,{method:'POST',headers:header,body:JSON.stringify(body)});
+    const {draft,questions}=await fetch(desk+'interview',{headers:header}).then(r=>r.json());
+    const answers=Object.fromEntries(questions.map((q:{id:string})=>[q.id,{choice:0}]));
+    const saved=await (await post('interview-draft',{...draft,answers})).json();
+    const initial=await (await post('interview-submit',saved)).json();
+    await vi.waitFor(()=>expect(app.store.tasks.get(initial.taskId)?.status).toBe('done'),{timeout:5000});
+    const file=join(dir,'user/reviews/interview-result.json');
+    const initialProfile=JSON.parse(readFileSync(file,'utf8'));
+    const upload=async(name:string,body:string|Buffer)=>{
+      const r=await fetch(base+'/api/bots/ceo/uploads',{method:'POST',headers:{'X-File-Name':encodeURIComponent(name)},body});
+      expect(r.status).toBe(200);return {name,path:(await r.json()).path};
+    };
+    const raw=Buffer.from('\uFEFF'+noteText,'utf16le');
+    const note=await upload('研究笔记.txt',raw),recipe=await upload('菜单.txt','蛋炒饭');
+    const request={revision:initialProfile.updated,attachments:[note,recipe]};
+    const accepted=await post('supplement-submit',request);
+    expect(accepted.status).toBe(202);
+    const receipt=await accepted.json();
+    await vi.waitFor(()=>expect(app.store.tasks.get(receipt.taskId)?.status).toBe('done'),{timeout:5000});
+    expect(await (await post('supplement-submit',request)).json()).toEqual(receipt);
+    const user=app.store.messages.get(receipt.messageId)!;
+    expect(user.content).toBe(readFileSync(join(root,'presets/style-assessment/补充资料委托.md'),'utf8').trim());
+    expect(user.meta?.attachments).toMatchObject([note,recipe]);
+    expect(readFileSync(join(dir,'bots/ceo/workspace',note.path))).toEqual(raw);
+    expect(classifiedPrompt).toContain(note.path);expect(classifiedPrompt).toContain(noteText);
+    const answer=app.store.messages.listByTask(receipt.taskId).at(-1)!.content;
+    expect(answer).toContain('研究笔记.txt（研究笔记）');expect(answer).toContain('菜单.txt（食谱）');
+    expect(answer).toContain('其他 Bot 如何使用');expect(answer).toContain('附注页码');
+    const archived=JSON.parse(readFileSync(file,'utf8'));
+    expect(archived.revision).not.toBe(initialProfile.revision);
+    expect(archived.findings[0].reason).toContain('本批复核');
+    expect(JSON.parse(readFileSync(join(dir,'user/attributes/values.json'),'utf8')).financial_statement_skill).toBe(2);
+    expect(archived.findings.slice(1)).toEqual(initialProfile.findings.slice(1));
+    expect(archived.document.materials).toMatchObject([{name:note.name,path:note.path,type:'研究笔记'}]);
+    expect(archived.recent.map((n:{text:string})=>n.text)).toEqual(['原有近期约定','跟进年报']);
+    const unrelated=await (await post('supplement-submit',{revision:archived.updated,attachments:[recipe]})).json();
+    await vi.waitFor(()=>expect(app.store.tasks.get(unrelated.taskId)?.status).toBe('done'));
+    expect(app.store.messages.listByTask(unrelated.taskId).at(-1)?.content).toContain('没有可用于更新');
+    expect(JSON.parse(readFileSync(file,'utf8'))).toEqual(archived);
+    expect(classifyCalls).toBe(2);expect(reviewCalls).toBe(2);
+    const revised=await upload(note.name,'本人第二次核对年报，补交了说明。');
+    const next=await (await post('supplement-submit',{revision:archived.updated,attachments:[revised]})).json();
+    await vi.waitFor(()=>expect(app.store.tasks.get(next.taskId)?.status).toBe('done'),{timeout:5000});
+    const later=JSON.parse(readFileSync(file,'utf8'));
+    expect(later.document.materials).toMatchObject([{name:note.name,path:note.path},{name:note.name,path:revised.path}]);
+    expect(later.findings).toEqual(archived.findings); // All proposed decisions omit the new reference M2.
+    expect(app.store.messages.listByTask(next.taskId).at(-1)?.content).not.toContain('其他 Bot 如何使用');
+  }finally{
+    app.sse.closeAll();await new Promise<void>(r=>app.server.close(()=>r()));
+    await app.close();rmSync(dir,{recursive:true,force:true});
+  }
+});
+
+it('normalizes daily topic punctuation and retries with the exact invalid reference fields', async()=>{
+  const dir=temp();
+  const prompts:string[]=[];
+  const reviewer=new CustomerReviewer(dir,root,async prompt=>{
+    prompts.push(prompt);
+    const refs=[prompts.length===1?'old-task-id':'message-1'];
+    return JSON.stringify({overview:'核对完成',attributes:[],recent:[],preferences:[],
+      longTerm:[{category:'研究委托',title:'估值、仓位：跟踪',text:'继续跟踪',refs}]});
+  });
+  try {
+    const result=await reviewer.review('daily',{}, {'message-1':{role:'user'}});
+    expect(prompts).toHaveLength(2);
+    expect(prompts[1]).toContain('longTerm[0].refs');
+    expect(result.longTerm[0]).toMatchObject({title:'估值 仓位 跟踪',refs:['message-1']});
+  }finally{rmSync(dir,{recursive:true,force:true});}
+});

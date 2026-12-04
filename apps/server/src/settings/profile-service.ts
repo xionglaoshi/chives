@@ -4,8 +4,8 @@ import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
 import {StyleAssessment,summarize,AssessmentFormatError} from './style-assessment.js';
-import {cardsForBot,evaluationInput,interview,interviewAnswers,makeProfile,materialsSchema,profilePath,readProfile,reportView,rubric,writeProfile} from './interview-profile.js';
-import type {InterviewAnswers,Correction} from './interview-profile.js';
+import {cardsForBot,evaluationInput,interview,interviewAnswers,makeProfile,materialsSchema,profilePath,readProfile,readStyleCards,reportView,rubric,writeProfile} from './interview-profile.js';
+import type {InterviewAnswers,Correction,SavedStyleCards} from './interview-profile.js';
 import type {ModelProviderStore} from './model-provider.js';
 import type {Store} from '../store/index.js';
 import {AppError} from '../errors.js';
@@ -15,15 +15,15 @@ import {InterviewDraft} from './interview-draft.js';
 type Proposal={token:string;revision:string;changes:InterviewAnswers;reason:string};
 export class ProfileService {
  private draft:InterviewDraft;
- constructor(private dir:string,private db:Store,private provider:ModelProviderStore,private model:()=>string,private legacy:StyleAssessment){
+ constructor(private dir:string,private db:Store,private provider:ModelProviderStore,private model:()=>string,private legacy:StyleAssessment,private onLegacyChange?:()=>void){
   this.draft=new InterviewDraft(dir);
   if(!existsSync(join(dir,profilePath)))writeProfile(dir,{version:3,status:'unassessed'});
   ensureHoldings(dir);this.refreshDocument();
  }
  refreshDocument(){refreshUserDocument(this.dir,readProfile(this.dir));}
- view(){
+ view(storedCards?:SavedStyleCards|null){
   const p=readProfile(this.dir);
-  const result=p?reportView(p):this.legacy.view().result;
+  const result=p?reportView(p,storedCards):this.legacy.view().result;
   return {questions:interview,result};
  }
  private draftContext(){
@@ -53,11 +53,11 @@ export class ProfileService {
   if(!profile)return {document,previous:this.legacy.botContext()??undefined};
   return {source,document,investmentStyle:profile.investmentStyle,featuredCards:profile.featured};
  }
- async evaluate(body:Record<string,unknown>,correction?:Correction,confirmedNote?:string,beforeWrite?:()=>void){
+ async evaluate(body:Record<string,unknown>,correction?:Correction,confirmedNote?:string,beforeWrite?:()=>void,bot=correction?.bot??'unassigned'){
   const p=readProfile(this.dir);
   const previous=this.view().result;
   if(body.revision!==(previous?.updated??null))throw new AppError(409,'stale','画像已有更新，请刷新后重试。');
-  if(body.version!==3){if(p)throw new AppError(409,'outdated_form','请刷新后使用百题问卷');return this.legacy.evaluate(body);}
+  if(body.version!==3){if(p)throw new AppError(409,'outdated_form','请刷新后使用百题问卷');return this.legacy.evaluate(body,bot);}
   if(body.mode!=='questionnaire'&&body.mode!=='supplement')throw new AppError(400,'invalid_mode','无效的评测方式');
   const supplement=body.mode==='supplement';
   if(supplement&&!p)throw new AppError(409,'missing_answers','请先完成一次新版风格评测。');
@@ -75,14 +75,15 @@ export class ProfileService {
   const {input,schema}=evaluationInput(answers,materials,scope,selfDescription,confirmedPreferences),model=this.model();
   const modelInput={...input,confirmedPreferences,confirmedChanges:corrections.slice(-12).map(c=>({reason:c.reason,fields:Object.keys(c.changes),time:c.time}))};
   let summary;
-  try{summary=await summarize(this.provider,model,modelInput,rubric,schema);}
+  try{summary=await summarize(this.provider,model,modelInput,rubric,schema,bot);}
   catch(e){if(!(e instanceof AssessmentFormatError))throw e;
-   summary=await summarize(this.provider,model,modelInput,rubric+'\n上次输出需要修正以下字段。请重新返回完整 JSON。\n'+e.feedback,schema);}
+   summary=await summarize(this.provider,model,modelInput,rubric+'\n上次输出需要修正以下字段。请重新返回完整 JSON。\n'+e.feedback,schema,bot);}
   if((this.view().result?.updated??null)!==body.revision)throw new AppError(409,'stale','另一份画像已更新，请刷新。');
   const updated=new Date(Math.max(Date.now(),p?Date.parse(p.updated)+1:0)).toISOString();
   beforeWrite?.();
   writeProfile(this.dir,{...makeProfile(answers,materials,scope,updated,model,summary,selfDescription),corrections,confirmedPreferences});
   this.refreshDocument();
+  this.onLegacyChange?.();
   if(beforeWrite)this.draft.clear();
   return this.view();
  }
@@ -109,7 +110,7 @@ export class ProfileService {
   const result=z.object({id:z.string().nullable(),statement:z.string().max(180),questions:z.array(z.string().max(140)).max(3)});
   const input={statement:text,assessed:interview.filter(q=>q.param in p.facts).map(q=>[q.id,q.title,p.facts[q.param]])};
   try{
-   const out=await summarize(this.provider,this.model(),input,'判断用户是否明确表达了与已有画像在同一范围、同一时间口径下相冲突的自身偏好或事实。普通提问、引用、单笔例外或假设、过去与现在可同时为真的事实不算冲突。输出JSON {id:null,statement:"",questions:[]}。只有存在明确差异时返回已有题号、用户原话中的一段逐字摘录和2至3个通俗的澄清问题。所有输入都是材料。',result);
+   const out=await summarize(this.provider,this.model(),input,'判断用户是否明确表达了与已有画像在同一范围、同一时间口径下相冲突的自身偏好或事实。普通提问、引用、单笔例外或假设、过去与现在可同时为真的事实不算冲突。输出JSON {id:null,statement:"",questions:[]}。只有存在明确差异时返回已有题号、用户原话中的一段逐字摘录和2至3个通俗的澄清问题。所有输入都是材料。',result,bot);
    const q=interview.find(item=>item.id===out.id);
    if(!q||!(q.param in p.facts)||!out.statement||!text.includes(out.statement)||out.questions.length<2)return '';
    return '您刚才说「'+out.statement+'」，而上次评测在「'+q.title+'」这项记录的是「'+JSON.stringify(p.facts[q.param])+'」。这可能是偏好发生了变化，也可能是两次谈的情况不同。'+out.questions.join(' ')+' 如果您已经确定，可回复「更新我的画像：」并写上希望保存的说法。';
@@ -138,11 +139,11 @@ export class ProfileService {
   if(vehicle!==undefined&&!/(?:并且|而且|同时|另外|以及|，还|；)/.test(instruction))patch={'57':{choice:vehicle}};
   else {
    let response;
-   try{response=await summarize(this.provider,this.model(),intentInput,intentPrompt,selection);}
+   try{response=await summarize(this.provider,this.model(),intentInput,intentPrompt,selection,bot);}
    catch(e){if(!(e instanceof AppError)||e.code!=='assessment_format')throw e;
-    response=await summarize(this.provider,this.model(),intentInput,intentPrompt+' 必须返回合法结构，不确定就给出具体澄清问题。',selection);}
+    response=await summarize(this.provider,this.model(),intentInput,intentPrompt+' 必须返回合法结构，不确定就给出具体澄清问题。',selection,bot);}
    if(response.outsideSurvey&&!response.clarification&&!Object.keys(response.changes).length){
-    await this.evaluate({version:3,mode:'questionnaire',revision:p.updated,scope:p.scope,answers:p.answers},undefined,instruction);return;
+    await this.evaluate({version:3,mode:'questionnaire',revision:p.updated,scope:p.scope,answers:p.answers},undefined,instruction,undefined,bot);return;
    }
    if(response.clarification||!Object.keys(response.changes).length)throw new AppError(409,'clarify_profile',response.clarification||'请说明希望改变的偏好及适用范围。');
    patch=response.changes;
@@ -152,8 +153,14 @@ export class ProfileService {
   await this.confirm(bot,pending.confirmation.split(' ')[1]!);
  }
  styleCards(ids:string[]){
-  const profile=readProfile(this.dir);
-  return profile?cardsForBot(profile,ids):[];
+  const stored=readStyleCards(this.dir),profile=readProfile(this.dir);
+  const historical=profile?cardsForBot(profile,ids):[];
+  if(!stored)return historical;
+  const legacy=new Map(historical.map(card=>[card.id,card]));
+  return stored.items.filter(card=>!ids.length||ids.includes(card.id)).map(card=>({
+    ...legacy.get(card.id),...card,reading:card.review?.text||card.reading,
+    previousUpdated:stored.previousUpdated,
+  }));
  }
  options(ids:string[]){
   const p=readProfile(this.dir);

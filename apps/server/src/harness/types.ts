@@ -1,3 +1,4 @@
+import type { McpServer } from '@chives/acp-client';
 /** Harness-agnostic driver contract consumed by the orchestrator. */
 
 import type { BotManifest } from '../bots/index.js';
@@ -34,6 +35,12 @@ export interface HarnessPromptResult {
 }
 
 export interface TemporaryPromptOptions {
+  signal?: AbortSignal;
+  meetingResearch?: boolean;
+  /** Tools exposed only to this restricted temporary session. */
+  taskTools?: readonly McpServer[];
+  meetingRecordOnly?: boolean;
+  onText?: (text:string)=>void;
   timeoutMs?: number;
   /** ACP session config options applied after `session/new`, e.g. `reasoning_effort`. */
   config?: Readonly<Record<string, string>>;

@@ -1,6 +1,8 @@
-import {legacyBriefingPrompt, morningId, reviewId} from './initial-briefing.js';
+import {legacyBriefingPrompt, morningId, morningRoutineId, reviewId} from './initial-briefing.js';
 /** Manifest sync plus the wall-clock scheduler that turns due routines into tasks. */
 
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -21,6 +23,26 @@ import {
 
 export const TICK_INTERVAL_MS = 30_000;
 export const MISSED_GRACE_MS = 15 * 60_000;
+const BRIEFING_RETRY_MS = 60_000;
+const execFileAsync = promisify(execFile);
+type BriefingAttempt = {taskId:string; dueAt:string|null};
+
+export function macHasFullWake(ioreg: string): boolean {
+  const flags = /^\s*"System Capabilities"\s*=\s*(\d+)\s*$/m.exec(ioreg);
+  // XNU enables kIOPMSystemCapabilityGraphics (0x02) on a full wake.
+  return flags !== null && (Number(flags[1]) & 0x02) !== 0;
+}
+
+async function canStartBriefing(): Promise<boolean> {
+  if (process.platform !== 'darwin') return true;
+  try {
+    const {stdout} = await execFileAsync('/usr/sbin/ioreg', ['-n','IOPMrootDomain','-d','1','-r'],
+      {timeout:2000,maxBuffer:256*1024});
+    return macHasFullWake(stdout);
+  } catch {
+    return false;
+  }
+}
 
 export interface RoutineServiceOptions {
   registry: BotRegistry;
@@ -29,6 +51,7 @@ export interface RoutineServiceOptions {
   now: () => Date;
   repoRoot: string;
   tickMs?: number;
+  canStartBriefing?: () => boolean | Promise<boolean>;
   /** Injected in tests; defaults to `config/trade_calendar.json`. */
   tradingDays?: ReadonlySet<string>;
   /** Quiet logger; defaults to console. Tests pass a no-op. */
@@ -95,12 +118,14 @@ export class RoutineService {
   private readonly log: (message: string, detail?: unknown) => void;
   private timer: ReturnType<typeof setInterval> | undefined;
   private ticking = false;
+  private readonly awake: NonNullable<RoutineServiceOptions['canStartBriefing']>;
 
   constructor(options: RoutineServiceOptions) {
     this.registry = options.registry;
     this.store = options.store;
     this.orchestrator = options.orchestrator;
     this.now = options.now;
+    this.awake = options.canStartBriefing ?? canStartBriefing;
     this.tradingDays = options.tradingDays ?? loadTradingDays(options.repoRoot);
     this.tickMs = options.tickMs ?? TICK_INTERVAL_MS;
     this.log = options.log ?? ((message, detail) => console.log(message, detail ?? ''));
@@ -201,6 +226,7 @@ export class RoutineService {
     this.ticking = true;
     try {
       const now = this.now();
+      for (const id of [morningRoutineId(this.store),reviewId]) this.reconcileBriefing(id,now);
       const due = this.store.routines.listDue(now.toISOString());
       for (const routine of due) {
         if (this.store.routines.get(routine.id)?.enabled) await this.handleDue(routine, now);
@@ -214,6 +240,7 @@ export class RoutineService {
     routine: RoutineRecord,
     now: Date,
   ): Promise<void> {
+    if (this.store.settings.get<BriefingAttempt>('routine.briefing-attempt:'+routine.id)) return;
     const next = computeNextRun(routine.schedule, now);
     const nextIso = next === null ? null : next.toISOString();
     const settings = readProactiveSettings(this.store);
@@ -232,6 +259,20 @@ export class RoutineService {
       return;
     }
 
+    if (this.isBriefing(routine.id)) {
+      if (!await this.awake()) return;
+      const current = this.store.routines.get(routine.id);
+      if (!current?.enabled || current.nextRunAt !== routine.nextRunAt ||
+          this.now().getTime() - dueAt > MISSED_GRACE_MS) return;
+      try {
+        await this.submitBriefing(current,current.nextRunAt,false);
+      } catch (error) {
+        if (!(error instanceof Error && 'code' in error && error.code === 'bot_busy'))
+          this.log(`briefing ${routine.id} could not start; will retry within its window`,error);
+      }
+      return;
+    }
+
     try {
       await this.orchestrator.submitProactive(routine.botId, {
         title: routine.title,
@@ -245,6 +286,52 @@ export class RoutineService {
       if (error instanceof Error && 'code' in error && error.code === 'bot_busy') return;
       this.log(`routine ${routine.id} could not start`, error);
       this.store.routines.setNextRun(routine.id, nextIso);
+    }
+  }
+
+  private isBriefing(id: string): boolean {
+    return id === morningRoutineId(this.store) || id === reviewId;
+  }
+
+  private reconcileBriefing(id:string,now:Date): void {
+    const key='routine.briefing-attempt:'+id;
+    const attempt=this.store.settings.get<BriefingAttempt>(key);
+    if (!attempt) return;
+    const task=this.store.tasks.get(attempt.taskId);
+    if (task?.status === 'running') return;
+    const routine=this.store.routines.get(id);
+    const generated=task?.status === 'done' && this.store.messages.listByTask(task.id)
+      .some(m=>m.role==='bot' && m.kind==='text' && m.content.trim()!=='');
+    if (generated && routine) {
+      transaction(this.store.db,()=>{
+        const completed=task.endedAt ?? now.toISOString();
+        const next=attempt.dueAt !== null && routine.nextRunAt === attempt.dueAt
+          ? computeNextRun(routine.schedule,now)?.toISOString() ?? null : routine.nextRunAt;
+        this.store.routines.markRun(id,completed,next);
+        this.store.settings.delete(key);
+      });
+      return;
+    }
+    const withinWindow=attempt.dueAt!==null && now.getTime()-Date.parse(attempt.dueAt)<=MISSED_GRACE_MS;
+    if (routine?.enabled && routine.nextRunAt===attempt.dueAt && withinWindow &&
+        task?.endedAt && now.getTime()-Date.parse(task.endedAt)<BRIEFING_RETRY_MS) return;
+    this.store.settings.delete(key);
+  }
+
+  private async submitBriefing(routine:RoutineRecord,dueAt:string|null,manual:boolean) {
+    const key='routine.briefing-attempt:'+routine.id;
+    if(this.store.settings.get<BriefingAttempt>(key))
+      throw new RoutineValidationError('本期简报正在生成或等待重试。');
+    const taskId=randomUUID();
+    this.store.settings.set(key,{taskId,dueAt});
+    try {
+      return await this.orchestrator.submitProactive(routine.botId,{
+        taskId,title:routine.title,label:'主动消息',prompt:routine.prompt,origin:'routine',
+        meta:{routineId:routine.id,...(manual?{manual:true}:{schedule:describeSchedule(routine.schedule)})},
+      });
+    } catch(error) {
+      if (!this.store.tasks.get(taskId)) this.store.settings.delete(key);
+      throw error;
     }
   }
 
@@ -335,6 +422,14 @@ export class RoutineService {
   async runNow(id: string): Promise<{ taskId: string; messageId: string }> {
     const routine = this.store.routines.get(id);
     if (routine === undefined) throw new RoutineValidationError(`unknown routine "${id}"`);
+    if (this.isBriefing(id)) {
+      const now=this.now();
+      this.reconcileBriefing(id,now);
+      const current=this.get(id)!;
+      const due=current.nextRunAt;
+      const age=due===null?-1:now.getTime()-Date.parse(due);
+      return this.submitBriefing(current,age>=0 && age<=MISSED_GRACE_MS?due:null,true);
+    }
     const result = await this.orchestrator.submitProactive(routine.botId, {
       title: routine.title,
       label: '主动消息',

@@ -153,8 +153,14 @@ class XClient:
             self._session = session
 
     def search_recent(self, params: dict[str, Any]) -> dict[str, Any]:
+        return self._search("/2/tweets/search/recent", params)
+
+    def search_archive(self, params: dict[str, Any]) -> dict[str, Any]:
+        return self._search("/2/tweets/search/all", params)
+
+    def _search(self, endpoint: str, params: dict[str, Any]) -> dict[str, Any]:
         return self._get(
-            "/2/tweets/search/recent",
+            endpoint,
             {
                 "query": params["query"],
                 "max_results": params["max_results"],

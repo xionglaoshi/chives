@@ -56,7 +56,7 @@ PYTHON
     fi
     touch "$RUN/.mechanical-cache-migrated" || exit 1
     rm -f "$PID"
-    ( cd "$PKG" && PYTHONPATH="$PKG/src" exec nohup "$PY" -m chives_compass --config "$CFG" --out-dir "$RUN" --db-path "$CACHE" >>"$LOG" 2>&1 ) &
+    ( cd "$PKG" && trap '' HUP && PYTHONPATH="$PKG/src" exec "$PY" -m chives_compass --config "$CFG" --out-dir "$RUN" --db-path "$CACHE" >>"$LOG" 2>&1 </dev/null ) &
     echo $! >"$PID"
     for _ in $(seq 1 120); do sleep 0.5; health >/dev/null && break; done
     if alive && health >/dev/null; then

@@ -59,6 +59,11 @@ export class ModelLibrary {
     const entry=this.entry(id);
     return entry && selectedConfig(entry,pick);
   }
+  structuredConnection(id:string,pick?:BotModelPick){
+    const config=this.configFor(id,pick);
+    if(!config)throw new Error('岗位模型连接不可用');
+    return {config,key:this.key(id)};
+  }
   async composerChoices() {
     const needsSubscription=this.records().some(entry=>entry.api==='openai-codex-subscription');
     const status=needsSubscription ? await this.provider.subscription.status().catch(()=>null) : null;
@@ -202,7 +207,8 @@ export class ModelLibrary {
     const endpoint=anth&&!base.endsWith('/v1')?base+'/v1':base;
     const path=action==='discover'?'/models':anth?'/messages':cfg.api==='openai-responses'?'/responses':'/chat/completions';
     const payload=action==='discover'?undefined:cfg.api==='openai-responses'?{model:cfg.model,input:'Reply OK',max_output_tokens:32}:{model:cfg.model,messages:[{role:'user',content:'Reply OK'}],max_tokens:cfg.reasoningEffort?512:32,...(cfg.reasoningEffort?{thinking:{type:'enabled'},reasoning_effort:cfg.reasoningEffort}:{})};
-    const resp=await fetch(endpoint+path,{method:payload?'POST':'GET',headers,...(payload?{body:JSON.stringify(payload)}:{}),redirect:'error',signal:AbortSignal.timeout(25000)});
+    const request=()=>fetch(endpoint+path,{method:payload?'POST':'GET',headers,...(payload?{body:JSON.stringify(payload)}:{}),redirect:'error',signal:AbortSignal.timeout(25000)});
+    const resp=payload?await this.provider.meteredFetch('unassigned',cfg.model,request):await request();
     if(!resp.ok){
       const code=action==='probe'&&[400,403,404,422].includes(resp.status)?'model_probe_unsupported':'provider_error';
       throw new AppError(400,code,'供应商返回 HTTP '+resp.status+'，请检查地址、权限和模型 ID');

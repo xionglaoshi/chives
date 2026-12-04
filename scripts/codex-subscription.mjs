@@ -89,16 +89,16 @@ async function main(){
    if(!(await credentials.read()))throw Error('missing authorization');
    const m=subscriptionCatalog(models,getSupportedThinkingLevels).catalog.get(model);if(!m)throw Error('model');
    const {instructions,text,reasoningEffort,fastMode}=JSON.parse(readFileSync(0,'utf8'));
-   let sent=null,served=null;
+   let sent=null,served=null,usage=null;
    const answer=await models.complete(m,{systemPrompt:instructions,messages:[{role:'user',content:text,timestamp:Date.now()}]},{
     signal:AbortSignal.timeout(105000), ...(reasoningEffort?{reasoningEffort}:{}), ...(fastMode?{serviceTier:'priority'}:{}),
     onPayload(body){sent={model:body.model,effort:body.reasoning?.effort??null,tier:body.service_tier??null};},
-    onProviderStreamEvent(event){const response=event?.response;if(event.type==='response.completed'&&response)served={model:response.model??null,effort:response.reasoning?.effort??null,tier:response.service_tier??null};}
-   });
-   if(answer.stopReason==='error'||answer.stopReason==='aborted')throw Error('upstream');
-   const output=answer.content.filter(x=>x.type==='text').map(x=>x.text).join('').trim();
-   if(!output)throw Error('empty');
-   emit({text:output,sent,served});
+    onProviderStreamEvent(event){const r=event?.response;if(r?.usage)usage=r.usage;
+     if(r&&['response.completed','response.incomplete','response.failed'].includes(event.type))served={model:r.model??null,effort:r.reasoning?.effort??null,tier:r.service_tier??null};}
+   }).catch(()=>null);
+   const output=answer?.content?.filter(x=>x.type==='text').map(x=>x.text).join('').trim()??'';
+   const failed=!output||answer?.stopReason==='error'||answer?.stopReason==='aborted';
+   emit({text:output,sent,served,usage,failed});
   }else throw Error('unknown action');
  }finally{await dispose();}
 }

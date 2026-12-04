@@ -1,12 +1,14 @@
 export const workbenchTools = { 
+  meeting: '开始会议',
   market: '动态看板',
   holdings: '用户持仓',
-  watchlist: '用户关注',
+  watchlist: '自选股',
   trends: '机会榜单',
-  strategies: '策略市场',
+  data: '数据市场',
   portrait: '用户画像',
  } as const;
 export type WorkbenchTool = keyof typeof workbenchTools;
+export const defaultWorkbenchTool = 'trends';
 export type AppRoute =
   | { name: 'workspace'; tool: WorkbenchTool }
   | { name: 'overview' }
@@ -27,8 +29,9 @@ function decode(value: string): string | null {
 
 /** Parses `#/bots`, `#/settings`, `#/bot/<id>`, and `#/bot/<id>/profile`. */
 export function readRoute(hash: string): AppRoute {
-  if (hash === '' || hash === '#' || hash === '#/') return {name:'workspace',tool:'market'};
-  const tool = hash.replace(/^#\/workspace\//, '');
+  if (hash === '' || hash === '#' || hash === '#/') return {name:'workspace',tool:defaultWorkbenchTool};
+  if (hash === '#/workspace/strategies' || hash === '#/workspace/strategies/') return {name:'workspace',tool:'trends'};
+  const tool = hash.replace(/^#\/workspace\//, '').split('?')[0]??'';
   if (hash.startsWith('#/workspace/') && Object.hasOwn(workbenchTools,tool)) return {name:'workspace',tool:tool as WorkbenchTool};
   if (hash === '#/bots' || hash === '#/bots/') return { name: 'overview' };
   if (hash === '#/settings' || hash === '#/settings/' || hash.startsWith('#/settings?tab=')) return { name: 'settings' };

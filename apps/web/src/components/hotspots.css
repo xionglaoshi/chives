@@ -23,3 +23,11 @@
   .hs-panel :is(td, th) + :is(td, th) { padding-inline-start: 6px; }
   .market-board .hs-ask { min-height: 36px; }
 }
+
+.hs-rule { margin: .45rem 0; color: var(--color-text-secondary); font-size: .8rem; }
+.hs-rule summary { cursor: pointer; width: fit-content; }
+.hs-rule p { margin: .35rem 0; line-height: 1.5; }
+.hs-panel td.hs-empty { text-align: center; white-space: normal; color: var(--color-text-secondary); padding: 1rem 0; }
+.hs-actions .hs-refreshing:disabled { animation: hs-refresh .3s ease-in-out infinite alternate; opacity: 1; }
+@keyframes hs-refresh { from { opacity: 1; } to { opacity: .77; } }
+@media (prefers-reduced-motion: reduce) { .hs-actions .hs-refreshing:disabled { animation: none; } }

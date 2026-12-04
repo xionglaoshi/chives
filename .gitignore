@@ -71,3 +71,11 @@ coverage/
 **/chives-features/
 **/rankings/*.json
 **/stocks/*.json
+
+# GitHub-distributed, explicitly selected public research.
+**/opportunity-board-data/
+!/featured-data/stocks/*.json
+
+# Per-installation estimates and incomplete public update transactions
+**/ai-estimates.json
+/.featured-update-*/

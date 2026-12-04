@@ -11,3 +11,31 @@
 .valuation-outlook--up { color: var(--color-up); }
 .valuation-outlook--down { color: var(--color-down); }
 .valuation-outlook--neutral { color: var(--color-outlook-neutral); }
+
+.portfolio-estimate { max-inline-size: 32ch; white-space: normal; text-wrap: balance; overflow-wrap: anywhere; }
+.holdings .portfolio-estimate { margin-inline: auto; }
+.estimate-heading { display: inline-flex; align-items: center; gap: 6px; text-align: start; }
+.estimate-heading > span { min-inline-size: 0; }
+.holdings .estimate-heading button, .watchlist .estimate-heading button {
+  flex: none; padding: 3px 7px; border: 1px solid var(--color-line); border-radius: 6px;
+  color: var(--color-text-secondary); background: var(--color-panel); font: inherit; font-size: .75rem;
+  line-height: 1.45; white-space: nowrap; cursor: pointer;
+}
+.estimate-heading button:hover:enabled, .estimate-picker button:hover:enabled { background: var(--color-raised); }
+.estimate-picker {
+  width: min(24rem, calc(100% - 2rem)); box-sizing: border-box; max-height: 90dvh; padding: 20px;
+  background: var(--color-panel); color: var(--color-text); border: 1px solid var(--color-line); border-radius: 12px;
+}
+.estimate-picker::backdrop { background: rgb(0 0 0 / .35); }
+.estimate-picker h2 { font-size: 1.1rem; margin: 0 0 16px; }
+.estimate-picker label { display: grid; gap: 6px; }
+.estimate-picker select, .estimate-picker button {
+  font: inherit; color: inherit; background: var(--color-panel); padding: 8px;
+  border: 1px solid var(--color-line); border-radius: 6px;
+}
+.estimate-picker select { width: 100%; min-width: 0; }
+.estimate-picker form > div { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.estimate-picker button[type="submit"] { background: var(--color-text); color: var(--color-panel); }
+.estimate-picker button:disabled { opacity: .55; }
+.estimate-picker [role="alert"] { font-size: .85rem; overflow-wrap: anywhere; }
+.estimate-picker [role="alert"] span { display: block; }

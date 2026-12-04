@@ -52,7 +52,7 @@ INDEX_SCHEMA = """
 CREATE VIRTUAL TABLE IF NOT EXISTS sections USING fts5(path UNINDEXED, title, body, tokenize='trigram');
 """
 MAP = """## 资料地图
-- 属性值见 attributes/values.json，中文赋值对照和待确认选项见 reviews/。
+- 属性值见 attributes/values.json，32 张个人倾向卡见 attributes/style-cards.json，中文赋值对照和待确认选项见 reviews/。
 - 长期要求见 preferences/instructions.md，持仓口径和日期见 portfolio/holdings.json，成交见 portfolio/trades.sqlite。
 - 过去的问题、委托、观点及复盘按主题查 wiki/，最近的断点见 recent-memory.md。
 """
@@ -162,7 +162,7 @@ def initialize(user):
             publish(user/path, content)
 
 
-def snapshot(user, db, fields):
+def attribute_state(db, fields):
     values = dict.fromkeys(fields)
     pending = {}
     evidence = {}
@@ -182,6 +182,11 @@ def snapshot(user, db, fields):
                 provisional.discard(key)
         else:
             pending[key] = reason
+    return values, pending, evidence, provisional
+
+
+def snapshot(user, db, fields):
+    values, pending, evidence, provisional = attribute_state(db, fields)
     publish(user/"attributes/values.json", dump(values))
     questions = ["# 待确认的用户属性", "", "可按编号直接回复。暂时不清楚的项目可保留未知。", ""]
     for key, val in values.items():
@@ -212,6 +217,70 @@ def snapshot(user, db, fields):
         report.append("| "+" | ".join(str(item).replace("|","&#124;").replace("\n"," ") for item in (field["id"],field["label"],display,basis))+" |")
     publish(user/"reviews/赋值对照.md","\n".join(report)+"\n")
 
+    write_index(user, db, fields, values, pending, provisional)
+    reviewed=user/"reviews/interview-result.json"
+    if reviewed.exists():
+        from customer_archive import replace_section
+        last=json.loads(reviewed.read_text())
+        gaps=[f"- {r['id']} {r['label']}：{r['reason']}" for r in last["findings"] if r["status"]=="待核实"]
+        replace_section(user/"reviews/待确认属性.md","ceo-interview","\n".join(["## 最近访谈需补证",*gaps]) if gaps else "")
+
+
+def rebuild_index(user, db, fields):
+    values, pending, _, provisional = attribute_state(db, fields)
+    path = user / "attributes/values.json"
+    if path.is_file():
+        values = json.loads(path.read_text())
+    write_index(user, db, fields, values, pending, provisional)
+
+
+def index_map(user):
+    entries = [("属性参数", "attributes/values.json"), ("个人倾向卡", "attributes/style-cards.json"),
+               ("属性赋值对照", "reviews/赋值对照.md"), ("待确认属性", "reviews/待确认属性.md"),
+               ("长期要求", "preferences/instructions.md"), ("持仓快照", "portfolio/holdings.json"),
+               ("成交记录", "portfolio/trades.sqlite"), ("关注股票", "portfolio/watchlist.json"),
+               ("近期事项", "recent-memory.md"), ("知识库", "wiki/"), ("原始依据", "sources/")]
+    return "## 资料地图\n" + "\n".join(f"- [{name}]({path})" for name, path in entries if (user/path).exists())+"\n"
+
+
+def save_index(user, generated, fields):
+    from difflib import SequenceMatcher
+    target = user/"user-index.md"
+    state = user.parent/"user-archive-state"
+    state.mkdir(mode=0o700, exist_ok=True)
+    baseline = state/"index-generated.md"
+    current = target.read_text() if target.is_file() else ""
+    marker = "<!-- user-index-notes -->"
+    owned, sep, notes = current.partition(marker)
+    if baseline.exists():
+        old, new = baseline.read_text().splitlines(True), owned.splitlines(True)
+        added = "".join("".join(new[c:d]) for tag,a,b,c,d in SequenceMatcher(None,old,new,autojunk=False).get_opcodes()
+                        if tag in ("insert","replace"))
+    else:
+        # Adopt pre-marker indexes while retaining independently authored sections and annotations.
+        known = {"# 用户索引","## 长期要求","## 当前待核事项","## 近期已采纳变化","## 资料地图"}
+        labels = tuple("- "+field["label"] for field in fields.values())
+        standard = {line.strip() for line in (generated+MAP).splitlines()}
+        manual, added_lines = False, []
+        for line in owned.splitlines(True):
+            t=line.strip()
+            if t.startswith("#"): manual=t not in known
+            if manual or (t and t not in standard and not t.startswith(labels + ("<!--","等新版问卷再核","[近期记忆与未结事项]", "- 属性值见","- 长期要求见","- 过去的问题","已完成评测","尚未登记已完成的评测"))
+                          and not re.match(r"^\d{4}-\d\d-\d\d 总经理复核",t)):
+                added_lines.append(line)
+        added="".join(added_lines)
+    notes = "\n".join(part for part in (added.strip(),notes.strip()) if part)
+    output = generated.rstrip()+"\n"
+    if notes: output += "\n"+marker+"\n"+notes+"\n"
+    if target.is_file() and current != output:
+        backup = state/"desk"
+        backup.mkdir(mode=0o700, exist_ok=True)
+        publish(backup/"user-index.previous.md",current)
+    publish(target,output)
+    publish(baseline,generated.rstrip()+"\n")
+
+
+def write_index(user, db, fields, values, pending, provisional):
     assessed = db.execute("SELECT 1 FROM batches WHERE origin='questionnaire' LIMIT 1").fetchone()
     summary = ["# 用户索引", "", "已完成评测，未确认的属性保留未知。" if assessed else "尚未登记已完成的评测。最终答复提醒本人完成评测，当前答复基于有限资料，仅供研究参考。",""]
     if provisional:
@@ -253,13 +322,7 @@ def snapshot(user, db, fields):
         active = [item for group in recent.values() for item in group["items"] if not item.get("resolved")]
         if active:
             prefix += f"\n[近期记忆与未结事项](recent-memory.md)（{len(active)} 条）\n"
-    publish(user/"user-index.md",prefix+"\n"+MAP)
-    reviewed=user/"reviews/interview-result.json"
-    if reviewed.exists():
-        from customer_archive import replace_section
-        last=json.loads(reviewed.read_text())
-        gaps=[f"- {r['id']} {r['label']}：{r['reason']}" for r in last["findings"] if r["status"]=="待核实"]
-        replace_section(user/"reviews/待确认属性.md","ceo-interview","\n".join(["## 最近访谈需补证",*gaps]) if gaps else "")
+    save_index(user, prefix+"\n"+index_map(user), fields)
 
 
 def evidence_rank(origin):
@@ -361,18 +424,35 @@ def reindex(user):
                     db.execute("INSERT INTO sections VALUES(?,?,?)",(str(page.relative_to(user)),page.stem,paragraph.strip()))
 
 
+def sync_holdings(data):
+    profile = data / "profile"
+    if (profile / "finance-portfolio.json").is_file():
+        # The maintenance CLI can use a Python outside the Chives venv.
+        sys.path.insert(0, str(ROOT / "packages/portfolio-mcp/src"))
+        from portfolio_mcp.store import PortfolioStore
+        try:
+            PortfolioStore(profile_dir=profile).refresh_workbench_archive()
+        except (OSError, ValueError) as exc:
+            print(f"持仓档案未同步，请检查账本文件：{exc}", file=sys.stderr)
+
+
 def main():
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--data",type=Path,default=ROOT/"data")
-    ap.add_argument("action",choices=["init","apply","reindex","merge-supported"])
+    ap.add_argument("action",choices=["init","apply","reindex","merge-supported","sync-holdings"])
     ap.add_argument("--proposal",help="已审提案编号")
     args=ap.parse_args()
     os.umask(0o077)
     data=args.data.resolve()
     user=data/"user"
+    if args.action == "sync-holdings":
+        sync_holdings(data)
+        return
     fields=definitions()
     with locked(data):
         initialize(user)
+        if args.action == "init":
+            sync_holdings(data)
         with closing(sqlite3.connect(user/REVIEW_DB)) as db:
             db.execute("PRAGMA foreign_keys=ON")
             if args.action=="apply":

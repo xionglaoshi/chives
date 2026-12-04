@@ -3,7 +3,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {it,expect} from 'vitest';
-import {profilePath,interviewAnswers,validProfileFile,evaluationInput,makeProfile,reportView} from '../src/settings/interview-profile.js';
+import {profilePath,interviewAnswers,validProfileFile,evaluationInput,makeProfile,reportView,readStyleCards} from '../src/settings/interview-profile.js';
 import {eligibleStyles,legacyInvestmentStyle} from '../src/settings/investment-style.js';
 import {CustomerReviewer} from '../src/settings/customer-review.js';
 import {CustomerInterview} from '../src/settings/customer-interview.js';
@@ -80,4 +80,31 @@ it('checks a model label against the risk boundary and the available evidence be
  expect(accepts('very_conservative',['01'])).toBe(false);
  expect(accepts('unclear',['M2'])).toBe(false);
  expect(accepts('unclear',[])).toBe(true);
+});
+
+
+it('migrates all original cards once and persists only evidence-backed daily revisions',()=>{
+ const dir=mkdtempSync(join(process.env.CHIVES_TEST_DIR??tmpdir(),'personal-style-cards-'));
+ try{
+  const saved=makeProfile({'01':{choice:1}},[],'personal','2020-01-01T00:00:00Z','fixture',fixtureSummary);
+  mkdirSync(join(dir,'profile'));writeFileSync(join(dir,profilePath),JSON.stringify(saved));
+  const reviewer=new CustomerReviewer(dir,repoRoot,async()=>{throw Error('unexpected model call');});
+  reviewer.migrateStyleCards();
+  const before=readStyleCards(dir)!;
+  const originals=reportView(saved).report.styleCards.items;
+  expect(before.items).toHaveLength(32);
+  expect(before.previousUpdated).toBe(saved.updated);
+  expect(before.items.map(c=>c.id)).toEqual(originals.map(c=>c.id));
+  expect(before.items[0]).toMatchObject(originals[0]!);
+  const job={id:'daily-card-fixture',kind:'daily' as const,at:'2026-12-02T00:00:00Z',
+    evidence:{m:{role:'user',text:'我更担心慢跌。'},b:{role:'bot',text:'机器人推测。'}},
+    review:{overview:'逐项核对。',attributes:[],recent:[],preferences:[],longTerm:[],staff:[],retire:[],resolved:[],
+       styleCards:[{id:'C06',text:'您更担心慢跌。',refs:['m']},{id:'C22',text:'机器人推测。',refs:['b']}]}
+  };
+  reviewer.publish(job);
+  const updated=readStyleCards(dir)!;
+  expect(updated.items.find(c=>c.id==='C06')?.review).toMatchObject({text:'您更担心慢跌。',rank:1,source:'sources/daily-card-fixture.json'});
+  expect(updated.items.filter(c=>c.id!=='C06')).toEqual(before.items.filter(c=>c.id!=='C06'));
+  reviewer.migrateStyleCards();reviewer.publish(job);expect(readStyleCards(dir)).toEqual(updated);
+ }finally{rmSync(dir,{recursive:true,force:true});}
 });

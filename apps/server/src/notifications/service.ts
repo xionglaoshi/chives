@@ -1,6 +1,7 @@
 /** `notify_user`: validation, rate limits, persistence, SSE and OS notifications. */
 
 import { randomUUID } from 'node:crypto';
+import {transaction} from '../store/db.js';
 
 import type { EventBus } from '../events/index.js';
 import { readProactiveSettings } from '../proactive-settings.js';
@@ -139,11 +140,7 @@ export class NotificationService {
       taskId: input.taskId,
       message: toMessageDto(message),
     });
-    this.bus.publish({
-      type: 'notification.created',
-      botId: input.botId,
-      notification: this.toDto(notification),
-    });
+    // Raw tool and radar records stay in the task timeline. Inbox delivery is driven by successful completion.
     if (input.localOnly) return { ok: true, notification };
     const foreground = this.isForegroundTask(input.taskId);
     const settings = readProactiveSettings(this.store);
@@ -163,12 +160,22 @@ export class NotificationService {
     return { ok: true, notification };
   }
 
-  notifySystem(botId: string, service: string, title: string, body: string): void {
-    const notification = this.store.notifications.add({
-      id: randomUUID(), botId, taskId: `system:${service}`, title, body,
-      level: 'important', createdAt: this.now().toISOString(),
+  notifySystem(service:string,signature:string,title:string,body:string):void {
+    if(this.store.settings.get<string>(service)===signature)return;
+    const notification=transaction(this.store.db,()=>{
+      const saved=this.store.notifications.add({id:randomUUID(),botId:'system',inboxKind:'system',taskId:'system:'+service,
+        title,body,level:'important',createdAt:this.now().toISOString()});
+      this.store.settings.set(service,signature);
+      return saved;
     });
-    this.bus.publish({ type: 'notification.created', botId, notification: this.toDto(notification) });
+    this.publishCreated(notification);
+  }
+
+  completed(key:string,botId:string,taskId:string,title:string,body:string,messageId:string|null):void {
+    const id='completed:'+key;
+    if (!['ceo','cio','cro','analyst','trader'].includes(botId)||this.store.notifications.get(id))return;
+    this.publishCreated(this.store.notifications.add({id,botId,taskId,title,body,messageId,
+      level:'info',inboxKind:'completion',createdAt:this.now().toISOString()}));
   }
 
   /** Budget guardrail: bypasses `notify_user` validation but keeps persistence consistent. */
@@ -186,6 +193,7 @@ export class NotificationService {
   }
 
   publishCreated(notification: NotificationRecord): void {
+    if(!notification.inboxKind)return;
     this.bus.publish({
       type: 'notification.created',
       botId: notification.botId,
@@ -195,10 +203,12 @@ export class NotificationService {
 
   toDto(record: NotificationRecord) {
     const dto = toNotificationDto(record);
+    if(record.inboxKind==='completion'&&!record.id.startsWith('completed:'))dto.body='任务已完成，点击查看结果。';
+    if(record.inboxKind==='system')return {...dto,botName:'Chives 系统'};
     return this.botName ? { ...dto, botName: this.botName(record.botId) } : dto;
   }
 
-  list(options: { botId?: string; unreadOnly?: boolean; limit: number }): NotificationRecord[] {
+  list(options: { botId?: string; unreadOnly?: boolean; before?:string; limit: number }): NotificationRecord[] {
     return this.store.notifications.list(options);
   }
 

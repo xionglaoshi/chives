@@ -10,7 +10,7 @@
     if (checking || navigating || document.hidden) return;
     checking = true;
     try {
-      const response = await fetch('/chives/api/health', {
+      const response = await fetch(new URL('api/health', location.href), {
         cache: 'no-store',
         credentials: 'same-origin',
         signal: AbortSignal.timeout(4000)

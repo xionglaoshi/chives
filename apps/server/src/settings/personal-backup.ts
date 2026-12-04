@@ -1,5 +1,5 @@
 import {holdingsPath} from './user-document.js';
-import {profilePath,validProfileFile} from './interview-profile.js';
+import {profilePath,validProfileFile,styleCardsPath,validStyleCardsFile} from './interview-profile.js';
 import {assessmentKey,validAssessment} from './style-assessment.js';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync, lstatSync, rmSync, realpathSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -21,11 +21,11 @@ function validSetting(key:string,value:Record<string,unknown>){
   return false;
 }
 function allowed(path:string){
-  return path===profilePath || path===holdingsPath || path==='profile/finance-profile.json' || path==='profile/finance-profile.md' || /^dsh\/finance-(profile|portfolio)\.json$/.test(path) ||
+  return path===styleCardsPath || path===profilePath || path===holdingsPath || path==='profile/finance-profile.json' || path==='profile/finance-profile.md' || /^dsh\/finance-(profile|portfolio)\.json$/.test(path) ||
     /^bots\/[a-z0-9_-]+\/(memory\/[\w-]+\.md|profile\/(AGENTS\.md|resources\.json))$/.test(path);
 }
 function files(data:string){
-  const paths=[profilePath,'profile/finance-profile.json','profile/finance-profile.md',holdingsPath];
+  const paths=[styleCardsPath,profilePath,'profile/finance-profile.json','profile/finance-profile.md',holdingsPath];
   for(const bot of existsSync(join(data,'bots'))?readdirSync(join(data,'bots'),{withFileTypes:true}):[]){
     if(!bot.isDirectory()||!/^[a-z0-9_-]+$/.test(bot.name))continue;
     const base='bots/'+bot.name+'/';
@@ -50,7 +50,7 @@ export function restorePersonal(data:string,store:Store,input:Record<string,unkn
   }
   for(const [p,v] of entries){
     if(!allowed(p)||typeof v!=='string')throw bad();
-    if(p===profilePath&&!validProfileFile(v))throw bad();
+    if(p===profilePath&&!validProfileFile(v)||p===styleCardsPath&&!validStyleCardsFile(v))throw bad();
     if(p.endsWith('.json'))try { if(!JSON.parse(v)||typeof JSON.parse(v)!=='object')throw bad(); } catch {throw bad();}
     let dst=join(data,p);while(!existsSync(dst)&&dst!==data)dst=dirname(dst);
     if(realpathSync(dst)!==resolve(realpathSync(data),dst.slice(data.length+1)))throw bad();

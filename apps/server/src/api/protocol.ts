@@ -87,6 +87,8 @@ export interface BotSummary {
   unreadNotifications?: number;
   /** Running report-back delegations initiated by this bot while it is idle. */
   waitingDelegations?: number;
+  /** Active assignments being executed for other bots. */
+  incomingDelegations?: number;
   /** Right-hand panels this bot shows in the conversation view, in order. */
   panels: BotPanel[];
 }
@@ -314,7 +316,23 @@ export interface BotActivityPage {
   next: { createdAt: string; id: string } | null;
 }
 
+export type WatchInboxKind = 'condition' | 'analysis';
+export interface AdviceItem { messageId:string; title:string; summary:string; kind:string; createdAt:string }
+export interface WatchInboxItem {
+  botId?:string;
+  id:string;
+  taskId:string|null;
+  messageId:string|null;
+  title:string;
+  body:string;
+  createdAt:string;
+  readAt:string|null;
+}
+export interface WatchInboxPage { entries:WatchInboxItem[]; next:string|null }
+
 export interface NotificationDto {
+  inboxKind?: 'system' | 'completion' | 'inspiration' | null;
+  messageId?: string | null;
   id: string;
   botId: string;
   botName?: string;
@@ -508,6 +526,7 @@ export interface WorkspaceFileList {
 }
 
 export interface TaskDto {
+  delegatedBy?: string;
   id: string;
   botId: string;
   title: string | null;
@@ -609,6 +628,8 @@ export interface MessageAttachmentDto {
 }
 
 export interface TimelinePage {
+  /** Atomic snapshot of in-progress assignment text on the first page. */
+  assignmentSnapshot?: {eventId:number; drafts:{taskId:string;text:string;committed:boolean}[]};
   /** One page in ascending `seq` order. */
   messages: MessageDto[];
   /** Tasks referenced by this page, deduplicated. */
@@ -987,3 +1008,5 @@ export interface PortfolioDashboardDto {
   empty: boolean;
   warnings: Array<{ code: string; message: string }>;
 }
+
+export type {Meeting,MeetingEntry,MeetingRound,MeetingSpeech,Seat,Ballot} from "./meeting.js";

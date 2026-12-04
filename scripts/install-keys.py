@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Install the FMP, Tavily and X API keys from a dotenv-style file into config/secrets.env (mode 600, git-ignored).
+"""Install provider API keys from a dotenv-style file into config/secrets.env (mode 600, git-ignored).
 
 Run this YOURSELF: it exists so that key values never pass through an AI agent. It prints only which names were found and
-how long the values are, never the values. Only FMP_API_KEY, TAVILY_API_KEY and X_BEARER_TOKEN are copied (any subset; names not in the file are reported as NOT FOUND and left unchanged); everything else in the source is ignored.
+how long the values are, never the values. Only FMP_API_KEY, TAVILY_API_KEY, X_BEARER_TOKEN and FIRECRAWL_API_KEY are copied (any subset; names not in the file are reported as NOT FOUND and left unchanged); everything else in the source is ignored.
 
     python3 scripts/install-keys.py /path/to/keys.txt
 """
@@ -12,7 +12,7 @@ import stat
 import sys
 from pathlib import Path
 
-WANT = ("FMP_API_KEY", "TAVILY_API_KEY", "X_BEARER_TOKEN")
+WANT = ("FMP_API_KEY", "TAVILY_API_KEY", "X_BEARER_TOKEN", "FIRECRAWL_API_KEY")
 OUT = Path(__file__).resolve().parent.parent / "config/secrets.env"
 
 

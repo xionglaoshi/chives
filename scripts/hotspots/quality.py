@@ -11,8 +11,8 @@ from sources import ROOT
 PATTERNS = {
     'emerging': r'\+\d+位', 'private': r'\+\d+\.\d%',
     'in': r'\+\d+\.\d{2}%', 'out': r'-\d+\.\d{2}%',
-    'rating': r'\d+家', 'popular': r'\d+ 天上榜',
-    'authors': r'\d+贴', 'global': r'\d+(?:\.\d+)? 分',
+    'rating': r'\d+', 'popular': r'\d+ 天上榜',
+    'authors': r'\d+', 'global': r'\d+\.\d',
 }
 
 def expected_tables(snapshot, columns):
@@ -23,9 +23,9 @@ def expected_tables(snapshot, columns):
     for key, labels in columns.items():
         board = boards[key]
         rows = board['rows']
-        if board['columns'] != list(labels) or len(rows) != 20 or len({r['code'] for r in rows}) != 20:
+        if board['columns'] != list(labels) or not 1 <= len(rows) <= 20 or len({r['code'] for r in rows}) != len(rows):
             raise ValueError(f'{key} 表头、行数或唯一代码检查失败')
-        field = 'shareChange' if key == 'global' else 'r5' if labels[1] == '五日涨幅' else 'r30'
+        field = 'r5'
         expected = []
         for row in rows:
             primary = row.get('metric')

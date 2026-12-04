@@ -5,6 +5,7 @@ from io import StringIO
 from statistics import mean
 from lxml import etree
 from bs4 import BeautifulSoup
+from returns import chart_sessions, daily_returns
 from sources import TODAY, board, get, parallel, num
 
 JP='食品 能源资源 建筑建材 原料化工 医药 汽车及运输设备 钢铁有色 机械 电气及精密设备 信息服务 电力燃气 运输物流 商贸批发 零售 银行 非银金融 房地产'.split()
@@ -41,7 +42,9 @@ def world(hk_history):
         hist.sort()
         asof=hist[-1][0]
         chart=get('https://query1.finance.yahoo.com/v8/finance/chart/'+ticker,dict(range='3mo',interval='1d'),overseas=True).json()['chart']['result'][0]
-        vol=[v for v in chart['indicators']['quote'][0]['volume'] if v is not None]
+        sessions=chart_sessions(chart)
+        prices=daily_returns([(day,close) for day,close,_ in sessions], 'Yahoo Finance ETF 日线')
+        vol=[v for _,_,v in sessions if v is not None]
         if len(vol)<25 or not sum(vol[-25:-5]):raise ValueError('成交窗口不足')
         rel=mean(vol[-5:])/mean(vol[-25:-5])
         activity=round(100*rel**3/(1+rel**3))
@@ -50,8 +53,8 @@ def world(hk_history):
             growth=100*(hist[-1][1]/hist[-6][1]-1)
         fund=None if growth is None else round(100*max(0,growth)/(1+max(0,growth)))
         score=round(.6*(fund or 0)+.4*activity,1)
-        return dict(name=name,code=ticker,metric=f'{score:g} 分',why=f'{market} · 基金热度 {fund if fund is not None else "待积累"} · 交易热度 {activity}',url=link,
-                    score=score,market=market,shareChange=growth,volumeRatio=round(rel,2),date=asof)
+        return dict(name=name,code=ticker,metric=f'{score:.1f}',why=f'{market} · 基金热度 {fund if fund is not None else "待积累"} · 交易热度 {activity}',url=link,
+                    **prices,score=score,market=market,shareChange=growth,volumeRatio=round(rel,2),date=asof)
     def safe(item):
         try:return observe(item)
         except Exception as exc:print('world',item[0],type(exc).__name__,flush=True)

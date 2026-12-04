@@ -20,7 +20,7 @@ class FixtureAPI:
         self.models = [dict(id="m1", model="first", active=True), dict(id="m2", model="second", active=False)]
         self.writes = []
         self.bots = [dict(id="ceo", name="总经理", role="研究", model="default")]
-        self.snapshot = {"boards":{"in":{"title":"资金流入榜","columns":["净流入占市值","五日涨幅"],
+        self.snapshot = {"boards":{"in":{"title":"资金流入榜","columns":["净流入占市值","五日涨跌"],
                             "rows":[dict(name="中A公司",code="000001",metric="3.2%",r5=-2.08)]}}}
         self.channels = [dict(id="telegram",enabled=False,configured=False)]
 
@@ -40,12 +40,13 @@ class FixtureAPI:
         if path == "/api/bots":
             return self.bots
         if path.endswith("/hotspots"):
-            return {"snapshot":self.snapshot}
+            return {"snapshot":self.snapshot,"status":{"state":"running" if method=="POST" else "ready"}}
         if path.endswith("/channels"):
             return self.channels if body is None else {"ok":True}
         if path.endswith("/watchlist"):
-            return [dict(code="000001.SZ", name="测试关注", estimates=[
-                dict(low=10, high=20, score=1, version=1, asOf="2026-11-23")])]
+            return [dict(code="000001.SZ", name="测试关注", estimate=dict(low=10, high=20, score=1))]
+        if path.endswith("/holdings-valuations"):
+            return {"items": {}}
         if path.endswith("/holdings"):
             if body and body.get("action") == "quote":
                 return {"price": 8}
@@ -122,10 +123,12 @@ class KeyFlow(unittest.IsolatedAsyncioTestCase):
         await self.key("\r", lambda: self.showing("资金流入榜"))
         self.assertIn("中A公司", self.body())
         self.assertIn("-2.08%", self.body())
-        for expected, text in [("行情看板","测试指数"),("用户持仓","测试持仓"),("用户关注","后市AI预测"),("风格评估","人物生平")]:
+        for expected, text in [("机会榜单","榜单刷新中"),("行情看板","测试指数"),("用户持仓","测试持仓"),("自选股","后市AI预测"),("风格评估","人物生平")]:
             await self.key("\x1b", lambda: not desk.in_dialog)
             await self.key("\x1b[B\r", lambda: self.showing(expected))
             self.assertIn(text, self.body())
+            if expected == "机会榜单":
+                self.assertTrue(self.api.writes[-1][0].endswith("/hotspots"))
             if expected == "行情看板":
                 await self.key("\x1b[C", lambda: self.showing("行情看板 · 市场宽度"))
 
@@ -155,7 +158,8 @@ class Reader(unittest.TestCase):
         book = {"positions": [dict(code=code, name="示例公司", qty=100, cost_price=10)]}
         valuations = {code: {"low": 10, "high": 20, "score": -2}}
         for price, expected in [(8, "现价低于估值下限 20%"), (25, "现价高于估值上限 25%"),
-                                (15, None), (None, None)]:
+                                (12, "现价低于估值中位数 20%"), (18, "现价高于估值中位数 20%"),
+                                (15, "现价与估值中位数持平"), (None, None)]:
             with self.subTest(price=price):
                 quotes = {"positions": [dict(code=code, name="示例公司", price=price)]}
                 lines = holdings(book, quotes, valuations).lines(160)
@@ -166,19 +170,25 @@ class Reader(unittest.TestCase):
                 else:
                     self.assertNotIn("估值下限", screen)
                     self.assertNotIn("估值上限", screen)
+                    self.assertNotIn("估值中位数", screen)
 
     def test_watchlist_band_boundaries_and_outlook(self):
         for price, score, value_style, direction_style, label in [
             (9, 5, "up", "up", "看涨"), (21, -5, "down", "down", "看跌"),
             (10, 0, "ink", "neutral", "中性"), (20, 0, "ink", "neutral", "中性"),
-            (15, None, "ink", "ink", "依据不足"), (None, None, "ink", "ink", "依据不足"),
+            (15, None, "ink", "ink", "Chives现有能力无法得出测算结果"), (None, None, "ink", "ink", "Chives现有能力无法得出测算结果"),
         ]:
-            entry = dict(code="600000.SH", name="测试", estimates=[
-                dict(low=10, high=20, score=score, version=1, asOf="2026-11-23")])
+            entry = dict(code="600000.SH", name="测试", estimate=dict(low=10, high=20, score=score,
+                outlook=dict(asOf="2026-11-23",state="done")))
             lines = watchlist_page([entry], {entry["code"]: price}).lines(70)
             parts = [part for line in lines for part in line]
-            self.assertTrue(any(style=="class:"+value_style and "¥10–20" in txt for style,txt in parts))
+            self.assertTrue(any(style=="class:"+value_style and "合理股价  10–20" in txt for style,txt in parts))
             self.assertTrue(any(style=="class:"+direction_style and "后市AI预测  "+label in txt for style,txt in parts))
+            comparison = {10:"现价低于估值中位数 33.33%", 20:"现价高于估值中位数 33.33%", 15:"现价与估值中位数持平"}.get(price)
+            if comparison:
+                self.assertIn(("class:dim",comparison), parts)
+            elif price is None:
+                self.assertNotIn("估值中位数","".join(txt for _,txt in parts))
 
     def test_width_direction_and_unknown_personal_report(self):
         api = FixtureAPI()
@@ -202,6 +212,24 @@ class Reader(unittest.TestCase):
         self.assertEqual(list(dict.fromkeys(observed)), list(CONTENT["market"]))
         for key in observed:
             self.assertTrue(market_page(key, {}).lines(38))
+
+    def test_unknown_attributes_precede_preferences(self):
+        data = {"attributeGaps":[{"label":"持有周期","status":"待核实","reason":"缺少成交记录"}],
+                "result":{"version":4,"findings":[],"preferences":[{"text":"先说结论"}]}}
+        text = "\n".join("".join(t for _,t in row) for row in portrait(data).lines(80))
+        self.assertLess(text.index("我们还不了解"), text.index("长期服务约定"))
+        self.assertIn("持有周期", text)
+        self.assertIn("缺少成交记录", text)
+
+    def test_customer_cards_read_persisted_values(self):
+        data = {"result": {"version":4, "overview":"档案摘要", "findings":[],
+                "styleCards":{"previousUpdated":None, "items":[{"id":"C06", "title":"回撤情境",
+                   "reading":"", "position":None, "notes":["流动性 · 20%"],
+                   "review":{"text":"您更在意短期急跌。","at":"2026-12-02T00:00:00Z","refs":["A24-1"]}}]}}}
+        text = "\n".join("".join(t for _,t in row) for row in portrait(data).lines(80))
+        for mark in ("Bot对您的了解：", "回撤情境", "短期急跌", "A24-1", "流动性 · 20%"):
+            self.assertIn(mark, text)
+        self.assertNotIn("中性位置", text)
 
     def test_all_person_and_style_fields_survive_without_portrait_metadata(self):
         report = {"risk":{"grade":4, "flags":["风险提示甲"]}, "match":{"reason":"匹配依据",

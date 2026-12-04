@@ -16,7 +16,9 @@
 .watchlist-down { color: var(--color-down); }
 @media (max-width: 760px) {
   .watchlist { padding-top: calc(62px + env(safe-area-inset-top, 0px)); }
-  .watchlist-heading { display: none; }
+  .watchlist-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; }
+  .watchlist-heading > :not(.estimate-heading) { display: none; }
+  .watchlist-heading button { min-height: 40px; }
   .watchlist-row { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .watchlist-row .watchlist-row-actions { grid-column: 1 / -1; justify-self: end; }
   .watchlist .watchlist-mobile-label { display: block; }

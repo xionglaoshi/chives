@@ -1,6 +1,8 @@
 """Read-only projections of live workbench snapshots, using the web content contract."""
 import asyncio
 import json
+import math
+import sys
 from datetime import datetime, timedelta, timezone
 from importlib.resources import files
 
@@ -49,15 +51,15 @@ def board_page(snapshot, key):
     paper = Paper()
     board = (snapshot.get("boards") or {}).get(key)
     if not board:
-        paper.text("当前发布版本里没有这个榜单。返回后可重新选择。")
-        return "热门榜单", paper
+        paper.text("当前版本没有这个榜单。返回后可重新选择。")
+        return "机会榜单", paper
     title = one(board["title"])
     if key in (snapshot.get("retained") or []):
         paper.text("沿用上期", "dim")
     paper.text(board.get("note"))
     paper.heading("榜单明细")
     config = CONTENT["hotspots"]
-    field = config["changeField"].get(key, config["defaultChangeField"])
+    field = config["changeField"]
     cols = board.get("columns") or ["指标", "涨跌幅"]
     rows = []
     for i, item in enumerate(board.get("rows") or [], 1):
@@ -65,11 +67,11 @@ def board_page(snapshot, key):
         change = item.get(field)
         rows.append([cell(str(i), "dim"), cell(one(item["name"]), "strong"), cell(one(item.get("code") or "—")),
                      cell(one(item.get("metric") or "—"), metric_style),
-                     delta(change) if change is not None else cell("待满五日" if key == "global" else "暂无数据", "dim")])
+                     delta(change) if change is not None else cell("暂无数据", "dim")])
     if rows:
         paper.table(["排名", "板块" if key == "global" else "股票", "代码", *cols[:2]], rows)
     else:
-        paper.text("该榜本期暂无条目。", "dim")
+        paper.text("尚无本地榜单数据。", "dim")
     return title, paper
 
 
@@ -147,20 +149,43 @@ def portfolio(paper, quotes):
 
 
 def valuation_position(price, low, high):
-    if isinstance(price, (int, float)) and price > 0:
-        if price < low:
-            return "up", f"现价低于估值下限 {number((1 - price / low) * 100)}%"
-        if price > high:
-            return "down", f"现价高于估值上限 {number((price / high - 1) * 100)}%"
-    return "ink", None
+    if not isinstance(price, (int, float)) or not math.isfinite(price) or price <= 0:
+        return "ink", None
+    if price < low:
+        style, reference, label = "up", low, "估值下限"
+    elif price > high:
+        style, reference, label = "down", high, "估值上限"
+    else:
+        style, reference, label = "ink", low + (high - low) / 2, "估值中位数"
+        if math.isclose(price, reference, rel_tol=sys.float_info.epsilon):
+            return style, "现价与估值中位数持平"
+    percent = number(abs((price-reference)/reference)*100)
+    return style, f"现价{'低于' if price < reference else '高于'}{label} {'<0.01' if percent == '0' else percent}%"
+
+
+INSUFFICIENT_ESTIMATE = "Chives现有能力无法得出测算结果"
+NO_ESTIMATE = "尚未执行测算"
+
+
+def empty_estimate(estimate, kind):
+    meta = (estimate or {}).get(kind) or {}
+    return INSUFFICIENT_ESTIMATE if meta.get("asOf") or meta.get("state") == "done" else NO_ESTIMATE
+
+
+def estimate_status(label, estimate, kind):
+    meta = (estimate or {}).get(kind) or {}
+    state = meta.get("state")
+    if state == "error":
+        if (meta.get("error") or "").startswith("本期依据不足，保留上次结果。"):
+            return INSUFFICIENT_ESTIMATE
+        return "测算失败，可重新测算"
+    return {"working": "测算中…", "queued": "已排队"}.get(state, label)
 
 
 def valuation_outlook(estimate):
-    if not estimate:
-        return "待测算", "ink"
-    score = estimate.get("score")
+    score = (estimate or {}).get("score")
     if score is None:
-        direction, color = "依据不足", "ink"
+        direction, color = empty_estimate(estimate, "outlook"), "ink"
     elif score == 0:
         direction, color = "中性 😐︎", "neutral"
     elif score > 0:
@@ -173,6 +198,7 @@ def valuation_outlook(estimate):
 def holdings(book, quotes=None, valuations=None):
     paper = Paper()
     rows = book.get("positions") or []
+    paper.text("按您登记的真实持仓统计")
     paper.text(f"证券数量  {len(rows)} 只", "accent")
     paper.text("持仓成本合计  " + number(sum(r["qty"]*r["cost_price"] for r in rows), " 元"))
     paper.text("账本现金  " + number(book.get("cash"), " 元"))
@@ -187,7 +213,7 @@ def holdings(book, quotes=None, valuations=None):
         estimate = (valuations or {}).get(code)
         price = prices.get(code)
         low, high = (estimate.get("low"), estimate.get("high")) if estimate else (None, None)
-        value, tone = ("依据不足" if estimate else "待测算"), "ink"
+        value, tone = empty_estimate(estimate, "value"), "ink"
         if isinstance(low, (int, float)) and isinstance(high, (int, float)) and 0 < low <= high:
             value = f"{number(low)}–{number(high)}"
             tone, comparison = valuation_position(price, low, high)
@@ -201,8 +227,8 @@ def holdings(book, quotes=None, valuations=None):
             price_text += " · " + outcome
         outlook, outlook_tone = valuation_outlook(estimate)
         detail.append([cell(one(row["name"]), "strong"), cell(one(code), "dim"), cell(number(row["qty"])),
-                       cell(number(row["cost_price"], digits=4)), cell(price_text, price_tone), cell(value, tone),
-                       cell(outlook, outlook_tone)])
+                       cell(number(row["cost_price"], digits=4)), cell(price_text, price_tone), cell(estimate_status(value, estimate, "value"), tone),
+                       cell(estimate_status(outlook, estimate, "outlook"), outlook_tone)])
     paper.table(["证券", "代码", "持股数", "成本价", "现价", "AI估算的合理股价", "后市AI预测"], detail)
     for r in rows:
         note = r.get("note")
@@ -230,21 +256,67 @@ def scale(paper, item):
         paper.text(c.get("source"), "dim")
 
 
+def show_style_cards(paper, cards):
+    if cards.get("items"):
+        paper.heading("风格解读")
+        for card in cards["items"]:
+            paper.heading(card["title"])
+            review = card.get("review")
+            if review:
+                paper.text(review["text"])
+            paper.text(card.get("reading"))
+            if isinstance(card.get("position"), dict):
+                scale(paper, card["position"])
+            elif "previousUpdated" not in cards:
+                paper.text("倾向暂不明确 · 中性位置", "dim")
+            if card.get("notes"):
+                paper.text("档案记录", "strong")
+                for note in card["notes"]:
+                    paper.text(note)
+            elif not review and not card.get("reading"):
+                paper.text("尚无这一情境的记录。", "dim")
+            if card.get("id") == "C13":
+                paper.text(CONTENT["survey"]["text"], "dim")
+                paper.text(CONTENT["survey"]["url"], "dim")
+    if cards.get("clarify"):
+        paper.heading("待澄清")
+        for note in cards["clarify"]:
+            paper.text(note)
+
+
+def show_attribute_gaps(paper, data):
+    if "attributeGaps" not in data:
+        return
+    gaps = data["attributeGaps"]
+    paper.heading(f"我们还不了解 · {len(gaps)} 项")
+    if not gaps:
+        paper.text("当前没有待核实的用户属性。")
+    for item in gaps:
+        paper.text(f"{item['label']} · {item['status']}", "strong")
+        paper.text(item["reason"])
+
+
 def portrait(data):
     paper = Paper()
     result = data.get("result")
+    if not result or result.get("version") != 4:
+        show_attribute_gaps(paper, data)
     if not result:
+        if data.get("styleCards"):
+            show_style_cards(paper, data["styleCards"])
+            return paper
         paper.text("尚未保存个人风格评估。完成工作台问卷后，可在这里阅读个人报告。")
         return paper
     if result.get("version") == 4:
-        paper.heading("总经理 · 客户访谈")
-        paper.text(f"已作答 {result['answered']} 题")
+        paper.heading("Bot对您的了解：")
         paper.text(result.get("overview"))
+        show_attribute_gaps(paper, data)
         for key, title in (("preferences","长期服务约定"),("recent","访谈时交接的近期事项")):
             if result.get(key):
                 paper.heading(title)
                 for row in result[key]:
                     paper.text(row["text"])
+        show_style_cards(paper,result.get("styleCards") or {})
         for status in ("待核实","已采纳"):
             rows = [r for r in result["findings"] if r["status"] == status]
             paper.heading(f"{status} · {len(rows)} 项")
@@ -285,22 +357,7 @@ def portrait(data):
                 paper.text("差异  " + p["difference"])
             paper.text(p.get("baike"), "dim")
     cards = report.get("styleCards") or {}
-    if cards.get("items"):
-        paper.heading("风格解读")
-        for card in cards["items"]:
-            paper.heading(card["title"])
-            paper.text(card.get("reading"))
-            if isinstance(card.get("position"), dict):
-                scale(paper, card["position"])
-            else:
-                paper.text("倾向暂不明确 · 中性位置", "dim")
-            if card.get("id") == "C13":
-                paper.text(CONTENT["survey"]["text"], "dim")
-                paper.text(CONTENT["survey"]["url"], "dim")
-    if cards.get("clarify"):
-        paper.heading("待澄清")
-        for note in cards["clarify"]:
-            paper.text(note)
+    show_style_cards(paper, cards or data.get("styleCards") or {})
     if report.get("dimensions"):
         paper.heading("评估维度")
         dims = {d["id"]:d.get("value") for d in report["dimensions"] if d.get("id")}
@@ -335,15 +392,13 @@ def watchlist_page(entries, prices):
     for entry in entries:
         code = entry["code"]
         paper.text(f"{entry['name']}  {code}", "accent")
-        latest = entry.get("publicEstimate")
-        if latest is None:
-            paper.text("暂无已发布估值")
-            continue
+        latest = entry.get("estimate")
+        latest = latest or {}
         low, high = latest.get("low"), latest.get("high")
         style = "ink"
         comparison = None
         if not (isinstance(low, (int, float)) and isinstance(high, (int, float)) and 0 < low <= high):
-            value = "依据不足"
+            value = empty_estimate(latest, "value")
         else:
             value = f"{number(low)}–{number(high)}"
             price = prices.get(code)
@@ -351,11 +406,11 @@ def watchlist_page(entries, prices):
                 style, comparison = valuation_position(price, low, high)
             elif code in prices:
                 value += "（暂无行情）"
-        paper.text(f"AI估算的合理股价  {value}", style)
-        if comparison:
+        paper.text("AI估算的合理股价  " + estimate_status(value, latest, "value"), style)
+        if comparison and (latest.get("value") or {}).get("state") not in ("queued", "working", "error"):
             paper.text(comparison, "dim")
         direction, color = valuation_outlook(latest)
-        paper.text("后市AI预测  " + direction, color)
+        paper.text("后市AI预测  " + estimate_status(direction, latest, "outlook"), color)
         if "version" in latest:
             paper.text(f"第 {latest['version']} 版", "dim")
     return paper
@@ -363,9 +418,10 @@ def watchlist_page(entries, prices):
 
 async def browse(api, view, page, *, replace_page):
     if page.startswith("board/") or page == "trends":
-        snapshot = (await api(DESK + "hotspots")).get("snapshot") or {}
         if page == "trends":
-            return await view("热门榜单", "已重新读取，返回可选择最新榜单。" if snapshot.get("boards") else "等待首版榜单发布。")
+            payload = await api(DESK + "hotspots", {}, "POST")
+            return await view("机会榜单", "榜单刷新中" if payload["status"]["state"] == "running" else "已提交本地采集。")
+        snapshot = (await api(DESK + "hotspots")).get("snapshot") or {}
         title, paper = board_page(snapshot, page.removeprefix("board/"))
         return await view(title, paper)
     if page == "market":
@@ -389,9 +445,9 @@ async def browse(api, view, page, *, replace_page):
         prices = {}
         current = watchlist_page(entries, prices)
         codes = [entry["code"] for entry in entries if
-                 all((entry.get("publicEstimate") or {}).get(key) is not None for key in ("low", "high"))]
+                 all((entry.get("estimate") or {}).get(key) is not None for key in ("low", "high"))]
         if not codes:
-            return await view("用户关注", current)
+            return await view("自选股", current)
 
         # Keep the document usable while individual quotes arrive.
         slots = asyncio.Semaphore(3)
@@ -417,7 +473,7 @@ async def browse(api, view, page, *, replace_page):
 
         refresh = asyncio.create_task(refresh_quotes())
         try:
-            return await view("用户关注", current)
+            return await view("自选股", current)
         finally:
             refresh.cancel()
             await asyncio.gather(refresh, return_exceptions=True)

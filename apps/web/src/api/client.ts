@@ -27,6 +27,7 @@ import type {
   ProactiveSettingsDto,
   RuntimeSettingsDto,
   SettingsProfileDto,
+  WatchInboxKind, WatchInboxPage,
   WatchDetailDto,
   WatchDto,
   NotificationDto,
@@ -282,16 +283,31 @@ export function suggestFollowup(botId: string, signal: AbortSignal) {
   });
 }
 
+export interface StrategySkill { id: string; title: string; boardTitle: string; description: string }
+
+export function listStrategySkills(signal: AbortSignal) {
+  return request<StrategySkill[]>('/api/strategy-skills', {signal});
+}
+
 export function postMessage(
   botId: string,
   text: string,
   attachments: readonly MessageAttachmentDto[] = [],
-  deferIfBusy=false
+  deferIfBusy=false,
+  clarificationTaskId?:string,
+  strategyIds: string[] = [], inspirationMessageId?:string
 ): Promise<MessageAccepted & {queued?:boolean}> {
   const body = attachments.length === 0 ? { text } : { text, attachments };
   return request<MessageAccepted>(`/api/bots/${encodeURIComponent(botId)}/messages`, {
     method: 'POST',
-    body: JSON.stringify(deferIfBusy?{...body,deferIfBusy}:body)
+    body: JSON.stringify({...body,inspirationMessageId,...(deferIfBusy?{deferIfBusy}:{}),clarificationTaskId,...(strategyIds.length ? {strategyIds} : {})})
+  });
+}
+
+export function forwardBotReply(botId: string, replyId: string) {
+  return request<MessageAccepted & {queued?: boolean}>(`/api/bots/${encodeURIComponent(botId)}/messages`, {
+    method: 'POST',
+    body: JSON.stringify({forwardReplyId: replyId, deferIfBusy: true})
   });
 }
 
@@ -472,6 +488,8 @@ export function fetchRuntimeSettings(signal?: AbortSignal): Promise<RuntimeSetti
   });
 }
 
+export const fetchAdvice=(bot:string,limit:number,signal:AbortSignal)=>request<{entries:import('@chives/server/protocol').AdviceItem[];more:boolean}>('/api/advice/'+encodeURIComponent(bot)+'?limit='+limit,{signal});
+export const confirmAdviceRead=(bot:string,message:string)=>request<{ok:boolean}>('/api/advice/'+encodeURIComponent(bot)+'/'+encodeURIComponent(message)+'/read',{method:'POST'});
 export function fetchManagedTasks(signal?: AbortSignal): Promise<ManagedTaskDto[]> {
   return request('/api/settings/tasks', signal ? { signal } : undefined);
 }
@@ -539,9 +557,10 @@ export function markBotReplyRead(botId: string, id: string): Promise<{ readAt: s
 }
 
 export function fetchNotifications(
-  options: { botId?: string; unreadOnly?: boolean; allUnread?: boolean; limit?: number; signal?: AbortSignal } = {}
+  options: { botId?: string; unreadOnly?: boolean; allUnread?: boolean; before?:string; limit?: number; signal?: AbortSignal } = {}
 ): Promise<NotificationDto[]> {
   const params = new URLSearchParams({ limit: String(options.limit ?? 50) });
+  if(options.before)params.set('before',options.before);
   if (options.allUnread) params.set('unread', 'all');
   else if (options.unreadOnly === true) params.set('unread', '1');
   if (options.botId !== undefined) params.set('botId', options.botId);
@@ -599,4 +618,16 @@ export function findConversations(q: string, offset: number, signal: AbortSignal
 }
 export function saveBotOrder(ids: string[]) {
   return request<{ids:string[]}>('/api/sidebar/order',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids})});
+}
+
+export function fetchWatchInboxUnread(signal:AbortSignal){
+  return request<{unread:number}>('/api/watch-inbox',{signal});
+}
+export function fetchWatchInboxPage(kind:WatchInboxKind,before:string|null,signal:AbortSignal){
+  const params=new URLSearchParams({kind});
+  if(before)params.set('before',before);
+  return request<WatchInboxPage>('/api/watch-inbox?'+params,{signal});
+}
+export function markWatchInboxRead(id:string|null){
+  return request<{unread:number}>('/api/watch-inbox/read',{method:'POST',body:JSON.stringify(id?{id}:{all:true})});
 }

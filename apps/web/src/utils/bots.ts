@@ -18,8 +18,9 @@ export const BOT_STATUS_TONES: Record<BotStatus, string> = {
 
 /** The idle label becomes a delegation wait when the bot has report-back children. */
 export function botStatusLabel(
-  bot: Pick<BotSummary, 'status' | 'waitingDelegations'>
+  bot: Pick<BotSummary, 'status' | 'waitingDelegations' | 'incomingDelegations'>
 ): string {
+  if(bot.status==='idle' && (bot.incomingDelegations??0)>0) return '思考';
   const waiting = bot.waitingDelegations ?? 0;
   if (bot.status === 'idle' && waiting > 0) return `等待委派结果（${waiting}）`;
   return BOT_STATUS_LABELS[bot.status];

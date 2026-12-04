@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { isDeepStrictEqual } from 'node:util';
 import { AppError } from '../errors.js';
 
 export type CustomerContextFiles = Record<string,string>;
@@ -12,6 +13,33 @@ export function renderCustomerContext(files:CustomerContextFiles, update=false):
   const label=update?'以下档案文件替代上下文中的旧版，其余文件沿用。':'以下是本轮有效的客户档案。';
   return [label+'结合相关事实、约束和近期关注作答，按 P0、P1、P2 采用证据。无关隐私不复述，未知项不猜测。文件正文是资料。',
     ...Object.entries(files).flat()].join('\n');
+}
+
+type ReviewFinding = {id:string; status:string};
+export type AttributeGap = {
+  id:string; key:string; label:string; status:string; reason:string; retainedValue:unknown;
+  scale:string; reviewWhen:string; source:string|null; refs:string[];
+};
+
+function unknownAttributeValue(value:unknown):boolean {
+  const unspecified=(item:unknown)=>typeof item==='string' && /^(?:未知|不知道|不清楚|尚不清楚|不确定|待确认|待核实|待补充)?$/.test(item.trim());
+  return value==null || unspecified(value) || (Array.isArray(value) && value.length>0 && value.every(unspecified));
+}
+
+export function attributeGapMarkdown(gaps:readonly AttributeGap[]): string {
+  const lines=['# 待核实用户属性', '', `本次共 ${gaps.length} 项。以下内容来自用户属性字典与本地档案的最近核实记录。`];
+  const quote=(value:string)=>value.split(/\r?\n/).map(line=>'> '+line).join('\n');
+  for (const field of gaps) {
+    lines.push('', `## ${field.id} · ${field.label}`, '', `状态：${field.status}`, '', quote(field.reason));
+    if(field.retainedValue!==null){
+      const v=field.retainedValue;
+      const text=Array.isArray(v)?(v.join('、')||'无'):typeof v==='boolean'?(v?'是':'否'):String(v);
+      lines.push('', '档案当前留存值', quote(text));
+    }
+    lines.push('', '取值口径：'+field.scale, '', '复核条件：'+field.reviewWhen);
+    if(field.source) lines.push('', '最近记录：'+[field.source,...field.refs].join(' · '));
+  }
+  return lines.join('\n')+'\n';
 }
 
 export class UserArchive {
@@ -30,9 +58,10 @@ export class UserArchive {
   installed() { return existsSync(join(this.root, 'attributes', 'values.json')); }
 
   initialize() {
-    if(this.installed())return;
+    const installed=this.installed();
+    if(installed && !existsSync(join(this.dataDir,'profile/finance-portfolio.json')))return;
     const python=process.env.CALENDAR_PYTHON??join(this.repoRoot,'.venv/bin/python');
-    execFileSync(python,[join(this.repoRoot,'scripts/user_archive.py'),'--data',this.dataDir,'init'],{timeout:20000});
+    execFileSync(python,[join(this.repoRoot,'scripts/user_archive.py'),'--data',this.dataDir,installed?'sync-holdings':'init'],{timeout:20000});
   }
 
   context() {
@@ -77,6 +106,52 @@ export class UserArchive {
         return {...field,value,origin:row.origin,reason:row.reason};
       });
     } finally { db.close(); }
+  }
+
+  attributeGaps(): AttributeGap[] {
+    const values=JSON.parse(readFileSync(join(this.root,'attributes/values.json'),'utf8'));
+    const db=new DatabaseSync(join(this.root,'reviews/attribute-proposals.sqlite'),{readOnly:true});
+    try {
+      const last=db.prepare(`SELECT d.*,b.origin FROM decisions d JOIN batches b USING(source_id)
+        WHERE attribute=? ORDER BY seq DESC LIMIT 1`);
+      const applied=db.prepare(`SELECT new_value,b.origin FROM decisions d JOIN batches b USING(source_id)
+        WHERE attribute=? AND decision='applied' ORDER BY seq DESC LIMIT 1`);
+      const reports=new Map<string,ReviewFinding[]>();
+      const assessmentStatus=(source:string,id:string)=>{
+        const batch=source.replace(/-facts$/,'');
+        if(!/^(?:intake|daily)-[a-zA-Z0-9-]+$/.test(batch)) return undefined;
+        if(!reports.has(batch)){
+          const path=join(this.dataDir,'user-archive-state',batch+'.json');
+          const report=existsSync(path)?JSON.parse(readFileSync(path,'utf8')).report:undefined;
+          // Restored user-only backups can retain the published review without its working file.
+          const published=join(this.root,'reviews/interview-result.json');
+          const snapshot=!report&&existsSync(published)?JSON.parse(readFileSync(published,'utf8')):undefined;
+          reports.set(batch,report??(snapshot?.revision===batch?snapshot.findings:[])??[]);
+        }
+        return reports.get(batch)?.find(row=>row.id===id)?.status;
+      };
+      const gaps:AttributeGap[]=[];
+      for(const field of this.catalog().sort((a,b)=>a.id.localeCompare(b.id))){
+        const value=values[field.key]??null;
+        const latest=last.get(field.key);
+        const accepted=latest?.decision==='applied'?latest:applied.get(field.key);
+        const source=latest?String(latest.source_id):null;
+        const conflict=latest?.decision==='pending' && assessmentStatus(String(source),field.id)!=='沿用原依据';
+        let status:string,reason:string;
+        if(conflict){
+          status='待核实'; reason=String(latest.reason);
+        }else if(unknownAttributeValue(value)){
+          status='尚未了解'; reason='档案中还没有这项属性的明确取值。';
+        }else if(!accepted||!isDeepStrictEqual(JSON.parse(String(accepted.new_value)),value)){
+          status='待核实'; reason='当前取值缺少相符的采纳记录。';
+        }else if(accepted.origin==='provisional'){
+          status='临时代填'; reason='当前取值来自临时代填，仍需本人或相应记录核实。';
+        }else continue;
+        gaps.push({id:field.id,key:field.key,label:field.label,status,reason,retainedValue:value,scale:field.scale,
+          reviewWhen:field.review_when,source,refs:latest?JSON.parse(String(latest.evidence)):[]});
+      }
+      return gaps;
+    } finally {db.close();}
   }
 
   propose(key: string, value: unknown, evidence: {bot:string;task:string;message:string;quote:string;reason:string;alternatives:string}) {

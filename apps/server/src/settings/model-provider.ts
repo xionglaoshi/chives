@@ -9,6 +9,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync }
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 
+import {CallReceipt} from './billing.js';
 import {CodexSubscription,codexBase} from './codex-subscription.js';
 import { stringify } from 'yaml';
 
@@ -189,6 +190,14 @@ export class ModelProviderStore {
     private readonly dataDir: string,
     home?:string,
   ) {this.subscription=new CodexSubscription(dataDir,home);}
+
+  async meteredFetch(bot:string,model:string,request:()=>Promise<Response>){
+    const receipt=new CallReceipt(this.dataDir,bot,model);
+    let reply:Record<string,unknown>={};
+    try{const res=await request();try{reply=await res.clone().json() as Record<string,unknown>;}catch{/* no usage returned */}
+      return res;
+    }finally{receipt.finish(reply?.usage,reply?.model);}
+  }
 
   read(): ModelProviderConfig | null {
     const raw = this.store.settings.get(MODEL_PROVIDER_KEY);

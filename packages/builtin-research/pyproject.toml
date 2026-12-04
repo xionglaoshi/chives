@@ -1,0 +1,24 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "chives-builtin-research"
+version = "1.0.0"
+description = "Factory data and research tools for Chives"
+authors = [{name = "Chives"}]
+requires-python = ">=3.12"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE.md"]
+dependencies = [
+    "mcp>=1.25,<2", "pydantic>=2", "pandas>=2.2.2", "PyYAML>=6",
+    "yfinance==1.7.0", "exchange-calendars>=4.13.2,<5", "python-dotenv>=1",
+    "openpyxl>=3.1", "python-docx>=1.1,<2", "python-pptx>=1,<2", "reportlab>=4,<5"
+]
+
+[project.urls]
+Homepage = "https://github.com/xionglaoshi/chives#readme"
+Repository = "https://github.com/xionglaoshi/chives"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/chives_builtin"]

@@ -1,0 +1,28 @@
+[Unit]
+Description=Chives standalone trial workbench
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=chives-trial
+Group=chives-trial
+UMask=0077
+WorkingDirectory=/opt/chives-trial/current
+Environment=HOME=/var/lib/chives-trial
+Environment=TZ=Asia/Shanghai
+ExecStart=/opt/chives-trial/current/.venv/bin/python /opt/chives-trial/current/install.py /opt/chives-trial /opt/chives-trial/current
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ReadWritePaths=/opt/chives-trial
+InaccessiblePaths=/srv/chives-feature-work /etc/chives-trial
+
+[Install]
+WantedBy=multi-user.target

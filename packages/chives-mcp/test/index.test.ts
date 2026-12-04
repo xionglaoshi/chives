@@ -148,7 +148,7 @@ describe('CHIVES_FEATURES filtering', () => {
         error: 'forbidden',
         message: WATCH_DISABLED_MESSAGE,
       });
-      expect(WATCH_DISABLED_MESSAGE).toBe('这个 bot 没有盯盘能力');
+      expect(WATCH_DISABLED_MESSAGE).toBe('请找盯盘交易员办理盯盘。');
     } finally {
       await client.close();
       await server.close();

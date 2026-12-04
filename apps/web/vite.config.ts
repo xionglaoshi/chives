@@ -1,3 +1,6 @@
+import { execFile } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
 
@@ -5,46 +8,37 @@ const CHIVES_SERVER_PORT = 8880;
 
 const backend = `http://127.0.0.1:${CHIVES_SERVER_PORT}`;
 
-function localAccessGate(): Plugin {
+function currentWorkbenchBuild(): Plugin {
+  const root = fileURLToPath(new URL('../../', import.meta.url));
+  const run = promisify(execFile);
+  let refresh: Promise<unknown> | undefined;
   return {
-    name: 'chives-local-access',
-    configureServer(server) {
+    name: 'chives-current-workbench-build',
+    configurePreviewServer(server) {
+      if (process.env.CHIVES_SHARED_FRONTEND !== '1') return;
       server.middlewares.use(async (request, response, next) => {
         const path = new URL(request.url ?? '/', backend).pathname;
-        if (path === '/api' || path.startsWith('/api/')) {
-          next();
-          return;
-        }
-        response.setHeader('Cache-Control', 'no-store');
+        if (path !== '/' && path !== '/index.html') return next();
         try {
-          const result = await fetch(backend + '/api/local-access/check', {
-            headers: {cookie: request.headers.cookie ?? ''},
-            signal: AbortSignal.timeout(3000),
-          });
-          if (result.status === 204) { next(); return; }
-          if (result.status === 401) {
-            if (request.headers['sec-fetch-mode'] === 'navigate' ||
-              request.headers.accept?.includes('text/html') || path === '/') {
-              response.writeHead(303, {Location: '/api/local-access/login'});
-              response.end();
-            } else {
-              response.writeHead(401);
-              response.end();
-            }
-            return;
-          }
-        } catch {
-          // Keep the workbench closed while the authentication service is unavailable.
+          refresh ??= run(root + '.venv/bin/python', [root + 'scripts/refresh-public-build.py'], {
+            timeout: 60_000,
+          }).finally(() => { refresh = undefined; });
+          await refresh;
+          next();
+        } catch (error) {
+          server.config.logger.error(String(error));
+          response.writeHead(503, {'Cache-Control': 'no-store', 'Content-Type': 'text/plain; charset=utf-8'});
+          response.end('当前源码构建失败，工作台暂不可用。');
         }
-        response.writeHead(503);
-        response.end('Chives service unavailable');
       });
     },
   };
 }
 
 export default defineConfig({
-  plugins: [localAccessGate(), react()],
+  base: './',
+  plugins: [ currentWorkbenchBuild(), react()],
+  preview: {headers: {'Cache-Control': 'no-store'}},
   server: {
     port: 8888,
     strictPort: true,
@@ -52,7 +46,7 @@ export default defineConfig({
       deny: ['.env', '.env.*', '*.{crt,pem,key,p12,pfx,cer,der}', '.npmrc', '.yarnrc.yml', '**/.git/**', '**/midas-contrib/**', '**/data/**', '**/user-data/**', '**/public-data/**', '**/workspace/**', '**/runtime/**', '**/.credentials.yaml', '**/.credentials.yaml.*'],
     },
     proxy: {
-      '/api/local-access': {target: backend, changeOrigin: false},
+      '/api/public-access': {target: backend, changeOrigin: false},
       '/api': backend
     }
   }

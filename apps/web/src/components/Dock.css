@@ -2,17 +2,18 @@
   --chat-header-height: 64px;
 }
 
-/* Share the page cell, outside all scroll containers. Only the dock captures clicks. */
+/* Anchor the dock above both the service notice and the independently scrolling content. */
 .chat-header {
   --dock-top: var(--space-5);
   --dock-height: 44px;
-  position: relative;
+  position: sticky;
+  inset-block-start: 0;
   container: toolbar / inline-size;
-  grid-area: 2 / 1;
+  grid-area: 1 / 1;
   align-self: start;
   z-index: 19;
   display: grid;
-  grid-template-columns: minmax(var(--size-sidebar), 1fr) auto 1fr;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: start;
   pointer-events: none;
 }
@@ -31,12 +32,10 @@
   box-sizing: border-box;
   padding: 4px var(--space-3);
   max-width: min(460px, calc(100vw - 24px));
-  border: 1px solid color-mix(in srgb, var(--color-line-strong) 72%, transparent);
+  border: 1px solid var(--color-line-strong);
   border-radius: var(--radius-pill);
-  background: color-mix(in srgb, var(--color-panel) 84%, transparent);
+  background: var(--color-panel);
   box-shadow: var(--shadow-pop);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
 }
 
 .chat-header__icon {
@@ -66,20 +65,22 @@
   color: var(--color-gold-highlight);
 }
 
-.chat-header__panel-badge {
-  position: absolute;
-  top: -3px;
-  right: -3px;
-  min-width: 15px;
-  height: 15px;
-  padding: 0 3px;
-  border-radius: var(--radius-pill);
-  background: var(--color-gold);
-  color: var(--panel-badge-fg, #1a1206);
-  font-size: 10px;
-  line-height: 15px;
-  text-align: center;
+.chat-header__count {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--dock-count-surface);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 20%);
+  color: var(--color-white);
+  font: 600 11px/1 var(--font-figures);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
 }
+
+.chat-header__count[data-capped] { font-size: 10px; }
 
 .chat-header__panel {
   position: absolute;
@@ -245,6 +246,11 @@
   .chat-header__dock { gap: 2px; padding-inline: 5px; }
 }
 
+@media (max-width: 365px) {
+  .chat-header__icon { gap: 2px; padding-inline: 2px; }
+  .chat-header__icon--add { padding-inline: 0; }
+}
+
 .dock-tool-list { list-style: none; margin: 0; padding: 0; }
 .dock-tool-list li { display: flex; align-items: center; gap: 8px; min-height: 42px; }
 .dock-tool-list li + li { border-top: 1px solid var(--color-line); }
@@ -312,3 +318,19 @@
   outline: 2px solid #df2929;
   outline-offset: 2px;
 }
+
+.watch-inbox { display: grid; gap: 12px; min-height: 0; overflow: auto; }
+.watch-inbox button { color: inherit; font: inherit; cursor: pointer; }
+.watch-inbox__section h3 { margin: 0 0 4px; font-size: var(--text-sm); }
+.watch-inbox__section p { margin: 6px 0; color: var(--color-text-muted); font-size: var(--text-xs); }
+.watch-inbox__section ul { list-style: none; margin: 0; padding: 0; }
+.watch-inbox__section li + li { border-top: 1px solid var(--color-line); }
+.watch-inbox__row { display: grid; width: 100%; grid-template-columns: minmax(0,1fr) auto; gap: 3px 8px; padding: 8px 4px; border: 0; background: transparent; text-align: left; }
+.watch-inbox__row:hover { background: var(--color-nav); }
+.watch-inbox__title { font-size: var(--text-sm); font-weight: 550; }
+.watch-inbox__title i { margin-right: 5px; font-size: 8px; vertical-align: middle; }
+.watch-inbox time,.watch-inbox__body { font-size: var(--text-xs); color: var(--color-text-muted); }
+.watch-inbox__body { grid-column: 1/-1; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.watch-inbox__pages { display: flex; justify-content: flex-end; gap: 8px; }
+.watch-inbox__pages button,.watch-inbox__read-all { border: 0; background: transparent; font-size: var(--text-xs); }
+.watch-inbox__read-all { justify-self: end; }

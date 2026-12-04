@@ -20,13 +20,13 @@ function configFromJson(text:string,name:string){
   }
   return {name:name.trim(),spec:value};
 }
-export function CapabilitiesDesk({onOpenProfile}:{onOpenProfile:(id:string)=>void}){
-  const [data,setData]=useState<Directory>(),[tab,setTab]=useState('installed'),[editor,edit]=useState<Editor>();
+export function CapabilitiesDesk({onOpenProfile,manual}:{onOpenProfile?:(id:string)=>void;manual?:(saved:boolean)=>void}){
+  const [data,setData]=useState<Directory>(),[tab,setTab]=useState('installed'),[editor,edit]=useState<Editor|undefined>(manual?{source:'custom'}:undefined);
   const [name,setName]=useState(''),[json,setJson]=useState(''),[key,setKey]=useState(''),[url,setUrl]=useState('');
   const [mode,setMode]=useState('http'),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
   const reload=async()=>setData(await desk<Directory>('capabilities'));
-  useEffect(()=>{void reload().catch(e=>setMessage(e.message));},[]);
-  function close(){edit(undefined);setJson('');setKey('');setUrl('');}
+  useEffect(()=>{if(!manual)void reload().catch(e=>setMessage(e.message));},[]);
+  function close(saved=false){manual?.(saved);edit(undefined);setJson('');setKey('');setUrl('');}
   useEffect(()=>{
     if(!editor)return;
     function escape(e:KeyboardEvent){if(e.key==='Escape'&&!busy)close();}
@@ -39,7 +39,7 @@ export function CapabilitiesDesk({onOpenProfile}:{onOpenProfile:(id:string)=>voi
   async function perform(action:string,entry=editor?.entry){
     setBusy(true);setMessage('');
     try{
-      const body:Record<string,unknown>={action};
+      const body:Record<string,unknown>={action,...(manual?{marketAccess:true}:{})};
       if(entry)Object.assign(body,{id:entry.id,revision:entry.revision});
       if(action==='toggle')body.enabled=!entry?.enabled;
       if(['add','replace','probe'].includes(action)&&editor){
@@ -49,30 +49,14 @@ export function CapabilitiesDesk({onOpenProfile}:{onOpenProfile:(id:string)=>voi
         else Object.assign(body,{name,spec:{url,headers:key?{Authorization:'Bearer '+key}:{}}});
       }
       const result=await desk<{tools?:string[]}>('capabilities','POST',body);
-      if(action!=='probe'&&action!=='test'){await reload();close();setTab('installed');}
+      if(action!=='probe'&&action!=='test'){if(!manual)await reload();close(true);setTab('installed');}
       if(['probe','test'].includes(action))setMessage('连接成功，发现 '+result.tools!.length+' 个工具。'+result.tools!.slice(0,8).join('、'));
       else setMessage(({delete:'已移除连接',add:'已添加服务，可在 Bot 档案中授权。',replace:'连接已更新',toggle:'服务状态已更新'})[action]??'已保存');
     }catch(e){setMessage(e instanceof Error?e.message:'操作失败');}finally{setBusy(false);}
   }
   const preset=data?.templates.find(t=>t.id===editor?.source);
   const status=message&&<p role="status" className="mcp-status">{message}</p>;
-  return <div className="mcp-desk">
-    <div className="mcp-toolbar"><div className="mcp-tabs" aria-label="服务分类">{[['installed','已添加'],['market','MCP 市场'],['builtin','官方内置']].map(([id,label])=>
-      <button key={id} aria-pressed={tab===id} onClick={()=>{setTab(id!);setMessage('');}}>{label}</button>)}</div>
-      {data&&!data.approvedOnly&&<button className="desk-primary" onClick={()=>open({source:'custom'})}>＋ 手动添加</button>}</div>
-    {!data&&!message&&<p>正在读取服务…</p>}
-    {data&&tab==='installed'&&<>{!data.connections.length&&<div className="mcp-empty"><strong>尚未添加第三方服务</strong><p>从市场选择服务{data.approvedOnly?'':'，或导入供应商提供的 MCP 配置'}。Bot 的服务权限由开发者维护。</p><button onClick={()=>setTab('market')}>浏览 MCP 市场</button></div>}
-      {data.connections.map(c=><article className="mcp-card" key={c.id}><div className="mcp-heading"><strong>{c.name}</strong>
-        <label><input type="checkbox" role="switch" aria-label={'启用 '+c.name} checked={c.enabled} disabled={busy} onChange={()=>void perform('toggle',c)}/></label></div>
-        <p>{c.transport} · {c.enabled?'已启用':'已停用'} · {c.bots.length?'已授权给'+c.bots.join('、'):'尚未授权给 Bot'}</p>
-        <details><summary>{c.tools.length} 个工具</summary><ul>{c.tools.map(t=><li key={t}>{t}</li>)}</ul></details>
-        <div className="mcp-actions"><button disabled={busy} onClick={()=>void perform('test',c)}>测试连接</button><button disabled={busy} onClick={()=>open({source:c.source,entry:c})}>{c.source==='custom'?'编辑配置':'更换密钥'}</button>
-        <button disabled={busy} onClick={()=>open({source:c.source,entry:c,remove:true})}>移除</button></div></article>)}
-      {!!data.connections.length&&<section><h3>查看 Bot 工具配置</h3><div className="mcp-actions">{data.bots.map(b=><button key={b.id} onClick={()=>onOpenProfile(b.id)}>{b.name}</button>)}</div></section>}</>}
-    {data&&tab==='market'&&<>{data.templates.map(t=>{const added=data.connections.some(c=>c.source===t.id);return <article className="mcp-card" key={t.id}><div className="mcp-heading"><strong>{t.name}</strong><button disabled={added} onClick={()=>open({source:t.id})}>{added?'已添加':'添加'}</button></div><p>{t.description}</p><a href={t.docs} target="_blank" rel="noreferrer">供应商说明 ↗</a></article>;})}</>}
-    {data&&tab==='builtin'&&<><p>这些接口由 Chives 维护。各 Bot 按自己的授权调用。</p><div className="mcp-official">{data.official.map(n=><code key={n}>{n}</code>)}</div></>}
-    {!editor&&status}
-    {editor&&<div className="desk-modal-layer"><section className="desk-modal" role="dialog" aria-modal="true" aria-labelledby="mcp-title">
+  const modal=editor&&<div className="desk-modal-layer"><section className="desk-modal" role="dialog" aria-modal="true" aria-labelledby="mcp-title">
       <button className="desk-close" aria-label="关闭" disabled={busy} onClick={()=>{close();setMessage('');}}>×</button>
       <h2 id="mcp-title">{editor.remove?'移除 '+editor.entry!.name:preset?preset.name:editor.entry?'编辑 MCP 配置':'手动添加 MCP'}</h2>
       {editor.remove?<><p>移除后，已授权的 Bot 也会失去这项能力。</p><button disabled={busy} onClick={()=>void perform('delete')}>确认移除</button></>:
@@ -86,6 +70,25 @@ export function CapabilitiesDesk({onOpenProfile}:{onOpenProfile:(id:string)=>voi
             <p>支持 HTTP、SSE 和 stdio。stdio 会在本机运行指定的程序，请核对命令和来源。</p></>}
             {editor.entry&&<p>请重新填写完整配置，已有凭证不会回显。</p>}</>}
           <div className="mcp-actions">{!editor.entry&&<button disabled={busy} type="button" onClick={()=>void perform('probe')}>测试连接</button>}<button className="desk-primary" disabled={busy}>{busy?'连接中…':'验证并保存'}</button></div>
-        </form>}{status}</section></div>}
+        </form>}{status}</section></div>;
+  if(manual)return <div className="mcp-desk">{modal}</div>;
+  return <div className="mcp-desk">
+    <div className="mcp-toolbar"><div className="mcp-tabs" aria-label="服务分类">{[['installed','已添加'],['market','MCP 市场'],['builtin','官方内置']].map(([id,label])=>
+      <button key={id} aria-pressed={tab===id} onClick={()=>{setTab(id!);setMessage('');}}>{label}</button>)}</div>
+      {data&&!data.approvedOnly&&<button className="desk-primary" onClick={()=>open({source:'custom'})}>＋ 手动添加</button>}</div>
+    {!data&&!message&&<p>正在读取服务…</p>}
+    {data&&tab==='installed'&&<>{!data.connections.length&&<div className="mcp-empty"><strong>尚未添加第三方服务</strong><p>从市场选择服务{data.approvedOnly?'':'，或导入供应商提供的 MCP 配置'}。Bot 的服务权限由开发者维护。</p><button onClick={()=>setTab('market')}>浏览 MCP 市场</button></div>}
+      {data.connections.map(c=><article className="mcp-card" key={c.id}><div className="mcp-heading"><strong>{c.name}</strong>
+        <label><input type="checkbox" role="switch" aria-label={'启用 '+c.name} checked={c.enabled} disabled={busy} onChange={()=>void perform('toggle',c)}/></label></div>
+        <p>{c.transport} · {c.enabled?'已启用':'已停用'} · {c.bots.length?'已授权给'+c.bots.join('、'):'尚未授权给 Bot'}</p>
+        <details><summary>{c.tools.length} 个工具</summary><ul>{c.tools.map(t=><li key={t}>{t}</li>)}</ul></details>
+        <div className="mcp-actions"><button disabled={busy} onClick={()=>void perform('test',c)}>测试连接</button>{c.source==='market'?<a href="#/workspace/data">管理数据源</a>:<button disabled={busy} onClick={()=>open({source:c.source,entry:c})}>{c.source==='custom'?'编辑配置':'更换密钥'}</button>}
+        <button disabled={busy} onClick={()=>open({source:c.source,entry:c,remove:true})}>移除</button></div></article>)}
+      {!!data.connections.length&&<section><h3>查看 Bot 工具配置</h3><div className="mcp-actions">{data.bots.map(b=><button key={b.id} onClick={()=>onOpenProfile?.(b.id)}>{b.name}</button>)}</div></section>}</>}
+    {data&&tab==='market'&&<>{data.templates.map(t=>{const added=data.connections.some(c=>c.source===t.id);return <article className="mcp-card" key={t.id}><div className="mcp-heading"><strong>{t.name}</strong><button disabled={added} onClick={()=>open({source:t.id})}>{added?'已添加':'添加'}</button></div><p>{t.description}</p><a href={t.docs} target="_blank" rel="noreferrer">供应商说明 ↗</a></article>;})}</>}
+    {data&&tab==='builtin'&&<><p>这些接口由 Chives 维护。各 Bot 按自己的授权调用。</p><div className="mcp-official">{data.official.map(n=><code key={n}>{n}</code>)}</div></>}
+    {!editor&&status}
+    {modal}
+
   </div>;
 }

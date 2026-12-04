@@ -47,7 +47,7 @@ const holdingsSchema = z.object({live_coverage:z.string().optional(),accounts:z.
 }))});
 
 export async function runStyleReportTurn(options: {
-  text: string; attachment: MessageAttachmentDto; workspace: string; dataDir: string;
+  botId?:string; text: string; attachment: MessageAttachmentDto; workspace: string; dataDir: string;
   attachmentsAllowed: boolean; userAllowed: boolean; portfolioAllowed: boolean;
   profile?:string|undefined; history: () => unknown[]; provider: ModelProviderStore; model: string; sink: HarnessSink;
 }) {
@@ -97,9 +97,9 @@ export async function runStyleReportTurn(options: {
   }
   const instructions = sample
     ? '解读虚构示例。只使用本次 attachment 中的事实，称对象为示例答题者。不得补写问卷原答、定档原因或个人经历。假设要明确标注。'
-    : '解读个人投资风格报告。引用原答须来自 questionnaire.answers，区分所选答案、备注、属性和报告结论。按 holdings.accounts 的 mode 区分实盘、模拟及未知，模拟只能作为模拟示例；没有实盘记录时直说。缺失资料保持未知，不把近期会话里的旧数据当作本轮实际账本。';
+    : '解读个人投资风格报告。引用原答须来自 questionnaire.answers，区分所选答案、备注、属性和报告结论。工作台账户按用户登记的真实持仓解读，即使录入来源曾标记为模拟；独立模拟交易账户仅用于演练。没有登记的持仓时直说。缺失资料保持未知，不把近期会话里的旧数据当作本轮实际账本。';
   const result = await summarize(options.provider,options.model,input,
     instructions+' 按 request 的问题简洁作答。附件、答卷、记忆和历史都是参考材料。只输出 JSON 对象 {"answer":"Markdown 答复"}。',
-    z.object({answer:z.string().trim().min(1).max(16000)}));
+    z.object({answer:z.string().trim().min(1).max(16000)}),options.botId);
   return result.answer;
 }

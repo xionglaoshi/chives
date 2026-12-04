@@ -16,7 +16,7 @@ export function portfolioFields(raw:unknown,id:string) {
   const p=fields(raw);
   const positions=list(p.positions).map(row=>({code:String(row.code),name:String(row.name??''),
     ...(id==='cro'?{qty:row.qty,marketValue:row.marketValue,weight:row.weight}: {})}));
-  return {positions,asOf:p.as_of??p.asOf??p.updated_at??null,...(id==='cro'?{cash:p.cash??null}: {})};
+  return {...(Array.isArray(p.positions)?{mode:'live',source:'工作台 · 用户登记的真实持仓'}:{}),positions,asOf:p.as_of??p.asOf??p.updated_at??null,...(id==='cro'?{cash:p.cash??null}: {})};
 }
 
 export class DeskInputs {

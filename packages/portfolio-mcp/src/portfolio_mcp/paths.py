@@ -48,7 +48,8 @@ def resolve_portfolio_dir(env: Mapping[str, str] | None = None) -> Path:
         return _expand(raw, source)
     home = resolve_home_dir(source)
     profile = home.parent / "profile"
-    if home.name == "dsh" and (profile / "investor.json").is_file():
+    if home.name == "dsh" and ((profile / "investor.json").is_file() or
+                               (home.parent / "user/portfolio/holdings.json").is_file()):
         return profile
     return home
 

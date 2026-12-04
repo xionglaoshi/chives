@@ -4,7 +4,9 @@ import {ListToolsRequestSchema,CallToolRequestSchema} from '@modelcontextprotoco
 import {findEnabled} from './mcp-connections.js';
 import {connect} from './mcp-client.js';
 
-const [data,id]=process.argv.slice(2);
+import {savedLogin} from './provider-oauth.js';
+
+const [data,id,channel='0']=process.argv.slice(2);
 if(!data||!id)throw Error('Missing connection');
 const entry=findEnabled(data,id);
 if(!entry)throw Error('Connection unavailable');
@@ -13,7 +15,9 @@ let upstream:ReturnType<typeof connect>|undefined;
 function remote(){
   const current=findEnabled(data!,id!);
   if(!current||current.revision!==entry?.revision)throw Error('连接已变更，请开始新的 Bot 任务。');
-  return upstream??=connect(current.spec).catch(e=>{upstream=undefined;throw e;});
+  const spec=[current.spec,...current.extra??[]][Number(channel)];
+  if(!spec)throw Error('此数据接口已移除。');
+  return upstream??=connect(spec,current.oauthId?savedLogin(data!,current.oauthId):undefined).catch(e=>{upstream=undefined;throw e;});
 }
 server.setRequestHandler(ListToolsRequestSchema,async request=>(await remote()).listTools(request.params??{}));
 server.setRequestHandler(CallToolRequestSchema,async (request,ctx)=>{

@@ -283,6 +283,7 @@ class PortfolioService:
             return self._error(exc)
         snap = self._store.snapshot()
         data: dict[str, Any] = {
+            "mode": "live",
             "positions": snap.positions,
             "count": len(snap.positions),
             "cash": snap.cash,
@@ -352,6 +353,7 @@ class PortfolioService:
                 "confirm_token": token,
                 "expires_in_seconds": self._token_ttl,
                 "plan_hash": digest[:16],
+                "account_mode": "live",
                 "mode": mode,
                 "summary": {
                     "added": len(diff["added"]),
@@ -420,6 +422,7 @@ class PortfolioService:
             data = {
                 "written": True,
                 "mode": record.mode,
+                "account_mode": "live",
                 "as_of": mutation.after.as_of,
                 "before_count": len(mutation.before.positions),
                 "after_count": len(mutation.after.positions),

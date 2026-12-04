@@ -104,3 +104,5 @@
   border-radius: var(--radius-sm);
   background: var(--color-bg);
 }
+
+.delegation-row__conversation { display: inline-block; margin: 0 var(--space-7) 10px; color: var(--color-text-secondary); font-size: var(--text-xs); text-underline-offset: 3px; }

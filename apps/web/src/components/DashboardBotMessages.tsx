@@ -19,7 +19,7 @@ export function DashboardBotMessages({notifications, bots, expanded, loading, er
     {error && <p role="status">未能载入全部未读消息，请重试。</p>}
     {entries.length === 0 ? <p>暂无 Bot 消息</p> : <ul>
       {entries.map(entry => {
-        const sender = botNames.get(entry.botId) ?? entry.botId;
+        const sender = entry.botName ?? botNames.get(entry.botId) ?? entry.botId;
         const unread = entry.readAt === null;
         return <li key={entry.id}>
           <button className={'mb-bot-message' + (unread ? ' mb-bot-message--unread' : '')}

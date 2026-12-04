@@ -1,0 +1,1 @@
+export function MeetingIcon(){return <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3.5 4.5h16v10H9l-4.5 4v-4h-1z"/><path d="M8 8.5h7M8 11h4M20 8.5h1v10h-3v3l-3-3h-4"/></svg>;}

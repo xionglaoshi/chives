@@ -85,7 +85,6 @@ def runtime(root, release):
     for key in ("CHIVES_INSTALL_CODE", "CHIVES_SETUP_PROXY"):
         env.pop(key, None)
     env.setdefault("HOME", str(Path.home()))
-    env.setdefault("CHIVES_FEATURE_DATA_URL", "https://150.158.11.154/chives-features/")
     user, mechanical = storage_directories(root)
     temporary = root / "runtime/tmp"
     temporary.mkdir(parents=True, exist_ok=True)
@@ -156,7 +155,7 @@ def portable_paths(release, python, *, direct_dsh=False):
     patch_once(dsh, "command: '/bin/sh',\n        args: ['-c', 'cd \"$0\" && exec \"$@\"', overlay.cwd, overlay.command, ...args],",
                "command: process.env.CALENDAR_PYTHON!,\n        args: [join(repoRoot, 'mcp-cwd.py'), overlay.cwd, overlay.command, ...args],")
     if direct_dsh:
-        pinned = json.dumps((release / "config/dsh-version").read_text().strip())
+        pinned = json.dumps(json.loads((release/"runtime-paths.json").read_text()).get("dsh_version") or (release/"config/dsh-version").read_text().strip())
         patch_once(dsh, "    command: 'npx',\n    args: [\n      '-y',\n      '@deepseek-ai/dsh@'+selectedVersion(options.dataDir),",
                    "    command: process.execPath,\n    args: [\n      ...(selectedVersion(options.dataDir) === "+pinned+
                    " ? [process.env.CHIVES_DSH_JS!] : [process.env.CHIVES_NPX_JS!, '-y', '@deepseek-ai/dsh@'+selectedVersion(options.dataDir)]),")
@@ -235,7 +234,7 @@ def service_specs(release, node, python, user):
         "gateway": (packages / "chives-data", [python, "-m", "chives_data", "serve", "--host", "127.0.0.1", "--port", "8868"]),
         "strategy": (packages / "chives-strategy", [python, "-m", "chives_strategy", "--host", "127.0.0.1", "--port", "8869"]),
         "server": (apps / "server", [node, apps / "server/node_modules/tsx/dist/cli.mjs", "src/main.ts"]),
-        "web": (apps / "web", [node, apps / "web/node_modules/vite/bin/vite.js", "--host", "127.0.0.1", "--port", "8888", "--strictPort"]),
+        "web": (apps / "web", [node, apps / "web/node_modules/vite/bin/vite.js", "preview", "--host", "127.0.0.1", "--port", "8888", "--strictPort"]),
     }
     for name, package, module, config in (
         ("watch", "chives-radar", "chives_radar", release / "config/watch.yaml"),
@@ -391,7 +390,7 @@ def migrate_release_engine_state(root, release, previous):
         if (old / "runtime/watch").is_dir():
             state.mkdir(parents=True, exist_ok=True)
             for name in ("alerts.jsonl", "polls.jsonl", "state.json", "plans.runtime.json",
-                         "watchlist.runtime.json", "rules.runtime.json"):
+                         "watchlist.runtime.json", "ai-estimates.json", "rules.runtime.json"):
                 source, target = old / "runtime/watch" / name, state / name
                 if source.is_file() and not source.is_symlink() and not target.exists():
                     temporary = target.with_suffix(target.suffix + ".migrating")
@@ -540,15 +539,17 @@ def get_asset(root, tag, name):
 
 def assert_blank_application_archive(archive, prefix=None):
     user_roots = {"user", "profile", "data", "user-data", "public-data", "workspace", "credentials", "secrets", "logs"}
-    feature_directories = {"chives-cache", "chives-build", "chives-features", "rankings", "stocks"}
+    feature_directories = {"chives-cache", "chives-build", "chives-features", "rankings", "stocks", "opportunity-board-data"}
     local_files = {
         ".credentials.yaml", "finance-portfolio.json", "watchlist.json", "market-news.json",
         "investor.json", "finance-profile.json", "finance-profile.md", "legacy-context.json",
         "interview-draft.json", "recent-memory.md", "account-settings.json",
-        "plans.runtime.json", "rules.runtime.json", "watchlist.runtime.json",
+        "plans.runtime.json", "rules.runtime.json", "watchlist.runtime.json", "ai-estimates.json",
     }
     local_suffixes = (".sqlite", ".sqlite3", ".db", ".sqlite-wal", ".sqlite-shm",
                       ".sqlite3-wal", ".sqlite3-shm", ".db-wal", ".db-shm", ".pem", ".key")
+    public_files = {}
+    published_catalog = None
     for entry in archive:
         parts = PurePosixPath(entry.name).parts
         if prefix is not None:
@@ -561,10 +562,38 @@ def assert_blank_application_archive(archive, prefix=None):
         shipped_runtime = root == "runtime" and (len(parts) == 1 or parts[1] == "ms-playwright")
         if (root in user_roots or root == "runtime" and not shipped_runtime
                 or name in local_files
-                or feature_directories.intersection(segment.lower() for segment in parts[:-1])
+                or (root != "featured-data" and feature_directories.intersection(segment.lower() for segment in parts[:-1]))
                 or name == ".env" or name.startswith(".env.") and name != ".env.example"
                 or name.endswith(local_suffixes)):
             raise ValueError("应用发行包包含本机状态或凭据类型的文件")
+        if root == "featured-data" and not entry.isdir():
+            key = "/".join(parts[1:])
+            if (key.startswith("rankings/") or not entry.isfile() or not re.fullmatch(r"catalog\.json|[a-z][a-z0-9-]*/[A-Za-z0-9][A-Za-z0-9._-]*\.json", key)
+                    or entry.size > 32 * 1024 * 1024 or key in public_files):
+                raise ValueError("特色数据包含有未授权文件")
+            with archive.extractfile(entry) as stream:
+                blob = stream.read()
+            if key == "catalog.json":
+                if published_catalog is not None:
+                    raise ValueError("特色数据清单重复")
+                published_catalog = json.loads(blob)
+            else:
+                public_files[key] = hashlib.sha256(blob).hexdigest()
+                if key.startswith("stocks/"):
+                    obj = json.loads(blob)
+                    if (not re.fullmatch(r"stocks/\d{6}\.(SH|SZ|BJ)\.json", key)
+                            or not isinstance(obj, dict) or obj.get("code") != key[7:-5]
+                            or obj.keys() - {"code", "name", "asOf", "analysis", "strategy"}
+                            or any(v is not None and not isinstance(v, str) for v in obj.values())):
+                        raise ValueError("公共个股档案不能包含用户测算或其他私有字段")
+    if public_files or published_catalog is not None:
+        if not isinstance(published_catalog, dict) or published_catalog.get("schema") != 2:
+            raise ValueError("特色数据包缺少有效清单")
+        files = published_catalog.get("files")
+        if (not isinstance(files, list) or len(files) != len(public_files)
+                or {e["path"]: e["sha256"] for e in files} != public_files):
+            raise ValueError("特色数据清单与发行文件不一致")
+
 
 
 

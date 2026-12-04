@@ -1,0 +1,78 @@
+{
+  "author": "Chives",
+  "homepage": "https://github.com/xionglaoshi/chives#readme",
+  "repository": "https://github.com/xionglaoshi/chives",
+  "version": "1.0.0",
+  "plugins": [
+    {
+      "id": "chives-alternative-data",
+      "name": "另类数据",
+      "description": "从公开网页和 X 帖文补充公司公告之外的线索，回到原文核对作者、日期和上下文。",
+      "access": "公开网页可直接读取。X 查询需要 X_BEARER_TOKEN 和对应读取权限。",
+      "mounts": [
+        {"roles": ["ceo", "cio", "analyst"], "mcp": ["scrape", "x"], "skills": ["web-scraping", "x-api"]}
+      ]
+    },
+    {
+      "id": "chives-firecrawl",
+      "name": "Firecrawl 网页与数据检索",
+      "description": "搜索网页，提取正文与文档。授权后还可发现站内页面、批量采集或查询 Alexandria 结构化数据。",
+      "access": "免密钥功能受访客额度限制。扩展查询使用 FIRECRAWL_API_KEY，按供应商套餐计费。",
+      "mounts": [
+        {"roles": ["ceo", "cio", "analyst"], "mcp": ["firecrawl"], "skills": ["source-retrieval"]}
+      ]
+    },
+    {
+      "id": "chives-deliverables",
+      "name": "研究交付",
+      "description": "将研究结果交付为报告、演示文稿、工作簿或可筛选的 HTML 看板，文件可在负责 Bot 的工作区下载。",
+      "access": "本地生成。导出文件须开启工作区写入。",
+      "mounts": [
+        {"roles": ["cio", "cro", "trader", "analyst"], "tools": ["export_research_document"], "skills": ["report-generate", "ui-design"]}
+      ]
+    },
+    {
+      "id": "chives-market-data",
+      "name": "市场行情与基本面",
+      "description": "查询证券量价与财报、经济日历、美国利率和宏观序列，以及有公开报价的期权合约。",
+      "access": "使用 Chives 已接入的公开来源。品种、历史深度和更新时间取决于数据源。",
+      "mounts": [
+        {"roles": ["ceo", "cio", "cro", "analyst"], "mcp": ["cn_market", "cn_research", "yahoo_finance"], "skills": ["global-market-data"]},
+        {"roles": ["trader"], "mcp": ["cn_market", "yahoo_finance"], "skills": ["global-market-data"]}
+      ]
+    },
+    {
+      "id": "chives-research",
+      "name": "投资研究",
+      "description": "按岗位提供估值建模、同业比较、财报跟踪、行业覆盖和组合诊断方法，说明结论依据和需要复核的假设。",
+      "access": "研究方法随安装提供，引用的行情与财报沿用各自来源。",
+      "mounts": [
+        {"roles": ["ceo"], "skills": ["investor-lenses", "research-conventions"]},
+        {"roles": ["analyst"], "skills": ["3-statements", "valuation-model", "dcf-model", "company-profile", "competitive-analysis", "comps-analysis", "earnings-analysis", "earnings-preview", "initiating-coverage", "model-update", "thesis-tracker", "check-model", "check-deck"]},
+        {"roles": ["cio"], "skills": ["catalyst-calendar", "idea-generation", "impact-analysis", "morning-note", "sector-overview", "trade-pitch"]},
+        {"roles": ["cro"], "skills": ["portfolio-diagnosis", "impact-analysis"]},
+        {"roles": ["trader"], "skills": ["watch-briefing"]}
+      ]
+    },
+    {
+      "id": "chives-service",
+      "name": "工作流与记忆",
+      "description": "复用研究步骤，管理岗位定时任务，并在后续会话中读取有依据的客户或岗位记忆。",
+      "access": "使用本机任务和记忆库。任务启用、资料写入遵循当前岗位和用户设置。",
+      "mounts": [
+        {"roles": ["ceo", "cio", "cro", "trader", "analyst"], "skills": ["workbench-service"]},
+        {"roles": ["ceo"], "skills": ["customer-horizon"]},
+        {"roles": ["cio", "cro", "trader", "analyst"], "skills": ["daily-review"]}
+      ]
+    },
+    {
+      "id": "chives-yfinance",
+      "name": "Yahoo Finance 全球证券",
+      "description": "通过 yfinance 查询历史价格与分红拆股、财报估值、分析师预期与股东动态，也可筛选股票和浏览业绩日历。",
+      "access": "通常无需密钥。按 Yahoo 服务条款和可用额度访问。",
+      "mounts": [
+        {"roles": ["ceo", "cio", "cro", "trader", "analyst"], "mcp": ["yahoo_finance"], "skills": ["global-market-data"]}
+      ]
+    }
+  ]
+}

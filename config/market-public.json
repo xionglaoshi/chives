@@ -1,0 +1,336 @@
+{
+  "providers": [
+    {
+      "id": "aiera",
+      "publisher": "Aiera",
+      "description": "收听上市公司业绩电话会和投资者会议，查阅历史录音与逐字稿。",
+      "access": "oauth",
+      "regions": [
+        "global"
+      ],
+      "docs": "https://github.com/aiera-inc/aiera-mcp"
+    },
+    {
+      "id": "alpha-vantage",
+      "publisher": "Alpha Vantage",
+      "description": "查询股票、ETF、外汇和数字资产行情，以及经济时间序列、基本面和技术指标。",
+      "access": "oauth",
+      "regions": [
+        "US",
+        "global"
+      ],
+      "docs": "https://mcp.alphavantage.co/"
+    },
+    {
+      "id": "bigdata",
+      "publisher": "Bigdata.com by RavenPack",
+      "description": "检索新闻、公告和电话会记录，追踪公司事件、情绪信号及相关证据。",
+      "access": "key",
+      "regions": [
+        "global"
+      ],
+      "docs": "https://docs.bigdata.com/"
+    },
+    {
+      "id": "chronograph",
+      "publisher": "Chronograph",
+      "description": "按账户权限查看私募股权组合、底层投资及基金表现。",
+      "access": "oauth",
+      "regions": [
+        "global"
+      ],
+      "docs": "https://www.chronograph.pe/"
+    },
+    {
+      "id": "coingecko",
+      "publisher": "CoinGecko",
+      "description": "查询数字资产价格、历史走势、市场规模和去中心化交易所流动池。",
+      "access": "free",
+      "regions": [
+        "global"
+      ],
+      "docs": "https://docs.coingecko.com/reference/mcp-server"
+    },
+    {
+      "id": "coinmarketcap",
+      "publisher": "CoinMarketCap",
+      "description": "查看数字资产报价、全球市场指标、技术指标和行业资讯。",
+      "access": "key",
+      "regions": [
+        "global"
+      ],
+      "docs": "https://coinmarketcap.com/api/mcp/"
+    },
+    {
+      "id": "daloopa",
+      "publisher": "Daloopa",
+      "description": "从财报和演示材料查找历史财务指标与经营数据，并回溯原始出处。",
+      "access": "oauth",
+      "regions": [
+        "US"
+      ],
+      "docs": "https://daloopa.com/"
+    },
+    {
+      "id": "eastmoney-miaoxiang",
+      "publisher": "东方财富",
+      "description": "通过妙想查询 Choice 的 A 股行情、财务数据和选股结果。",
+      "access": "key",
+      "regions": [
+        "CN"
+      ],
+      "docs": "https://mxapi.eastmoney.com/mxds/doc/mcp-install.md"
+    },
+    {
+      "id": "eodhd",
+      "publisher": "EODHD",
+      "description": "覆盖全球 70 多家交易所的日线、盘中行情、基本面、分红及宏观数据。",
+      "access": "oauth",
+      "regions": [
+        "US",
+        "global"
+      ],
+      "docs": "https://eodhd.com/financial-apis/mcp-server-for-financial-data-by-eodhd"
+    },
+    {
+      "id": "factset",
+      "publisher": "FactSet",
+      "description": "查阅公司基本面、盈利预期、证券价格和股权结构。",
+      "access": "oauth",
+      "regions": [
+        "US",
+        "global"
+      ],
+      "docs": "https://www.factset.com/"
+    },
+    {
+      "id": "financial-datasets",
+      "publisher": "Financial Datasets",
+      "description": "查询美国公司的财务报表、股价、SEC 披露、内部人交易和新闻。",
+      "access": "key",
+      "regions": [
+        "US"
+      ],
+      "docs": "https://docs.financialdatasets.ai/mcp-server"
+    },
+    {
+      "id": "fmp",
+      "publisher": "Financial Modeling Prep",
+      "description": "汇集全球股票报价、财报、盈利预期与监管披露，也覆盖外汇、大宗商品和数字资产。",
+      "access": "key",
+      "regions": [
+        "US",
+        "global"
+      ],
+      "docs": "https://site.financialmodelingprep.com/developer/docs/mcp-server"
+    },
+    {
+      "id": "gildata",
+      "publisher": "恒生聚源",
+      "description": "通过聚源数据地图查询 A 股日行情及结构化金融数据。",
+      "access": "key",
+      "regions": [
+        "CN"
+      ],
+      "docs": "https://www.gildata.com/"
+    },
+    {
+      "id": "hithink-finance",
+      "publisher": "同花顺 HiThink",
+      "description": "查询 A 股行情和财报、指数成分、基金、期货与期权。",
+      "access": "key",
+      "regions": [
+        "CN"
+      ],
+      "docs": "https://fuyao.aicubes.cn/admin/"
+    },
+    {
+      "id": "ifind",
+      "publisher": "同花顺 iFinD",
+      "description": "覆盖股票、基金、债券、指数、宏观经济指标与公告，按订阅权限取数。",
+      "access": "key",
+      "regions": [
+        "US",
+        "CN",
+        "HK"
+      ],
+      "docs": "https://mcp.51ifind.com/"
+    },
+    {
+      "id": "kensho",
+      "publisher": "标普全球 Kensho",
+      "description": "查询标普 Capital IQ 的公司财务、价格、业绩会逐字稿及并购数据。",
+      "access": "oauth",
+      "regions": [
+        "global"
+      ],
+      "docs": "https://docs.kensho.com/llmreadyapi/mcp"
+    },
+    {
+      "id": "llmquant-data",
+      "publisher": "LLMQuant",
+      "description": "研究预测市场赔率、13F 持仓、ETF 组合、SEC 文件及美国宏观数据。",
+      "access": "key",
+      "regions": [
+        "US",
+        "global"
+      ],
+      "docs": "https://github.com/LLMQuant/data-mcp"
+    },
+    {
+      "id": "massive",
+      "publisher": "Massive（原 Polygon.io）",
+      "description": "查询美国股票、期权、指数，以及外汇和数字资产行情。",
+      "access": "oauth",
+      "regions": [
+        "US",
+        "global"
+      ],
+      "docs": "https://github.com/massive-com/mcp_massive"
+    },
+    {
+      "id": "moodys",
+      "publisher": "穆迪",
+      "description": "查看信用评级、发行主体信息与信用研究。",
+      "access": "oauth",
+      "regions": [
+        "global"
+      ],
+      "docs": "https://www.moodys.com/"
+    },
+    {
+      "id": "morningstar",
+      "publisher": "晨星",
+      "description": "查看基金、ETF 和股票的研究报告、评级及公允价值估算。",
+      "access": "oauth",
+      "regions": [
+        "global"
+      ],
+      "docs": "https://www.morningstar.com/"
+    },
+    {
+      "id": "mt-newswires",
+      "publisher": "MT Newswires",
+      "description": "追踪全球实时财经新闻及可能影响市场的突发消息。",
+      "access": "oauth",
+      "regions": [
+        "global"
+      ],
+      "docs": "https://www.mtnewswires.com/"
+    },
+    {
+      "id": "pitchbook",
+      "publisher": "PitchBook",
+      "description": "查询非上市公司、投融资交易、投资机构与私募基金资料。",
+      "access": "oauth",
+      "regions": [
+        "global"
+      ],
+      "docs": "https://pitchbook.com/"
+    },
+    {
+      "id": "quartr",
+      "publisher": "Quartr",
+      "description": "查阅上市公司业绩会录音、逐字稿、演示文稿和披露文件。",
+      "access": "oauth",
+      "regions": [
+        "global"
+      ],
+      "docs": "https://mcp.quartr.com/docs"
+    },
+    {
+      "id": "tushare",
+      "publisher": "Tushare",
+      "description": "查询股票、港股、基金、期货与宏观数据，涵盖价格、财报和资金流。",
+      "access": "key",
+      "regions": [
+        "US",
+        "CN",
+        "HK",
+        "global"
+      ],
+      "docs": "https://tushare.pro/document/1?doc_id=463"
+    },
+    {
+      "id": "twelve-data",
+      "publisher": "Twelve Data",
+      "description": "查询全球股票、ETF、外汇和数字资产的行情与技术指标。",
+      "access": "oauth",
+      "regions": [
+        "US",
+        "global"
+      ],
+      "docs": "https://github.com/twelvedata/mcp"
+    },
+    {
+      "id": "wind",
+      "publisher": "万得 Wind",
+      "description": "查询境内外证券、基金、指数、债券、经济指标和披露文件。",
+      "access": "key",
+      "regions": [
+        "US",
+        "CN",
+        "HK"
+      ],
+      "docs": "https://market.windalice.com/"
+    }
+  ],
+  "freeSources": [
+    {
+      "name": "东方财富",
+      "text": "A 股行情、资金流、板块和市场榜单。"
+    },
+    {
+      "name": "新浪财经",
+      "text": "聚合 A 股资金流向等公开排行，供机会榜单使用。"
+    },
+    {
+      "name": "腾讯财经",
+      "text": "沪深证券报价及历史日线，供行情接口补充取数。"
+    },
+    {
+      "name": "巨潮资讯",
+      "text": "上市公司公告、披露日期及原文链接。"
+    },
+    {
+      "name": "沪深交易所",
+      "text": "读取上市证券名录、名称及上市日期，用于维护本地行情库。"
+    },
+    {
+      "name": "财联社",
+      "text": "通过 AKShare 获取公开财经快讯。"
+    },
+    {
+      "name": "同花顺公开数据",
+      "text": "通过 AKShare 交叉核对上市公司的盈利预测。"
+    },
+    {
+      "name": "中证指数",
+      "text": "读取指数成分股及对应行业。"
+    },
+    {
+      "name": "乐咕乐股",
+      "text": "查询上证、沪深 300 等指数及全 A 市场估值。"
+    },
+    {
+      "name": "百度股市通",
+      "text": "通过财经日历查看宏观经济事件。"
+    },
+    {
+      "name": "Yahoo Finance",
+      "text": "海外证券的价格、成交量和历史行情。"
+    },
+    {
+      "name": "Nasdaq",
+      "text": "分红拆股、机构持仓、卖空数据和市场状态。"
+    },
+    {
+      "name": "美国 SEC · EDGAR",
+      "text": "美国上市公司监管文件、财务披露与内部人交易。"
+    },
+    {
+      "name": "美联储",
+      "text": "通过 OpenBB 查询美国国债收益率。"
+    }
+  ]
+}

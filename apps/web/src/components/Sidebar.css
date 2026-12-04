@@ -164,11 +164,13 @@
   text-align: left;
 }
 
-.sidebar__all:hover,
+.sidebar__all:hover:not(:disabled),
 .sidebar__all--active {
   background: var(--color-raised);
   color: var(--color-text);
 }
+
+.sidebar__all:disabled { opacity: 0.55; cursor: default; }
 
 .sidebar__all-label {
   flex: 1;
@@ -180,7 +182,22 @@
   border-top: 0;
 }
 
-.sidebar__account {
+.meeting-nav {
+  flex-shrink: 0;
+  margin: auto 0 0;
+}
+
+.meeting-nav + .sidebar__footer {
+  margin-top: calc(-1 * var(--sidebar-row-gap));
+  padding-top: 0;
+}
+.meeting-nav__mark { flex: none; width: 28px; height: 28px; }
+.meeting-nav button span { font-weight: 550; }
+.sidebar--compact .meeting-nav { margin-inline: 0; }
+.sidebar--compact .meeting-nav span { display: none; }
+
+.sidebar__account,
+.meeting-nav button {
   display: flex;
   align-items: center;
   gap: 9px;
@@ -196,7 +213,8 @@
   text-align: left;
   cursor: pointer;
 }
-.sidebar__account:is(:hover, :focus-visible) { background: var(--color-raised); }
+.sidebar__account:is(:hover, :focus-visible),
+.meeting-nav button:is(:hover, :focus-visible) { background: var(--color-raised); }
 .sidebar__account-avatar {
   flex: none;
   width: 28px;
@@ -205,8 +223,9 @@
   object-fit: cover;
 }
 .sidebar__account-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sidebar--compact .sidebar__account { justify-content: center; padding-inline: 0; }
-.sidebar--compact .sidebar__account-name { display: none; }
+.sidebar__account-more { flex: none; margin-inline-start: auto; }
+.sidebar--compact :is(.sidebar__account, .meeting-nav button) { justify-content: center; padding-inline: 0; }
+.sidebar--compact :is(.sidebar__account-name, .sidebar__account-more) { display: none; }
 .sidebar__account-menu {
   position: fixed;
   inset: auto auto var(--account-bottom) var(--account-left);
@@ -224,7 +243,7 @@
 }
 .sidebar__account-menu .sidebar__all + .sidebar__all { margin-top: 2px; }
 
-.sidebar { gap: 14px; padding-block: 16px 10px; }
+.sidebar { --sidebar-row-gap: 14px; gap: var(--sidebar-row-gap); padding-block: 16px 10px; }
 .sidebar__brand { padding-block: 2px; }
 .desk-shortcuts button:hover,.desk-shortcuts button[aria-current="page"] { background: var(--color-raised); }
 .desk-shortcuts { display: grid; flex: none; }

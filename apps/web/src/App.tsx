@@ -1,4 +1,9 @@
+import {useWatchInbox} from './components/WatchInbox';
+import {MeetingRoom} from './components/MeetingRoom';
+import { DataMarket } from './components/DataMarket';
+import {openQuestionnaire} from './appPath';
 import { BotWorkbench } from './components/BotWorkbench';
+import {useAdviceRead,type AdviceTarget} from './hooks/useAdviceRead';
 import { useFollowupSuggestion } from './hooks/useFollowupSuggestion';
 import {initializationPrompts,useInitialization,type InitializationStep} from './components/DockInitialization';
 import { Hotspots } from './components/Hotspots';
@@ -53,8 +58,10 @@ import { SearchOverlay } from './components/SearchOverlay';
 import { ServiceBanner } from './components/ServiceBanner';
 import { Settings } from './components/Settings';
 import { Sidebar } from './components/Sidebar';
+import { StrategyPicker } from './components/StrategyPicker';
 import { Timeline, type PendingMessage } from './components/Timeline';
 import { Welcome } from './components/Welcome';
+import {useBrowserOnline} from './hooks/useBrowserOnline';
 import { useBots } from './hooks/useBots';
 import { useEventStream } from './hooks/useEventStream';
 import { useTimeline } from './hooks/useTimeline';
@@ -149,6 +156,8 @@ interface PreviewState {
 }
 
 interface ConversationTarget {
+  inspiration?: boolean;
+  advice?:boolean;
   botId: string;
   messageId?: string;
   taskId?: string;
@@ -167,6 +176,17 @@ export function App(): ReactElement {
 
   const { bots, loading, error: serverError, setBots, setBotStatus, reload } = useBots();
   const [route, setRoute] = useState<AppRoute>(() => readRoute(window.location.hash));
+  const [botStrategies, setBotStrategies] = useState<Record<string, string[]>>(() => {
+    try {
+      const saved: unknown = JSON.parse(sessionStorage.getItem('chives.chat.strategies') ?? '{}');
+      return saved && typeof saved === 'object' ? Object.fromEntries(Object.entries(saved)
+        .filter(([, ids]) => Array.isArray(ids) && ids.every(id => typeof id === 'string'))) : {};
+    } catch { return {}; }
+  });
+  useEffect(() => {
+    try { sessionStorage.setItem('chives.chat.strategies', JSON.stringify(botStrategies)); }
+    catch { /* Selection still works when browser storage is unavailable. */ }
+  }, [botStrategies]);
   const [composerText, setComposerText] = useState('');
   const [askFile, setAskFile] = useState<File | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -210,7 +230,9 @@ export function App(): ReactElement {
   const [proactiveSettings, setProactiveSettings] = useState<ProactiveSettingsDto | null>(null);
   const [locateTaskId, setLocateTaskId] = useState<string | null>(null);
   const [watchRevision, setWatchRevision] = useState(0);
+  const watchInbox=useWatchInbox(watchRevision);
 
+  const ceoPortraitId=bots.find(bot=>bot.id==='ceo')?.portraitId??'man-01';
   const hiredBots = useMemo(() => bots.filter(bot => bot.hired !== false), [bots]);
   const selectedId =
     route.name === 'conversation' || route.name === 'profile' ? route.botId : null;
@@ -262,7 +284,7 @@ export function App(): ReactElement {
 
   useEffect(() => {
     const controller = new AbortController();
-    void fetchNotifications({ limit: 50, signal: controller.signal })
+    void Promise.all([fetchNotifications({limit:50,signal:controller.signal}),fetchNotifications({allUnread:true,signal:controller.signal})]).then(([latest,unread])=>[...new Map([...latest,...unread].map(n=>[n.id,n])).values()])
       .then((list) => {
         if (!controller.signal.aborted) setNotifications(current => {
           const seen = new Set(current.map(entry => entry.id));
@@ -301,6 +323,14 @@ export function App(): ReactElement {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
+  const inspirationReply = useRef<{botId:string;messageId:string}|null>(null);
+  const [readingAdvice,setReadingAdvice]=useState<AdviceTarget|null>(null);
+  const [adviceRevision,bumpAdvice]=useState(0);
+  const adviceRead=useCallback((t:AdviceTarget)=>{
+    setNotifications(list=>list.map(n=>n.botId===t.bot&&n.messageId===t.message&&!n.readAt?{...n,readAt:new Date().toISOString()}:n));
+    bumpAdvice(v=>v+1);setWatchRevision(v=>v+1);setReadingAdvice(null);reload();
+  },[reload]);
+  useAdviceRead(readingAdvice,route.name==='conversation'&&selectedId===readingAdvice?.bot&&!preview&&!search,adviceRead);
   const pendingTarget = useRef<ConversationTarget | null>(null);
   const orderSaving = useRef(false);
   const [orderError,setOrderError] = useState('');
@@ -321,13 +351,15 @@ export function App(): ReactElement {
   };
   const openConversationTarget = useCallback((target: ConversationTarget) => {
     setSearch(null);
+    setReadingAdvice(target.advice&&target.messageId?{bot:target.botId,message:target.messageId}:null);
+    inspirationReply.current=target.inspiration&&target.messageId?{botId:target.botId,messageId:target.messageId}:null;
     if (route.name !== 'conversation' || selectedId !== target.botId) {
       pendingTarget.current = target;
       navigate({name: 'conversation', botId: target.botId});
       return;
     }
     setPreview(null);
-    if (target.messageId) setLocateTarget(target.messageId);
+    if (target.messageId) {setHighlightMessageId(null);setLocateTarget(target.messageId);}
     if (target.taskId) setLocateTaskId(target.taskId);
     if (target.draft !== undefined) {
       setComposerText(target.draft);
@@ -345,6 +377,8 @@ export function App(): ReactElement {
   useEffect(() => {
     const target = pendingTarget.current?.botId === selectedId ? pendingTarget.current : null;
     pendingTarget.current = null;
+    if(!target?.inspiration)inspirationReply.current=null;
+    if(!target?.advice)setReadingAdvice(null);
     setComposerText(target?.draft ?? '');
     if (target?.draft !== undefined) setComposerFocusToken(value => value + 1);
     setNotice(null);
@@ -398,13 +432,13 @@ export function App(): ReactElement {
   }, []);
 
   const addPending = useCallback(
-    (botId: string, text: string, attachmentList: readonly MessageAttachmentDto[] = []): string => {
+    (botId: string, text: string, attachmentList: readonly MessageAttachmentDto[] = [], strategyIds: string[] = []): string => {
       const id = newPendingId();
       setPendingByBot((current) => ({
         ...current,
         [botId]: [
           ...(current[botId] ?? []),
-          { id, text, status: 'sending', attachments: [...attachmentList] }
+          { id, text, status: 'sending', strategyIds, attachments: [...attachmentList] }
         ]
       }));
       return id;
@@ -424,10 +458,12 @@ export function App(): ReactElement {
   );
 
   const openNotification = useCallback(
-    async (notification: Pick<NotificationDto, 'id' | 'botId' | 'taskId' | 'readAt'>, messageId?: string, requireRead = false): Promise<void> => {
+    async (notification: Pick<NotificationDto, 'id' | 'botId' | 'taskId' | 'readAt'|'messageId'>, messageId=notification.messageId??undefined, requireRead = false): Promise<void> => {
       if (notification.taskId.startsWith('system:updates.')) window.location.hash='/settings?tab=updates';
       else if (notification.taskId === 'system:doctor') window.location.hash='/settings?tab=kernels';
-      else openConversationTarget({botId: notification.botId, ...(messageId ? { messageId } : { taskId: notification.taskId })});
+      else if(notification.taskId.startsWith('archive:'))window.location.hash='/settings?tab=history';
+      else if(notification.taskId.startsWith('system:'))window.location.hash='/settings';
+      else openConversationTarget({botId: notification.botId,advice:true,inspiration:notification.id.startsWith('inspiration:'), ...(messageId ? { messageId } : { taskId: notification.taskId })});
       if (notification.readAt !== null) return;
       const readAt = new Date().toISOString();
       setNotifications((current) =>
@@ -443,13 +479,12 @@ export function App(): ReactElement {
       try {
         await markNotificationRead(notification.id);
       } catch (error) {
-        if (requireRead) {
           setNotifications(current => current.map(entry =>
             entry.id === notification.id && entry.readAt === readAt ? { ...entry, readAt: null } : entry));
           setBots(current => current.map(bot => bot.id === notification.botId
             ? { ...bot, unreadNotifications: (bot.unreadNotifications ?? 0) + 1 } : bot));
-          throw error;
-        }
+          if(requireRead)throw error;
+          setNotice('未能保存已读状态，请重试。');
       }
     },
     [openConversationTarget, setBots]
@@ -477,11 +512,14 @@ export function App(): ReactElement {
   const handleEvent = useCallback(
     (event: ServerEvent) => {
       applyEvent(event);
+      if(event.type==='notification.created'||event.type==='task.updated'&&event.task.status==='done')bumpAdvice(n=>n+1);
+      if(event.type==='message.created' && event.message.role==='bot' && event.message.kind==='text')setWatchRevision(v=>v+1);
       if (event.type === 'bot.status') {
         setBotStatus(event.botId, { status: event.status, runningTaskId: event.runningTaskId });
         // Idle is when a report-back child count becomes visible in the bot list.
         if (event.status === 'idle') reload();
-      } else if (event.type === 'delegation.updated' || event.type === 'roster.changed') {
+      } else if (event.type === 'delegation.updated' || event.type === 'roster.changed' ||
+                 ((event.type==='task.started'||event.type==='task.updated') && event.task.delegated)) {
         reload();
       } else if (event.type === 'bot.updated') {
         applyBotUpdate(event.bot);
@@ -512,6 +550,7 @@ export function App(): ReactElement {
           return { ...current, [event.botId]: list.filter((_, at) => at !== index) };
         });
       } else if (event.type === 'notification.created') {
+        if(event.botId==='trader')setWatchRevision(value=>value+1);
         setNotifications((current) =>
           current.some((entry) => entry.id === event.notification.id)
             ? current
@@ -556,10 +595,10 @@ export function App(): ReactElement {
 
   const markAllRead = useCallback(async (): Promise<void> => {
     const readAt = new Date().toISOString();
-    setNotifications((current) => current.map((entry) => ({ ...entry, readAt })));
-    setBots((current) => current.map((bot) => ({ ...bot, unreadNotifications: 0 })));
     try {
       await markAllNotificationsRead();
+      setNotifications((current) => current.map((entry) => ({ ...entry, readAt })));
+      setBots((current) => current.map((bot) => ({ ...bot, unreadNotifications: 0 })));
     } catch {
       setNotice('标记已读失败，可以再试一次');
     }
@@ -635,13 +674,18 @@ export function App(): ReactElement {
       botId: string,
       text: string,
       existingPendingId?: string,
-      attachmentList: readonly MessageAttachmentDto[] = []
+      attachmentList: readonly MessageAttachmentDto[] = [],
+      strategyIds: string[] = []
     ): Promise<void> => {
-      const pendingId = existingPendingId ?? addPending(botId, text, attachmentList);
+      const pendingId = existingPendingId ?? addPending(botId, text, attachmentList, strategyIds);
       if (existingPendingId !== undefined) markPending(botId, pendingId, 'sending');
       setSending(true);
       try {
-        const result=await postMessage(botId, text, attachmentList, botId !== selectedId || running);
+        const query=new URLSearchParams(window.location.hash.split('?')[1]);
+        const clarificationTaskId=botId==='ceo'&&window.location.hash.startsWith('#/bot/ceo?')&&query.get('clarify')==='1'
+          ? query.get('task')??undefined : undefined;
+        const result=await postMessage(botId, text, attachmentList, botId !== selectedId || running,clarificationTaskId,strategyIds,inspirationReply.current?.botId===botId?inspirationReply.current.messageId:undefined);
+        if(inspirationReply.current?.botId===botId)inspirationReply.current=null;
         removePending(botId, pendingId);
         setContinuation(null);
         setNotice(result.queued?"消息已进入待处理队列":null);
@@ -669,11 +713,7 @@ export function App(): ReactElement {
     }else if(step==='holdings'||step==='watchlist'){
       navigate({name:'workspace',tool:step});
     }else if(step==='portrait'){
-      const url=new URL(window.location.href);
-      url.searchParams.set('interview','1');
-      url.searchParams.set('from','workspace');
-      url.hash='';
-      window.open(url.toString(),'chives-style-interview');
+      openQuestionnaire('workspace');
     }else{
       const botId = step === 'watch' ? 'trader' : 'cio';
       if (!hiredBots.some(bot => bot.id === botId)) {
@@ -707,9 +747,9 @@ export function App(): ReactElement {
       setAttachments([]);
       setUploadNotice(null);
       setNotice(null);
-      void send(selectedBot.id, text, undefined, outgoing);
+      void send(selectedBot.id, text, undefined, outgoing, botStrategies[selectedBot.id]);
     },
-    [askFile, attachments, selectedBot, send]
+    [askFile, attachments, botStrategies, selectedBot, send]
   );
 
   const handleSearchReopen = useCallback(async (group: SearchTaskGroup): Promise<void> => {
@@ -737,7 +777,7 @@ export function App(): ReactElement {
   const handleRetry = useCallback(
     (pending: PendingMessage): void => {
       if (selectedBot === null) return;
-      void send(selectedBot.id, pending.text, pending.id, pending.attachments ?? []);
+      void send(selectedBot.id, pending.text, pending.id, pending.attachments ?? [], pending.strategyIds);
     },
     [selectedBot, send]
   );
@@ -831,6 +871,8 @@ export function App(): ReactElement {
     }
   }, [selectedBot]);
 
+  const strategyPicker = selectedBot && <StrategyPicker key={selectedBot.id} selected={botStrategies[selectedBot.id] ?? []}
+    onChange={ids => setBotStrategies(current => ({...current, [selectedBot.id]: ids}))}/>;
   const currentPending = selectedBot === null ? [] : (pendingByBot[selectedBot.id] ?? []);
   const timelineMatchesBot = selectedBot !== null && timeline.state.botId === selectedBot.id;
   const failedTask = useMemo(() => {
@@ -839,7 +881,7 @@ export function App(): ReactElement {
       Object.values(timeline.state.tasks)
         .filter(
           (task) =>
-            task.botId === selectedBot.id &&
+            task.botId === selectedBot.id && !task.delegated &&
             (task.status === 'failed' || task.status === 'interrupted')
         )
         .sort((left, right) =>
@@ -847,18 +889,27 @@ export function App(): ReactElement {
         )[0] ?? null
     );
   }, [selectedBot, timeline.state.tasks]);
-  const unreadTotal = notifications.filter((notification) => notification.readAt === null).length;
-  const serverUnavailable = serverError !== null;
+  const online=useBrowserOnline();
+  const serverUnavailable = serverError !== null || !online;
   const latestFollowupMessage = timelineMatchesBot && timeline.state.status === 'ready'
     ? timeline.state.messages.findLast(message => message.role === 'user' || message.role === 'bot')
     : undefined;
   const followup = useFollowupSuggestion(
     route.name === 'conversation' && selectedBot && selectedBot.hired !== false &&
-      !serverUnavailable && !running && !sending && !uploading && !askFile &&
+      !serverUnavailable && !running && !selectedBot.incomingDelegations && !sending && !uploading && !askFile &&
       composerText === '' && attachments.length === 0 ? selectedBot.id : null,
     latestFollowupMessage?.id ?? null
   );
   const showConversation = route.name === 'conversation';
+  const composerFooter=useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    const footer=composerFooter.current,body=footer?.closest<HTMLElement>('.app__body');
+    if(!footer||!body)return;
+    const measure=()=>body.style.setProperty('--conversation-composer-height',footer.offsetHeight+'px');
+    measure();const observer=typeof ResizeObserver==='undefined'?null:new ResizeObserver(measure);
+    observer?.observe(footer);
+    return ()=>{observer?.disconnect();body.style.removeProperty('--conversation-composer-height');};
+  },[showConversation]);
   const showWelcome =
     showConversation &&
     selectedBot !== null &&
@@ -872,7 +923,9 @@ export function App(): ReactElement {
   useEffect(() => {
     if (locateTaskId === null) return;
     if (!timelineMatchesBot || timeline.state.status !== 'ready') return;
-    const message = timeline.state.messages.find((entry) => entry.taskId === locateTaskId);
+    const inClarification=new URLSearchParams(window.location.hash.split('?')[1]).get('clarify')==='1';
+    const messages=timeline.state.messages;
+    const message = (inClarification?[...messages].reverse():messages).find(entry=>entry.taskId===locateTaskId);
     if (message !== undefined) {
       setLocateTarget(message.id);
       setLocateTaskId(null);
@@ -911,26 +964,22 @@ export function App(): ReactElement {
   return (
     <div className="app" data-initialization-focus={initialization.steps.some(([id])=>id===initializationFocus)?initializationFocus:undefined}>
       <ServiceBanner serverError={serverError} eventStatus={eventStatus} onRetry={reload} />
-      <Dock
-        initialization={initialization.steps} onInitialize={openInitialization}
+      {!(route.name==='workspace' && route.tool==='meeting') && <Dock
+        initialization={import.meta.env.VITE_CHIVES_HIDE_INITIALIZATION === '1' ? [] : initialization.steps} onInitialize={openInitialization}
         searchOpen={search !== null} onSearch={() => setSearch('global')}
-        bots={bots} notifications={notifications.slice(0, 50)} unreadCount={unreadTotal}
+        bots={bots} notifications={notifications.slice(0, 50)} systemUnread={notifications.filter(n=>n.botId==='system'&&n.readAt===null).length}
         onMarkAllRead={markAllRead} onOpenNotification={notification => void openNotification(notification)}
-        watches={{
-          revision: watchRevision,
-          onEditWatch: (label, botId) => openConversationTarget({botId, draft: `修改盯盘「${label}」：`}),
-          onLocateTask: (taskId, botId) => openConversationTarget({botId, taskId}),
-          onCancelWatch: handleCancelWatch
-        }}
-      />
+        watchInbox={{...watchInbox,open:entry=>openConversationTarget({botId:entry.botId??'trader',advice:entry.id.startsWith('condition:'),
+          ...(entry.messageId?{messageId:entry.messageId}:entry.taskId?{taskId:entry.taskId}:{})})}}
+      />}
       <div className={`app__body${preview === null ? '' : ' app__body--preview'}`}>
-        {route.name !== 'settings' && (
+        {route.name !== 'settings' && !(route.name==='workspace'&&route.tool==='meeting') && (
           <ResponsiveNavigation label="工作台导航" shortLabel="导航" closeLabel="关闭导航">
             {(close, phone) => <Sidebar
               bots={hiredBots} selectedId={selectedId} loading={loading}
               compact={preview !== null} phone={phone}
               activeTool={route.name === 'workspace' ? route.tool : null}
-              onTool={tool => { close(); navigate({name: 'workspace', tool}); }}
+              onTool={tool => { close(); if(tool==='meeting'&&route.name==='workspace'&&route.tool==='meeting')window.dispatchEvent(new Event('chives-start-meeting'));navigate({name: 'workspace', tool}); }}
               onMove={(a,b) => void moveDot(a,b)}
               allBotsActive={route.name === 'overview'}
               settingsActive={false}
@@ -944,11 +993,12 @@ export function App(): ReactElement {
 
         <main className="main">
           {orderError && <p role="alert">{orderError}</p>}
+          {route.name==='workspace' && route.tool==='meeting' && <MeetingRoom bots={bots}/>}
           {route.name==='workspace' && route.tool==='holdings' && <Holdings onAskExpert={askOperator}/>}
           {route.name==='workspace' && route.tool==='watchlist' && <Watchlist onConversation={()=>openConversationTarget({botId:'cio'})}/> }
           {route.name==='workspace' && route.tool==='portrait' && <section className="desk-settings desk-workspace-portrait"><div className="desk-content"><div className="desk-page">
             <header className="desk-header"><p>工作台</p><h2>{workbenchTools.portrait}</h2><p>{portraitDescription}</p></header>
-            <StyleAssessment onAskExpert={askOperator} interviewReturn="workspace"/>
+            <StyleAssessment ceoPortraitId={ceoPortraitId} onAskExpert={askOperator} interviewReturn="workspace"/>
           </div></div></section>}
           {route.name==='workspace' && route.tool==='trends' && <Hotspots onAskExpert={askOperator} />}
           {route.name==='workspace' && route.tool==='market' && <MarketBoard onAskExpert={askOperator} messages={
@@ -959,9 +1009,9 @@ export function App(): ReactElement {
             error={unreadLoadError} onLoadMore={() => void loadUnreadNotifications()}
             onOpen={notification => void openNotification(notification)}
           />} />}
-          {route.name==='workspace' && route.tool!=='market' && route.tool!=='holdings' && route.tool!=='watchlist' && route.tool!=='portrait' && route.tool!=='trends' && <section className="workbench-placeholder"><h1>{workbenchTools[route.tool]}</h1><p>功能开发中</p></section>}
+          {route.name==='workspace' && route.tool==='data' && <DataMarket/>}
           {route.name === 'settings' ? (
-            <Settings onAskExpert={askOperator} initializeModel={initializationFocus==='model'} onModelInitialized={()=>setInitializationFocus(null)}
+            <Settings ceoPortraitId={ceoPortraitId} onAskExpert={askOperator} initializeModel={initializationFocus==='model'} onModelInitialized={()=>setInitializationFocus(null)}
               onOpenProfile={(botId) => navigate({ name: 'profile', botId, view: 'tools' })}
             />
           ) : null}
@@ -1003,15 +1053,6 @@ export function App(): ReactElement {
           ) : null}
 
           {showConversation ? (
-            selectedBot === null ? (
-              loading || serverError !== null ? (
-                <TimelineSkeleton />
-              ) : (
-                <div className="main-error" role="status">
-                  还没有可用的 Bot。
-                </div>
-              )
-            ) : (
               <div
                 className={`conversation${dragActive ? ' conversation--drag' : ''}`}
                 onDragOver={handleDragOver}
@@ -1021,6 +1062,12 @@ export function App(): ReactElement {
                 {dragActive ? <div className="conversation__drop">松开以上传文件</div> : null}
                 <div className="conversation__body">
                 <div className="conversation__chat">
+                <div className="conversation__history">
+                {selectedBot === null ? (
+                  loading || serverError !== null ? <TimelineSkeleton /> : (
+                    <div className="main-error" role="status">还没有可用的 Bot。</div>
+                  )
+                ) : (<>
                 {selectedBot.id==='cio'&&initialization.briefingPending&&
                   <form className="initial-briefing-confirmation" onSubmit={event=>{
                     event.preventDefault();
@@ -1067,29 +1114,8 @@ export function App(): ReactElement {
                   </div>
                 ) : null}
                 {showWelcome ? (
-                  <Welcome
-                    value={composerText}
-                    onChange={setComposerText}
-                    onSend={handleSend}
-                    onStop={() => void handleStop()}
-                    running={running}
-                    sending={sending}
-                    notice={notice}
-                    focusToken={composerFocusToken}
-                    disabled={serverUnavailable || selectedBot.hired === false}
-                    disabledReason={selectedBot.hired === false ? "这位 Bot 待聘，聘用后可以继续对话。" : "连不上 Chives 服务，恢复后才能发送。"}
-                    botId={selectedBot.id}
-                    botName={selectedBot.name}
-                    botRole={selectedBot.role}
-                    placeholder={`给 ${selectedBot.name} 发消息`}
-                    attachments={attachments}
-                    onAddFiles={(files) => void addFiles(files)}
-                    onRemoveAttachment={removeAttachment}
-                    uploading={uploading || askFile !== null}
-                    suggesting={followup.loading}
-                    suggestion={followup.text}
-                    uploadNotice={uploadNotice}
-                  />
+                  <Welcome botId={selectedBot.id} botName={selectedBot.name} botRole={selectedBot.role}
+                    onSend={handleSend} disabled={serverUnavailable || selectedBot.hired === false} />
                 ) : null}
                 {showTimeline ? (
                   <>
@@ -1111,6 +1137,7 @@ export function App(): ReactElement {
                         tasks={timeline.state.tasks}
                         toolEvents={timeline.state.toolEvents}
                         draft={timeline.state.draft}
+                        assignmentDrafts={timeline.state.assignmentDrafts}
                         pending={currentPending}
                         hasMore={timeline.state.hasMore}
                         loadingOlder={timeline.state.loadingOlder}
@@ -1129,67 +1156,58 @@ export function App(): ReactElement {
                         highlightMessageId={highlightMessageId}
                       />
                     ) : null}
-                    {timelineMatchesBot && timeline.state.status === 'ready' ? (
-                      <div className="main__composer">
-                        {continuation === null ? null : (
-                          <div className="main__continuation" role="status">
-                            <span>接着：{continuation.title}</span>
-                            <button
-                              type="button"
-                              className="main__continuation-cancel"
-                              onClick={handleCancelContinuation}
-                            >
-                              取消
-                            </button>
-                          </div>
-                        )}
-                        <Composer
-                          value={composerText}
-                          onChange={setComposerText}
-                          onSend={handleSend}
-                          onStop={() => void handleStop()}
-                          running={running}
-                          sending={sending}
-                          notice={notice}
-                          focusToken={composerFocusToken}
-                          disabled={serverUnavailable || selectedBot.hired === false}
-                          disabledReason={selectedBot.hired === false ? "这位 Bot 待聘，聘用后可以继续对话。" : "连不上 Chives 服务，恢复后才能发送。"}
-                          botId={selectedBot.id}
-                          placeholder={`给 ${selectedBot.name} 发消息`}
-                          attachments={attachments}
-                          onAddFiles={(files) => void addFiles(files)}
-                          onRemoveAttachment={removeAttachment}
-                          uploading={uploading || askFile !== null}
-                          suggesting={followup.loading}
-                          suggestion={followup.text}
-                          uploadNotice={uploadNotice}
-                        />
-                      </div>
-                    ) : null}
                   </>
                 ) : null}
+                </>)}
+                </div>
+                <div className="main__composer" ref={composerFooter}>
+                  {continuation === null ? null : (
+                    <div className="main__continuation" role="status">
+                      <span>接着：{continuation.title}</span>
+                      <button
+                        type="button"
+                        className="main__continuation-cancel"
+                        onClick={handleCancelContinuation}
+                      >
+                        取消
+                      </button>
+                    </div>
+                  )}
+                  <Composer
+                    value={composerText}
+                    onChange={setComposerText}
+                    onSend={handleSend}
+                    strategyPicker={strategyPicker}
+                    onStop={() => void handleStop()}
+                    running={running}
+                    sending={sending}
+                    notice={notice}
+                    focusToken={composerFocusToken}
+                    disabled={!selectedBot || serverUnavailable || selectedBot.hired === false}
+                    disabledReason={!selectedBot && !serverUnavailable ? "正在确认岗位，您可以先写草稿。" : selectedBot?.hired === false ? "这位 Bot 待聘，聘用后可以继续对话。" : "连不上 Chives 服务，恢复后才能发送。"}
+                    botId={selectedBot?.id ?? selectedId ?? 'ceo'}
+                    placeholder={selectedBot ? `给 ${selectedBot.name} 发消息` : '写下您想问的问题…'}
+                    attachments={attachments}
+                    onAddFiles={(files) => void addFiles(files)}
+                    onRemoveAttachment={removeAttachment}
+                    uploading={uploading || askFile !== null}
+                    suggesting={followup.loading}
+                    suggestion={followup.text}
+                    uploadNotice={uploadNotice}
+                  />
+                </div>
                 </div>
                 </div>
               </div>
-            )
           ) : null}
         </main>
         {showConversation && selectedBot && <BotWorkbench
           key={selectedBot.id} bot={selectedBot}
           runningTask={timelineMatchesBot && selectedBot.runningTaskId ? timeline.state.tasks[selectedBot.runningTaskId] : undefined}
-          watchRevision={watchRevision}
-          revision={JSON.stringify([
-            selectedBot.runningTaskId, latestFollowupMessage?.id,
-            notifications.filter(entry => entry.botId === selectedBot.id).map(entry => [entry.id, entry.readAt]),
-          ])}
+          watchRevision={watchRevision} adviceRevision={adviceRevision}
+          onAdvice={item=>openConversationTarget({botId:selectedBot.id,messageId:item.messageId,advice:true,inspiration:item.kind==='inspiration'})}
           previewOpen={preview !== null} onClosePreview={closePreview}
           onLocateTask={id => openConversationTarget({ botId: selectedBot.id, taskId: id })}
-          onOpenActivity={entry => {
-            if (entry.kind === 'notification') return openNotification({
-              id: entry.id, botId: selectedBot.id, taskId: entry.taskId, readAt: entry.readAt,
-            }, entry.messageId ?? undefined, true);
-            openConversationTarget({ botId: selectedBot.id, ...(entry.messageId ? { messageId: entry.messageId } : { taskId: entry.taskId }) });
-          }}
         />}
         {preview !== null ? (
           <DeliverablePreview

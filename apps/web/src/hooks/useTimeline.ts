@@ -24,6 +24,8 @@ export interface TimelineState {
   tasks: Record<string, TaskDto>;
   toolEvents: Record<string, ToolEventDto[]>;
   draft: DraftState | null;
+  assignmentDrafts: Record<string,DraftState>;
+  snapshotEventId:number;
   hasMore: boolean;
   nextBeforeSeq: number | null;
   loadingOlder: boolean;
@@ -37,6 +39,8 @@ export const initialTimelineState: TimelineState = {
   tasks: {},
   toolEvents: {},
   draft: null,
+  assignmentDrafts: {},
+  snapshotEventId:0,
   hasMore: false,
   nextBeforeSeq: null,
   loadingOlder: false,
@@ -114,48 +118,45 @@ function mergeTasks(current: Record<string, TaskDto>, incoming: readonly TaskDto
   return next;
 }
 
-/** A delegated child's events are published under the root bot; its drafts belong in the delegation row, not the main draft. */
-function isDelegatedTask(state: TimelineState, taskId: string): boolean {
-  if (state.tasks[taskId]?.delegated === true) return true;
-  return state.messages.some(
-    (message) => message.kind === 'delegation' && message.meta?.['childTaskId'] === taskId
-  );
-}
-
-function applyDraftEvent(state: TimelineState, event: ServerEvent): DraftState | null {
-  if (
-    (event.type === 'draft.reset' || event.type === 'draft.delta' || event.type === 'draft.commit') &&
-    isDelegatedTask(state, event.taskId)
-  ) {
-    return state.draft;
-  }
+function applyDraftEvent(draft:DraftState|null, event:ServerEvent):DraftState|null {
   switch (event.type) {
     case 'draft.reset':
       return { taskId: event.taskId, text: '', committed: false };
     case 'draft.delta': {
       if(event.kind==='reasoning' && document.documentElement.dataset.showProcess==='true'){
-        const current=state.draft?.taskId===event.taskId?state.draft:{taskId:event.taskId,text:'',committed:false};
+        const current=draft?.taskId===event.taskId?draft:{taskId:event.taskId,text:'',committed:false};
         return {...current,reasoning:((current.reasoning??'')+event.text).slice(-12000)};
       }
-      if (event.kind !== 'text') return state.draft;
-      const current = state.draft;
+      if (event.kind !== 'text') return draft;
+      const current = draft;
       if (current === null || current.taskId !== event.taskId || current.committed) {
         return { taskId: event.taskId, text: event.text, committed: false };
       }
       return { ...current, text: current.text + event.text };
     }
     case 'draft.commit': {
-      const current = state.draft;
+      const current = draft;
       if (current === null || current.taskId !== event.taskId) {
         return { taskId: event.taskId, text: event.text, committed: true };
       }
       return { ...current, text: event.text === '' ? current.text : event.text, committed: true };
     }
     case 'message.created':
-      return event.message.role === 'bot' ? null : state.draft;
+      return event.message.role==='bot' && event.message.kind==='text' && event.taskId===draft?.taskId ? null : draft;
     default:
-      return state.draft;
+      return draft;
   }
+}
+
+function updateDraft(state:TimelineState,event:Extract<ServerEvent,{type:'draft.reset'|'draft.delta'|'draft.commit'|'message.created'}>){
+  if (event.taskId && state.tasks[event.taskId]?.delegated && state.tasks[event.taskId]?.botId===state.botId){
+    const draft=applyDraftEvent(state.assignmentDrafts[event.taskId]??null,event);
+    const assignmentDrafts={...state.assignmentDrafts};
+    if(draft) assignmentDrafts[event.taskId]=draft;
+    else delete assignmentDrafts[event.taskId];
+    return {assignmentDrafts};
+  }
+  return {draft:applyDraftEvent(state.draft,event)};
 }
 
 export function timelineReducer(state: TimelineState, action: TimelineAction): TimelineState {
@@ -167,7 +168,8 @@ export function timelineReducer(state: TimelineState, action: TimelineAction): T
     case 'page': {
       const { page } = action;
       const messages = mergeMessages(state.messages, page.messages);
-      const tasks = mergeTasks(state.tasks, page.tasks);
+      const tasks = page.assignmentSnapshot ? mergeTasks(state.tasks,page.tasks)
+        : {...mergeTasks({},page.tasks),...state.tasks};
       const toolEvents = mergeTools(state.toolEvents, page.toolEvents);
       return {
         ...state,
@@ -175,6 +177,10 @@ export function timelineReducer(state: TimelineState, action: TimelineAction): T
         messages,
         tasks,
         toolEvents,
+        ...(page.assignmentSnapshot?{
+          assignmentDrafts:Object.fromEntries(page.assignmentSnapshot.drafts.map(d=>[d.taskId,d])),
+          snapshotEventId:page.assignmentSnapshot.eventId
+        }:{}),
         hasMore: page.hasMore,
         nextBeforeSeq: page.nextBeforeSeq,
         loadingOlder: false,
@@ -189,15 +195,30 @@ export function timelineReducer(state: TimelineState, action: TimelineAction): T
       return { ...state, loadingOlder: false };
     case 'event': {
       const event = action.event;
+      const isDraft=event.type==='draft.reset'||event.type==='draft.commit'||event.type==='draft.delta';
+      if(event.id<=state.snapshotEventId &&
+          (!isDraft || state.tasks[event.taskId]?.delegated || state.tasks[event.taskId]?.status!=='running')) return state;
+      if(event.botId!==state.botId){
+        // The sender's expanded delegation card also follows the child's tool steps.
+        if(event.type!=='tool.started' && event.type!=='tool.ended') return state;
+        if(!state.messages.some(m=>m.kind==='delegation' && m.meta?.childTaskId===event.taskId)) return state;
+      }
       switch (event.type) {
         case 'message.created': {
           const messages = mergeMessages(state.messages, [event.message]);
-          return { ...state, messages, draft: applyDraftEvent(state, event) };
+          return { ...state, messages, ...updateDraft(state,event) };
         }
         case 'task.started':
         case 'task.updated':
-        case 'task.closed':
-          return { ...state, tasks: mergeTasks(state.tasks, [event.task]) };
+        case 'task.closed': {
+          const tasks=mergeTasks(state.tasks,[event.task]);
+          if(event.task.status!=='running' && event.task.id in state.assignmentDrafts){
+            const assignmentDrafts={...state.assignmentDrafts};
+            delete assignmentDrafts[event.task.id];
+            return {...state,tasks,assignmentDrafts};
+          }
+          return {...state,tasks};
+        }
         case 'delegation.updated': {
           const delegation = event.delegation;
           const messages = state.messages.map((message) => {
@@ -234,7 +255,7 @@ export function timelineReducer(state: TimelineState, action: TimelineAction): T
         case 'draft.reset':
         case 'draft.delta':
         case 'draft.commit':
-          return { ...state, draft: applyDraftEvent(state, event) };
+          return { ...state, ...updateDraft(state,event) };
         default:
           return state;
       }
@@ -257,6 +278,7 @@ export function useTimeline(botId: string | null): TimelineController {
   botIdRef.current = botId;
   const controllerRef = useRef<AbortController | null>(null);
   const loadingOlderRef = useRef(false);
+  const loadingEvents=useRef<ServerEvent[]|null>(null);
   const [reloadToken, setReloadToken] = useState(0);
 
   useEffect(() => {
@@ -268,23 +290,31 @@ export function useTimeline(botId: string | null): TimelineController {
     }
     const controller = new AbortController();
     controllerRef.current = controller;
+    loadingEvents.current=[];
     dispatch({ type: 'reset', botId });
     dispatch({ type: 'loading' });
+    const applyBuffered=()=>{
+      for(const event of loadingEvents.current??[]) dispatch({type:'event',event});
+      loadingEvents.current=null;
+    };
     void fetchTimeline(botId, { signal: controller.signal })
       .then((page) => {
-        if (!controller.signal.aborted) dispatch({ type: 'page', page });
+        if(controller.signal.aborted)return;
+        dispatch({type:'page',page});
+        applyBuffered();
       })
       .catch((cause: unknown) => {
-        if (controller.signal.aborted) return;
-        dispatch({ type: 'error', message: cause instanceof Error ? cause.message : '时间线加载失败' });
+        if(controller.signal.aborted)return;
+        dispatch({type:'error',message:cause instanceof Error?cause.message:'时间线加载失败'});
+        applyBuffered();
       });
-    return () => {
-      controller.abort();
-    };
+    return () => {controller.abort();loadingEvents.current=null;};
   }, [botId, reloadToken]);
 
   const applyEvent = useCallback((event: ServerEvent) => {
-    if (event.botId === botIdRef.current) dispatch({ type: 'event', event });
+    if(event.botId!==botIdRef.current && event.type!=='tool.started' && event.type!=='tool.ended') return;
+    if(loadingEvents.current)loadingEvents.current.push(event);
+    else dispatch({type:'event',event});
   }, []);
 
   const loadOlder = useCallback(() => {

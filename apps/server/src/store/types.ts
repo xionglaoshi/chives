@@ -345,6 +345,8 @@ export interface NewWatchEvent {
 export type NotificationLevel = 'info' | 'important' | 'urgent';
 
 export interface NotificationRecord {
+  inboxKind?: 'system' | 'completion' | 'inspiration' | null;
+  messageId?: string | null;
   id: string;
   botId: string;
   taskId: string;
@@ -356,6 +358,8 @@ export interface NotificationRecord {
 }
 
 export interface NewNotification {
+  inboxKind?: 'system' | 'completion' | 'inspiration' | null;
+  messageId?: string | null;
   id: string;
   botId: string;
   taskId: string;

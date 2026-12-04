@@ -198,8 +198,11 @@ class XService:
         )
 
     def search_recent(self, args: Any) -> dict[str, Any]:
+        return self.search(args, archive=False)
+
+    def search(self, args: Any, *, archive: bool) -> dict[str, Any]:
         try:
-            params = validate_search_recent(args)
+            params = validate_search_recent(args, archive=archive)
         except ValidationError as exc:
             return self._error("invalid_argument", str(exc))
         blocked = self._guard()
@@ -212,7 +215,7 @@ class XService:
             return self._error("missing_key", MISSING_KEY_MESSAGE)
 
         try:
-            raw = self._client.search_recent(params)
+            raw = self._client.search_archive(params) if archive else self._client.search_recent(params)
         except UpstreamError as exc:
             self._release(reservation)
             return self._upstream_error(exc)

@@ -19,6 +19,8 @@ material number needs a source and a date.
 
 ## Delivering a document
 
+在 Chives 工作台，使用 `export_research_document` 生成 DOCX、XLSX、PPTX、PDF 或可筛选的 HTML 看板。按章节传入标题、正文及列名和数据行。财务表保留数字类型、单位和报告期；在章节或末尾列出原始来源。将工具实际返回的工作区文件路径交给用户。
+
 If the session has a file-writing tool, write the Markdown report to a file and
 return the path. If the session has a PDF/document tool, use it and report the
 tool's returned status and path; if rendering fails, say so instead of claiming a

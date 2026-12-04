@@ -18,7 +18,7 @@ interface MessageRow {
   seq: number;
 }
 
-function parseMeta(raw: string | null): JsonRecord | null {
+export function parseMeta(raw: string | null): JsonRecord | null {
   if (raw === null || raw === '') return null;
   try {
     const value: unknown = JSON.parse(raw);
@@ -44,6 +44,10 @@ function toMessage(row: MessageRow): MessageRecord {
     seq: row.seq,
   };
 }
+
+// Older nested follow-up notices could carry the root bot's id and a child's task id.
+const timelineVisible = `NOT EXISTS (SELECT 1 FROM tasks t WHERE t.id=messages.task_id
+  AND t.delegated=1 AND t.bot_id<>messages.bot_id)`;
 
 export class MessageRepository {
   constructor(private readonly db: DatabaseSync) {}
@@ -85,11 +89,7 @@ export class MessageRepository {
   }
 
   listPage(botId: string, beforeSeq: number | null, limit: number): MessagePage {
-    // Delegated children run in the target bot's workspace but must not show
-    // up in its user-facing timeline.
-    const visible = `bot_id = ? AND (
-      task_id IS NULL OR task_id NOT IN (SELECT id FROM tasks WHERE delegated = 1)
-    )`;
+    const visible = 'bot_id = ? AND '+timelineVisible;
     const rows = (
       beforeSeq === null
         ? this.db
@@ -115,7 +115,7 @@ export class MessageRepository {
     const rows = this.db
       .prepare(
         `SELECT * FROM messages
-          WHERE task_id IS NULL OR task_id NOT IN (SELECT id FROM tasks WHERE delegated = 1)
+          WHERE ${timelineVisible}
           ORDER BY bot_id, seq`,
       )
       .all() as unknown as MessageRow[];

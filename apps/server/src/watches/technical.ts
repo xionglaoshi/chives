@@ -22,6 +22,47 @@ export interface TechnicalOptions{
   analyze?:(taskId:string,title:string,summary:string)=>Promise<void>;
   bars:(code:string)=>Promise<{bars:Bar[];stale:boolean;timeBasis?:'start'|'end'|undefined}>;
 }
+const checkFailure = {
+  fetch: '行情源暂不可用',
+  validate: 'K线数据待核',
+  calculate: '技术指标计算失败',
+  persist: '盯盘结果保存失败',
+} as const;
+const recoverableStates=new Set<string>([...Object.values(checkFailure),'持仓数据待恢复','行情延迟或停牌','等待连续有效成交']);
+const shanghaiClock = new Intl.DateTimeFormat('zh-CN', {
+  timeZone: 'Asia/Shanghai', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+});
+const signalNumber = new Intl.NumberFormat('zh-CN', {maximumFractionDigits: 2});
+const signalNames: Record<string,[string,string]> = {
+  '价格与5周期均线':['股价','5周期均线'],
+  'MACD DIF/DEA':['MACD 的快线','慢线'],
+  'KD/KDJ K线与D线':['KDJ 的 K 线','D 线'],
+  'DMI +DI/−DI':['DMI 的上行指标（+DI）','下行指标（−DI）'],
+  'DMA(10,50)/AMA10':['DMA 线','其10周期均线'],
+  'TRIX12/TRMA9':['TRIX 线','其9周期均线'],
+  '成交量与前5周期均量的2倍':['这根 K 线的成交量','前5根 K 线平均成交量的2倍'],
+  '价格与当日VWAP':['股价','当日成交量加权均价（VWAP）'],
+};
+function describeCrossing(event:Crossing) {
+  const {name,before,after,levelBefore,levelAfter,up}=event;
+  const direction=up?'升破':'跌破';
+  const value=(n:number)=>signalNumber.format(n);
+  const subject=name.startsWith('PSY12')?'最近12根 K 线中上涨的比例':
+    name.startsWith('RSI14')?'14周期相对强弱指标（RSI）':
+    name==='KDJ J线与100'?'KDJ 的 J 线':name==='日涨跌幅（%）'?'当日涨跌幅':name;
+  if(name.startsWith('PSY12') || name==='日涨跌幅（%）')
+    return `${subject}从 ${value(before)}% 变为 ${value(after)}%，${direction} ${value(levelAfter)}%`;
+  if(name==='量比')return `量比从 ${value(before)} 倍变为 ${value(after)} 倍，${up?'超过':'低于'} ${value(levelAfter)} 倍`;
+  const comparison=signalNames[name];
+  if(comparison){
+    const [label,reference]=comparison;
+    const unit=name.startsWith('成交量')?' 股':name.startsWith('价格')?' 元':'';
+    const line=levelBefore===levelAfter?`参考值 ${value(levelAfter)}${unit}`:`参考值由 ${value(levelBefore)}${unit} 变为 ${value(levelAfter)}${unit}`;
+    return `${label}从 ${value(before)}${unit} 变为 ${value(after)}${unit}，${direction}${reference}（${line}）`;
+  }
+  return `${subject}从 ${value(before)} 变为 ${value(after)}，${direction} ${value(levelAfter)} 的参考线`;
+}
+
 export class TechnicalWatches{
   private pending:Promise<void>|undefined;
   constructor(private o:TechnicalOptions){}
@@ -83,49 +124,73 @@ export class TechnicalWatches{
     }
     const at=this.o.now(), local=new Date(at.getTime()+8*3600_000).toISOString(), minute=local.slice(11,16);
     const closingWindow=(minute>='11:30'&&minute<='11:34')||(minute>='15:00'&&minute<='15:04');
-    if(!this.o.active()||!this.o.tradingDay(at)||(marketSession(at)!=='trading'&&!closingWindow))return;
-    const rows=this.list().filter(r=>r.enabled&&(ledgerReady||r.sources.includes('客户点名')));
+    if(!this.o.active()||!this.o.tradingDay(at))return;
+    const live=marketSession(at)==='trading'||closingWindow;
+    const close=minute>='15:00'?'15:00':minute>='11:30'&&minute<'13:00'?'11:30':null;
+    if(!live&&!close)return;
+    const recoveryClose=live?undefined:Date.parse(local.slice(0,10)+'T'+close+':00+08:00');
+    const rows=this.list().filter(r=>r.enabled&&(ledgerReady||r.sources.includes('客户点名'))&&
+      (live||recoverableStates.has(r.state)));
     for(let i=0;i<rows.length;i+=4)await Promise.all(rows.slice(i,i+4).map(async r=>{
-      await Promise.all([this.evaluate(r.code,at),this.evaluateQuote(r.code,at)]);
+      await Promise.all([this.evaluate(r.code,at,recoveryClose),live&&this.evaluateQuote(r.code,at)]);
     }));
-    await this.deliver(at);
+    if(live)await this.deliver(at);
   }
-  private async evaluate(code:string,at:Date){
+  private async evaluate(code:string,at:Date,recoveryClose?:number){
     if(!Object.hasOwn(this.o.names,code)){this.db.prepare('UPDATE technical_watches SET state=? WHERE code=?').run('待接证券行情',code);return;}
     const prior=this.row(code)!;
-    if(prior.checked_at&&at.getTime()-Date.parse(prior.checked_at)<50_000)return;
-    const status=(value:string)=>this.db.prepare('UPDATE technical_watches SET checked_at=?,state=? WHERE code=?')
-      .run(at.toISOString(),value,code);
+    if(prior.checked_at&&at.getTime()-Date.parse(prior.checked_at)<(recoveryClose===undefined?50_000:5*60_000))return;
+    let stage:keyof typeof checkFailure='fetch';
+    const status=(value:string)=>{
+      stage='persist';
+      this.db.prepare('UPDATE technical_watches SET checked_at=?,state=? WHERE code=?').run(at.toISOString(),value,code);
+    };
     try{
       const source=await this.o.bars(code);
       if(!this.o.active()||!this.o.hired())return;
       const current=this.row(code);
       if(!current?.enabled||current.removed||!current.manual&&(!current.held||!this.o.canReadHoldings()))return;
+      stage='validate';
       const stamp=(b:Bar)=>Date.parse(/(Z|[+-]\d\d:\d\d)$/.test(b.time)?b.time:b.time+'+08:00');
       // Providers timestamp bars at different ends. Older gateways need a newer bar to confirm closure.
-      const series=source.bars.filter(b=>Number.isFinite(stamp(b))&&stamp(b)<=at.getTime()).sort((a,b)=>stamp(a)-stamp(b));
+      const series=source.bars.filter(b=>Number.isFinite(stamp(b))&&stamp(b)<=(recoveryClose??at.getTime())).sort((a,b)=>stamp(a)-stamp(b));
       const newest=series.at(-1);
-      if(source.stale||!newest||at.getTime()-stamp(newest)>6*60_000){status('行情延迟或停牌');return;}
+      if(source.stale||!newest||(recoveryClose??at.getTime())-stamp(newest)>6*60_000){status('行情延迟或停牌');return;}
       const bars=source.timeBasis==='end'?series:source.timeBasis==='start'
-        ?series.filter(b=>stamp(b)+5*60_000<=at.getTime()):series.slice(0,-1);
+        ?series.filter(b=>stamp(b)+5*60_000<=(recoveryClose??at.getTime())):series.slice(0,-1);
       if(bars.some((b,i)=>!([b.open,b.high,b.low,b.close].every(v=>Number.isFinite(v)&&v>0))||
         b.low>Math.min(b.open,b.close)||b.high<Math.max(b.open,b.close)||i>0&&stamp(b)<=stamp(bars[i-1]!))){status('K线数据待核');return;}
       const last=bars.at(-1),before=bars.at(-2);
       if(!last||!before||stamp(newest)-stamp(last)>5*60_000||!(Number(last.volume_shares)>0)){status('等待连续有效成交');return;}
-      if(current.bar_time===last.time){status(current.state);return;}
+      const closeTime=stamp(last)+(source.timeBasis==='start'?300_000:0);
+      if(recoveryClose!==undefined&&closeTime!==recoveryClose){status('行情延迟或停牌');return;}
+      const recovering=recoverableStates.has(current.state);
       const ready=bars.length>=61?'监测中':'部分指标预热中';
-      const continuous=!!current.checked_at && at.getTime()-Date.parse(current.checked_at)<=6*60_000
-        && (current.state==='监测中'||current.state==='部分指标预热中');
-      const events=continuous && stamp(last)-stamp(before)===5*60_000 && current.bar_time?await this.o.calculate(bars):[];
+      const sameBar=current.bar_time===last.time;
+      if(sameBar&&!recovering){status(ready);return;}
+      const continuous=recoveryClose===undefined && !!current.checked_at && at.getTime()-Date.parse(current.checked_at)<=6*60_000
+        && (current.state==='监测中'||current.state==='部分指标预热中'||(recovering&&current.bar_time===before.time));
+      const freshCrossing=continuous && !sameBar && stamp(last)-stamp(before)===5*60_000 && !!current.bar_time;
+      stage='calculate';
+      const events=freshCrossing||recovering?await this.o.calculate(bars):[];
+      stage='persist';
       if(!this.authorized(code) || this.row(code)?.bar_time!==current.bar_time)return;
       transaction(this.db,()=>{
         this.db.prepare('UPDATE technical_watches SET bar_time=?,checked_at=?,state=? WHERE code=?')
           .run(last.time,at.toISOString(),ready,code);
         // A new subscription starts at the current market state; never replay a past crossover.
-        if(!current.bar_time || stamp(last)<Date.parse(current.created_at))return;
-        this.record(code,last.time,last.close,'5分钟已收线',events,at);
+        if(!freshCrossing || stamp(last)<Date.parse(current.created_at))return;
+        this.record(code,last.time,last.close,'5分钟已收线',events,at,stamp(last)+(source.timeBasis==='start'?300_000:0));
       });
-    }catch{status('行情源暂不可用');}
+    }catch(error){
+      const failedStage=stage;
+      const reason=error instanceof Error?error.message.replace(/[\r\n]/g,' ').slice(0,140):'未知异常';
+      console.warn('[technical-watch]',at.toISOString(),code,failedStage,reason);
+      if(this.authorized(code)){
+        this.o.store.settings.set('technical.lastFailure.'+code,{at:at.toISOString(),stage:failedStage,reason});
+        status(checkFailure[failedStage]);
+      }
+    }
   }
   private authorized(code:string){
     const r=this.row(code);
@@ -153,13 +218,16 @@ export class TechnicalWatches{
       this.record(code,tick.quote_time,tick.price,'盘中报价',events,at);
     });
   }
-  private record(code:string,stamp:string,price:number,period:string,events:Crossing[],at:Date){
+  private record(code:string,stamp:string,price:number,period:string,events:Crossing[],at:Date,displayTime=Date.parse(stamp)){
     for(const up of [true,false]){
       const hits=events.filter(h=>h.up===up);
       if(!hits.length)continue;
       const title=(this.o.names[code]||code)+' · '+period+'信号';
-      const values=hits.map(h=>h.name+' '+h.before.toFixed(2)+'→'+h.after.toFixed(2)+(up?' 上穿 ':' 下穿 ')+h.levelAfter.toFixed(2)).join('；');
-      const summary=code+'，'+stamp+'，'+period+'，价格 '+price+'。'+values+'。';
+      const instrument=this.o.names[code] ? this.o.names[code]+'（'+code+'）' : code;
+      const clock=Number.isFinite(displayTime)?shanghaiClock.format(displayTime):stamp;
+      const quote=period==='盘中报价'?'盘中报':'这根5分钟 K 线收于';
+      const values=hits.map(describeCrossing).join('；');
+      const summary=`${instrument}${clock}，${quote} ${price.toFixed(2)} 元。${values}。`;
       this.db.prepare('INSERT OR IGNORE INTO technical_events(code,bar_time,direction,task_id,title,summary,created_at) VALUES(?,?,?,?,?,?,?)')
         .run(code,stamp,period+(up?'up':'down'),randomUUID(),title,summary,at.toISOString());
     }
@@ -178,7 +246,7 @@ export class TechnicalWatches{
             if(!this.o.store.tasks.get(id)){
               const t=this.o.store.tasks.create({id,botId:'trader',title,startedAt:at.toISOString(),origin:'technical'});
               const message=this.o.store.messages.append({id:randomUUID(),botId:'trader',taskId:t.id,role:'bot',kind:'text',
-                content:text+'若下一周期反向穿回，则这次越线信号失效。',meta:{code},createdAt:at.toISOString()});
+                content:text+(String(r.direction).startsWith('盘中')?'留意后续报价能否维持在参考线这一侧。':'留意下一根5分钟 K 线收盘时，信号是否仍然成立。'),meta:{code},createdAt:at.toISOString()});
               const done=this.o.store.tasks.finish(t.id,'done',at.toISOString());
               this.db.prepare('UPDATE tasks SET closed_at=? WHERE id=?').run(at.toISOString(),id);
               this.o.bus.publish({type:'message.created',botId:'trader',taskId:id,message:toMessageDto(message)});

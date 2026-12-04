@@ -202,6 +202,8 @@ def uninstall(project, mode):
         return
     print("正在停止服务并清理本机安装……", flush=True)
     with install_guard(root), ExitStack() as stack:
+        if (root / "runtime/public-start/installed").is_file():
+            runpy.run_path(str(project / "scripts/private-entry-boot.py"))["remove"](project, root)
         if mode == "release":
             service = runpy.run_path(str(project / "install.py"))
             stack.enter_context(service["command_lock"](root))

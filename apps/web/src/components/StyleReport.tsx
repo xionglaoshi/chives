@@ -16,7 +16,26 @@ function PositionBar({position}:{position:CardPosition|null|undefined}){
  return <div className="ir-card-position"><small>{p.label}</small><div role="img" aria-label={'问卷量表位置 '+p.value+' / 100'} className="ir-track"><i style={{left:p.value+'%'}}/></div><div className="ir-ends"><span>{p.low}</span><span>{p.high}</span></div>
  {compare&&<p>在{compare.peerGroup}中约处于第 {compare.percentile} 百分位。<a href={compare.source} target="_blank" rel="noreferrer">{compare.period} · {compare.n} 人</a></p>}</div>;
 }
-export type Report={investmentStyle?:string;styleCards?:{featured:string[];items:{id:string;title:string;reading:string;position?:CardPosition|null}[];clarify:string[]};answered:number;risk:{grade:number|null;flags:string[]};dimensions:Dimension[];match:{kind:string;reason:string;people:Person[]}};
+type StyleCard={id:string;title:string;reading:string;position?:CardPosition|null;notes?:string[];review?:{text:string;at:string;refs:string[]}};
+export type InterviewCards={previousUpdated:string|null;items:StyleCard[]};
+
+export function StyleCardGrid({items,interviewOnly=false}:{items:StyleCard[];interviewOnly?:boolean}){
+ return <div className="ir-grid">{items.map(card=><div className="ir-dimension" key={card.id}>
+   <h5>{card.title}</h5>
+   {card.review&&<p>{card.review.text}</p>}
+   {card.reading&&<p>{card.review&&<strong>百题评测　</strong>}{card.reading}</p>}
+   {card.id==='C13'&&<InvestorSurveyComparison/>}
+   {!interviewOnly&&<PositionBar position={card.position}/>}
+   {!!card.notes?.length&&<p className="ir-interview-note"><strong>档案记录</strong>{card.notes.map(note=><span key={note}>{note}</span>)}</p>}
+   {interviewOnly&&!card.notes?.length&&!card.review&&<p>尚无这一情境的记录。</p>}
+ </div>)}</div>;
+}
+export function PersonalStyleCards({cards}:{cards:InterviewCards}){
+ return <section><h4>风格解读</h4>
+   <StyleCardGrid items={cards.items} interviewOnly={!cards.previousUpdated}/>
+ </section>;
+}
+export type Report={investmentStyle?:string;styleCards?:{featured:string[];items:StyleCard[];clarify:string[]};answered:number;risk:{grade:number|null;flags:string[]};dimensions:Dimension[];match:{kind:string;reason:string;people:Person[]}};
 const official=content.risk.url;
 function RiskMap({dimensions}:{dimensions:Dimension[]}) {
   const will=dimensions.find(d=>d.id==='riskAppetite')?.value;
@@ -95,7 +114,7 @@ export function StyleReport({report,overview,example=false,updated,onAskExpert}:
       <div><h5><a className="ir-person-name" href={p.baike} target="_blank" rel="noreferrer" title={'在百度百科查看'+p.name}>{p.name}</a></h5>
         <p>{p.bio}</p></div></div>)}</section>
     {report.styleCards?<section>{heading('风格解读')}
-      <div className="ir-grid">{report.styleCards.items.map(card=><div className="ir-dimension" key={card.id}><h5>{card.title}</h5><p>{card.reading}</p>{card.id==='C13'&&<InvestorSurveyComparison/>}<PositionBar position={card.position}/></div>)}</div></section>:<section>{heading('风格解读')}<p>圆点标出答案在每条量表上的位置。两端代表不同习惯。人群排名需要同版问卷的真实样本。</p><RiskMap dimensions={report.dimensions}/><div className="ir-grid">{report.dimensions.map(d=><div className="ir-dimension" key={d.id}>
+      <StyleCardGrid items={report.styleCards.items}/></section>:<section>{heading('风格解读')}<p>圆点标出答案在每条量表上的位置。两端代表不同习惯。人群排名需要同版问卷的真实样本。</p><RiskMap dimensions={report.dimensions}/><div className="ir-grid">{report.dimensions.map(d=><div className="ir-dimension" key={d.id}>
       <h5>{d.title}</h5><p>{d.reading}</p>{d.value!==null&&<div role="img" aria-label={d.title+'，量表位置 '+d.value+' / 100'}><div className="ir-track"><i style={{left:d.value+'%'}}/></div><div className="ir-ends"><span>{d.low}</span><span>{d.high}</span></div></div>}
       {d.comparison&&<p>在{d.comparison.peerGroup}中约处于第 {d.comparison.percentile} 百分位（同分取中位）。<a href={d.comparison.source} target="_blank" rel="noreferrer">{d.comparison.period} · {d.comparison.n} 人</a></p>}
       </div>)}</div></section>}

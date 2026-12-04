@@ -215,6 +215,7 @@ export class ChivesClient {
   }
 
   notifyUser(input: {
+    one_time_task?:boolean;
     title: string;
     body: string;
     level: 'info' | 'important' | 'urgent';

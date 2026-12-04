@@ -129,7 +129,8 @@ export function TaskProgress({ task, tools }: TaskProgressProps): ReactElement {
         )}
       </svg>
       <span>
-        {running && '我正在结合您的用户画像、持仓情况及近期记忆，查询Chives数据库……'}
+        {running && task.delegated && '正在思考委派任务…'}
+        {running && !task.delegated && '我正在结合您的用户画像、持仓情况及近期记忆，查询Chives数据库……'}
         <span className="task-progress__summary">
           思考了 {seconds} 秒 · {tools.length} 步{running ? '' : ` · ${TASK_LABELS[task.status]}`}
         </span>

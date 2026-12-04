@@ -1,0 +1,13 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex"><title>返回 Chives 数据市场</title></head><body>
+<p>正在返回 Chives 数据市场…</p>
+<script>
+  const query = new URLSearchParams(location.search);
+  const state = query.get('state');
+  if (state && state === sessionStorage.getItem('chives.market.login')) {
+    sessionStorage.setItem('chives.market.callback', JSON.stringify({
+      state, code: query.get('code'), error: query.has('error')
+    }));
+  }
+  history.replaceState(null, '', location.pathname);
+  location.replace('./#/workspace/data');
+</script></body></html>

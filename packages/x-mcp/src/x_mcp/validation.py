@@ -52,7 +52,7 @@ def _now(now: datetime | None) -> datetime:
     return now.astimezone(timezone.utc)
 
 
-def _timestamp(value: Any, field: str, current: datetime) -> str:
+def _timestamp(value: Any, field: str, current: datetime, *, archive: bool = False) -> str:
     if not isinstance(value, str) or not value.strip() or len(value) > 64:
         raise ValidationError(f"{field} must be an ISO8601 timestamp")
     text = value.strip()
@@ -67,12 +67,12 @@ def _timestamp(value: Any, field: str, current: datetime) -> str:
     moment = parsed.astimezone(timezone.utc)
     if moment > current + timedelta(seconds=1):
         raise ValidationError(f"{field} must not be in the future")
-    if moment < current - RECENT_WINDOW:
+    if not archive and moment < current - RECENT_WINDOW:
         raise ValidationError(f"{field} must be within the last 7 days")
     return moment.isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
-def validate_search_recent(args: Any, *, now: datetime | None = None) -> dict[str, Any]:
+def validate_search_recent(args: Any, *, now: datetime | None = None, archive: bool = False) -> dict[str, Any]:
     if not isinstance(args, dict):
         raise ValidationError("arguments must be an object")
     current = _now(now)
@@ -88,10 +88,10 @@ def validate_search_recent(args: Any, *, now: datetime | None = None) -> dict[st
         params["next_token"] = _pagination_token(token)
     start = args.get("start_time")
     if start is not None:
-        params["start_time"] = _timestamp(start, "start_time", current)
+        params["start_time"] = _timestamp(start, "start_time", current, archive=archive)
     end = args.get("end_time")
     if end is not None:
-        params["end_time"] = _timestamp(end, "end_time", current)
+        params["end_time"] = _timestamp(end, "end_time", current, archive=archive)
     if params["start_time"] is not None and params["end_time"] is not None:
         if params["start_time"] > params["end_time"]:
             raise ValidationError("start_time must not be after end_time")

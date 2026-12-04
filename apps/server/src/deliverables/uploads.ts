@@ -79,11 +79,21 @@ function isText(buffer: Buffer): boolean {
   return Buffer.from(text, 'utf8').equals(buffer);
 }
 
+// Broker exports often use UTF-16 with BOM or GB18030. Keep the original bytes.
+function isBrokerText(buffer:Buffer):boolean {
+  const prefix=buffer.subarray(0,2).toString('hex');
+  const encoding=prefix==='fffe'?'utf-16le':prefix==='feff'?'utf-16be':'gb18030';
+  try{
+    const decoded=new TextDecoder(encoding,{fatal:true}).decode(buffer);
+    return decoded.length>0&&!/[\x00-\x08\x0b\x0e-\x1f]/u.test(decoded);
+  }catch{return false;}
+}
+
 function assertMagic(name: string, data: Buffer): void {
   const extension = extensionOf(name);
   const valid = (() => {
     if (TEXT_EXTENSIONS.has(extension)) {
-      if (!isText(data) || hasBinaryMagic(data)) return false;
+      if (hasBinaryMagic(data)||(!isText(data)&&!(extension!=='json'&&isBrokerText(data)))) return false;
       if (extension === 'json') {
         const first = data.toString('utf8').trimStart()[0];
         return first === '{' || first === '[';

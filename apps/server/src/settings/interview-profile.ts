@@ -9,7 +9,7 @@ import type {Investor} from './style-report.js';
 
 function asset(path:string){return readFileSync(new URL('../../../../presets/'+path,import.meta.url),'utf8');}
 export interface Question {id:string;title:string;options:string[];type:'single'|'multi'|'allocation';param:string;why:string;initial:boolean}
-interface Definition {id:string;title:string;required:string[];optional:string[];rule:string;action:string}
+interface Definition {id:string;title:string;interviewFields:string[];required:string[];optional:string[];rule:string;action:string}
 export const interview:Question[]=JSON.parse(asset('style-assessment/interview100.json'));
 const definitions:Definition[]=JSON.parse(asset('style-assessment/cards.json'));
 const investors:Investor[]=JSON.parse(asset('investor-styles/catalog.json')).people;
@@ -201,7 +201,41 @@ export function writePrivateJson(path:string,profile:unknown){
  const tmp=path+'.'+randomUUID();
  try{writeFileSync(tmp,JSON.stringify(profile),{mode:0o600,flag:'wx'});renameSync(tmp,path);}finally{rmSync(tmp,{force:true});}
 }
-export function reportView(p:Profile){
+function profileStyleCards(p:Profile){
+ const cardById=new Map(p.cards.map(c=>[c.id,c]));
+ const order=[...new Set([...p.featured,...p.ordered,...p.cards.map(c=>c.id)])];
+ const statusText:Record<string,string>={missing:'这项解读还需要更多相关答案。',na:'根据您的经历，这个情境暂不适用。',clarify:'相关答案还需要核对，暂缓判断。'};
+ const items=order.map(id=>{
+  const c=cardById.get(id)!;
+  return {id,title:c.title,reading:p.summary.cardReadings[id]??statusText[c.state],position:cardPosition(p,id,byId,c.state==='ready')};
+ });
+ return {featured:p.featured,items,clarify:p.cards.filter(c=>c.state==='clarify').map(c=>c.title)};
+}
+
+export const styleCardsPath='user/attributes/style-cards.json';
+const cardId=z.string().regex(/^C(?:0[1-9]|[12][0-9]|3[0-2])$/);
+const savedCardsSchema=z.object({
+ version:z.literal(1),previousUpdated:z.string().nullable(),featured:z.array(cardId),clarify:z.array(z.string()),
+ items:z.array(z.object({id:cardId,title:z.string(),reading:z.string(),notes:z.array(z.string()),
+   position:z.object({kind:z.literal('scale'),value:z.number().min(0).max(100),label:z.string(),low:z.string(),high:z.string(),
+     comparison:z.object({peerGroup:z.string(),period:z.string(),n:z.number(),source:z.string(),percentile:z.number(),topPercent:z.number()}).nullable()}).nullable(),
+   review:z.object({text:z.string(),at:z.string(),source:z.string(),rank:z.number(),refs:z.array(z.string())}).optional(),
+ })).length(32).refine(rows=>new Set(rows.map(row=>row.id)).size===32),
+});
+export type SavedStyleCards=z.infer<typeof savedCardsSchema>;
+export function readStyleCards(dir:string){
+ const path=join(dir,styleCardsPath);
+ return existsSync(path)?savedCardsSchema.parse(JSON.parse(readFileSync(path,'utf8'))):null;
+}
+export function validStyleCardsFile(text:string){
+ try{return savedCardsSchema.safeParse(JSON.parse(text)).success;}catch{return false;}
+}
+export function initialStyleCards(previous:Profile|null){
+ const cards=previous?profileStyleCards(previous):{featured:[],clarify:[],items:definitions.map(({id,title})=>({id,title,reading:'',position:null}))};
+ return {version:1,previousUpdated:previous?.updated??null,...cards};
+}
+
+export function reportView(p:Profile,storedCards?:SavedStyleCards|null){
  const persons=p.summary.matches.map(m=>{
   const person=investors.find(i=>i.id===m.id)!;
   return {...person,portrait:(person.webReleaseEligible?'/api/':'/api/internal/')+'style-portraits/'+encodeURIComponent(basename(person.portrait))+'?v='+person.portraitSha256.slice(0,12),evidence:[m.source],difference:'',reason:m.reason};
@@ -214,14 +248,7 @@ export function reportView(p:Profile){
   // Earlier reports stored the model's praise separately from the three names.
   introduction='您的投资风格像是'+names.join('、')+'三人的结合体。'+praise;
  }
- const cardById=new Map(p.cards.map(c=>[c.id,c]));
- const order=[...new Set([...p.featured,...p.ordered,...p.cards.map(c=>c.id)])];
- const statusText:Record<string,string>={missing:'这项解读还需要更多相关答案。',na:'根据您的经历，这个情境暂不适用。',clarify:'相关答案还需要核对，暂缓判断。'};
- const items=order.map(id=>{
-  const c=cardById.get(id)!;
-  return {id,title:c.title,reading:p.summary.cardReadings[id]??statusText[c.state],position:cardPosition(p,id,byId,c.state==='ready')};
- });
  return {version:3,updated:p.updated,scope:p.scope,grade:p.grade,overview:p.summary.overview,model:p.model,summary:p.summary,answers:p.answers,materials:p.materials.map(m=>m.name),
  report:{investmentStyle:styleLabels[p.investmentStyle??legacyInvestmentStyle(p.answers,p)],answered:Object.keys(p.facts).length,risk:{grade:p.grade,flags:p.conflict?['用款时间的回答存在差异，请核实。']:[]},dimensions:[],match:{kind:'combined',reason:introduction,people:persons},
- styleCards:{featured:p.featured,items,clarify:p.cards.filter(c=>c.state==='clarify').map(c=>c.title)}}};
+ styleCards:storedCards===undefined?profileStyleCards(p):storedCards??{featured:[],items:[],clarify:[]}}};
 }

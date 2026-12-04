@@ -1,3 +1,4 @@
+import {finishMarketLogin} from './components/DataMarket';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 
@@ -15,8 +16,10 @@ if (rootElement === null) {
 }
 
 async function start(): Promise<void> {
-  // Apply the saved theme before the first paint; use the system preference if settings are unavailable.
-  await Promise.all([loadAndApplyAppearance(), syncBrowserState()]);
+  await finishMarketLogin();
+  // A slow appearance request must not withhold either conversation input.
+  void loadAndApplyAppearance();
+  await syncBrowserState();
   createRoot(rootElement as HTMLElement).render(
     <StrictMode>
       {new URLSearchParams(location.search).get('interview')==='1'?<QuestionnairePage/>:<App/>}

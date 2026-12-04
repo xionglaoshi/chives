@@ -2,15 +2,16 @@ import { useEffect, useId, useRef, useState, type CSSProperties, type ReactEleme
 
 import type { BotSummary } from '@chives/server/protocol';
 
-import { workbenchTools, type WorkbenchTool } from '../utils/routes';
+import { defaultWorkbenchTool, routeHash, workbenchTools, type WorkbenchTool } from '../utils/routes';
 import { Logo } from '../brand/Logo';
 import { BotList, BotRail } from './BotList';
 import { desk, type Preferences } from './deskApi';
 import './Sidebar.css';
 
-type QuickTool = Exclude<WorkbenchTool, 'portrait' | 'strategies'>;
-
-const toolIds: QuickTool[] = ['market', 'trends', 'holdings', 'watchlist'];
+const accountTools = [
+  {id: 'holdings', icon: 'M3 7h18v13H3z M8 7V4h8v3 M3 12c5 3 13 3 18 0 M11 13h2'},
+  {id: 'watchlist', icon: 'M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9z'},
+] as const;
 
 const widthKey = 'chives.sidebar.width';
 const defaultWidth = 264;
@@ -34,19 +35,6 @@ function minimumSidebarWidth(nav: HTMLElement): number {
     ? 2 * pixels(style.getPropertyValue('--space-6'))
     : pixels(style.paddingInlineStart) + pixels(style.paddingInlineEnd);
   return Math.ceil(minimum + padding + borderAndPadding + 1);
-}
-
-const toolOrderKey = 'chives.sidebar.toolOrder';
-function readToolOrder(): QuickTool[] {
-  try {
-    const saved: unknown = JSON.parse(localStorage.getItem(toolOrderKey) ?? 'null');
-    if (Array.isArray(saved)) {
-      const known = saved.filter((id): id is QuickTool => toolIds.includes(id));
-      if (!known.includes('watchlist') && known.includes('holdings')) known.splice(known.indexOf('holdings')+1,0,'watchlist');
-      return [...new Set<QuickTool>(['market', ...known, ...toolIds])];
-    }
-  } catch { /* Use the default order when storage is unavailable. */ }
-  return toolIds;
 }
 
 export interface SidebarProps {
@@ -155,21 +143,11 @@ export function Sidebar({
     }
   }
 
-  const [order, setOrder] = useState(readToolOrder);
-  function moveTool(source: string, target: QuickTool) {
-    const from = order.findIndex(id => id === source);
-    if (source === 'market' || target === 'market' || from < 0 || source === target) return;
-    const next = [...order];
-    next.splice(from, 1);
-    next.splice(order.indexOf(target), 0, order[from]!);
-    setOrder(next);
-    try { localStorage.setItem(toolOrderKey, JSON.stringify(next)); } catch { /* Keep the in-session order. */ }
-  }
   return (
     <nav ref={navRef} className={`sidebar${compact ? ' sidebar--compact' : ''}${!compact && width < 175 ? ' sidebar--narrow' : ''}`}
       aria-label="Bot 列表" style={{ '--sidebar-width': `${width}px` } as CSSProperties}>
       <div className="sidebar__brand">
-        <a className="sidebar__home" onClick={onHome} href="#/workspace/market" aria-label={`Chives，打开${workbenchTools.market}`} title={workbenchTools.market}>
+        <a className="sidebar__home" onClick={onHome} href={routeHash({ name: 'workspace', tool: defaultWorkbenchTool })} aria-label={`Chives，打开${workbenchTools[defaultWorkbenchTool]}`} title={workbenchTools[defaultWorkbenchTool]}>
           <Logo size={28} title="Chives" />
           <span className="sidebar__wordmark">Chives</span>
         </a>
@@ -181,29 +159,17 @@ export function Sidebar({
           </svg>
         </button>}
       </div>
-      <section className="desk-shortcuts" aria-label="快速工具">
-        <h2 className="bot-list__heading">快速工具</h2>
-        {order.map((key,index)=><div className="sidebar-tool-row" key={key}
-          onDragOver={event => { if (key !== 'market' && event.dataTransfer.types.includes('text/chives-tool')) event.preventDefault(); }}
-          onDrop={event => {
-            const source = event.dataTransfer.getData('text/chives-tool');
-            if (source) { event.preventDefault(); moveTool(source,key); }
-          }}>
-          <button type="button" draggable={key !== 'market'} onDragStart={event => {
-            event.dataTransfer.setData('text/chives-tool',key);
-            event.dataTransfer.effectAllowed = 'move';
-          }} onKeyDown={event => {
-            if (key === 'market' || !event.altKey || !['ArrowUp','ArrowDown'].includes(event.key)) return;
-            event.preventDefault();
-            const target = order[index + (event.key === 'ArrowUp' ? -1 : 1)];
-            if (target) moveTool(key,target);
-          }}
-          title={workbenchTools[key] + (key === 'market' ? '' : ' · 拖动排序，或按 Alt 加上下方向键')} aria-label={workbenchTools[key]} aria-current={activeTool===key?'page':undefined}
-          onClick={()=>onTool(key)}>
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d={{watchlist:'M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9z',holdings:'M3 7h18v13H3z M8 7V4h8v3 M3 12c5 3 13 3 18 0 M11 13h2',market:'M3 4v16h18 M6 15l4-5 4 3 6-8',trends:'M13 3c1 5 6 6 6 12a7 7 0 0 1-14 0c0-3 2-6 4-8 0 4 1 5 2 5 2-2 3-5 2-9z'}[key]}/>
-          </svg><span>{workbenchTools[key]}</span>
-        </button></div>)}
+      <section className="desk-shortcuts" aria-label="市场动态">
+        <h2 className="bot-list__heading">市场动态</h2>
+        <div className="sidebar-tool-row">
+          <button type="button" aria-label={workbenchTools.trends} title={workbenchTools.trends}
+            aria-current={activeTool === 'trends' ? 'page' : undefined} onClick={() => onTool('trends')}>
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M13 3c1 5 6 6 6 12a7 7 0 0 1-14 0c0-3 2-6 4-8 0 4 1 5 2 5 2-2 3-5 2-9z"/>
+            </svg><span>{workbenchTools.trends}</span>
+          </button>
+        </div>
+
       </section>
       {loading && bots.length === 0 ? (
         <SidebarSkeleton />
@@ -212,9 +178,22 @@ export function Sidebar({
       ) : (
         <BotList onMove={onMove} bots={bots} selectedId={selectedId} onSelect={onSelect} />
       )}
+      <div className="meeting-nav">
+        <button type="button" aria-label="开始会议" title="开始会议" onClick={() => onTool('meeting')}>
+          <svg className="meeting-nav__mark" viewBox="0 0 28 28" aria-hidden="true">
+            <g fill="none" stroke="currentColor" strokeWidth="1.25">
+              <circle cx="14" cy="14" r="4.5" />
+              <circle cx="14" cy="6.5" r="1.45" />
+              <circle cx="7.5" cy="18" r="1.45" />
+              <circle cx="20.5" cy="18" r="1.45" />
+            </g>
+          </svg>
+          <span>开始会议</span>
+        </button>
+      </div>
       <div className="sidebar__footer">
         <button type="button" className="sidebar__account" ref={accountButton}
-          aria-label={displayName} title={displayName} {...{ popovertarget: accountMenuId }}
+          aria-label={displayName} title={`更多选项（${displayName}）`} {...{ popovertarget: accountMenuId }}
           onClick={positionAccountMenu}>
           {avatar ? <img className="sidebar__account-avatar" src={avatar} alt=""
             onError={() => setBrokenAvatar(avatar)} /> :
@@ -224,9 +203,23 @@ export function Sidebar({
               <path d="M7.8 25a8.2 8.2 0 0 1 16.4 0Z" fill="#151515" />
             </svg>}
           <span className="sidebar__account-name">{displayName}</span>
+          <svg className="sidebar__account-more" width="18" height="18" viewBox="0 0 24 24"
+            fill="currentColor" aria-hidden="true">
+            <circle cx="5" cy="12" r="1.7" />
+            <circle cx="12" cy="12" r="1.7" />
+            <circle cx="19" cy="12" r="1.7" />
+          </svg>
         </button>
         <div className="sidebar__account-menu" id={accountMenuId} ref={accountMenu} {...{ popover: "auto" }}
           aria-label="用户菜单">
+          <button type="button" className={`sidebar__all${activeTool==='data'?' sidebar__all--active':''}`}
+            aria-current={activeTool==='data'?'page':undefined} onClick={()=>chooseAccountAction(()=>onTool('data'))}>
+            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+              <ellipse cx="12" cy="5" rx="8" ry="3" />
+              <path d="M4 5v14a8 3 0 0 0 16 0V5M4 12a8 3 0 0 0 16 0" />
+            </svg>
+            <span className="sidebar__all-label">数据市场</span>
+          </button>
           <button
             type="button"
             className={`sidebar__all${allBotsActive ? ' sidebar__all--active' : ''}`}
@@ -239,32 +232,16 @@ export function Sidebar({
             </svg>
             <span className="sidebar__all-label">Bot市场</span>
           </button>
-          <button
-            type="button"
-            className={`sidebar__all${activeTool === 'strategies' ? ' sidebar__all--active' : ''}`}
-            onClick={() => chooseAccountAction(() => onTool('strategies'))}
-            aria-current={activeTool === 'strategies' ? 'page' : undefined}
-            title={workbenchTools.strategies}
-            aria-label={workbenchTools.strategies}
-          >
-            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M3 9l2-5h14l2 5 M3 9h18 M5 9v11h14V9 M9 20v-6h6v6" />
-            </svg>
-            <span className="sidebar__all-label">{workbenchTools.strategies}</span>
-          </button>
-          <button
-            type="button"
-            className={`sidebar__all${activeTool === 'portrait' ? ' sidebar__all--active' : ''}`}
-            onClick={() => chooseAccountAction(() => onTool('portrait'))}
-            aria-current={activeTool === 'portrait' ? 'page' : undefined}
-            title={workbenchTools.portrait}
-            aria-label={workbenchTools.portrait}
-          >
-            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M3 4h18v16H3z M10 10a2 2 0 1 0-4 0 2 2 0 0 0 4 0 M5 16c0-4 6-4 6 0 M14 9h4 M14 13h4" />
-            </svg>
-            <span className="sidebar__all-label">{workbenchTools.portrait}</span>
-          </button>
+          {accountTools.map(({id, icon}) => (
+            <button key={id} type="button" className={`sidebar__all${activeTool === id ? ' sidebar__all--active' : ''}`}
+              aria-current={activeTool === id ? 'page' : undefined}
+              onClick={() => chooseAccountAction(() => onTool(id))}>
+              <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                <path d={icon}/>
+              </svg>
+              <span className="sidebar__all-label">{workbenchTools[id]}</span>
+            </button>
+          ))}
           <button
             type="button"
             className={`sidebar__all${settingsActive ? ' sidebar__all--active' : ''}`}

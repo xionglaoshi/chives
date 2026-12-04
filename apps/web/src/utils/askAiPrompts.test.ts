@@ -19,7 +19,9 @@ describe('问AI预设提示词规范', () => {
     expect(sections.map(section => section.split('：', 1)[0])).toEqual(headings);
     sections.forEach((section, index) => expect(section.slice(headings[index]!.length + 1).trim()).not.toBe(''));
     expect(sections.at(-1)).toMatch(/不要自行扩大范围/);
-    expect(prompt.endsWith(closing)).toBe(true);
+    if (_name === '转发问AI') {
+      for (const slot of ['原岗位', '目标岗位', '回复时间', '原问题', '回复原文']) expect(prompt).toContain('{{' + slot + '}}');
+    } else expect(prompt.endsWith(closing)).toBe(true);
   });
 
   it('fills rankings and market-specific variables in the draft text', () => {

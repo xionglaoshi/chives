@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { buildStyleReport, questionBank, styleAnswersSchema, type StyleAnswers, type StyleReport } from './style-report.js';
 import { AppError } from '../errors.js';
 import type { Store } from '../store/index.js';
-import type { ModelProviderStore } from './model-provider.js';
+import type { ModelProviderConfig, ModelProviderStore } from './model-provider.js';
 
 export const assessmentKey = 'workbench.style-assessment.v1';
 export const questions = [
@@ -65,10 +65,10 @@ export class AssessmentFormatError extends AppError {
     super(502,'assessment_format','模型未返回完整格式的解读。上次画像已保留，请重试。');
   }
 }
-export async function summarize<T>(provider:ModelProviderStore, model:string, input:unknown, prompt:string, schema:z.ZodType<T>):Promise<T>{
-  const config=provider.read(), key=provider.currentKey();
+export async function summarize<T>(provider:ModelProviderStore, model:string, input:unknown, prompt:string, schema:z.ZodType<T>,bot='unassigned',connection?:{config:ModelProviderConfig;key:string}):Promise<T>{
+  const config=connection?.config??provider.read(), key=connection?.key??provider.currentKey();
   if(config?.api==='openai-codex-subscription'){
-    const response=await provider.subscription.complete(model,prompt,JSON.stringify(input),config.model===model?config:{});
+    const response=await provider.subscription.complete(model,prompt,JSON.stringify(input),config.model===model?config:{},bot);
     try{return schema.parse(JSON.parse(response.text.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'')));}
     catch{throw new AssessmentFormatError('请返回符合字段规范的完整 JSON 对象');}
   }
@@ -92,7 +92,7 @@ export async function summarize<T>(provider:ModelProviderStore, model:string, in
     body=responses?{model,instructions:prompt,input:content}:{model,messages,max_tokens:8192,...jsonMode};
   }
   try{
-    const response=await fetch(url,{method:'POST',headers,body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(110000)});
+    const response=await provider.meteredFetch(bot,model,()=>fetch(url,{method:'POST',headers,body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(110000)}));
     if(!response.ok)throw new AppError(502,'model_failed','模型服务返回 HTTP '+response.status+'。上次画像已保留。');
     const data=await response.json() as {choices?:{message:{content:string}}[],content?:{text?:string}[],output?:{content?:{text?:string}[]}[]};
     const text=data.choices?.[0]?.message.content??data.content?.map(c=>c.text).join('')??data.output?.flatMap(o=>o.content??[]).map(c=>c.text).join('');
@@ -155,7 +155,7 @@ export class StyleAssessment {
     return {questions:questionBank,result};
   }
 
-  async evaluate(body:Record<string,unknown>){
+  async evaluate(body:Record<string,unknown>,bot='unassigned'){
     const previous=this.current(), revision=previous?.updated??null;
     if(body.revision!==revision)throw new AppError(409,'stale','画像已更新，请刷新后重试。');
     const supplement=body.mode==='supplement';
@@ -183,10 +183,10 @@ export class StyleAssessment {
       const input={...summarizeReport(report),作答:reportResponses(parsed.data),摘录:evidence};
       let summary:z.infer<typeof reportSummarySchema>;
       try {
-        summary=await summarize(this.provider,model,input,reportInstructions,newReportSummarySchema);
+        summary=await summarize(this.provider,model,input,reportInstructions,newReportSummarySchema,bot);
       } catch(e) {
         if(!(e instanceof AppError) || e.code!=='assessment_format')throw e;
-        summary=await summarize(this.provider,model,input,reportInstructions+' 上一版未通过格式校验。严格按七个键输出。overview 恰写四段，每段约115字，整段最多600字，避免反复举例，全程直接称呼您。',newReportSummarySchema);
+        summary=await summarize(this.provider,model,input,reportInstructions+' 上一版未通过格式校验。严格按七个键输出。overview 恰写四段，每段约115字，整段最多600字，避免反复举例，全程直接称呼您。',newReportSummarySchema,bot);
       }
       record={version:2,updated,model,summary,materials,answers:parsed.data};
     } else {
@@ -194,7 +194,7 @@ export class StyleAssessment {
       const parsed=answersSchema.safeParse(raw);
       if(!parsed.success)throw new AppError(400,'invalid_evidence','请完整填写问卷或确认有效资料摘录。');
       const a=parsed.data,grade=riskGrade(a);
-      const summary=await summarize(this.provider,model,{参考风险等级:'C'+grade,问卷:questions.map(q=>[q.title,q.options[a[q.id]]]),投资原则:a.philosophy,行业及理由:a.industries,摘录:evidence},instructions,insights);
+      const summary=await summarize(this.provider,model,{参考风险等级:'C'+grade,问卷:questions.map(q=>[q.title,q.options[a[q.id]]]),投资原则:a.philosophy,行业及理由:a.industries,摘录:evidence},instructions,insights,bot);
       record={updated,model,answers:a,grade,summary,materials};
     }
     if((this.current()?.updated??null)!==revision)throw new AppError(409,'stale','另一份评估已完成，请刷新后重试。');

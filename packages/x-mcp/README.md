@@ -1,6 +1,6 @@
 # x-mcp
 
-只读的 X（Twitter）检索 MCP 服务器，暴露 5 个工具：`x_search_recent`、`x_get_post`、`x_get_user`、`x_user_posts`、`x_counts_recent`。**本工具不含任何写操作**：不发帖、不点赞、不关注、不发私信，也不访问任何账号相关端点。
+只读的 X（Twitter）检索 MCP 服务器，暴露 6 个工具：`x_search_all`、`x_search_recent`、`x_get_post`、`x_get_user`、`x_user_posts`、`x_counts_recent`。**本工具不含任何写操作**：不发帖、不点赞、不关注、不发私信，也不访问任何账号相关端点。
 
 - 入口：`python -m x_mcp`（stdio MCP 服务器）
 - Python 3.12
@@ -62,7 +62,7 @@ uv pip install --python .venv/bin/python -e '.[test]'
 | `x_user_posts` | `user_id`（数字串）、`max_results`（5–100，默认 10）、`pagination_token` | `GET /2/users/{id}/tweets` |
 | `x_counts_recent` | `query`（≤512）、`granularity`（`minute\|hour\|day`，默认 `day`） | `GET /2/tweets/counts/recent` |
 
-时间参数必须是带时区的 ISO8601，且落在最近 7 天内；`start_time` 不得晚于 `end_time`。非法参数返回 `invalid_argument`，不会请求上游。
+时间参数必须是带时区的 ISO8601，最近搜索限 7 天，历史搜索按账户权限访问；`start_time` 不得晚于 `end_time`。非法参数返回 `invalid_argument`，不会请求上游。
 
 返回体只保留请求的固定字段白名单：`tweet.fields=created_at,author_id,public_metrics,lang,conversation_id,entities`，`user.fields=id,name,username,created_at,description,public_metrics,verified`，`expansions=author_id`；上游多给的字段会被丢弃。单条推文文本最多保留 4000 字符、用户简介最多 2000 字符，超出部分截断并加 `"truncated": true`。
 
@@ -116,3 +116,5 @@ cd packages/x-mcp
 ```
 
 测试完全离线：使用本地假上游验证参数校验、信封、错误映射、预算、限速、URL 白名单与令牌脱敏，不访问 `api.x.com`，也不读取真实的 `config/secrets.env`。
+
+历史检索使用 `x_search_all`（GET /2/tweets/search/all），参数和本地读取预算与最近搜索相同。可用 conversation_id 搜索指定讨论串。

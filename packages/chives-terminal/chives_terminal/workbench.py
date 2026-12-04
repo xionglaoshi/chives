@@ -247,7 +247,7 @@ class Workbench:
                 except (OSError, RuntimeError, ValueError):
                     self.board_status = "暂未取得榜单 · 回车重试"
                 self.app.invalidate()
-                await asyncio.sleep(60)
+                await asyncio.sleep(2 if self.board_status == "榜单刷新中" else 10)
         async def load_model():
             try:
                 items = await self.actions.api(DESK+"models")
@@ -264,12 +264,12 @@ class Workbench:
         boards = (payload.get("snapshot") or {}).get("boards") or {}
         old_key = self.page_items()[self.section_row][0] if self.column == 1 else None
         self.boards = [("board/"+key, one(board["title"])) for key, board in boards.items()]
-        self.board_status = "等待首版榜单 · 回车刷新"
+        self.board_status = "榜单刷新中" if payload.get("status", {}).get("state") == "running" else "刷新榜单"
         if old_key is not None:
             self.section_row = next((i for i,(key,_) in enumerate(self.page_items()) if key == old_key), 0)
 
     def page_items(self):
-        return (self.boards or [("trends", self.board_status)]) + [(key, label) for label,key in PAGES if key != "trends"]
+        return (self.boards + [("trends", self.board_status)]) + [(key, label) for label,key in PAGES if key != "trends"]
 
     def switch_column(self, column):
         self.column = column
@@ -279,8 +279,10 @@ class Workbench:
     def open_selected(self):
         if self.column == 1:
             key, title = self.page_items()[self.section_row]
-            action = self.load_boards() if key == "trends" else self.actions.browse(key)
-            self.dialog(action, title, read_only=True)
+            if key == "trends" and self.board_status == "榜单刷新中":
+                return
+            action = self.actions.browse(key)
+            self.dialog(action, title, read_only=key != "trends")
         elif self.column == 2:
             key, title = self.actions.primary_settings()[self.section_row]
             self.dialog(self.actions.settings(key), title)
@@ -302,7 +304,7 @@ class Workbench:
     def section_items(self, column):
         options = self.page_items() if column == 1 else self.actions.primary_settings()
         width = (self.width-4)//3 if self.width >= 76 else self.width
-        spans = [ink("title", "  热门榜单"), ("", "\n")] if column == 1 else []
+        spans = [ink("title", "  机会榜单"), ("", "\n")] if column == 1 else []
         for i,(key, label) in enumerate(options):
             active = self.column == column and i == self.section_row
             if i:

@@ -1,9 +1,7 @@
 """Terminal conversations using the same loopback API, turns and storage as the web UI."""
 import argparse
 from contextlib import contextmanager
-from getpass import getpass
 import http.client
-from http.cookies import SimpleCookie
 import json
 import os
 import re
@@ -11,7 +9,7 @@ import shutil
 import sys
 import time
 import unicodedata
-from urllib.parse import quote, urlencode
+from urllib.parse import quote
 
 DEFAULT_BOT = "ceo"
 # Model and tool output is untrusted terminal text. Preserve normal line breaks.
@@ -89,35 +87,9 @@ def print_answer(text):
 
 class LocalAPI:
     def __init__(self):
-        self.cookie = ""
         self.port = int(os.environ.get("CHIVES_PORT") or 8880)
         if not 1 <= self.port <= 65535:
             raise ValueError("CHIVES_PORT 超出范围")
-
-    def authenticate(self):
-        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
-        try:
-            conn.request("GET", "/api/local-access/check")
-            response = conn.getresponse()
-            response.read()
-            if response.status == 204:
-                return
-            if response.status != 401:
-                raise RuntimeError(f"无法检查本地访问密码状态（HTTP {response.status}）")
-            if not sys.stderr.isatty():
-                raise RuntimeError("本地访问密码已启用，请在交互式终端运行 Chives。")
-            password = getpass("Chives 本地访问密码：")
-            conn.request("POST", "/api/local-access/login", urlencode({"password": password}),
-                         {"Content-Type": "application/x-www-form-urlencoded"})
-            response = conn.getresponse()
-            values = SimpleCookie(response.getheader("Set-Cookie", ""))
-            response.read()
-            session = values.get("chives_local_session")
-            if response.status != 303 or not session:
-                raise RuntimeError("尝试次数过多，请稍后再试。" if response.status == 429 else "本地访问密码有误。")
-            self.cookie = "chives_local_session=" + session.value
-        finally:
-            conn.close()
 
     @contextmanager
     def open(self, path, body=None, method=None):
@@ -125,7 +97,7 @@ class LocalAPI:
         try:
             data = None if body is None else json.dumps(body, ensure_ascii=False).encode()
             conn.request(method or ("GET" if body is None else "POST"), path, data,
-                         {"Content-Type": "application/json", "X-Chives-Kernel-Manager": "local", "Cookie": self.cookie})
+                         {"Content-Type": "application/json", "X-Chives-Kernel-Manager": "local"})
             res = conn.getresponse()
             if res.status >= 400:
                 raw = res.read()
@@ -331,13 +303,12 @@ def run(args, start_service, stop_service=None):
     if command != "ask" and api.port == 8880:
         start_service()
     try:
-        api.authenticate()
+        bots = api.json("/api/bots")
     except ConnectionRefusedError:
         if command != "ask" or api.port != 8880:
             raise
         start_service()
-        api.authenticate()
-    bots = api.json("/api/bots")
+        bots = api.json("/api/bots")
     bots = [bot for bot in bots if bot.get("hired", True)]
     if not bots:
         raise RuntimeError("工作台还没有已聘用的 Bot。")

@@ -1,9 +1,6 @@
 import type { ReactElement } from 'react';
 
-import type { MessageAttachmentDto } from '@chives/server/protocol';
-
 import { Logo } from '../brand/Logo';
-import { Composer } from './Composer';
 import './Welcome.css';
 
 export const STARTERS = [
@@ -44,53 +41,15 @@ const BOUNDARIES = [
 ] as const;
 
 export interface WelcomeProps {
-  value: string;
-  onChange: (value: string) => void;
   onSend: (text: string) => void;
-  onStop: () => void;
-  running: boolean;
-  sending: boolean;
-  notice: string | null;
-  focusToken?: number;
   disabled?: boolean;
-  disabledReason?: string;
   botId?: string;
   botName?: string;
   botRole?: string;
-  placeholder?: string;
-  attachments?: readonly MessageAttachmentDto[];
-  onAddFiles?: (files: File[]) => void;
-  onRemoveAttachment?: (path: string) => void;
-  uploading?: boolean;
-  suggesting?: boolean;
-  suggestion?: string | null;
-  uploadNotice?: string | null;
 }
 
-/** First-run state shown while the current bot's timeline is empty. */
-export function Welcome({
-  value,
-  onChange,
-  onSend,
-  onStop,
-  running,
-  sending,
-  notice,
-  focusToken,
-  disabled = false,
-  disabledReason,
-  botId,
-  botName,
-  botRole,
-  placeholder = '例如：帮我看看宁德时代最新一期财报',
-  attachments = [],
-  onAddFiles,
-  onRemoveAttachment,
-  uploading = false,
-  suggesting = false,
-  suggestion = null,
-  uploadNotice = null
-}: WelcomeProps): ReactElement {
+/** First-run content above the conversation's persistent composer. */
+export function Welcome({onSend, disabled=false, botId, botName, botRole}: WelcomeProps): ReactElement {
   const copy = welcomeCopy(botId, botName, botRole);
   return (
     <div className="welcome">
@@ -100,30 +59,6 @@ export function Welcome({
           <h1 className="welcome__title">{copy.title}</h1>
           {copy.subtitle === '' ? null : <p className="welcome__subtitle">{copy.subtitle}</p>}
         </div>
-
-        <Composer
-          value={value}
-          onChange={onChange}
-          onSend={onSend}
-          onStop={onStop}
-          running={running}
-          sending={sending}
-          notice={notice}
-          placeholder={placeholder}
-          showHint={false}
-          autoFocus
-          {...(focusToken === undefined ? {} : { focusToken })}
-          disabled={disabled}
-          {...(disabledReason === undefined ? {} : { disabledReason })}
-          {...(botId === undefined ? {} : { botId })}
-          attachments={attachments}
-          {...(onAddFiles === undefined ? {} : { onAddFiles })}
-          {...(onRemoveAttachment === undefined ? {} : { onRemoveAttachment })}
-          uploading={uploading}
-          suggesting={suggesting}
-          suggestion={suggestion}
-          uploadNotice={uploadNotice}
-        />
 
         {copy.starters.length === 0 ? null : (
         <div className="welcome__starters">

@@ -857,7 +857,7 @@ export class WatchService {
         taskId: null,
         message: toMessageDto(message),
       });
-      await this.markTriggered(current, null, to, input.now, '盯盘触发，自动分析已关闭');
+      await this.markTriggered(current, null, to, input.now, '盯盘触发，自动分析已关闭', message.id);
       return { status: 'skipped', reason: 'auto_analysis_disabled' };
     }
     const prompt = this.buildPrompt(current, input.alert, input.now);
@@ -886,7 +886,8 @@ export class WatchService {
       this.log('watch trigger queued until the bot is free', error);
       if (!this.pending.has(current.id)) {
         this.pending.set(current.id, { input, since: input.now.getTime() });
-        this.addEvent(current, 'trigger_queued', 'system', null, '盯盘已触发，bot 正忙，当前任务结束后自动唤醒');
+        this.addEvent(current, 'trigger_queued', 'system', null, '条件已达成，当前任务结束后将开始分析。', null, { label: current.label });
+        this.publish('watch.updated', current);
       }
       return { status: 'skipped', reason: 'bot_busy_queued' };
     }
@@ -900,6 +901,7 @@ export class WatchService {
     state: string,
     now: Date,
     detail = '盯盘触发，已唤醒 bot',
+    messageId?: string,
   ): Promise<void> {
     const oneShot = watch.repeat !== true;
     const updated = this.store.watches.update(watch.id, {
@@ -917,7 +919,7 @@ export class WatchService {
       taskId,
       detail,
       null,
-      { state, taskId },
+      { state, taskId, messageId, label: watch.label },
     );
     this.syncCardStatus(result, oneShot ? 'triggered' : 'active');
     this.publish('watch.updated', result);

@@ -5,7 +5,7 @@ const PAGE_SIZE = 30;
 const readKey = (id: string) => 'activity.reply.read/' + id;
 
 const replyCondition = `
-  m.role = 'bot' AND m.kind = 'text' AND t.delegated = 0
+  m.role = 'bot' AND m.kind = 'text' AND t.bot_id=m.bot_id
   AND (t.origin IS NULL OR NOT EXISTS (
     SELECT 1 FROM notifications n WHERE n.bot_id = m.bot_id AND n.task_id = t.id
   ))

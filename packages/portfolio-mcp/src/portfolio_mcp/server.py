@@ -57,7 +57,7 @@ TOOLS: list[types.Tool] = [
     types.Tool(
         name="portfolio_get",
         description=(
-            "Read the local A-share holdings book (positions, cash, import as_of). Read-only. "
+            "Read the user-reported live A-share holdings book (positions, cash, import as_of). Read-only. "
             "Sensitive private data: only call when the user asks about their portfolio; never "
             "send it to external services and never put it into AGENTS.md. Returns an empty hint "
             "when nothing is saved."
