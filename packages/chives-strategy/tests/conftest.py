@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -17,11 +18,12 @@ def _daily_db(path: Path) -> None:
         days = ["2026-10-30", "2026-11-02", "2026-11-03", "2026-11-04", "2026-11-05",
                 "2026-11-06", "2026-11-09", "2026-11-10", "2026-11-11", "2026-11-12",
                 "2026-11-13", "2026-11-16", "2026-11-17"]
-        for day in days:
+        earlier = (date(2026, 8, 1) + timedelta(days=i) for i in range(90))
+        for day in [d.isoformat() for d in earlier if d.weekday() < 5] + days:
             conn.execute("INSERT INTO calendar(date) VALUES(?)", (day,))
         conn.execute(
             "INSERT INTO securities(code, name, board, list_date, delist_date, updated_at) "
-            "VALUES('600519.SH','贵州茅台','main','2001-08-27',NULL,'2026-11-17')"
+            "VALUES('600519.SH','贵州茅台','sh_main','2001-08-27',NULL,'2026-11-17')"
         )
         conn.execute(
             "INSERT INTO names(code, start_date, name) VALUES('600519.SH','2001-08-27','贵州茅台')"
@@ -44,6 +46,8 @@ def _surge_db(path: Path) -> None:
         output.set_meta("engine", "surge-engine")
         output.set_meta("spec_version", "v1")
         output.set_meta("last_date", "2026-11-17")
+        output.set_meta("coverage:2026-11-17", "{\"status\":\"complete\"}")
+        output.set_meta("coverage_latest", "2026-11-17")
         output.conn.execute(
             "INSERT INTO rounds(code, round_id, F, C_F, L_F, G, window_max, window_min, drawdown, branch,"
             " started, T_star, P_star, priority, priority_date, vr, E, B, first_in_date, first_out_date,"

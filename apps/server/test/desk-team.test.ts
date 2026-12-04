@@ -87,8 +87,10 @@ it('installs each employed director’s default once and preserves pauses, edits
   const s=new RoutineService({registry,store,orchestrator:{} as Orchestrator,repoRoot:root,now});
   registry.setHired([]);s.syncManifest();expect(store.routines.list()).toHaveLength(0);
   registry.setHired(['cio','cro']);s.syncManifest();s.syncManifest();
-  expect(s.get(morningId)).toMatchObject({title:'盘前简报',enabled:true,tradingDaysOnly:true,schedule:{expression:'30 8 * * 1-5'}});
+  expect(s.get(morningId)).toMatchObject({title:'盘前简报',enabled:false,tradingDaysOnly:true,schedule:{expression:'30 8 * * 1-5'}});
   expect(s.get(reviewId)).toMatchObject({title:'复盘简报',enabled:true,tradingDaysOnly:true,schedule:{expression:'30 16 * * 1-5'}});
+  s.setEnabled(morningId,true);s.syncManifest();
+  expect(s.get(morningId)?.enabled).toBe(true);
   s.setEnabled(morningId,false);s.editManaged(morningId,{title:'我的盘前观察'});s.deleteManaged(reviewId);
   registry.setHired([]);s.syncManifest();registry.setHired(['cio','cro']);s.syncManifest();
   expect(s.get(morningId)).toMatchObject({enabled:false,title:'我的盘前观察'});expect(s.get(reviewId)).toBeUndefined();
@@ -103,6 +105,7 @@ it('dispatches each director once at its trading-day time and skips a weekday wi
   const scheduler=new RoutineService({registry,store,repoRoot:root,now:()=>at,
     tradingDays:new Set(['2026-11-27']),canStartBriefing:()=>true,orchestrator:{submitProactive:dispatch} as unknown as Orchestrator});
   scheduler.syncManifest();
+  scheduler.setEnabled(morningId,true);
   for(const stamp of ['2026-11-27T08:30','2026-11-27T08:30','2026-11-27T16:30','2026-11-30T08:30','2026-11-30T16:30']){
     at=new Date(stamp+':00+08:00');await scheduler.tick();
   }
@@ -125,6 +128,7 @@ it('defers dark wakes, retries failed briefings inside the window, and records o
     tradingDays:new Set(['2026-11-27']),orchestrator:{submitProactive:dispatch} as unknown as Orchestrator};
   let scheduler=new RoutineService(opts);
   scheduler.syncManifest();
+  scheduler.setEnabled(morningId,true);
   at=new Date('2026-11-27T08:30:00+08:00');
   await scheduler.tick();expect(dispatch).not.toHaveBeenCalled();
   expect(scheduler.get(morningId)?.nextRunAt).toBe(at.toISOString());
@@ -150,12 +154,13 @@ it('defers dark wakes, retries failed briefings inside the window, and records o
   expect(scheduler.get(reviewId)?.lastRunAt).toBeNull();
 });
 
-it('migrates an existing morning report and preserves its ID, model prompt additions and pause',()=>{
+it.each([false,true])('migrates an existing morning report and preserves its ID, additions and enabled=%s',(enabled)=>{
   const s=new RoutineService({registry,store,orchestrator:{} as Orchestrator,repoRoot:root,now});
   const old=s.createForBot('cio',{title:'每日投研简报',schedule:{cron:'0 9 * * 1-5',tz:'Asia/Shanghai'},prompt:legacyBriefingPrompt('附加事项XYZ')});
+  s.setEnabled(old.id,enabled);
   s.syncManifest();
   expect(morningRoutineId(store)).toBe(old.id);expect(s.get(old.id)?.prompt).toContain('附加事项XYZ');
-  expect(s.get(old.id)?.enabled).toBe(false);expect(s.get(morningId)).toBeUndefined();
+  expect(s.get(old.id)?.enabled).toBe(enabled);expect(s.get(morningId)).toBeUndefined();
 });
 
 it('uses all three weekend news windows, sources security mentions and excludes intraday prices from closed sessions',()=>{

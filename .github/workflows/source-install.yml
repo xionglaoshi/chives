@@ -14,6 +14,14 @@ on:
       - 'scripts/install-chives.sh'
       - 'scripts/install-browser.sh'
       - 'apps/server/src/settings/channels.ts'
+      - 'apps/server/src/app.ts'
+      - 'apps/server/src/bots/**'
+      - 'apps/server/src/routines/**'
+      - 'apps/server/src/store/**'
+      - 'apps/web/src/App.tsx'
+      - 'apps/web/src/components/DockInitialization.tsx'
+      - 'apps/web/vite.config.ts'
+      - 'bots/**'
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true

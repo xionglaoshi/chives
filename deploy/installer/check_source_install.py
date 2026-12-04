@@ -82,7 +82,7 @@ def check(work, target):
 
     def check_browser():
         web = release / "apps/web"
-        # Keep the app's normal Vite configuration and route to the isolated backend.
+        # Serve the installed build using the same preview command as the launcher.
         config = (web / "vite.config.ts").read_text(encoding="utf-8")
         old = "const CHIVES_SERVER_PORT = 8880;"
         assert old in config
@@ -95,7 +95,7 @@ def check(work, target):
         web_log = work / "web.log"
         with web_log.open("w", encoding="utf-8") as output:
             vite = subprocess.Popen(
-                [str(node), "node_modules/vite/bin/vite.js", "--config", isolated.name,
+                [str(node), "node_modules/vite/bin/vite.js", "preview", "--config", isolated.name,
                  "--host", "127.0.0.1", "--port", str(web_port), "--strictPort"],
                 cwd=web, env=env, stdout=output, stderr=output,
             )
@@ -159,6 +159,7 @@ def check(work, target):
         state = read("/api/settings/desk/initialization")
         for key in ("model", "portrait", "profile", "holdings", "watchlist", "weixin", "watch", "briefing"):
             assert state[key] is False, key
+        assert state["briefingPending"] is False
         try:
             assert read("/api/settings/desk/holdings")["positions"] == []
         except OSError:
@@ -190,6 +191,11 @@ def check(work, target):
         check_browser()
         print("Installed backend is healthy; all eight onboarding steps and personal records are empty.")
 
+    with running_server():
+        state = read("/api/settings/desk/initialization")
+        assert state["briefing"] and not state["briefingPending"]
+        print("The confirmed morning briefing survives a service restart.")
+
     workspace = root / "workspace" / "bots" / "ceo"
     workspace.mkdir(parents=True, exist_ok=True)
     (workspace / "prior-report.md").write_text("prior user deliverable", encoding="utf-8")
@@ -204,6 +210,7 @@ def check(work, target):
         state = read("/api/settings/desk/initialization")
         for key in ("model", "portrait", "profile", "holdings", "watchlist", "weixin", "watch", "briefing"):
             assert state[key] is False, key
+        assert state["briefingPending"] is False
         assert not (workspace / "prior-report.md").exists()
         recovered, = (root / "runtime").glob("user-reset-*/workspace/bots/ceo/prior-report.md")
         assert recovered.read_text(encoding="utf-8") == "prior user deliverable"
@@ -212,7 +219,6 @@ def check(work, target):
 
 
 if __name__ == "__main__":
-    # Vite denies paths under directories named runtime. Use the runner's own
-    # temporary directory for the isolated installation; its state remains in .chives.
+    # Use the runner's temporary directory for the isolated installation.
     with tempfile.TemporaryDirectory(dir=os.environ.get("RUNNER_TEMP"), prefix="chives-check-") as temporary:
         check(Path(temporary), sys.argv[1])

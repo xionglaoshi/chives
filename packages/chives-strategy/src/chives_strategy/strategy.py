@@ -10,11 +10,14 @@ from __future__ import annotations
 import json
 import sqlite3
 from contextlib import closing
-from datetime import date
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any, Protocol
+from zoneinfo import ZoneInfo
 
 from cn_daily_store import DailyStore
+
+from .coverage import coverage_for
 
 IMPORTANT_EVENTS = {"优先级一确定", "入主升浪池", "主升浪移出"}
 
@@ -25,6 +28,8 @@ class Strategy(Protocol):
     description: str
 
     def latest_date(self) -> str | None: ...
+
+    def publication_verified(self, day: str) -> bool: ...
 
     def pools(self, day: str | None = None) -> dict[str, Any]: ...
 
@@ -79,9 +84,15 @@ class ZhushenglangStrategy:
 
     def latest_date(self) -> str | None:
         try:
-            return self._meta("last_date")
+            return self._meta("coverage_latest")
         except FileNotFoundError:
             return None
+
+    def publication_verified(self, day: str) -> bool:
+        try:
+            return self._meta(f"coverage:{day}") is not None
+        except FileNotFoundError:
+            return False
 
     def spec_version(self) -> str | None:
         return self._meta("spec_version")
@@ -96,34 +107,57 @@ class ZhushenglangStrategy:
     # -- reads ------------------------------------------------------------
     def pools(self, day: str | None = None) -> dict[str, Any]:
         latest = self.latest_date()
-        target = day or latest
+        try:
+            attempted = self._meta("last_date")
+        except FileNotFoundError:
+            attempted = None
+        target = day
+        if target is None:
+            try:
+                now = datetime.now(ZoneInfo("Asia/Shanghai"))
+                cutoff = now.date() if now.time() >= time(15) else now.date() - timedelta(days=1)
+                with DailyStore(self.daily_db) as store:
+                    session = store.latest_trading_day(cutoff)
+                target = max((value for value in (attempted, session.isoformat() if session else None)
+                              if value is not None and value <= cutoff.isoformat()), default=None)
+            except (FileNotFoundError, RuntimeError, sqlite3.Error):
+                target = attempted
         if target is None:
             raise ValueError("策略还没有计算过任何交易日")
-        with closing(_readonly(self.surge_db)) as conn:
-            first = [
-                dict(row)
-                for row in conn.execute(
-                    "SELECT * FROM pool_snapshots WHERE pool='first' AND date=? ORDER BY rank",
-                    (target,),
-                )
-            ]
-            main = [
-                dict(row)
-                for row in conn.execute(
-                    "SELECT * FROM pool_snapshots WHERE pool='main' AND date=? ORDER BY rank",
-                    (target,),
-                )
-            ]
-        for row in first + main:
-            row["name"] = self._name(str(row["code"]), target)
+        coverage = coverage_for(self.daily_db, target)
+        first: list[dict[str, Any]] = []
+        main: list[dict[str, Any]] = []
+        version = None
+        try:
+            version = self.spec_version()
+        except FileNotFoundError:
+            pass
+        verified = self.publication_verified(target)
+        if coverage["status"] == "not_trading_day":
+            status = "非交易日"
+        elif coverage["status"] != "complete":
+            status = "日线不足"
+        elif not verified:
+            status = "待重算" if attempted is not None and target <= attempted else "尚未计算"
+        else:
+            status = "已计算" if target == latest else "历史"
+            with closing(_readonly(self.surge_db)) as conn:
+                for pool, entries in (("first", first), ("main", main)):
+                    entries.extend(dict(row) for row in conn.execute(
+                        "SELECT * FROM pool_snapshots WHERE pool=? AND date=? ORDER BY rank",
+                        (pool, target),
+                    ))
+            for row in first + main:
+                row["name"] = self._name(str(row["code"]), target)
         return {
             "strategy": self.id,
             "name": self.name,
             "description": self.description,
             "date": target,
             "latest_date": latest,
-            "spec_version": self.spec_version(),
-            "status": "已计算" if target == latest else ("尚未计算" if latest is not None and target > latest else "历史"),
+            "spec_version": version,
+            "status": status,
+            "coverage": coverage,
             "counts": {"first": len(first), "main": len(main)},
             "pools": {"first": first, "main": main},
         }

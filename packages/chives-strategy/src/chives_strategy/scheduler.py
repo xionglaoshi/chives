@@ -2,27 +2,45 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
+import os
+import shutil
+import sqlite3
 import subprocess
 import sys
 import threading
-from datetime import date, datetime, time
+from contextlib import closing
+from datetime import date, datetime, time, timedelta
+from zoneinfo import ZoneInfo
 from pathlib import Path
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 from typing import Any, Protocol
 
 from cn_daily_store import DailyStore
+from surge_engine.replay import WARMUP_DAYS
 
+from .coverage import LOOKBACK_SESSIONS, coverage_for, daily_coverage
 from .service import HubService
 
 logger = logging.getLogger(__name__)
 
 
 class EngineRunner(Protocol):
-    def latest_trading_day(self) -> str | None: ...
+    def latest_trading_day(self, on_or_before: date | None = None) -> str | None: ...
 
     def last_calculated(self) -> str | None: ...
 
     def has_state(self) -> bool: ...
+
+    def verified(self, day: str) -> bool: ...
+
+    def require_coverage(self, day: str, after: str | None) -> dict[str, Any]: ...
+
+    def record_coverage(self, day: str, coverage: dict[str, Any]) -> None: ...
+
+    def cancel(self) -> None: ...
 
     def update(self, day: str | None = None) -> None: ...
 
@@ -46,45 +64,120 @@ class SubprocessRunner:
         self.surge_db = Path(surge_db)
         self.surge_state = Path(surge_state)
         self.python = python or sys.executable
+        self._process_lock = threading.Lock()
+        self._process: subprocess.Popen[str] | None = None
+        self._cancelled = False
+
+    def cancel(self) -> None:
+        with self._process_lock:
+            self._cancelled = True
+            if self._process is not None and self._process.poll() is None:
+                self._process.terminate()
 
     def _run(self, args: list[str]) -> None:
-        completed = subprocess.run(
-            [self.python, *args],
-            capture_output=True,
-            text=True,
-            timeout=1800,
-            check=False,
-        )
-        if completed.returncode != 0:
-            detail = (completed.stderr or completed.stdout or "").strip().splitlines()
-            tail = detail[-1] if detail else f"exit {completed.returncode}"
-            raise RuntimeError(f"{args[1]} 失败：{tail}")
+        with self._process_lock:
+            if self._cancelled:
+                raise RuntimeError("策略调度已停止")
+            child = subprocess.Popen(
+                [self.python, *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                encoding="utf-8", errors="replace",
+            )
+            self._process = child
+        try:
+            timeout = 7200 if args[1] == "cn_daily_store" else 1800
+            try:
+                stdout, stderr = child.communicate(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.communicate()
+                raise RuntimeError(f"{args[1]} 超过 {timeout} 秒，已写入的日线进度保留") from None
+            if child.returncode != 0:
+                detail = (stderr or stdout or "").strip().splitlines()
+                tail = detail[-1] if detail else f"exit {child.returncode}"
+                raise RuntimeError(f"{args[1]} 失败：{tail}")
+        finally:
+            with self._process_lock:
+                self._process = None
 
-    def latest_trading_day(self) -> str | None:
+    def latest_trading_day(self, on_or_before: date | None = None) -> str | None:
         try:
             store = DailyStore(self.daily_db)
         except FileNotFoundError:
             return None
         try:
-            latest = store.latest_trading_day()
+            latest = store.latest_trading_day(on_or_before)
         finally:
             store.close()
         return None if latest is None else latest.isoformat()
 
     def has_state(self) -> bool:
-        return self.surge_state.is_file()
+        if not self.surge_state.is_file():
+            return False
+        try:
+            payload = self.surge_state.read_bytes()
+            saved = json.loads(payload)["last_date"]
+            if not isinstance(saved, str) or saved != self.last_calculated():
+                return False
+            with closing(sqlite3.connect(f"file:{self.surge_db}?mode=ro", uri=True, timeout=10)) as conn:
+                row = conn.execute("SELECT value FROM meta WHERE key='coverage_state_sha256'").fetchone()
+            return row is not None and row[0] == hashlib.sha256(payload).hexdigest()
+        except (OSError, ValueError, TypeError, KeyError, sqlite3.Error):
+            return False
 
     def last_calculated(self) -> str | None:
         if not self.surge_db.is_file():
             return None
-        import sqlite3
-
         conn = sqlite3.connect(f"file:{self.surge_db}?mode=ro", uri=True, timeout=10.0)
         try:
             row = conn.execute("SELECT value FROM meta WHERE key='last_date'").fetchone()
         finally:
             conn.close()
         return None if row is None else str(row[0])
+
+    def verified(self, day: str) -> bool:
+        if not self.surge_db.is_file():
+            return False
+        with closing(sqlite3.connect(f"file:{self.surge_db}?mode=ro", uri=True, timeout=10)) as conn:
+            return conn.execute("SELECT 1 FROM meta WHERE key=?", (f"coverage:{day}",)).fetchone() is not None
+
+    def require_coverage(self, day: str, after: str | None) -> dict[str, Any]:
+        coverage = coverage_for(self.daily_db, day)
+        if coverage["status"] == "not_trading_day":
+            return coverage
+        if coverage["status"] != "complete":
+            raise RuntimeError(f"{day} 日线不足：{coverage['valid']}/{coverage['expected']}，{coverage['reason']}")
+        with DailyStore(self.daily_db) as store:
+            days = store.calendar(end=day)
+            # The first-board rule inspects ten prior sessions. When advancing
+            # state, also verify every intervening session the engine will walk.
+            if len(days) <= LOOKBACK_SESSIONS:
+                raise RuntimeError(f"{day} 日线不足：至少需要此前 {LOOKBACK_SESSIONS} 个交易日")
+            if after is not None:
+                previous = [session for session in days[:-1] if session.isoformat() > after]
+            else:
+                previous = []
+            start = min(days[-LOOKBACK_SESSIONS - 1], previous[0]) if previous else days[-LOOKBACK_SESSIONS - 1]
+            self._require_sessions(store, store.calendar(start, day)[:-1])
+        return coverage
+
+    @staticmethod
+    def _require_sessions(store: DailyStore, sessions: list[date]) -> None:
+        for session in sessions:
+            proof = daily_coverage(store, session.isoformat())
+            if proof["status"] != "complete":
+                raise RuntimeError(f"{session} 历史日线不足：{proof['valid']}/{proof['expected']}")
+
+    def record_coverage(self, day: str, coverage: dict[str, Any]) -> None:
+        state_digest = hashlib.sha256(self.surge_state.read_bytes()).hexdigest()
+        with closing(sqlite3.connect(self.surge_db, timeout=10)) as conn, conn:
+            conn.executemany(
+                "INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)",
+                [(f"coverage:{day}", json.dumps(coverage)), ("coverage_state_sha256", state_digest)],
+            )
+            conn.execute(
+                "INSERT INTO meta(key,value) VALUES('coverage_latest',?) "
+                "ON CONFLICT(key) DO UPDATE SET value=MAX(value,excluded.value)", (day,),
+            )
 
     def update(self, day: str | None = None) -> None:
         args = ["-m", "cn_daily_store", "--db", str(self.daily_db), "update"]
@@ -110,24 +203,65 @@ class SubprocessRunner:
         )
 
     def replay(self, start: str, end: str) -> None:
-        self._run(
-            [
-                "-m",
-                "surge_engine",
-                "--db",
-                str(self.daily_db),
-                "--output",
-                str(self.surge_db),
-                "--state",
-                str(self.surge_state),
-                "replay",
-                "--start",
-                start,
-                "--end",
-                end,
-                "--no-csv",
-            ]
-        )
+        # Verify the entire replay input, including its rolling-window warm-up,
+        # before rebuilding. Use a staged DB and state so errors preserve the
+        # live engine history and its already-issued event identifiers.
+        proofs: dict[str, dict[str, Any]] = {}
+        with DailyStore(self.daily_db) as store:
+            sessions = store.calendar(end=end)
+            start_index = next((i for i, day in enumerate(sessions) if day.isoformat() >= start), len(sessions))
+            if start_index == len(sessions):
+                raise RuntimeError("主升浪回放区间无交易日")
+            warmup = sessions[max(0, start_index - WARMUP_DAYS):]
+            for day in warmup:
+                current = day.isoformat()
+                proof = daily_coverage(store, current)
+                if proof["status"] != "complete" and (proof["expected"] or current >= start):
+                    raise RuntimeError(f"{day} 回放日线不足：{proof['valid']}/{proof['expected']}")
+                if current >= start:
+                    proofs[current] = proof
+
+        self.surge_db.parent.mkdir(parents=True, exist_ok=True)
+        self.surge_state.parent.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(dir=self.surge_db.parent, prefix="surge-replay-") as work:
+            staged_db = Path(work) / "surge.sqlite"
+            staged_state = Path(work) / "state.json"
+            if self.surge_db.is_file():
+                with closing(sqlite3.connect(self.surge_db, timeout=10)) as live, \
+                     closing(sqlite3.connect(staged_db)) as staged:
+                    live.backup(staged)
+            self._run([
+                "-m", "surge_engine", "--db", str(self.daily_db), "--output", str(staged_db),
+                "--state", str(staged_state), "replay", "--start", start, "--end", end, "--no-csv",
+            ])
+            state_payload = staged_state.read_bytes()
+            if json.loads(state_payload)["last_date"] != end:
+                raise RuntimeError("主升浪回放状态日期与请求不一致")
+            # Stage the state file on its destination filesystem even when a
+            # custom configuration puts the SQLite DB and state on different volumes.
+            with NamedTemporaryFile(dir=self.surge_state.parent, prefix="surge-state-", delete=False) as state_file:
+                pending_state = Path(state_file.name)
+                with staged_state.open("rb") as state_input:
+                    shutil.copyfileobj(state_input, state_file)
+            try:
+                with closing(sqlite3.connect(staged_db)) as staged, staged:
+                    row = staged.execute("SELECT value FROM meta WHERE key='last_date'").fetchone()
+                    if row is None or row[0] != end:
+                        raise RuntimeError("主升浪回放数据库日期与请求不一致")
+                    staged.executemany(
+                        "INSERT INTO meta(key,value) VALUES(?,?)",
+                        [(f"coverage:{day}", json.dumps(proof)) for day, proof in proofs.items()],
+                    )
+                    staged.executemany(
+                        "INSERT INTO meta(key,value) VALUES(?,?)",
+                        [("coverage_latest", end), ("coverage_state_sha256", hashlib.sha256(state_payload).hexdigest())],
+                    )
+                    staged.commit()
+                    with closing(sqlite3.connect(self.surge_db, timeout=10)) as live:
+                        staged.backup(live)
+                os.replace(pending_state, self.surge_state)
+            finally:
+                pending_state.unlink(missing_ok=True)
 
 
 class Scheduler:
@@ -148,7 +282,7 @@ class Scheduler:
         self.retries = max(1, retries)
         self.retry_delay_seconds = retry_delay_seconds
         self.start_date = start_date
-        self.clock = clock or (lambda: datetime.now())
+        self.clock = clock or (lambda: datetime.now(ZoneInfo("Asia/Shanghai")))
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._status = "idle"
@@ -184,56 +318,53 @@ class Scheduler:
 
     # -- startup ----------------------------------------------------------
     def catch_up(self) -> bool:
-        latest = self.runner.latest_trading_day()
+        local = self.clock()
+        # Today's daily row may appear before the close. Before the schedule,
+        # consider the prior completed session only.
+        prior_day = local.date() - timedelta(days=1)
+        latest = self.runner.latest_trading_day(prior_day)
+        if local.weekday() < 5 and local.time() >= self.schedule:
+            latest = local.date().isoformat()
         if latest is None:
             self._record(status="failed", day="", error="交易日历为空或日线库不存在")
             return False
-        last = self.runner.last_calculated()
-        if last is not None and last >= latest:
-            self._status = "idle"
-            self._last_success = last
-            return False
-        self._status = "running"
-        try:
-            if last is None or not self.runner.has_state():
-                self.runner.replay(self.start_date, latest)
+        if self.runner.has_state() and self.runner.verified(latest):
+            try:
+                self.runner.require_coverage(latest, None)
+            except RuntimeError:
+                pass
             else:
-                self.runner.step(latest)
-            self.service.ingest_events(latest)
-        except Exception as exc:  # noqa: BLE001 - reported through /health
-            logger.exception("chives-strategy catch-up failed")
-            self._record(status="failed", day=latest, error=str(exc), attempts=1)
-            return False
-        self._record(status="success", day=latest)
-        return True
+                self._status = "idle"
+                self._last_success = latest
+                return False
+        return self.run_day(latest)
 
     # -- scheduled run ----------------------------------------------------
     def run_day(self, day: str, *, force: bool = False) -> bool:
         date.fromisoformat(day)  # validate YYYY-MM-DD
-        stored = self.service.alerts.get_meta("scheduler.last_success")
-        if not force and stored == day:
-            return True
-        calculated = self.runner.last_calculated()
-        if not force and calculated is not None and calculated >= day and self.runner.has_state():
-            # A replay or a previous daemon already produced this day; only fill alerts.
-            written = self.service.ingest_events(day)
-            logger.info("chives-strategy %s already computed, %s alerts", day, written)
-            self._record(status="success", day=day)
-            return True
         last_error: str | None = None
         for attempt in range(1, self.retries + 1):
             self._status = "running"
+            self._last_run = day
             self._attempts = attempt
             try:
+                last = self.runner.last_calculated()
+                trusted = last is not None and self.runner.has_state() and self.runner.verified(last)
+                if not force and trusted and last >= day and self.runner.verified(day):
+                    self.runner.require_coverage(day, None)
+                    self.service.ingest_events(day)
+                    self._record(status="success", day=day, attempts=attempt)
+                    return True
                 self.runner.update(day)
-                latest = self.runner.latest_trading_day()
-                if latest is None or latest < day:
+                coverage = self.runner.require_coverage(day, last if trusted and last < day else None)
+                if coverage["status"] == "not_trading_day":
                     self._record(status="not_trading_day", day=day, attempts=attempt)
                     return True
-                if self.runner.has_state():
+                if trusted and last < day:
                     self.runner.step(day)
                 else:
                     self.runner.replay(self.start_date, day)
+                self.runner.record_coverage(day, coverage)
                 written = self.service.ingest_events(day)
                 logger.info("chives-strategy %s computed, %s alerts", day, written)
                 self._record(status="success", day=day, attempts=attempt)
@@ -241,9 +372,9 @@ class Scheduler:
             except Exception as exc:  # noqa: BLE001 - retried then reported
                 last_error = str(exc)
                 logger.warning("chives-strategy %s attempt %s/%s failed: %s", day, attempt, self.retries, exc)
-                if attempt < self.retries:
-                    self._stop.wait(self.retry_delay_seconds)
-        self._record(status="failed", day=day, error=last_error, attempts=self.retries)
+                if self._stop.is_set() or (attempt < self.retries and self._stop.wait(self.retry_delay_seconds)):
+                    break
+        self._record(status="failed", day=day, error=last_error, attempts=attempt)
         return False
 
     def tick(self, now: datetime | None = None) -> bool:
@@ -278,5 +409,6 @@ class Scheduler:
     def stop(self) -> None:
         self._stop.set()
         if self._thread is not None:
+            self.runner.cancel()
             self._thread.join(timeout=5.0)
             self._thread = None

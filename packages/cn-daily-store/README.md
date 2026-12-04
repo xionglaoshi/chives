@@ -21,6 +21,10 @@ uv pip install --python .venv/bin/python -e '.[test]'
 默认数据库 `runtime/marketdata/daily.sqlite`（已在 `.gitignore` 范围内），用 `--db` 覆盖，或设
 `CN_DAILY_STORE_DB`。`--db` 可放在子命令前或后。
 
+每日 `update` 扫描当日已上市且尚未退市的证券。没有日线的老股票会补取历史，已有股票只追加或修补指定交易日。
+恢复历史缺口时，`update --date YYYY-MM-DD` 保留较新的日线。逐股成功即入库，重复运行可跳过已具备目标日线的股票。
+名单刷新失败且已存本地名单时复用本地名单；首次取不到名单时报告失败。
+
 ## 数据源（只读）
 
 | 数据 | 来源 | 说明 |

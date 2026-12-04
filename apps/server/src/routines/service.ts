@@ -196,7 +196,9 @@ export class RoutineService {
           schedule,
           prompt,
           tradingDaysOnly: routine.trading_days_only === true,
-          enabled: routine.enabled !== false,
+          // The setup card enables the first morning briefing after confirmation.
+          // The repository preserves the switch for an existing or migrated routine.
+          enabled: canonical !== morningId && routine.enabled !== false,
           createdAt: now,
           nextRunAt: next === null ? null : next.toISOString(),
         });

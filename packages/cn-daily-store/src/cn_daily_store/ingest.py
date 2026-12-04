@@ -230,23 +230,16 @@ def _selected_codes(conn: sqlite3.Connection, codes: list[str] | None, start: da
 def _update_codes(conn: sqlite3.Connection, codes: list[str] | None, target: date) -> list[str]:
     if codes:
         return sorted(set(codes))
-    rows = conn.execute(
-        "SELECT s.code, s.list_date, s.delist_date, "
-        "EXISTS(SELECT 1 FROM bars b WHERE b.code=s.code) AS has_bars "
-        "FROM securities s ORDER BY s.code"
-    )
-    out: list[str] = []
-    for row in rows:
-        list_date = row["list_date"]
-        if list_date and str(list_date) > target.isoformat():
-            continue
-        delist = row["delist_date"]
-        if delist and str(delist) < target.isoformat():
-            continue
-        recent = bool(list_date) and str(list_date) >= (target - timedelta(days=30)).isoformat()
-        if row["has_bars"] or recent:
-            out.append(str(row["code"]))
-    return out
+    # A sparse/new store must ingest older listings too. Require a listing
+    # date before selecting them, as the strategy has the same eligibility rule.
+    return [
+        str(row["code"]) for row in conn.execute(
+            "SELECT code FROM securities WHERE list_date<=? "
+            "AND (delist_date IS NULL OR delist_date='' OR delist_date>=?) ORDER BY code",
+            (target.isoformat(), target.isoformat()),
+        )
+    ]
+
 
 
 def _progress_line(stats: IngestStats, started: float, total: int) -> str:
@@ -418,10 +411,22 @@ def update(
         if sina is None and kline_source is None:
             sina = SinaFactorSource(http)
         ensure_calendar(conn, kline, full=False)
+        if target is None:
+            last_session = conn.execute("SELECT MAX(date) AS d FROM calendar").fetchone()["d"]
+            if last_session is None:
+                return IngestStats(total=0)
+            target = date.fromisoformat(str(last_session))
+        elif not conn.execute("SELECT 1 FROM calendar WHERE date=?", (target.isoformat(),)).fetchone():
+            _log(f"{target} 不在已取交易日历中，跳过个股请求")
+            return IngestStats(total=0)
         if refresh_securities:
-            ensure_securities(conn, exchange, force=False)
-        target = target or conn.execute("SELECT MAX(date) AS d FROM calendar").fetchone()["d"]
-        target = date.fromisoformat(str(target))
+            try:
+                ensure_securities(conn, exchange, force=False)
+            except (FetchError, OSError):
+                if not conn.execute("SELECT 1 FROM securities LIMIT 1").fetchone():
+                    raise
+                conn.rollback()
+                _log("证券名单刷新失败，继续使用本机已保存名单")
         selected = _update_codes(conn, codes, target)
         if limit is not None:
             selected = selected[:limit]
@@ -429,11 +434,12 @@ def update(
         started = time.monotonic()
         for index, code in enumerate(selected, start=1):
             prior = _progress(conn, code)
-            if int(prior.get("attempts") or 0) >= MAX_ATTEMPTS and not prior.get("last_date"):
-                stats.skipped += 1
-                continue
             stored = _stored_latest(conn, code)
-            if stored is not None and stored[0] >= target:
+            if stored is not None and stored[0] >= target and (
+                stored[0] == target or conn.execute(
+                    "SELECT 1 FROM bars WHERE code=? AND date=?", (code, target.isoformat())
+                ).fetchone()
+            ):
                 stats.skipped += 1
                 continue
             row = conn.execute("SELECT list_date FROM securities WHERE code=?", (code,)).fetchone()
@@ -454,7 +460,7 @@ def update(
                 raw = kline.fetch_stock(code, adjust="none", count=20)
                 rows = rows_with_factors(kline, sina, code, raw)
                 fresh = {bar.date: factor for bar, factor in rows}
-                if last_date not in fresh:
+                if last_date not in fresh or (target < last_date and target not in fresh):
                     raw = kline.fetch_stock(code, adjust="none")
                     rows = rows_with_factors(kline, sina, code, raw)
                     fresh = {bar.date: factor for bar, factor in rows}
@@ -463,10 +469,11 @@ def update(
                 if changed:
                     raw = kline.fetch_stock(code, adjust="none")
                     rows = rows_with_factors(kline, sina, code, raw)
-                    written = _write_full(conn, code, rows, list_start, target)
+                    written = _write_full(conn, code, rows, list_start, max(target, last_date))
                     stats.factor_refetch += 1
                 else:
-                    written = _write_incremental(conn, code, rows, last_date, target)
+                    after = target - timedelta(days=1) if target < last_date else last_date
+                    written = _write_incremental(conn, code, rows, after, target)
                 if written:
                     stats.rows += written
                     stats.done += 1

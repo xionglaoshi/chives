@@ -160,3 +160,19 @@ def test_factor_rows_from_points_forward_fill():
     points = [(DAYS[2], 0.5), (DAYS[5], 0.8)]
     rows = factor_rows_from_points(raw, points)
     assert [factor for _, factor in rows] == [0.5, 0.5, 0.8]
+
+def test_update_seeds_old_listings_and_repairs_a_missing_historical_day(tmp_path):
+    raw = [raw_bar(day, 12.0) for day in DAYS[:4]]
+    kline = snapshot(raw, list(raw))
+    exchange = FakeExchange([SecurityRow("600000.SH", "测试股", "sh_main", "2001-11-01", None)])
+    db = tmp_path / "daily.sqlite"
+    first = update(db, target=DAYS[3], kline_source=kline, exchange_source=exchange)
+    assert first.total == first.done == 1
+    assert first.rows == 4
+    with connect(db, readonly=False) as conn:
+        conn.execute("DELETE FROM bars WHERE date=?", (DAYS[1].isoformat(),))
+    repaired = update(db, target=DAYS[1], kline_source=kline, refresh_securities=False)
+    assert repaired.rows == 1
+    with connect(db, readonly=True) as conn:
+        assert conn.execute("SELECT date FROM bars ORDER BY date").fetchall()[-1]["date"] == DAYS[3].isoformat()
+        assert conn.execute("SELECT COUNT(*) FROM bars").fetchone()[0] == 4

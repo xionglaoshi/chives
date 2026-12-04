@@ -47,7 +47,7 @@ export default defineConfig({
     },
     proxy: {
       '/api/public-access': {target: backend, changeOrigin: false},
-      '/api': backend
+      '/api': {target: backend, changeOrigin: false}
     }
   }
 });

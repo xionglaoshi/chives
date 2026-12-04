@@ -9,7 +9,7 @@ from playwright.sync_api import expect, sync_playwright
 
 STEPS = (
     "添加模型", "完成用户画像评测问卷", "填写用户基本信息", "添加持仓股票",
-    "添加关注股票", "连接微信", "创建盯盘任务", "创建每日投研简报任务",
+    "添加关注股票", "连接微信", "创建盯盘任务", "创建盘前简报任务",
 )
 
 def numbered(labels):
@@ -91,11 +91,16 @@ with model_provider() as model_url, sync_playwright() as playwright:
     expect(panel.get_by_role("button")).to_have_text(numbered(STEPS[i] for i in (0, 1, 5, 6)), timeout=25000)
     print("Profile, holdings, watchlist, and confirmed briefing disappear from the Dock after saving.")
     panel.get_by_role("button", name=numbered(STEPS[:1])[0]).click()
-    page.get_by_label("API 地址", exact=True).fill(model_url)
-    page.get_by_label("协议", exact=True).select_option("openai-completions")
-    page.get_by_label("API Key", exact=True).fill("ci-mock-key")
-    page.get_by_role("button", name="验证并保存").click()
-    expect(page.get_by_role("button", name="验证并保存")).to_have_count(0, timeout=40000)
+    model_dialog = page.get_by_role("dialog", name="模型连接")
+    model_dialog.get_by_label("API 地址", exact=True).fill(model_url)
+    model_dialog.get_by_role("combobox").select_option("openai-completions")
+    model_dialog.get_by_label("API Key", exact=True).fill("ci-mock-key")
+    with page.expect_response(lambda response: response.url.endswith("/api/settings/desk/models")
+                              and response.request.method == "POST"
+                              and response.request.post_data_json.get("action") == "initialize-save") as saved:
+        model_dialog.get_by_role("button", name="验证并保存").click()
+    assert saved.value.ok, (saved.value.status, saved.value.text())
+    expect(model_dialog).to_have_count(0, timeout=40000)
     assert desk(page, "GET", "initialization")["model"]
     initialize.click()
     expect(panel.get_by_role("button")).to_have_text(numbered(STEPS[i] for i in (1, 5, 6)), timeout=25000)

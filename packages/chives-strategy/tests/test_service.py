@@ -91,3 +91,53 @@ def test_ingest_events_marks_important_and_info_with_cursor(databases: dict[str,
     later = service.alerts_payload(2, 100)
     assert len(later["alerts"]) == 1
     assert later["alerts"][0]["event"] == "MA10跌破"
+
+
+def test_pools_separates_empty_signal_from_unusable_daily_bars(databases: dict[str, Path]) -> None:
+    import sqlite3
+
+    service = build_service(databases)
+    with sqlite3.connect(databases["surge"]) as conn:
+        conn.execute("DELETE FROM pool_snapshots")
+    result = service.pools("zhushenglang")
+    assert result["status"] == "已计算"
+    assert result["coverage"]["valid"] == result["coverage"]["expected"] == 1
+    assert result["counts"] == {"first": 0, "main": 0}
+    with sqlite3.connect(databases["daily"]) as conn:
+        conn.execute(
+            "INSERT INTO securities(code,name,board,list_date,updated_at) "
+            "VALUES('600000.SH','浦发银行','sh_main','1999-11-10','2026-11-17')"
+        )
+    result = service.pools("zhushenglang")
+    assert result["status"] == "日线不足"
+    assert result["coverage"]["status"] == "partial"
+    assert result["coverage"]["valid"] == 1 and result["coverage"]["expected"] == 2
+    with sqlite3.connect(databases["daily"]) as conn:
+        conn.execute("DELETE FROM bars WHERE date='2026-11-17'")
+    result = service.pools("zhushenglang")
+    assert result["status"] == "日线不足"
+    assert result["coverage"]["valid"] == 0 and result["coverage"]["expected"] == 2
+
+def test_default_pools_reports_latest_known_session_before_legacy_results(databases: dict[str, Path]) -> None:
+    import sqlite3
+
+    service = build_service(databases)
+    with sqlite3.connect(databases["daily"]) as conn:
+        conn.execute("INSERT INTO calendar(date) VALUES('2026-11-18')")
+    latest = service.pools("zhushenglang")
+    assert latest["date"] == "2026-11-18"
+    assert latest["latest_date"] == "2026-11-17"
+    assert latest["status"] == "日线不足"
+    assert service.pools("zhushenglang", "2026-11-17")["status"] == "已计算"
+
+
+def test_alert_cursor_advances_without_publishing_uncertified_legacy_rows(databases: dict[str, Path]) -> None:
+    import sqlite3
+
+    service = build_service(databases)
+    assert service.ingest_events("2026-11-17") == 3
+    with sqlite3.connect(databases["surge"]) as conn:
+        conn.execute("DELETE FROM meta WHERE key='coverage:2026-11-17'")
+    payload = service.alerts_payload(0, 100)
+    assert payload["next_id"] == 3 and payload["alerts"] == []
+    assert service.pools("zhushenglang")["status"] == "待重算"

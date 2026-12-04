@@ -60,6 +60,11 @@ class HubService:
         return {"ok": True, "strategies": rows}
 
     def pools(self, strategy_id: str, day: str | None = None) -> dict[str, Any]:
+        if day is None and self.scheduler_state is not None:
+            state = self.scheduler_state()
+            attempted = state.get("last_run")
+            if state.get("status") in {"running", "failed"} and attempted:
+                day = str(attempted)
         return self.get(strategy_id).pools(day)
 
     def round(self, strategy_id: str, code: str, day: str | None = None) -> dict[str, Any] | None:
@@ -114,7 +119,14 @@ class HubService:
     def alerts_payload(self, since_id: int = 0, limit: int = 100) -> dict[str, Any]:
         rows = self.alerts.list(since_id, limit)
         alerts = []
+        checked: dict[tuple[str, str], bool] = {}
         for row in rows:
+            key = (str(row["strategy_id"]), str(row["event_date"]))
+            if key not in checked:
+                strategy = self.strategies.get(key[0])
+                checked[key] = strategy is not None and strategy.publication_verified(key[1])
+            if not checked[key]:
+                continue
             alerts.append(
                 {
                     "id": int(row["id"]),
@@ -145,6 +157,8 @@ class HubService:
         selected = [self.get(strategy_id)] if strategy_id else list(self.strategies.values())
         created_at = now_iso()
         for strategy in selected:
+            if not strategy.publication_verified(day):
+                continue
             for event in strategy.events(start=day, end=day, limit=10_000):
                 code = str(event["code"])
                 name = event.get("name")
