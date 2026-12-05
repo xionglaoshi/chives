@@ -4,8 +4,8 @@ export const portraitDescription = '完成评测问卷、补充各类资料（�
 export const sections=[
  {label:'用户信息',items:[['account','用户资料','管理工作台中显示的身份和联系方式。'],['risk','风格评估',portraitDescription],['history','用户数据','阅读、整理和导出本机用户库。'],['billing','用量账单','按日、周、月查看模型和各 Bot 的用量。']]},
  {label:'通用设置',items:[['messages','消息权限','决定 Bot 何时可以主动联系你。'],['channels','通讯频道','连接消息平台，将 Bot 提醒送到指定会话。'],['appearance','外观设置','调整工作台显示、时间格式和研究语言。'],['public-entry','公网入口','通过私人服务器安全访问本机工作台。']]},
- {label:'Agent 设置',items:[['chat','对话细节','选择任务进行时看到的细节，以及如何处理后续消息。'],['permissions','权限设置','为 Bot 资产设置统一上限，Bot 档案可以进一步收紧。'],['capabilities','能力管理','为 Bot 接入第三方 MCP，管理可用工具。'],['tasks','任务管理','查看和调整所有 Bot 的定时与条件任务。'],['kernels','内核设置','查看 dsh 版本，检查并选择是否升级。'],['models','模型设置','管理模型连接、测试可用性并选择默认模型。']]},
- {label:'系统维护',items:[['help','技术文档','常见操作和工作台运行说明。'],['backup','备份及导入','保存个人配置，在本机恢复已备份的数据。'],['updates','升级更新','比对 GitHub main 与本机差异，管理 Chives 和 DSH 的更新。']]}
+ {label:'Agent 设置',items:[['chat','对话细节','选择任务进行时看到的细节，以及如何处理后续消息。'],['permissions','权限设置','统一管理所有岗位的操作授权，协助研究保持只读。'],['capabilities','能力管理','管理全员共享的技能、工具、MCP、数据库、策略与数据源。'],['tasks','任务管理','查看和调整所有 Bot 的定时与条件任务。'],['kernels','内核设置','查看系统、引擎和 Bot 的运行状态。'],['models','模型设置','管理模型连接、测试可用性并选择默认模型。']]},
+ {label:'系统维护',items:[['help','技术文档','常见操作和工作台运行说明。'],['backup','备份及导入','保存个人配置，在本机恢复已备份的数据。'],['updates','升级更新','查看版本历史，管理 Chives 和 DSH 的更新。']]}
 ];
 const paths:Record<string,string>={'public-entry':'M4 8h16v9H4zM8 21h8m-4-4v4M8 5l4-3 4 3',
  billing:'M5 3h14v18l-2-1-2 1-3-1-3 1-2-1-2 1V3z M8 7h8 M8 11h8 M8 15h4',

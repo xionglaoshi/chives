@@ -60,3 +60,12 @@ it('shows only this desk’s enabled task names and short statuses',async()=>{
   expect(screen.queryByText('其他岗位简报')).toBeNull();
   expect(screen.queryByText('暂停的简报')).toBeNull();
 });
+
+it('shows only unread entries even when older servers include a daily archive',async()=>{
+  vi.stubGlobal('fetch',vi.fn(async url=>String(url).startsWith('/api/advice/')
+    ?jsonResponse({entries:[],more:false,today:[{messageId:'m',title:'研究优先级',summary:'请确认重点',kind:'inspiration',createdAt:'2026-12-05T02:00Z'}]}):jsonResponse([])));
+  render(workbench());
+  expect(await screen.findByText('暂无未读请示及建议')).toBeTruthy();
+  expect(screen.queryByText(/今日主动建议|今日已提交|查看全部|返回未读/)).toBeNull();
+  expect(screen.queryByText('研究优先级')).toBeNull();
+});

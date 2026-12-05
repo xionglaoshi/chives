@@ -180,7 +180,7 @@ describe('orchestrator + DshDriver approvals', () => {
     });
   });
 
-  it('routes a delegated child approval to the root initiator', async () => {
+  it('rejects delegated actions without escalating authority', async () => {
     const parent = makeBot({ id: 'expert', name: '投资专家', can_delegate_to: ['data-prep'] });
     const child = makeBot({ id: 'data-prep', name: '数据员' });
     const { store, events, orchestrator } = await setup(() => 'permission', {
@@ -204,33 +204,8 @@ describe('orchestrator + DshDriver approvals', () => {
       brief: 'buy',
     });
     orchestrator.startDelegatedTask(childTask, 'buy');
-    await waitFor(() => events.some((event) => event.type === 'approval.requested'));
-
-    const requested = events.find((event) => event.type === 'approval.requested');
-    expect(requested).toMatchObject({
-      botId: parent.id,
-      taskId: root.id,
-      approval: {
-        delegated: true,
-        sourceBotId: child.id,
-        sourceBotName: '数据员',
-        rootBotId: parent.id,
-        rootTaskId: root.id,
-      },
-    });
-    expect(orchestrator.pendingApprovalCounts()).toEqual({ [parent.id]: 1 });
-    const approvalMessage = store.messages
-      .listPage(parent.id, null, 50)
-      .messages.find((message) => message.kind === 'approval');
-    expect(approvalMessage?.meta).toMatchObject({
-      delegated: true,
-      sourceBotName: '数据员',
-      rootTaskId: root.id,
-    });
-
-    const approvalId = requestedApprovalId(events);
-    orchestrator.decideApproval(approvalId, 'allow');
-    await waitFor(() => store.tasks.get(childTask.id)?.status === 'done');
+    await waitFor(() => store.tasks.get(childTask.id)?.status !== 'running');
+    expect(events.some(event=>event.type==='approval.requested')).toBe(false);
     expect(orchestrator.pendingApprovalCounts()).toEqual({});
   });
 

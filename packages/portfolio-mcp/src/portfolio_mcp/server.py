@@ -359,14 +359,19 @@ def dispatch(service: PortfolioService, name: str, args: dict[str, Any]) -> dict
 def create_server(service: PortfolioService) -> Server:
     server: Server = Server(SERVER_NAME, version=__version__)
 
+    import os
+    pr_only = os.getenv('CHIVES_PORTFOLIO_PR_ONLY') == '1'
+    safe = {'portfolio_get','portfolio_parse_csv','portfolio_import_preview','portfolio_valuation','portfolio_risk','portfolio_trade_history'}
     @server.list_tools()
     async def list_tools() -> list[types.Tool]:
-        return TOOLS
+        return [t for t in TOOLS if not pr_only or t.name in safe]
 
     async def call_tool_handler(request: types.CallToolRequest) -> types.ServerResult:
         name = request.params.name
         args = request.params.arguments or {}
         try:
+            if pr_only and name not in safe:
+                raise ValueError('请向总经理提交持仓变更申请')
             payload = dispatch(service, name, args)
         except Exception as exc:  # defensive boundary: stdout carries protocol frames only
             logger.error("unexpected tool error in %s: %s", name, type(exc).__name__)

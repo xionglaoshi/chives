@@ -159,7 +159,27 @@ class Repository:
         if protected:summary.append('仓库更新与开发改动重叠，已保留本机源码。' if base!=rev else 'GitHub 没有新提交，本机尚未发布的开发改动已保留。')
         elif dev and dirty:summary.append('更新只写入仓库有新变化的文件，其余开发改动保留。')
         if not summary:summary=['本机与 GitHub main 一致。']
-        report=dict(revision=rev,installed=base,count=len(changes),changedRevision=base!=rev,protected=protected,summary=summary,localOnly=len(extra))
+        current=latest=None
+        if (src/'VERSION').exists() or 'VERSION' in after or 'VERSION' in before:
+            import runpy
+            rules=runpy.run_path(str(Path(__file__).with_name('version.py')))
+            number=rules['number']
+            try:
+                if (src/'VERSION').exists():current=rules['check'](src)
+                elif 'VERSION' in before:raise ValueError('本机版本记录缺失')
+                if 'VERSION' not in after:raise ValueError('远端尚无产品版本')
+                if self.checkout:
+                    latest,rows=rules['validate'](lambda f:git(src,'show',rev+':'+f))
+                else:
+                    with tarfile.open(self.cached_bundle(rev)) as bundle:
+                        latest,rows=rules['validate'](lambda f:bundle.extractfile('chives-'+rev+'/'+f).read().decode('utf8'))
+                if current and number(latest)<number(current):raise ValueError('本机版本领先，禁止降级')
+                summary.insert(0,'本机 '+(current or '旧版')+' · GitHub main '+latest)
+                summary.extend(row[0].strip().strip('`')+' '+row[2].strip() for row in rows if not current or number(row[0].strip().strip('`'))>number(current))
+            except (KeyError,ValueError,OSError,RuntimeError,AttributeError,TypeError) as e:
+                protected=True
+                summary.insert(0,'已阻止更新：'+str(e)[:120])
+        report=dict(currentVersion=current,latestVersion=latest,revision=rev,installed=base,count=len(changes),changedRevision=base!=rev,protected=protected,summary=summary,localOnly=len(extra))
         return report,(incoming if dev else changes),after
     def copy_git(self,report,changes,after,activate):
         rev=report['revision'];src=self.root

@@ -23,20 +23,20 @@ export function assetPaths(data: string, id: string) {
 const deskDescriptions:Record<string,string>={employee_roster:'在岗名册',handoff_request:'转交客户委托',technical_watch:'持仓与点名技术盯盘',briefing_inputs:'简报数据与时间覆盖',customer_behavior:'客户交易行为摘要',portfolio_snapshot:'持仓证券',preview_holdings_additions:'批量添加持仓预览',user_watchlist:'自选股',published_valuation:'本机个股测算'};
 function deskTools(id:string){
   const names=['employee_roster','handoff_request'];
-  if(['ceo','cio','cro','trader','analyst'].includes(id))names.push('preview_holdings_additions');
+  if(['ceo','cio','cro','mmo','analyst'].includes(id))names.push('preview_holdings_additions');
   if(id==='ceo')names.push('customer_behavior','read_user_attributes','find_user_memory','propose_user_attribute','propose_customer_note');
-  if(['cio','cro','trader','analyst'].includes(id))names.push('portfolio_snapshot');
+  if(['cio','cro','mmo','analyst'].includes(id))names.push('portfolio_snapshot');
   if(['ceo','cio','cro','analyst'].includes(id))names.push('user_watchlist');
   if(['cio','cro'].includes(id))names.push('briefing_inputs');
   if(['cio','analyst'].includes(id))names.push('published_valuation');
-  if(id==='trader')names.push('technical_watch');
+  if(id==='mmo')names.push('technical_watch');
   return names;
 }
 export function assetOptions(data: string, bot: BotManifest, catalog: BotCatalog) {
   const library = join(data,'library');
   mkdirSync(library,{recursive:true});
   const files = readdirSync(library,{withFileTypes:true}).filter(f=>f.isFile() && /^[\w-]+\.sqlite$/.test(f.name)).map(f=>f.name);
-  const installed = resolve(data) === resolve(import.meta.dirname,'../../../../data');
+  const installed = ['data','user-data'].some(name=>resolve(data) === resolve(import.meta.dirname,'../../../../'+name));
   const bundled = installed ? ['strategy-results','market-monitor'].filter(id => existsSync(join(data,'../runtime',
     id==='strategy-results'?'strategy-hub/strategy.sqlite':'market/market.db'))) : [];
   const selectable = bot.id === 'ceo' || bot.persona === 'bots/_shared/specialist.md'
@@ -79,8 +79,8 @@ export function assets(data: string, bot: BotManifest): AssetProfile {
     return {skillMode:'selected', skills, mcp:[...mcp,...marketIds], tools:allowedTools.filter(tool => full.tools.includes(tool)),
       databases:[], preset, instructions:''};
   }
-  return {skillMode: bot.persona === 'bots/_shared/specialist.md' || Array.isArray(saved.skills) || bot.skills.length ? 'selected' : 'all', skills, tools:[...deskTools(bot.id),...localTools,...builtin.tools,...(bot.id==='research'?['publish_research']:[]),...Object.keys(equityTools).filter(k=>equityTools[k]!.bots.includes(bot.id))], databases:['bot-library'], preset, ...(['cio','cro','trader','analyst'].includes(bot.id) ? {} : saved),
-    mcp:[...new Set([...(!['cio','cro','trader','analyst'].includes(bot.id)&&Array.isArray(saved.mcp)?saved.mcp as string[]:mcp),...marketIds])],instructions};
+  return {skillMode: bot.persona === 'bots/_shared/specialist.md' || Array.isArray(saved.skills) || bot.skills.length ? 'selected' : 'all', skills, tools:[...deskTools(bot.id),...localTools,...builtin.tools,...(bot.id==='research'?['publish_research']:[]),...Object.keys(equityTools).filter(k=>equityTools[k]!.bots.includes(bot.id))], databases:['bot-library'], preset, ...(['cio','cro','mmo','analyst'].includes(bot.id) ? {} : saved),
+    mcp:[...new Set([...(!['cio','cro','mmo','analyst'].includes(bot.id)&&Array.isArray(saved.mcp)?saved.mcp as string[]:mcp),...marketIds])],instructions};
 }
 export function saveAssets(data:string, bot:BotManifest, profile:AssetProfile) {
   const p=assetPaths(data,bot.id);

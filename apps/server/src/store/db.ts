@@ -99,6 +99,40 @@ CREATE TABLE IF NOT EXISTS settings (
 );
 `;
 
+function migrateRoleOwnership(db: DatabaseSync, ids: Readonly<Record<string, string>>): void {
+  const owners = [
+    ['bots', 'id'], ['tasks', 'bot_id'], ['messages', 'bot_id'], ['deliverables', 'bot_id'],
+    ['search_documents', 'timeline_bot_id'], ['routines', 'bot_id'], ['watches', 'bot_id'],
+    ['notifications', 'bot_id'], ['watch_events', 'bot_id'],
+    ['desk_handoffs', 'source_bot'], ['desk_handoffs', 'target'],
+  ];
+  for (const [from, to] of Object.entries(ids)) {
+    for (const [table, column] of owners) {
+      db.prepare(`UPDATE ${table} SET ${column}=? WHERE ${column}=?`).run(to, from);
+    }
+    const oldRoutine = 'manifest:' + from + ':';
+    const newRoutine = 'manifest:' + to + ':';
+    db.prepare('UPDATE routines SET id=replace(id,?,?) WHERE id LIKE ?').run(oldRoutine,newRoutine,oldRoutine+'%');
+    const oldLink = '#/bot/' + from;
+    const newLink = '#/bot/' + to;
+    db.prepare(`UPDATE messages SET meta=replace(replace(replace(meta,?,?),?,?),?,?) WHERE meta IS NOT NULL`).run(JSON.stringify(from),JSON.stringify(to),oldRoutine,newRoutine,oldLink,newLink);
+    const oldPath = '/bots/' + from + '/';
+    const newPath = '/bots/' + to + '/';
+    db.prepare('UPDATE deliverables SET path=replace(path,?,?) WHERE instr(path,?)>0').run(oldPath,newPath,oldPath);
+    db.prepare('UPDATE messages SET meta=replace(meta,?,?) WHERE instr(meta,?)>0').run(oldPath,newPath,oldPath);
+    for (const {key,value} of db.prepare('SELECT key,value FROM settings').all()) {
+      const renamedKey = String(key).replace(new RegExp('(^|[.:/])'+from+'(?=$|[.:/])','g'),'$1'+to);
+      let renamedValue = String(value).replaceAll(oldRoutine,newRoutine);
+      if (renamedKey!==key || key==='bots.hired.v1' || key==='sidebar.botOrder') {
+        renamedValue=renamedValue.replaceAll(JSON.stringify(from),JSON.stringify(to));
+      }
+      if (renamedKey!==key || renamedValue!==value) {
+        db.prepare('UPDATE settings SET key=?,value=? WHERE key=?').run(renamedKey,renamedValue,String(key));
+      }
+    }
+  }
+}
+
 /** Append-only list: a later task can add migrations without editing earlier entries. */
 export const MIGRATIONS: readonly Migration[] = [
   (db) => {
@@ -402,39 +436,7 @@ export const MIGRATIONS: readonly Migration[] = [
       summary TEXT NOT NULL, created_at TEXT NOT NULL, delivered INTEGER NOT NULL DEFAULT 0,
       PRIMARY KEY(code,bar_time,direction));
   `),
-  db => {
-    const owners = [
-      ['bots', 'id'], ['tasks', 'bot_id'], ['messages', 'bot_id'], ['deliverables', 'bot_id'],
-      ['search_documents', 'timeline_bot_id'], ['routines', 'bot_id'], ['watches', 'bot_id'],
-      ['notifications', 'bot_id'], ['watch_events', 'bot_id'],
-      ['desk_handoffs', 'source_bot'], ['desk_handoffs', 'target'],
-    ];
-    for (const [from, to] of Object.entries(retiredBotIds)) {
-      for (const [table, column] of owners) {
-        db.prepare(`UPDATE ${table} SET ${column}=? WHERE ${column}=?`).run(to, from);
-      }
-      const oldRoutine = 'manifest:' + from + ':';
-      const newRoutine = 'manifest:' + to + ':';
-      db.prepare('UPDATE routines SET id=replace(id,?,?) WHERE id LIKE ?').run(oldRoutine,newRoutine,oldRoutine+'%');
-      const oldLink = '#/bot/' + from;
-      const newLink = '#/bot/' + to;
-      db.prepare(`UPDATE messages SET meta=replace(replace(replace(meta,?,?),?,?),?,?) WHERE meta IS NOT NULL`).run(JSON.stringify(from),JSON.stringify(to),oldRoutine,newRoutine,oldLink,newLink);
-      const oldPath = '/bots/' + from + '/';
-      const newPath = '/bots/' + to + '/';
-      db.prepare('UPDATE deliverables SET path=replace(path,?,?) WHERE instr(path,?)>0').run(oldPath,newPath,oldPath);
-      db.prepare('UPDATE messages SET meta=replace(meta,?,?) WHERE instr(meta,?)>0').run(oldPath,newPath,oldPath);
-      for (const {key,value} of db.prepare('SELECT key,value FROM settings').all()) {
-        const renamedKey = String(key).replace(new RegExp('(^|[.:/])'+from+'(?=$|[.:/])','g'),'$1'+to);
-        let renamedValue = String(value).replaceAll(oldRoutine,newRoutine);
-        if (renamedKey!==key || key==='bots.hired.v1' || key==='sidebar.botOrder') {
-          renamedValue=renamedValue.replaceAll(JSON.stringify(from),JSON.stringify(to));
-        }
-        if (renamedKey!==key || renamedValue!==value) {
-          db.prepare('UPDATE settings SET key=?,value=? WHERE key=?').run(renamedKey,renamedValue,String(key));
-        }
-      }
-    }
-  },
+  db => migrateRoleOwnership(db, retiredBotIds),
   db=>db.exec(`
     CREATE TABLE watch_inbox_reads(id TEXT PRIMARY KEY, read_at TEXT NOT NULL);
     CREATE VIEW watch_inbox AS
@@ -535,6 +537,17 @@ export const MIGRATIONS: readonly Migration[] = [
         AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.message_id=m.id AND n.inbox_kind IN ('completion','inspiration'));
   `),
   backfillRoutineCompletionTitles,
+  db => {
+    db.prepare(`UPDATE tasks SET harness_session_id=NULL,
+      context_meta=json_set(coalesce(context_meta,'{}'),'$.migratedMmoSession',1)
+      WHERE bot_id='trader' AND harness_session_id IS NOT NULL`).run();
+    migrateRoleOwnership(db, { trader: 'mmo' });
+    db.exec(`
+      UPDATE inspiration_log SET bot='mmo' WHERE bot='trader';
+      UPDATE desk_handoffs SET task_link=replace(task_link,'#/bot/trader','#/bot/mmo')
+        WHERE instr(task_link,'#/bot/trader')>0;
+    `);
+  },
 ];
 
 function ensureVersionTable(db: DatabaseSync): void {

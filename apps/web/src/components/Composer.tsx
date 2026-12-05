@@ -28,7 +28,7 @@ export interface ComposerProps {
   disabledReason?: string;
   /** Bot whose workspace holds the pending uploads. */
   botId?: string;
-  strategyPicker?: ReactElement | null;
+  composerTools?: ReactElement | null;
   attachments?: readonly MessageAttachmentDto[];
   onAddFiles?: (files: File[]) => void;
   onRemoveAttachment?: (path: string) => void;
@@ -114,7 +114,7 @@ export function Composer({
   disabled = false,
   disabledReason,
   botId,
-  strategyPicker,
+  composerTools,
   attachments = [],
   onAddFiles,
   onRemoveAttachment,
@@ -245,7 +245,7 @@ export function Composer({
             </svg>
           )}
         </button>
-        {strategyPicker}
+        {composerTools}
         <div className="composer__input-slot">
           <textarea
             id="chives-composer"

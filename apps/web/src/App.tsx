@@ -6,6 +6,7 @@ import { BotWorkbench } from './components/BotWorkbench';
 import {useAdviceRead,type AdviceTarget} from './hooks/useAdviceRead';
 import { useFollowupSuggestion } from './hooks/useFollowupSuggestion';
 import {initializationPrompts,useInitialization,type InitializationStep} from './components/DockInitialization';
+import { Surge } from './components/Surge';
 import { Hotspots } from './components/Hotspots';
 import { DashboardBotMessagesDemo } from './components/DashboardBotMessagesDemo';
 import { DashboardBotMessages } from './components/DashboardBotMessages';
@@ -58,7 +59,6 @@ import { SearchOverlay } from './components/SearchOverlay';
 import { ServiceBanner } from './components/ServiceBanner';
 import { Settings } from './components/Settings';
 import { Sidebar } from './components/Sidebar';
-import { StrategyPicker } from './components/StrategyPicker';
 import { Timeline, type PendingMessage } from './components/Timeline';
 import { Welcome } from './components/Welcome';
 import {useBrowserOnline} from './hooks/useBrowserOnline';
@@ -176,17 +176,6 @@ export function App(): ReactElement {
 
   const { bots, loading, error: serverError, setBots, setBotStatus, reload } = useBots();
   const [route, setRoute] = useState<AppRoute>(() => readRoute(window.location.hash));
-  const [botStrategies, setBotStrategies] = useState<Record<string, string[]>>(() => {
-    try {
-      const saved: unknown = JSON.parse(sessionStorage.getItem('chives.chat.strategies') ?? '{}');
-      return saved && typeof saved === 'object' ? Object.fromEntries(Object.entries(saved)
-        .filter(([, ids]) => Array.isArray(ids) && ids.every(id => typeof id === 'string'))) : {};
-    } catch { return {}; }
-  });
-  useEffect(() => {
-    try { sessionStorage.setItem('chives.chat.strategies', JSON.stringify(botStrategies)); }
-    catch { /* Selection still works when browser storage is unavailable. */ }
-  }, [botStrategies]);
   const [composerText, setComposerText] = useState('');
   const [askFile, setAskFile] = useState<File | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -325,12 +314,18 @@ export function App(): ReactElement {
 
   const inspirationReply = useRef<{botId:string;messageId:string}|null>(null);
   const [readingAdvice,setReadingAdvice]=useState<AdviceTarget|null>(null);
+  const [unreadAdvice,setUnreadAdvice]=useState<AdviceTarget[]>([]);
+  const updateUnreadAdvice=useCallback((bot:string,ids:string[])=>{
+    setUnreadAdvice(prev=>prev.length===ids.length&&prev.every((t,i)=>t.bot===bot&&t.message===ids[i])
+      ?prev:ids.map(message=>({bot,message})));
+  },[]);
+  const visibleAdvice=useMemo(()=>unreadAdvice.filter(t=>t.bot===selectedId),[unreadAdvice,selectedId]);
   const [adviceRevision,bumpAdvice]=useState(0);
   const adviceRead=useCallback((t:AdviceTarget)=>{
     setNotifications(list=>list.map(n=>n.botId===t.bot&&n.messageId===t.message&&!n.readAt?{...n,readAt:new Date().toISOString()}:n));
-    bumpAdvice(v=>v+1);setWatchRevision(v=>v+1);setReadingAdvice(null);reload();
+    bumpAdvice(v=>v+1);setWatchRevision(v=>v+1);setReadingAdvice(prev=>prev?.message===t.message?null:prev);reload();
   },[reload]);
-  useAdviceRead(readingAdvice,route.name==='conversation'&&selectedId===readingAdvice?.bot&&!preview&&!search,adviceRead);
+  useAdviceRead(selectedId===readingAdvice?.bot?readingAdvice:null,route.name==='conversation'&&!preview&&!search,adviceRead,visibleAdvice);
   const pendingTarget = useRef<ConversationTarget | null>(null);
   const orderSaving = useRef(false);
   const [orderError,setOrderError] = useState('');
@@ -396,9 +391,9 @@ export function App(): ReactElement {
   }, [currentRouteKey,selectedId]);
 
   useEffect(() => {
-    if (!askFile || route.name !== 'conversation' || selectedId !== 'ceo') return;
+    if (!askFile || route.name !== 'conversation' || selectedId !== 'ceo' && selectedId !== 'mmo') return;
     const request = new AbortController();
-    void uploadBotFile('ceo', askFile, request.signal)
+    void uploadBotFile(selectedId!, askFile, request.signal)
       .then(attachment => {
         if (!request.signal.aborted) setAttachments(current => [...current, attachment]);
       })
@@ -432,13 +427,13 @@ export function App(): ReactElement {
   }, []);
 
   const addPending = useCallback(
-    (botId: string, text: string, attachmentList: readonly MessageAttachmentDto[] = [], strategyIds: string[] = []): string => {
+    (botId: string, text: string, attachmentList: readonly MessageAttachmentDto[] = []): string => {
       const id = newPendingId();
       setPendingByBot((current) => ({
         ...current,
         [botId]: [
           ...(current[botId] ?? []),
-          { id, text, status: 'sending', strategyIds, attachments: [...attachmentList] }
+          { id, text, status: 'sending', attachments: [...attachmentList] }
         ]
       }));
       return id;
@@ -458,10 +453,11 @@ export function App(): ReactElement {
   );
 
   const openNotification = useCallback(
-    async (notification: Pick<NotificationDto, 'id' | 'botId' | 'taskId' | 'readAt'|'messageId'>, messageId=notification.messageId??undefined, requireRead = false): Promise<void> => {
+    async (notification: Pick<NotificationDto, 'id' | 'botId' | 'taskId' | 'readAt'|'messageId'|'title'|'body'>, messageId=notification.messageId??undefined, requireRead = false): Promise<void> => {
       if (notification.taskId.startsWith('system:updates.')) window.location.hash='/settings?tab=updates';
       else if (notification.taskId === 'system:doctor') window.location.hash='/settings?tab=kernels';
       else if(notification.taskId.startsWith('archive:'))window.location.hash='/settings?tab=history';
+      else if(notification.taskId.startsWith('system:surge.'))openConversationTarget({botId:'cio',draft:'请解读这条策略提醒并说明投资机会和风险：'+notification.title+' '+notification.body});
       else if(notification.taskId.startsWith('system:'))window.location.hash='/settings';
       else openConversationTarget({botId: notification.botId,advice:true,inspiration:notification.id.startsWith('inspiration:'), ...(messageId ? { messageId } : { taskId: notification.taskId })});
       if (notification.readAt !== null) return;
@@ -550,7 +546,7 @@ export function App(): ReactElement {
           return { ...current, [event.botId]: list.filter((_, at) => at !== index) };
         });
       } else if (event.type === 'notification.created') {
-        if(event.botId==='trader')setWatchRevision(value=>value+1);
+        if(event.botId==='mmo')setWatchRevision(value=>value+1);
         setNotifications((current) =>
           current.some((entry) => entry.id === event.notification.id)
             ? current
@@ -675,16 +671,15 @@ export function App(): ReactElement {
       text: string,
       existingPendingId?: string,
       attachmentList: readonly MessageAttachmentDto[] = [],
-      strategyIds: string[] = []
     ): Promise<void> => {
-      const pendingId = existingPendingId ?? addPending(botId, text, attachmentList, strategyIds);
+      const pendingId = existingPendingId ?? addPending(botId, text, attachmentList);
       if (existingPendingId !== undefined) markPending(botId, pendingId, 'sending');
       setSending(true);
       try {
         const query=new URLSearchParams(window.location.hash.split('?')[1]);
         const clarificationTaskId=botId==='ceo'&&window.location.hash.startsWith('#/bot/ceo?')&&query.get('clarify')==='1'
           ? query.get('task')??undefined : undefined;
-        const result=await postMessage(botId, text, attachmentList, botId !== selectedId || running,clarificationTaskId,strategyIds,inspirationReply.current?.botId===botId?inspirationReply.current.messageId:undefined);
+        const result=await postMessage(botId, text, attachmentList, botId !== selectedId || running,clarificationTaskId,inspirationReply.current?.botId===botId?inspirationReply.current.messageId:undefined);
         if(inspirationReply.current?.botId===botId)inspirationReply.current=null;
         removePending(botId, pendingId);
         setContinuation(null);
@@ -715,10 +710,10 @@ export function App(): ReactElement {
     }else if(step==='portrait'){
       openQuestionnaire('workspace');
     }else{
-      const botId = step === 'watch' ? 'trader' : 'cio';
+      const botId = step === 'watch' ? 'mmo' : 'cio';
       if (!hiredBots.some(bot => bot.id === botId)) {
         navigate({name:'overview'});
-        setNotice(step === 'watch' ? '请先聘用盯盘交易员。' : '请先聘用投研总监。');
+        setNotice(step === 'watch' ? '请先聘用盯盘分析员。' : '请先聘用投研总监。');
         return;
       }
       openConversationTarget({botId});
@@ -747,9 +742,9 @@ export function App(): ReactElement {
       setAttachments([]);
       setUploadNotice(null);
       setNotice(null);
-      void send(selectedBot.id, text, undefined, outgoing, botStrategies[selectedBot.id]);
+      void send(selectedBot.id, text, undefined, outgoing);
     },
-    [askFile, attachments, botStrategies, selectedBot, send]
+    [askFile, attachments, selectedBot, send]
   );
 
   const handleSearchReopen = useCallback(async (group: SearchTaskGroup): Promise<void> => {
@@ -777,7 +772,7 @@ export function App(): ReactElement {
   const handleRetry = useCallback(
     (pending: PendingMessage): void => {
       if (selectedBot === null) return;
-      void send(selectedBot.id, pending.text, pending.id, pending.attachments ?? [], pending.strategyIds);
+      void send(selectedBot.id, pending.text, pending.id, pending.attachments ?? []);
     },
     [selectedBot, send]
   );
@@ -871,8 +866,6 @@ export function App(): ReactElement {
     }
   }, [selectedBot]);
 
-  const strategyPicker = selectedBot && <StrategyPicker key={selectedBot.id} selected={botStrategies[selectedBot.id] ?? []}
-    onChange={ids => setBotStrategies(current => ({...current, [selectedBot.id]: ids}))}/>;
   const currentPending = selectedBot === null ? [] : (pendingByBot[selectedBot.id] ?? []);
   const timelineMatchesBot = selectedBot !== null && timeline.state.botId === selectedBot.id;
   const failedTask = useMemo(() => {
@@ -969,7 +962,7 @@ export function App(): ReactElement {
         searchOpen={search !== null} onSearch={() => setSearch('global')}
         bots={bots} notifications={notifications.slice(0, 50)} systemUnread={notifications.filter(n=>n.botId==='system'&&n.readAt===null).length}
         onMarkAllRead={markAllRead} onOpenNotification={notification => void openNotification(notification)}
-        watchInbox={{...watchInbox,open:entry=>openConversationTarget({botId:entry.botId??'trader',advice:entry.id.startsWith('condition:'),
+        watchInbox={{...watchInbox,open:entry=>openConversationTarget({botId:entry.botId??'mmo',advice:entry.id.startsWith('condition:'),
           ...(entry.messageId?{messageId:entry.messageId}:entry.taskId?{taskId:entry.taskId}:{})})}}
       />}
       <div className={`app__body${preview === null ? '' : ' app__body--preview'}`}>
@@ -1000,6 +993,7 @@ export function App(): ReactElement {
             <header className="desk-header"><p>工作台</p><h2>{workbenchTools.portrait}</h2><p>{portraitDescription}</p></header>
             <StyleAssessment ceoPortraitId={ceoPortraitId} onAskExpert={askOperator} interviewReturn="workspace"/>
           </div></div></section>}
+          {route.name==='workspace' && route.tool==='surge' && <Surge open={openConversationTarget}/>}
           {route.name==='workspace' && route.tool==='trends' && <Hotspots onAskExpert={askOperator} />}
           {route.name==='workspace' && route.tool==='market' && <MarketBoard onAskExpert={askOperator} messages={
             import.meta.env.DEV && window.location.hostname === '127.0.0.1' &&
@@ -1012,7 +1006,6 @@ export function App(): ReactElement {
           {route.name==='workspace' && route.tool==='data' && <DataMarket/>}
           {route.name === 'settings' ? (
             <Settings ceoPortraitId={ceoPortraitId} onAskExpert={askOperator} initializeModel={initializationFocus==='model'} onModelInitialized={()=>setInitializationFocus(null)}
-              onOpenProfile={(botId) => navigate({ name: 'profile', botId, view: 'tools' })}
             />
           ) : null}
 
@@ -1177,7 +1170,6 @@ export function App(): ReactElement {
                     value={composerText}
                     onChange={setComposerText}
                     onSend={handleSend}
-                    strategyPicker={strategyPicker}
                     onStop={() => void handleStop()}
                     running={running}
                     sending={sending}
@@ -1204,7 +1196,7 @@ export function App(): ReactElement {
         {showConversation && selectedBot && <BotWorkbench
           key={selectedBot.id} bot={selectedBot}
           runningTask={timelineMatchesBot && selectedBot.runningTaskId ? timeline.state.tasks[selectedBot.runningTaskId] : undefined}
-          watchRevision={watchRevision} adviceRevision={adviceRevision}
+          watchRevision={watchRevision} adviceRevision={adviceRevision} onUnreadAdvice={updateUnreadAdvice}
           onAdvice={item=>openConversationTarget({botId:selectedBot.id,messageId:item.messageId,advice:true,inspiration:item.kind==='inspiration'})}
           previewOpen={preview !== null} onClosePreview={closePreview}
           onLocateTask={id => openConversationTarget({ botId: selectedBot.id, taskId: id })}

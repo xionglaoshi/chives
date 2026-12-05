@@ -47,12 +47,41 @@ class Tests(unittest.TestCase):
         self.assertEqual((self.client/'apps/web/meeting.ts').read_text(),'one')
         (self.client/'apps/web/private.txt').unlink()
         self.repo.apply(lambda *_:None);self.assertEqual((self.client/'apps/web').read_text(),'single')
+    def test_product_version_cross_update_and_downgrade_protection(self):
+        import argparse
+        rules = runpy.run_path(str(SRC / "scripts/version.py"))
+        for filename in rules["FILES"]:
+            shutil.copy2(SRC / filename, self.origin / filename)
+        self.publish("baseline product version")
+        self.assertTrue(self.repo.apply(lambda *_: None)["applied"])
+        baseline = rules["check"](self.origin)
+
+        def bump(root, expected, change):
+            rules["bump"](root, argparse.Namespace(
+                kind="patch", expected=expected, change=change,
+                migration="无需迁移", verify="回归测试", owner_approved=None))
+            return rules["check"](root)
+
+        intermediate = bump(self.origin, baseline, "修复甲")
+        latest = bump(self.origin, intermediate, "修复乙")
+        self.publish("two batches in one release")
+        report, _, _ = self.repo.diff()
+        self.assertEqual((report["currentVersion"], report["latestVersion"]), (baseline, latest))
+        for version, change in ((intermediate, "修复甲"), (latest, "修复乙")):
+            self.assertTrue(any(line.startswith(f"{version} {change}") for line in report["summary"]))
+        self.assertTrue(self.repo.apply(lambda *_: None)["applied"])
+        local = bump(self.client, latest, "本机修复")
+        report = self.repo.apply(lambda *_: self.fail("downgrade must not activate"))
+        self.assertTrue(report["protected"])
+        self.assertEqual(rules["check"](self.client), local)
+
     def test_archive_rebuilds_entire_release_and_preserves_user_data(self):
         from unittest.mock import Mock
         import importlib
         sys.path.insert(0,str(SRC/'deploy/installer'));self.addCleanup(sys.path.pop,0)
         source=importlib.import_module('source')
         for p in ('pnpm-lock.yaml','package.json','scripts/chives_cli.py'):put(self.origin/p,'{}')
+        for f in ("VERSION","CHANGELOG.md","package.json","scripts/version.py"):put(self.origin/f,(SRC/f).read_text())
         self.v1=self.publish('installable');platform='macos-arm64';home=self.tmp/'home';home.mkdir()
         def tar(sha):
             d=self.tmp/sha;d.mkdir(exist_ok=True);p=d/'source.tgz';git(self.origin,'archive','--format=tar.gz','--prefix=chives-'+sha+'/','--output='+str(p),sha);return p

@@ -30,7 +30,7 @@ it.each([[0, ''], [1, '1'], [9, '9'], [10, '10'], [99, '99'], [100, '99+'], [123
     }
   });
 
-it('opens the actual trader message and reads only that reminder',async()=>{
+it('opens the actual mmo message and reads only that reminder',async()=>{
   const entry={id:'analysis:x',messageId:'message-x',taskId:'x',title:'均线发生变化',body:'交易员的判断',createdAt:'2026-12-04T07:00:00Z',readAt:null};
   const older={...entry,id:'analysis:y',title:'此前分析',readAt:entry.createdAt};
   vi.spyOn(api,'fetchWatchInboxPage').mockImplementation(async(kind,before)=>kind==='condition'?{entries:[],next:null}:

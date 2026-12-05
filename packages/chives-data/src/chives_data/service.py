@@ -14,6 +14,10 @@ from .codes import Code, InvalidCode, is_overseas_symbol, normalize_code, normal
 from .company_service import CompanyError, CompanyTools
 from .company_sources import CompanySources
 from .envelope import basis, envelope, missing, now_iso, unavailable
+from .macro_service import MacroTools
+from .macro_store import MacroStore
+from .policy_service import PolicyTools
+from .risk_service import RiskTools
 from .market_service import MarketError, MarketTools
 from .market_sources import MarketSources
 from .news_service import NewsError, NewsTools
@@ -72,6 +76,8 @@ class GatewayService:
         market_sources: MarketSources | Any | None = None,
         company_sources: CompanySources | Any | None = None,
         news_sources: NewsSources | Any | None = None,
+        macro_store: MacroStore | None = None,
+        risk_sources: Any | None = None,
         cache: TieredCache | None = None,
         clock: Callable[[], float] | None = None,
         now: Callable[[], datetime] | None = None,
@@ -85,6 +91,10 @@ class GatewayService:
         self.company_sources = company_sources or CompanySources(self.governor)
         self.news_sources = news_sources or NewsSources(self.governor, clock=self.clock)
         self.market = MarketTools(self, self.market_sources)
+        self.macro_store = macro_store or MacroStore()
+        self.macro = MacroTools(self, self.market_sources, self.macro_store)
+        self.policy = PolicyTools(self, self.macro_store)
+        self.risk = RiskTools(self, risk_sources)
         self.company = CompanyTools(self, self.company_sources)
         self.news = NewsTools(self, self.news_sources)
         self.market.company = self.company
@@ -106,6 +116,9 @@ class GatewayService:
             "market_fund_flow": self.market.market_fund_flow,
             "market_trading_activity": self.market.market_trading_activity,
             "market_northbound": self.market.market_northbound,
+            "market_macro": self.macro.market_macro,
+            "policy_events": self.policy.policy_events,
+            "company_risk": self.risk.company_risk,
             "company_search": self.company.company_search,
             "company_financials": self.company.company_financials,
             "company_valuation": self.company.company_valuation,
@@ -124,7 +137,7 @@ class GatewayService:
                 "未知工具；可选 market_quote、market_bars、market_intraday、market_global、"
                 "market_overview、market_movers、market_limit_pool、market_sectors、"
                 "market_fund_flow、market_trading_activity、market_northbound、"
-                "company_search、company_financials、company_valuation、company_consensus、"
+                "market_macro、policy_events、company_risk、company_search、company_financials、company_valuation、company_consensus、"
                 "company_reports、company_earnings、company_holders、company_profile、news、"
                 "company_announcements、convertible_bonds",
             )
@@ -164,6 +177,9 @@ class GatewayService:
                 "market_fund_flow",
                 "market_trading_activity",
                 "market_northbound",
+                "market_macro",
+                "policy_events",
+                "company_risk",
                 "company_search",
                 "company_financials",
                 "company_valuation",

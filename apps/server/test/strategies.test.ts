@@ -100,14 +100,12 @@ describe('GET /api/strategies/:id/pools', () => {
     expect(pools).toHaveBeenCalledWith('zhushenglang', '2026-11-17');
   });
 
-  it('rejects a bot without the strategy, a missing botId and an unknown bot', async () => {
+  it('allows shared strategy reads but rejects missing and unknown identities', async () => {
     const forbidden = await fetch(
       `${baseUrl}/api/strategies/zhushenglang/pools?botId=expert`
     );
-    expect(forbidden.status).toBe(403);
-    await expect(forbidden.json()).resolves.toMatchObject({
-      error: { message: '这个 bot 没有订阅该策略' }
-    });
+    expect(forbidden.status).toBe(200);
+    expect(pools).toHaveBeenCalledTimes(1);pools.mockClear();
 
     const missing = await fetch(`${baseUrl}/api/strategies/zhushenglang/pools`);
     expect(missing.status).toBe(400);

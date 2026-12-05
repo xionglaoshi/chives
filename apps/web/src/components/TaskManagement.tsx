@@ -162,7 +162,7 @@ function TaskEditor({ task, close, save, busy, error }: {
         <label>任务名称<input name="title" required defaultValue={task.title} maxLength={task.kind === 'routine' ? 60 : 40}/></label>
         {task.kind === 'routine' ? <RoutineFields task={task}/> : task.kind==='technical' ? <section>
           <p>{task.code} · {task.sources.join('、')}</p><p>{task.conditionText} · {task.state}</p>
-          <p>比较均线、成交量、动量与趋势指标，有新信号时在盯盘交易员会话汇报。</p><p>{task.pending}</p>
+          <p>比较均线、成交量、动量与趋势指标，有新信号时在盯盘分析员会话汇报。</p><p>{task.pending}</p>
         </section> : <WatchFields task={task} rules={rules} setRules={setRules}/>}
         {error && <p role="alert">{error}</p>}
         {confirmDelete && <p role="alert">确定删除「{task.title}」？</p>}

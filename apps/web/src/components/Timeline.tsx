@@ -29,7 +29,6 @@ export interface PendingMessage {
   id: string;
   text: string;
   status: 'sending' | 'failed';
-  strategyIds?: string[];
   attachments?: MessageAttachmentDto[];
 }
 
@@ -361,7 +360,6 @@ function MessageRow({
 }): ReactElement {
   if (message.role === 'user') {
     const attachments = attachmentsFromMessage(message);
-    const strategies = message.meta?.strategyTitles;
     return (
       <div className="timeline__user-row">
         {message.content === '' ? null : (
@@ -372,7 +370,6 @@ function MessageRow({
           botId={message.botId}
           onOpen={onOpenAttachment}
         />
-        {Array.isArray(strategies) && strategies.length > 0 && <div className="timeline__time">策略 · {strategies.join('、')}</div>}
         <div className="timeline__time">{formatTime(message.createdAt)}</div>
       </div>
     );

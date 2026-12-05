@@ -114,7 +114,7 @@ describe('report-back delegation edge cases', () => {
     expect(prompt).toContain('分钟没有完成，已停止');
   }, 10_000);
 
-  it('applies a per-delegation timeout_minutes and defaults to 20 minutes', async () => {
+  it('applies a per-delegation timeout_minutes and defaults to 3 minutes', async () => {
     const harness = await startFollowupApp({
       scripts: {
         expert: [{ type: 'delay', ms: 20 }, { type: 'message', text: 'expert answer' }],
@@ -134,7 +134,7 @@ describe('report-back delegation edge cases', () => {
       brief: '默认',
       reportBack: true,
     });
-    expect(harness.app.delegations.timeoutMsFor(plain.id)).toBe(20 * 60_000);
+    expect(harness.app.delegations.timeoutMsFor(plain.id)).toBe(3 * 60_000);
   });
 
   it('report_back=false never triggers a follow-up; delegate_wait returns the result', async () => {

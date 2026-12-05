@@ -250,6 +250,19 @@ describe('context injection', () => {
     expect(line?.length).toBeLessThan(1200 + 80);
   });
 
+  it('drops oversized memory and older dialogue before truncating the current message', () => {
+    const userText = `请研究这家公司。${'问'.repeat(7200)}\n最后请核对原始出处。`;
+    const result = buildContextInjection({
+      userText,
+      memory: '记'.repeat(9000),
+      recentMessages: [{ role: 'bot', content: '旧'.repeat(1200), createdAt: '2026-11-16T01:00:00Z' }],
+      tasks,
+    });
+    expect(result.text.length).toBeLessThanOrEqual(MAX_INJECTION_CHARS);
+    expect(result.text.endsWith(userText)).toBe(true);
+    expect(result.meta.memoryIncluded).toBe(false);
+  });
+
   it('drops directory tail first and shortens the original text at the 8000-character cap', () => {
     const injection = buildContextInjection({
       userText: '问'.repeat(9000),

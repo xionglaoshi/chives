@@ -6,7 +6,7 @@
       "equity-analyst",
       "research",
       "zhushenglang",
-      "trader"
+      "mmo"
     ]
   },
   "factor_values": {
@@ -16,7 +16,7 @@
       "equity-analyst",
       "research",
       "zhushenglang",
-      "trader"
+      "mmo"
     ]
   },
   "filing_evidence": {
@@ -99,7 +99,7 @@
       "research",
       "zhushenglang",
       "analyst",
-      "trader",
+      "mmo",
       "cro"
     ]
   },
@@ -128,7 +128,7 @@
       "equity-analyst",
       "research",
       "zhushenglang",
-      "trader"
+      "mmo"
     ]
   },
   "research_report_lookup": {

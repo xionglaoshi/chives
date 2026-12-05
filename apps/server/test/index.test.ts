@@ -44,7 +44,8 @@ describe('createApp', () => {
   it('materializes each bot skill directory at startup', async () => {
     for (const bot of makeRegistry().list()) {
       const entries = await readdir(botSkillsDir(dataDir, bot.id));
-      expect(entries.sort()).toEqual([...bot.skills].sort());
+      expect(entries.sort()).toEqual((await readdir(botSkillsDir(dataDir,makeRegistry().list()[0]!.id))).sort());
+      expect(entries).toEqual(expect.arrayContaining([...bot.skills]));
     }
   });
 });

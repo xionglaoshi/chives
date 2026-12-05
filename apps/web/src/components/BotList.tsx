@@ -10,9 +10,11 @@ import './BotList.css';
 const STATUS_TONES = BOT_STATUS_TONES;
 const SIDEBAR_DESCRIPTIONS: Readonly<Partial<Record<string, string>>> = {
   ceo: '回答您的一切疑问',
+  cef: '研判宏观经济对股市影响',
   cio: '发现新的投资机会',
+  hqr: '制定和执行量化策略',
   cro: '揭示风险、控制回撤',
-  trader: '实时汇报个股交易动态',
+  mmo: '实时汇报个股交易动态',
   analyst: '深入研究个股价值',
 };
 
@@ -50,9 +52,9 @@ export function BotRow({ bot, selected, onSelect, onKeyDown, buttonRef, onMove }
     <li className="bot-list__item" data-dot-id={bot.id}
       draggable={canMove}
       onPointerDown={() => { suppressClick.current = false; }}
-      onDragStart={e=>{e.dataTransfer.setData('text/chives-dot',bot.id);e.dataTransfer.effectAllowed='move';}}
-      onDragOver={e=>{if(bot.id!=='ceo' && e.dataTransfer.types.includes('text/chives-dot')) e.preventDefault();}}
-      onDrop={e=>{e.preventDefault(); const id=e.dataTransfer.getData('text/chives-dot');if(id) onMove?.(id,bot.id);}}>
+      onDragStart={e=>{if(!canMove){e.preventDefault();return;}e.dataTransfer.setData('text/chives-dot',bot.id);e.dataTransfer.effectAllowed='move';}}
+      onDragOver={e=>{if(canMove && e.dataTransfer.types.includes('text/chives-dot')) e.preventDefault();}}
+      onDrop={e=>{if(!canMove)return;const id=e.dataTransfer.getData('text/chives-dot');if(!id||id==='ceo')return;e.preventDefault();onMove?.(id,bot.id);}}>
       <button
         ref={buttonRef}
         type="button"
@@ -63,6 +65,8 @@ export function BotRow({ bot, selected, onSelect, onKeyDown, buttonRef, onMove }
         aria-label={`${jobTitle}，${statusLabel}${count > 0 ? `，${count} 项待你批准` : ''}${unread > 0 ? `，${unread} 条未读通知` : ''}`}
         title={canMove ? jobTitle + ' · 拖动排序，或按 Alt 加上下方向键' : jobTitle}
       >
+        <img className="bot-row__portrait" src={botPortraitUrl(bot.portraitId ?? 'man-01')}
+          alt="" width={32} height={40} draggable={false} />
         <span className="bot-row__body">
           <span className="bot-row__line">
             <span className="bot-row__identity">
@@ -87,7 +91,7 @@ export function BotRow({ bot, selected, onSelect, onKeyDown, buttonRef, onMove }
             </span>
           </span>
           <span className="bot-row__role">
-            {SIDEBAR_DESCRIPTIONS[bot.id] ?? bot.role}
+            {SIDEBAR_DESCRIPTIONS[bot.id] ?? bot.headline ?? bot.role}
           </span>
         </span>
         {count > 0 ? (
@@ -150,7 +154,7 @@ export function BotList({ bots, selectedId, onSelect, onMove }: BotListProps & {
   };
 
   return <div className="bot-list">
-    <h2 className="bot-list__heading">已在岗Bot</h2>
+    <h2 className="bot-list__heading">在岗员工</h2>
     <ul className="bot-list__list">{ordered.map(bot=><BotRow key={bot.id} bot={bot}
       selected={bot.id===selectedId} onSelect={onSelect} onKeyDown={handleKeyDown} onMove={onMove}
       buttonRef={el=>{if (el) refs.current.set(bot.id,el); else refs.current.delete(bot.id);}}/>)}</ul>

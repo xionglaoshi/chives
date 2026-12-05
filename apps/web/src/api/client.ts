@@ -283,24 +283,18 @@ export function suggestFollowup(botId: string, signal: AbortSignal) {
   });
 }
 
-export interface StrategySkill { id: string; title: string; boardTitle: string; description: string }
-
-export function listStrategySkills(signal: AbortSignal) {
-  return request<StrategySkill[]>('/api/strategy-skills', {signal});
-}
-
 export function postMessage(
   botId: string,
   text: string,
   attachments: readonly MessageAttachmentDto[] = [],
   deferIfBusy=false,
   clarificationTaskId?:string,
-  strategyIds: string[] = [], inspirationMessageId?:string
+  inspirationMessageId?:string
 ): Promise<MessageAccepted & {queued?:boolean}> {
   const body = attachments.length === 0 ? { text } : { text, attachments };
   return request<MessageAccepted>(`/api/bots/${encodeURIComponent(botId)}/messages`, {
     method: 'POST',
-    body: JSON.stringify({...body,inspirationMessageId,...(deferIfBusy?{deferIfBusy}:{}),clarificationTaskId,...(strategyIds.length ? {strategyIds} : {})})
+    body: JSON.stringify({...body,inspirationMessageId,...(deferIfBusy?{deferIfBusy}:{}),clarificationTaskId})
   });
 }
 

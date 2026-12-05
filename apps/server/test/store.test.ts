@@ -23,11 +23,11 @@ describe('store', () => {
   it('applies migrations idempotently and enables WAL/foreign keys', async () => {
     const directory = await tempDir();
     const first = Store.open(directory);
-    expect(currentVersion(first.db)).toBe(18);
+    expect(currentVersion(first.db)).toBe(19);
     first.close();
 
     const second = Store.open(directory);
-    expect(currentVersion(second.db)).toBe(18);
+    expect(currentVersion(second.db)).toBe(19);
     const journal = second.db.prepare('PRAGMA journal_mode').get() as { journal_mode: string };
     const foreignKeys = second.db.prepare('PRAGMA foreign_keys').get() as { foreign_keys: number };
     expect(journal.journal_mode).toBe('wal');

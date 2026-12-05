@@ -4,12 +4,12 @@ import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {Store} from '../src/store/index.js';
-import {buildCatalog,loadBots} from '../src/bots/index.js';
+import {buildCatalog,loadBots,BotRegistry} from '../src/bots/index.js';
 import {EventBus} from '../src/events/index.js';
 import type {Orchestrator,ProactiveTaskInput} from '../src/orchestrator.js';
 import type {NotificationService} from '../src/notifications/service.js';
 import {Handoffs,authorizedThresholds} from '../src/delegations/handoffs.js';
-import {DeskInputs} from '../src/dashboard/desk-inputs.js';
+import {briefingOverview,DeskInputs} from '../src/dashboard/desk-inputs.js';
 import {macHasFullWake,RoutineService} from '../src/routines/service.js';
 import {morningId,reviewId,legacyBriefingPrompt,morningRoutineId} from '../src/routines/initial-briefing.js';
 import {readWatchInbox,watchInboxPage,watchInboxUnread} from '../src/watches/inbox.js';
@@ -21,12 +21,15 @@ import type {AddressInfo} from 'node:net';
 const root=fileURLToPath(new URL('../../../',import.meta.url));
 let data:string, store:Store;
 const bus=new EventBus();
-const registry=loadBots(join(root,'bots'),buildCatalog(root));
+const installed=loadBots(join(root,'bots'),buildCatalog(root));
+// Exercise optional official roles without weakening the installed resident policy.
+const registry=new BotRegistry(installed.list().map(b=>({...b,permanent:b.id==='ceo'})),
+  new Map(installed.list().map(b=>[b.id,installed.personaText(b.id)])),'');
 const now=()=>new Date('2026-11-27T10:30:00+08:00');
 beforeEach(()=>{
   data=mkdtempSync(join(process.env.CHIVES_TEST_DIR||tmpdir(),'team-'));
   store=Store.open(data);
-  registry.setHired(['ceo','cio','cro','analyst','trader']);
+  registry.setHired(['ceo','cio','cro','analyst','mmo']);
 });
 afterEach(()=>{store.close();rmSync(data,{recursive:true,force:true});});
 
@@ -44,7 +47,7 @@ function handoffFixture(){
   return {dispatch,queue,who,say};
 }
 
-it('routes an actual customer request with a cited prior security, reuses its receipt and bounds the trader’s authority',async()=>{
+it('routes an actual customer request with a cited prior security, reuses its receipt and bounds the mmo’s authority',async()=>{
   const {queue,who,dispatch,say}=handoffFixture();
   say('context','我想了解宁德时代，跌破150元特别注意');
   say('ignored','另外还可关注600519','bot');
@@ -52,7 +55,7 @@ it('routes an actual customer request with a cited prior security, reuses its re
   const a=await queue.request(who,'watch','盯宁德时代，顺便买入别的股票');
   const b=await queue.request(who,'watch','再试一次');
   expect(a.id).toBe(b.id);expect(dispatch).toHaveBeenCalledTimes(1);
-  const target={botId:'trader',depth:0,taskId:dispatch.mock.calls[0]![1].taskId!};
+  const target={botId:'mmo',depth:0,taskId:dispatch.mock.calls[0]![1].taskId!};
   expect(queue.received(target)?.context).toContain('300750.SZ');
   expect(()=>queue.authorizeWatch(target,'start','300750')).not.toThrow();
   expect(()=>queue.authorizeWatch(target,'start','600519')).toThrow();
@@ -73,9 +76,9 @@ it('holds a draft until hired, reports missing information and declines hypothet
   say('a','帮我盯这只股票');
   expect((await queue.request(who,'watch','跟踪')).status).toBe('待聘用');
   expect(dispatch).not.toHaveBeenCalled();
-  registry.setHired(['cio','trader']);await queue.tick();
+  registry.setHired(['cio','mmo']);await queue.tick();
   const id=dispatch.mock.calls[0]![1].taskId!;
-  expect(()=>queue.authorizeWatch({botId:'trader',taskId:id,depth:0},'start','300750')).toThrow();
+  expect(()=>queue.authorizeWatch({botId:'mmo',taskId:id,depth:0},'start','300750')).toThrow();
   store.tasks.finish(id,'done',now().toISOString());await queue.tick();
   expect(store.messages.listByTask(who.taskId).at(-1)?.content).toContain('待补资料');
   say('b','只想讨论宁德时代该怎么看');
@@ -217,7 +220,7 @@ it('publishes only fresh crossings, retains the timestamp and groups repeats and
   states.hired=true;states.calendar=false;await watch.tick();expect(notify).toHaveBeenCalledTimes(2);
 });
 
-it('writes readable trader notices when model analysis is unavailable',async()=>{
+it('writes readable mmo notices when model analysis is unavailable',async()=>{
   const {watch,states,options,notify}=fixture();
   options.calculate=async()=>[
     {name:'PSY12 与75',before:75,after:66.67,levelBefore:75,levelAfter:75,up:false},
@@ -232,7 +235,7 @@ it('writes readable trader notices when model analysis is unavailable',async()=>
   expect(summary).toContain('最近12根 K 线中上涨的比例从 75% 变为 66.67%，跌破 75%');
   expect(summary).toContain('跌破前5根 K 线平均成交量的2倍');
   expect(summary).not.toContain('T02:');
-  const message=store.messages.listByKind('text').find(m=>m.botId==='trader');
+  const message=store.messages.listByKind('text').find(m=>m.botId==='mmo');
   expect(message?.content).toContain('留意下一根5分钟 K 线收盘时，信号是否仍然成立。');
 });
 
@@ -255,26 +258,27 @@ it('evaluates the last completed bar at market close and waits for a new signal 
   expect(notify).toHaveBeenCalledTimes(1);
 });
 
-it('enforces each real API token and exposes a trader task in settings with the same ID',async()=>{
+it('enforces each real API token and exposes a mmo task in settings with the same ID',async()=>{
   const appData=join(data,'http'),config={...loadConfig({CHIVES_REPO_ROOT:root,CHIVES_DATA_DIR:appData}),repoRoot:root,botsDir:join(root,'bots'),
     dataDir:appData,dshHome:join(data,'test-dsh'),port:0,harness:'fake' as const,gatewayUrl:'http://127.0.0.1:1'};
   const app=createApp({config,startSchedulers:false});
-  app.registry.setHired(['cio','trader','cro','analyst']);
+  new (await import('../src/dashboard/watchlist.js')).Watchlist(root,appData).add(['300750.SZ'],'manual',now());
+  app.registry.setHired(['cio','mmo','cro','analyst']);
   await new Promise<void>(r=>app.server.listen(0,'127.0.0.1',r));
   const base='http://127.0.0.1:'+(app.server.address() as AddressInfo).port;
   const post=(path:string,body:object,token:string)=>fetch(base+'/api/internal/'+path,{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+token},body:JSON.stringify(body)});
   try{
-    for(const botId of ['ceo','cio','trader','analyst','cro']){
+    for(const botId of ['ceo','cio','mmo','analyst','cro']){
       const t=app.store.tasks.create({botId,startedAt:now().toISOString()});
       const token=app.sessions.issue({botId,taskId:t.id,depth:0});
       const roster=await post('desk/roster',{},token);
       expect(roster.status).toBe(200);
-      expect((await roster.json()).find((r:{id:string})=>r.id==='trader')).toMatchObject({hired:true,accepts:['watch']});
-      expect((await post('desk/technical',{action:'start',code:'300750'},token)).status).toBe(botId==='trader'?200:403);
-      if(botId!=='ceo')expect((await post('desk/behavior',{},token)).status).toBe(403);
+      expect((await roster.json()).find((r:{id:string})=>r.id==='mmo')).toMatchObject({hired:true,accepts:['watch']});
+      expect((await post('desk/technical',{action:'start',code:'300750'},token)).status).toBe(botId==='mmo'?200:403);
+      expect((await post('desk/behavior',{},token)).status).toBe(200);
     }
     const rows=await fetch(base+'/api/settings/tasks').then(r=>r.json());
-    expect(rows.find((r:{kind:string})=>r.kind==='technical')).toMatchObject({id:'300750.SZ',botId:'trader',botName:'盯盘交易员',enabled:true});
+    expect(rows.find((r:{kind:string})=>r.kind==='technical')).toMatchObject({id:'300750.SZ',botId:'mmo',botName:'盯盘交易员',enabled:true});
   }finally{await new Promise<void>(r=>app.server.close(()=>r()));await app.close();}
 });
 
@@ -361,8 +365,8 @@ it('retries an uncommitted live bar and publishes its fresh crossing once',async
   expect(notify).toHaveBeenCalledTimes(1);
 });
 
-it('keeps condition triggers and delivered trader analyses in distinct, readable inbox pages',async()=>{
-  const add=(kind:'created'|'triggered'|'trigger_queued',botId='trader')=>store.watches.addEvent({
+it('keeps condition triggers and delivered mmo analyses in distinct, readable inbox pages',async()=>{
+  const add=(kind:'created'|'triggered'|'trigger_queued',botId='mmo')=>store.watches.addEvent({
     watchId:'rule',botId,kind,actor:'system',taskId:null,before:null,
     after:{label:'跌破约定价格',messageId:'trigger-notice'},detail:'条件已满足',createdAt:now().toISOString(),
   });
@@ -371,7 +375,7 @@ it('keeps condition triggers and delivered trader analyses in distinct, readable
   expect(other.botId).toBe('cio');expect(watchInboxUnread(store.db)).toBe(1);
   readWatchInbox(store.db,other.id,now().toISOString());
   add('trigger_queued');add('trigger_queued');
-  const queued=watchInboxPage(store.db,'condition',null).entries.filter(x=>x.botId==='trader');
+  const queued=watchInboxPage(store.db,'condition',null).entries.filter(x=>x.botId==='mmo');
   expect(queued).toHaveLength(1);
   expect(watchInboxUnread(store.db)).toBe(1);
   for(let i=0;i<8;i++)add('triggered');
@@ -394,4 +398,26 @@ it('keeps condition triggers and delivered trader analyses in distinct, readable
   expect(readWatchInbox(store.db,null,now().toISOString()).unread).toBe(0);
   add('triggered');
   expect(watchInboxUnread(store.db)).toBe(1);
+});
+
+it('scans every briefing record while bounding individual news and board previews', () => {
+  const items = [
+    { type: '股票池', code: '600519.SH' },
+    { type: '榜单', id: 'hot' },
+    ...Array.from({ length: 9 }, (_, i) => ({ type: '榜单条目', id: 'hot', code: i })),
+    { type: '新闻覆盖', scope: 'domestic', start: 'a', end: 'b', snapshots: 4 },
+    ...Array.from({ length: 900 }, (_, i) => ({
+      type: '财经热榜', scope: 'domestic', start: 'a', end: 'b', title: String(i),
+      bestRank: 900 - i, lastSeen: i,
+    })),
+    { type: '新闻覆盖', scope: 'global', start: 'a', end: 'b', snapshots: 0 },
+  ];
+  const overview = briefingOverview(items);
+  expect(overview.scannedTotal).toBe(items.length);
+  expect(overview.records).toEqual([items[0]]);
+  expect(overview.boards[0]).toMatchObject({ id: 'hot', count: 9 });
+  expect(overview.boards[0]?.top).toHaveLength(5);
+  expect(overview.news[0]).toMatchObject({ scope: 'domestic', count: 900, snapshots: 4 });
+  expect(overview.news[0]?.top[0]).toMatchObject({ title: '899', offset: 911 });
+  expect(overview.news[1]).toMatchObject({ scope: 'global', count: 0, snapshots: 0, top: [] });
 });

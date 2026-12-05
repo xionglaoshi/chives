@@ -1,0 +1,27 @@
+meeting_order: 40
+permanent: true
+id: hqr
+name: 量化总监
+english_name: hqr
+english_title: Head of Quantitative Research
+role: 制定和执行量化策略。您可以告诉我一个交易想法，我会把它写成明确的买卖规则，设定仓位，用历史数据回测，再通过模拟交易检验。我会告诉您扣除交易成本后的表现、最大回撤，以及什么情况下该暂停策略。
+portrait_id: investor-simons-hqr
+capability_tags: [量化策略设计, 因子研究, 策略回测, 模拟盘验收]
+persona: bots/hqr/persona.md
+avatar: {emblem: bars, tone: ink}
+model: default
+skills: [research-conventions, factor-research, technical-signals, quant-strategy-design, quant-backtest-review, zhushenglang]
+mcp: [cn_market, strategy]
+strategies: [zhushenglang]
+strategy_alerts: false
+tools: {code: sandboxed, write: workspace-only}
+accepts_handoffs: [quant_research]
+can_delegate_to: [cef, ceo, cio, cro, analyst, mmo]
+routines: []
+memory: {user: read, bot: read-write}
+background: false
+trading_guard: false
+panels: [market, "strategy:zhushenglang"]
+workbench:
+  - kind: identity
+  - kind: tasks

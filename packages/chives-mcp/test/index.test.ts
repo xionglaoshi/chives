@@ -80,6 +80,7 @@ afterEach(async () => {
 describe('MCP tool catalog', () => {
   it('registers the built-in tools and explains the automatic follow-up', () => {
     expect(CHIVES_TOOLS.map((tool) => tool.name)).toEqual([
+      'collaboration_review',
       'delegate',
       'delegate_wait',
       'timeline_search',
@@ -148,7 +149,7 @@ describe('CHIVES_FEATURES filtering', () => {
         error: 'forbidden',
         message: WATCH_DISABLED_MESSAGE,
       });
-      expect(WATCH_DISABLED_MESSAGE).toBe('请找盯盘交易员办理盯盘。');
+      expect(WATCH_DISABLED_MESSAGE).toBe('请找盯盘分析员办理盯盘。');
     } finally {
       await client.close();
       await server.close();
@@ -179,7 +180,7 @@ describe('ChivesClient', () => {
       brief: '取三表',
       wait_seconds: 40,
       report_back: true,
-      timeout_minutes: 20,
+      timeout_minutes: 3,
     });
   });
 
@@ -201,7 +202,7 @@ describe('ChivesClient', () => {
       brief: '取三表',
       wait_seconds: 40,
       report_back: false,
-      timeout_minutes: 20,
+      timeout_minutes: 3,
     });
   });
 
@@ -482,14 +483,14 @@ describe('watch plan and notify tools', () => {
 });
 
 describe('delegate timeout_minutes', () => {
-  it('documents a 1–60 minute timeout with a default of 20', () => {
+  it('documents a 1–60 minute timeout with a default of 3', () => {
     const delegate = CHIVES_TOOLS.find((tool) => tool.name === 'delegate');
     const props = delegate?.inputSchema?.['properties'] as Record<string, Record<string, unknown>>;
     expect(props['timeout_minutes']).toMatchObject({ type: 'integer', minimum: 1, maximum: 60 });
-    expect(String(props['timeout_minutes']?.['description'])).toContain('默认 20');
+    expect(String(props['timeout_minutes']?.['description'])).toContain('默认 3');
   });
 
-  it('passes the timeout to the server, defaults to 20 and rejects out-of-range values', async () => {
+  it('passes the timeout to the server, defaults to 3 and rejects out-of-range values', async () => {
     const calls: unknown[][] = [];
     const client = {
       delegate: async (...args: unknown[]) => {
@@ -499,7 +500,7 @@ describe('delegate timeout_minutes', () => {
     } as unknown as Parameters<typeof callTool>[0];
     await callTool(client, 'delegate', { bot: 'research', brief: 'x', timeout_minutes: 35 });
     await callTool(client, 'delegate', { bot: 'research', brief: 'x' });
-    expect(calls.map((args) => args[4])).toEqual([35, 20]);
+    expect(calls.map((args) => args[4])).toEqual([35, 3]);
     const bad = await callTool(client, 'delegate', { bot: 'research', brief: 'x', timeout_minutes: 90 });
     expect(bad.isError).toBe(true);
     expect(calls).toHaveLength(2);

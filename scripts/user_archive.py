@@ -330,7 +330,7 @@ def evidence_rank(origin):
 
 
 def apply(user, db, fields, packet):
-    # Only the local owner/importer invokes this writer. No Bot API calls it.
+    # Verify the preview revision under the archive lock, including A → B → A.
     ref=packet["source_id"]
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,100}",ref) or packet["origin"] not in ("questionnaire","owner","review","provisional","ceo","operator","observed","dialogue"):
         raise ValueError("来源无效")
@@ -351,9 +351,11 @@ def apply(user, db, fields, packet):
         refs=item["refs"]
         if not refs or any(k not in packet["evidence"] for k in refs) or not item["reason"].strip():
             raise ValueError(f"缺少证据：{key}")
-        prior = db.execute("SELECT d.new_value,b.origin FROM decisions d JOIN batches b USING(source_id) "
+        prior = db.execute("SELECT d.new_value,b.origin,d.seq FROM decisions d JOIN batches b USING(source_id) "
                            "WHERE d.attribute=? AND d.decision='applied' ORDER BY d.seq DESC LIMIT 1",(key,)).fetchone()
         old=json.loads(prior[0]) if prior else None
+        if "base_revision" in item and item["base_revision"] != (prior[2] if prior else 0):
+            raise ValueError(f"属性版本已变化：{key}")
         if old!=item["old"] or type(old) is not type(item["old"]):
             raise ValueError(f"原值已变化：{key}")
         if prior and item["decision"]=="applied" and evidence_rank(packet["origin"])>evidence_rank(prior[1]):

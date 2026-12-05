@@ -18,11 +18,11 @@ function selectFields(record: Record<string, unknown>, fields: string[]) {
 
 const {values} = parseArgs({ options: {
   source: {type:'string'}, output: {type:'string'}, day: {type:'string'},
-  code: {type:'string',multiple:true},
+  code: {type:'string',multiple:true}, surge: {type:'boolean'},
 } });
 const {source, output, day, code = []} = values;
-if (!source || !output || !day || !/^\d{4}-\d{2}-\d{2}$/.test(day) || !code.length) {
-  throw new Error('Specify --source, --output, --day and explicit --code selections');
+if (!source || !output || !day || !/^\d{4}-\d{2}-\d{2}$/.test(day) || (!code.length && !values.surge)) {
+  throw new Error('Specify --source, --output, --day and explicit --code selections or --surge');
 }
 
 const installation = fileURLToPath(new URL('../', import.meta.url));
@@ -72,15 +72,39 @@ function publish(path: string, value: unknown) {
 }
 
 const objects: { path: string; content: unknown }[] = [];
+if(values.surge){
+  const path='surge-picks/'+day+'.json';
+  const board=readSource(path);
+  if(board.date!==day||board.version!=='v1'||board.coverage?.status!=='complete'||
+    !(board.coverage.expected>0&&board.coverage.valid/board.coverage.expected>=.95)||
+    !Array.isArray(board.stocks)||!Array.isArray(board.picks)||board.picks.length>10||
+    new Set(board.picks).size!==board.picks.length)throw Error('Invalid surge board');
+  const pools='date pool code name round_id rank status priority priority_date vr k score support_score ma_score time_score volume_score hb s1_status s2_status t_star p_star close entry_date basis hmax gain drawdown base_score deduction ma10_count ma10_obs_left'.split(' ');
+  const stocks=board.stocks.map((s:Record<string,unknown>)=>{
+    if(typeof s.code!=='string'||!/^\d{6}\.(SH|SZ)$/.test(s.code))throw Error('Invalid surge code');
+    return {
+      ...selectFields(s,'code name round events price change gap volumeRatio category reason since streak'.split(' ')),
+      ...Object.fromEntries(['first','main'].filter(k=>s[k]).map(k=>[k,selectFields(s[k] as Record<string,unknown>,pools)])),
+    };
+  });
+  if(board.picks.some((code:string)=>!stocks.some((s:Record<string,unknown>)=>s.code===code)))throw Error('Unknown surge pick');
+  objects.push({path,content:{...selectFields(board,['date','generated','version','picks']),
+    coverage:selectFields(board.coverage,['valid','expected','status','ratio','missing','reason']),stocks}});
+  publishedAt=new Date().toISOString();
+}
 for (const codeId of new Set(code)) {
   if (!/^\d{6}\.(SH|SZ|BJ)$/.test(codeId)) throw new Error('Invalid stock code: ' + codeId);
   const path = 'stocks/' + codeId + '.json';
   const item = readSource(path);
   if (item.code !== codeId) throw new Error('Invalid stock profile: ' + codeId);
-  for (const field of ['analysis','strategy']) {
+  for (const field of ['analysis','publicOperationAdvice','strategy']) {
     if (item[field] != null && typeof item[field] !== 'string') throw new Error('Expected text: ' + field);
   }
-  objects.push({ path, content: { code:codeId, ...selectFields(item,['name','asOf','analysis','strategy']) } });
+  const fields = selectFields(item,['name','asOf','analysis','publicOperationAdvice']);
+  if (!Object.hasOwn(fields, 'publicOperationAdvice') && Object.hasOwn(item, 'strategy')) {
+    fields.publicOperationAdvice = item.strategy;
+  }
+  objects.push({ path, content: { code:codeId, ...fields } });
 }
 for (const object of objects) {
   files.set(object.path, { path: object.path, sha256: publish(object.path, object.content) });

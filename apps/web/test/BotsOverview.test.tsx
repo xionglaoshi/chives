@@ -54,7 +54,7 @@ describe('BotsOverview', () => {
     expect(screen.getByRole('link',{name:'投资专家的现有任务'}).getAttribute('href')).toContain('bot=expert');
   });
 
-  it('calls the conversation and profile callbacks', () => {
+  it('opens Bot data and the selected Bot persona', async () => {
     const onOpenConversation = vi.fn();
     const onOpenProfile = vi.fn();
     render(
@@ -70,8 +70,17 @@ describe('BotsOverview', () => {
 
     fireEvent.click(screen.getAllByRole('button',{name:'Bot 数据'})[0]!);
     expect(onOpenProfile).toHaveBeenCalledWith('expert','data');
-    fireEvent.click(screen.getAllByRole('button',{name:'工具管理'})[0]!);
-    expect(onOpenProfile).toHaveBeenCalledWith('expert','tools');
+    const fetchPersona = vi.spyOn(globalThis,'fetch').mockResolvedValue(
+      Response.json({persona:'# 岗位设定',revision:'fixture',modified:false}),
+    );
+    try {
+      fireEvent.click(screen.getAllByRole('button',{name:'个性设定'})[0]!);
+      expect(screen.getByText('投资专家 · 个性设定')).toBeTruthy();
+      expect(await screen.findByDisplayValue('# 岗位设定')).toBeTruthy();
+      expect(fetchPersona).toHaveBeenCalledWith('/api/settings/desk/bot-persona?botId=expert',expect.anything());
+    } finally {
+      fetchPersona.mockRestore();
+    }
   });
 
   it('weakens background bot cards', () => {

@@ -93,17 +93,17 @@ export class UserArchive {
     const values = JSON.parse(readFileSync(join(this.root,'attributes/values.json'),'utf8'));
     const db=new DatabaseSync(join(this.root,'reviews/attribute-proposals.sqlite'),{readOnly:true});
     try {
-      const latest=db.prepare("SELECT b.origin,d.reason,d.new_value FROM decisions d JOIN batches b USING(source_id) WHERE d.attribute=? AND d.decision='applied' ORDER BY d.seq DESC LIMIT 1");
+      const latest=db.prepare("SELECT d.seq,b.origin,d.reason,d.new_value FROM decisions d JOIN batches b USING(source_id) WHERE d.attribute=? AND d.decision='applied' ORDER BY d.seq DESC LIMIT 1");
       return keys.map((key:string) => {
         const field=catalog.find(f=>f.key===key||f.id===key);
         if (!field) throw new AppError(400,'invalid_attribute','未知的用户属性');
         const row=latest.get(field.key);
         const value=values[field.key]??null;
         if (!row || JSON.stringify(JSON.parse(String(row.new_value)))!==JSON.stringify(value))
-          return {...field,value:null};
+          return {...field,value:null,revision:Number(row?.seq??0)};
         if (row.origin==='provisional')
-          return {...field,value:null,provisionalValue:value,status:'临时代填，待新版问卷替换',reason:row.reason};
-        return {...field,value,origin:row.origin,reason:row.reason};
+          return {...field,revision:Number(row.seq),value:null,provisionalValue:value,status:'临时代填，待新版问卷替换',reason:row.reason};
+        return {...field,revision:Number(row.seq),value,origin:row.origin,reason:row.reason};
       });
     } finally { db.close(); }
   }
@@ -171,12 +171,21 @@ export class UserArchive {
     } finally { db.close(); }
   }
 
-  async ceoUpdate(input:{key:string;previous?:unknown;value?:unknown;evidence:string;reason:string}, taskId:string, startedAt:string) {
+  lastChange(key:string){
+    const db=new DatabaseSync(join(this.root,'reviews/attribute-proposals.sqlite'),{readOnly:true});
+    try{
+      const row=db.prepare("SELECT seq,old_value,new_value,source_id FROM decisions WHERE attribute=? AND decision='applied' ORDER BY seq DESC LIMIT 1").get(key);
+      return row?{revision:Number(row.seq),previous:JSON.parse(String(row.old_value)),value:JSON.parse(String(row.new_value)),source:String(row.source_id)}:null;
+    }finally{db.close()}
+  }
+
+  async ceoUpdate(input:{key:string;revision?:number;previous?:unknown;value?:unknown;evidence:string;reason:string}, taskId:string, startedAt:string) {
+    const actor='ceo';
     const field=this.catalog().find(item=>item.key===input.key || item.id===input.key);
     if (!field) throw new AppError(400,'invalid_attribute','未知属性');
-    const source='ceo-'+createHash('sha256').update(JSON.stringify([taskId,input])).digest('hex');
-    const packet={source_id:source,origin:'dialogue',effective_at:startedAt,evidence:{session:{bot:'ceo',task:taskId,text:input.evidence}},
-      decisions:{[field.key]:{old:input.previous,value:input.value,decision:'applied',refs:['session'],reason:'P1 对话自述，经本人二次确认。'+input.reason}}};
+    const source=actor+'-'+createHash('sha256').update(JSON.stringify([taskId,input])).digest('hex');
+    const packet={source_id:source,origin:'dialogue',effective_at:startedAt,evidence:{session:{bot:actor,task:taskId,text:input.evidence}},
+      decisions:{[field.key]:{base_revision:input.revision,old:input.previous,value:input.value,decision:'applied',refs:['session'],reason:'P1 对话自述，经本人二次确认。'+input.reason}}};
     const python=process.env.CALENDAR_PYTHON ?? join(this.repoRoot,'.venv/bin/python');
     await new Promise<void>((ok,fail)=>{
       const child=execFile(python,[join(this.repoRoot,'scripts/user_archive.py'),'--data',this.dataDir,'apply'],{timeout:15000},(err)=>{

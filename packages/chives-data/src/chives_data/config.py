@@ -77,6 +77,20 @@ HOST_POLICIES: dict[str, HostPolicy] = {
     "gushitong.baidu.com": HostPolicy("gushitong.baidu.com", "baidu", 20, 1, 1.0, 20.0),
     "www.hkex.com.hk": HostPolicy("www.hkex.com.hk", "hkex", 10, 1, 1.0, 15.0),
     "www3.hkexnews.hk": HostPolicy("www3.hkexnews.hk", "hkexnews", 6, 1, 1.0, 25.0),
+    "www.chinamoney.com.cn": HostPolicy("www.chinamoney.com.cn", "chinamoney", 12, 1, 2.0, 25.0),
+    "yield.chinabond.com.cn": HostPolicy("yield.chinabond.com.cn", "chinabond", 12, 1, 2.0, 25.0),
+    "www.chinabond.com.cn": HostPolicy("www.chinabond.com.cn", "chinabond", 12, 1, 2.0, 25.0),
+    "www.safe.gov.cn": HostPolicy("www.safe.gov.cn", "safe", 6, 1, 2.0, 25.0),
+    "www.pbc.gov.cn": HostPolicy("www.pbc.gov.cn", "pbc", 6, 1, 2.0, 25.0),
+    "www.stats.gov.cn": HostPolicy("www.stats.gov.cn", "stats_www", 6, 1, 2.0, 25.0),
+    "query.sse.com.cn": HostPolicy("query.sse.com.cn", "sse", 12, 1, 1.0, 25.0),
+    "www.szse.cn": HostPolicy("www.szse.cn", "szse", 12, 1, 1.0, 25.0),
+    "www.bse.cn": HostPolicy("www.bse.cn", "bse", 6, 1, 2.0, 25.0),
+    "www.mof.gov.cn": HostPolicy("www.mof.gov.cn", "mof", 6, 1, 2.0, 25.0),
+    "www.csrc.gov.cn": HostPolicy("www.csrc.gov.cn", "csrc", 6, 1, 2.0, 25.0),
+    "data.stats.gov.cn": HostPolicy("data.stats.gov.cn", "stats", 6, 1, 2.0, 25.0),
+    "datacenter.jin10.com": HostPolicy("datacenter.jin10.com", "jin10", 6, 1, 2.0, 25.0),
+    "cdn.jin10.com": HostPolicy("cdn.jin10.com", "jin10", 6, 1, 2.0, 25.0),
 }
 ALLOWED_HOSTS = frozenset(HOST_POLICIES)
 _FORBIDDEN_HOST_MARKERS = ("push" + str(2),)
@@ -85,6 +99,12 @@ HOST_TIMEOUT = 8.0
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 HTTP_RETRIES = 1
 AKSHARE_TIMEOUT = 20.0
+
+MACRO_DAILY_TIMES = ("17:30", "20:00")
+MACRO_POLL_INTERVAL_SECONDS = 12 * 3600.0
+MACRO_RETRY_AFTER_FAILURE_SECONDS = 30 * 60.0
+MACRO_GAP_BETWEEN_INDICATORS_SECONDS = 3.0
+MACRO_TICK_SECONDS = 60.0
 AKSHARE_WORKERS = 4
 
 # cache: (fresh ttl seconds, stale fallback seconds)

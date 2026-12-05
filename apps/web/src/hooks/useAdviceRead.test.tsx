@@ -16,9 +16,9 @@ it('requires five visible seconds and cancels a partial visit on leaving the tab
  vi.stubGlobal('CSS',{escape:(s:string)=>s});
  const done=vi.fn();const target={bot:'ceo',message:'first'};
  const r=renderHook(({active})=>useAdviceRead(target,active,done),{initialProps:{active:true}});
- act(()=>vi.advanceTimersByTime(4000));window.dispatchEvent(new Event('blur'));
+ act(()=>vi.advanceTimersByTime(4000));vi.mocked(document.hasFocus).mockReturnValue(false);window.dispatchEvent(new Event('blur'));
  act(()=>vi.advanceTimersByTime(10000));expect(confirmAdviceRead).not.toHaveBeenCalled();
- r.rerender({active:false});r.rerender({active:true});
+ vi.mocked(document.hasFocus).mockReturnValue(true);
  act(()=>vi.advanceTimersByTime(4999));expect(confirmAdviceRead).not.toHaveBeenCalled();
  await act(async()=>{await vi.advanceTimersByTimeAsync(600);});expect(confirmAdviceRead).toHaveBeenCalledExactlyOnceWith('ceo','first');
  r.unmount();vi.unstubAllGlobals();

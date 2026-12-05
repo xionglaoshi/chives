@@ -109,6 +109,8 @@ export class ChivesClient {
     });
   }
 
+  reviewCollaboration(input:Record<string,unknown>){return this.post('/api/internal/delegations/review',input);}
+
   delegateWait(ids: readonly string[], mode: 'any' | 'all', waitSeconds: number): Promise<unknown> {
     return this.post('/api/internal/delegations/wait', {
       ids: [...ids],

@@ -10,6 +10,7 @@ from typing import Any
 
 from . import config, schemas
 from .envelope import now_iso, unavailable
+from .macro_collect import MacroCollector, MacroScheduler, akshare_fetcher, http_getter
 from .service import GatewayService
 
 logger = logging.getLogger(__name__)
@@ -131,10 +132,19 @@ def serve(host: str = config.DEFAULT_HOST, port: int = config.DEFAULT_PORT) -> i
     daemon = GatewayDaemon(host=host, port=port)
     logger.info("chives-data listening on %s:%s", host, daemon.port)
     threading.Thread(target=warm_up, args=(daemon.service,), name="cn-market-warm-up", daemon=True).start()
+    scheduler = MacroScheduler(
+        MacroCollector(
+            daemon.service.macro_store,
+            akshare_fetcher(daemon.service.governor),
+            now=daemon.service.now,
+            http=http_getter(daemon.service.governor),
+        )
+    ).start()
     try:
         daemon.httpd.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
+        scheduler.stop()
         daemon.httpd.server_close()
     return 0

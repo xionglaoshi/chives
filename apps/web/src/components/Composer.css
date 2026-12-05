@@ -224,19 +224,19 @@
 
   .composer .composer__form {
     display: grid;
-    grid-template-columns: auto auto minmax(0, 1fr) auto;
-    grid-template-rows: auto auto;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-rows: auto;
     gap: 2px 5px;
     padding: 7px;
     border-radius: 20px;
   }
 
-  .composer__input-slot { grid-area: 1 / 2 / 2 / 4; }
-  .composer__form .strategy-trigger { grid-area: 2 / 2; justify-self: start; }
-  .composer__accept-suggestion { grid-area: 2 / 3; justify-self: start; }
+  .composer__input-slot { grid-area: 1 / 2; }
+  .composer__form .meeting-tools { grid-area: 2 / 2; justify-self: start; }
+  .composer__accept-suggestion { grid-area: 2 / 2; justify-self: start; }
   .composer__add { grid-area: 1 / 1 / -1 / 2; }
-  .composer__send, .composer__stop { grid-area: 1 / 4 / -1 / 5; }
-  .composer__send + .composer__stop { grid-column: 5; }
+  .composer__send, .composer__stop { grid-area: 1 / 3 / -1 / 4; }
+  .composer__send + .composer__stop { grid-column: 4; }
 
   .composer__input {
     padding-inline: 8px;

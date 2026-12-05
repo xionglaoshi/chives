@@ -81,5 +81,5 @@ export function makeBot(overrides: Partial<BotManifest> = {}): BotManifest {
 
 export function makeWatchRegistry():BotRegistry {
   const registry=makeRegistry();
-  return new Registry([...registry.list(),makeBot({id:'trader',name:'盯盘交易员',panels:['watches']})],new Map([...registry.list().map(bot=>[bot.id,registry.personaText(bot.id)] as const),['trader','盯盘交易员']]),'');
+  return new Registry([...registry.list(),makeBot({id:'mmo',name:'盯盘分析员',panels:['watches']})],new Map([...registry.list().map(bot=>[bot.id,registry.personaText(bot.id)] as const),['mmo','盯盘分析员']]),'');
 }

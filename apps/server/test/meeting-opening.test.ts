@@ -20,7 +20,7 @@ it('combines short memory with signed, completed work in the last seven days and
    if(hasReply)s.messages.append({id:'b'+id,taskId:id,botId:bot,role:'bot',kind:'text',content:id,createdAt:date});
    if(mode!=='running')s.tasks.finish(id,mode,date);
   };
-  seed('交付进度已核','cio','2026-12-02T10:00:00Z','done');seed('失败','cro',at,'failed');seed('未完','cro',at,'running');seed('空任务','cro',at,'done',false);seed('无权限','analyst',at,'done');seed('旧回复','trader','2026-11-01T10:00:00Z','done');
+  seed('交付进度已核','cio','2026-12-02T10:00:00Z','done');seed('失败','cro',at,'failed');seed('未完','cro',at,'running');seed('空任务','cro',at,'done',false);seed('无权限','analyst',at,'done');seed('旧回复','mmo','2026-11-01T10:00:00Z','done');
   expect(openingSources(data,s,b=>b!=='analyst',at).map(x=>x.text)).toEqual(['订单回款仍需核实。','交付进度已核']);
   expect(openingSources(data,s,b=>b!=='ceo',at)).toEqual([]);
  }finally{s.close();}
@@ -32,7 +32,7 @@ it('opens once, grounds the proposal, carries it into the first question, and pr
   if(stage==='plan'){captured=p;return '{"topic":"回款","question":"复核回款","assignments":[]}';}return '已归纳';
  };
  const rooms=new MeetingRooms(data,call,undefined,undefined,undefined,()=>evidence),m=rooms.open();
- expect(m.opening?.greeting).toBe(greeting);rooms.read(m.id);rooms.read(m.id);
+ expect(m.opening?.greeting).toBe(greeting);expect(greeting).toBe('尊敬的董事长，您好，欢迎来到Chives会议室！今天的会议由我主持，大家会从各自的角度回答您的问题，最终由您形成决策。会后，我会将您的决策分派给合适的员工去执行。这次您想聊点什么？');rooms.read(m.id);rooms.read(m.id);
  await vi.waitFor(()=>expect(rooms.read(m.id).openingPending).toBe(false));
  expect(m.opening?.proposal).toContain('今天要不要讨论回款？');expect(m.rounds).toHaveLength(0);expect(welcomes).toBe(1);
  const opening=structuredClone(m.opening);

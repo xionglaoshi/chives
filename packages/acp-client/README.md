@@ -68,7 +68,9 @@ timeout is 300 s.
 `acquire(key, spawnSpec?)` starts and initializes a process on demand.
 `idleMs` closes idle processes; the next `acquire` reuses the persisted session
 through `resumeSession`. An unexpected exit emits `crashed` and the next
-`acquire` starts a fresh process. `maxProcesses` queues extra acquires.
+`acquire` starts a fresh process. `maxProcesses` queues extra acquires. While
+acquires are queued, the pool rechecks its least recently used idle process
+when the eviction grace period expires.
 `prompt(key, sessionId, blocks)` applies a total timeout (default 15 min): it
 cancels first, waits `cancelGraceMs` (default 10 s), then restarts the process and
 throws `AcpTimeoutError`.

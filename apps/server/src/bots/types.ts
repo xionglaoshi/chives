@@ -56,8 +56,12 @@ export interface RoutineManifest {
 export interface BotManifest {
   id: string;
   name: string;
+  english_name?: string | undefined;
+  english_title?: string | undefined;
   role: string;
   workbench?: BotWorkbenchSection[] | undefined;
+  permanent?: boolean | undefined;
+  meeting_order?: number | undefined;
   portrait_id?: string | undefined;
   headline?: string | undefined;
   capability_tags?: string[] | undefined;
@@ -77,14 +81,16 @@ export interface BotManifest {
   panels?: BotPanel[] | undefined;
   /** Strategy ids this bot may read; also gates `strategy:<id>` panels. */
   strategies?: string[] | undefined;
+  /** Automatic alerts are independent of interactive strategy queries. */
+  strategy_alerts?: boolean | undefined;
   /** Watch tools without the watches panel (the panel also grants them). */
   watches?: boolean | undefined;
 }
 
-export const WATCH_TRADER_ID = 'trader';
+export const WATCH_TRADER_ID = 'mmo';
 export const INVESTMENT_DIRECTOR_ID = 'cio';
 export const HOLDINGS_READER_IDS: ReadonlySet<string> = new Set(['analyst', WATCH_TRADER_ID, 'cro', INVESTMENT_DIRECTOR_ID]);
-export const WATCH_REFERRAL = '盯盘由盯盘交易员承办。请使用 handoff_request 转述客户原话，并回报受理状态。';
+export const WATCH_REFERRAL = '盯盘由盯盘分析员承办。请使用 handoff_request 转述客户原话，并回报受理状态。';
 
 /** Watch-plan tools are reserved for the designated trading desk. */
 export function botHasWatches(bot: Pick<BotManifest, 'id' | 'panels' | 'watches'>): boolean {
@@ -138,12 +144,16 @@ export const botManifestSchema = z
   .object({
     id: z.string().min(1),
     name: z.string().min(1),
+    english_name: z.string().min(1).optional(),
+    english_title: z.string().min(1).optional(),
     role: z.string().min(1),
     workbench: z.array(z.object({
       kind: z.enum(['identity', 'tasks', 'activity']),
       title: z.string().trim().min(1).optional(),
     }).strict()).min(1).refine(items => new Set(items.map(item => item.kind)).size === items.length,
       '工作台模块不能重复').optional(),
+    permanent: z.boolean().optional(),
+    meeting_order: z.number().int().nonnegative().optional(),
     portrait_id: z.string().regex(/^[a-z0-9-]+$/).optional(),
     headline: z.string().min(1).optional(),
     capability_tags: z.array(z.string().min(1)).max(8).optional(),
@@ -161,6 +171,7 @@ export const botManifestSchema = z
     background: z.boolean(),
     trading_guard: z.boolean(),
     strategies: z.array(z.string().min(1)).optional(),
+    strategy_alerts: z.boolean().optional(),
     watches: z.boolean().optional(),
     panels: z.array(z.custom<BotPanel>((value) => isBotPanel(value), { message: 'invalid panel' })).optional(),
   })

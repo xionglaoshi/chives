@@ -1,3 +1,5 @@
+import {CustomBotEditor} from './CustomBotEditor';
+import {BotPersonaEditor} from './BotPersonaEditor';
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { desk } from './deskApi';
 
@@ -25,6 +27,8 @@ export function BotsOverview({
   onPortraitSaved,
   onOpenProfile
 }: BotsOverviewProps): ReactElement {
+  const [editor,edit]=useState<BotSummary|"new"|"trash"|null>(null);
+  const [personaBot, setPersonaBot] = useState<BotSummary | null>(null);
   const [portraitBot, setPortraitBot] = useState<BotSummary | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
@@ -76,6 +80,9 @@ export function BotsOverview({
         )}
       </header>
 
+        <div className="custom-toolbar"><button className="custom-launch primary" onClick={()=>edit('new')}>＋ 创建自定义 Bot</button> <button className="custom-launch" onClick={()=>edit('trash')}>回收站</button></div>
+        {editor&&<CustomBotEditor target={editor} close={()=>edit(null)} reload={onRetry}/>}
+        {personaBot&&<BotPersonaEditor bot={personaBot} close={()=>setPersonaBot(null)} saved={onRetry}/>}
       {notice && <p role="status">{notice}</p>}
       {loading && bots.length === 0 ? (
         <div className="bots-overview__skeleton" role="status" aria-label="Bot 列表加载中">
@@ -148,10 +155,11 @@ export function BotsOverview({
                 >
                   Bot 数据
                 </button>
-                <button type="button" className="bots-overview__action" onClick={() => onOpenProfile(bot.id, 'tools')}>
-                  工具管理
+                <button type="button" className="bots-overview__action" aria-haspopup="dialog" onClick={() => setPersonaBot(bot)}>
+                  个性设定
                 </button>
               </div>
+              {bot.custom&&!bot.permanent&&<button className="bots-overview__action" onClick={()=>edit(bot)}>编辑岗位{bot.hired===false?'或删除':''}</button>}
             </article>
           );
         })}

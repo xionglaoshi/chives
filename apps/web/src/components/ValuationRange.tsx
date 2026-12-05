@@ -31,7 +31,7 @@ export function ValuationRange({estimate,price,showCurrency=true,showComparison=
 }
 
 export function ValuationNotice() {
-  return <small className="valuation-notice">个股研究员估算合理股价，盯盘交易员预测未来 20 个交易日的走势。可手动测算，交易日收盘后自动更新。结果仅供研究参考。</small>;
+  return <small className="valuation-notice">个股研究员估算合理股价，盯盘分析员预测未来 20 个交易日的走势。可手动测算，交易日收盘后自动更新。结果仅供研究参考。</small>;
 }
 
 function OutlookFaces({score}:{score:number}) {

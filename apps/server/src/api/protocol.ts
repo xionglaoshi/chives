@@ -55,9 +55,12 @@ export interface BotSummary {
   /** Older workbenches have no employment preference. */
   hired?: boolean;
   permanent?: boolean;
+  custom?: boolean;
   headline?: string;
   id: string;
   name: string;
+  englishName?: string;
+  englishTitle?: string;
   role: string;
   avatar: BotAvatar;
   portraitId?: string;
@@ -455,6 +458,8 @@ export interface RuntimeSettingsDto {
   };
   systems: SystemProcessDto[];
   bots: RuntimeBotDto[];
+  collaboration?: {process:ProcessHealth;description:string};
+  reasoning?: {process:ProcessHealth;description:string};
   engines: EngineHealthDto[];
 }
 
@@ -1009,4 +1014,25 @@ export interface PortfolioDashboardDto {
   warnings: Array<{ code: string; message: string }>;
 }
 
+export { meetingSeats, meetingSeatNames } from "./meeting.js";
 export type {Meeting,MeetingEntry,MeetingRound,MeetingSpeech,Seat,Ballot} from "./meeting.js";
+
+export interface WavePool extends StrategyPoolRow {
+  name: string;
+  round_id: number;
+  rank: number;
+  score: number;
+  status: string;
+  k: number;
+  entry_date: string | null;
+  close: number | null;
+}
+export interface WaveStock {
+  code:string; name:string; round:number; first?:WavePool; main?:WavePool;
+  events:string[]; price:number|null; change:number|null; gap:number|null; volumeRatio:number|null;
+  category?:string; reason?:string; since?:string; streak?:number;
+}
+export interface WaveDay {
+  date:string; version:string; generated:string; coverage:{valid:number;expected:number;status:string};
+  stocks:WaveStock[]; picks:string[];
+}

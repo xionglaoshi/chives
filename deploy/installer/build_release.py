@@ -19,7 +19,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 WINDOWS = os.name == "nt"
 SOURCE = ("deploy/public", "deploy/installer/source.py", "deploy/installer/install.py", "INSTALL.md", "docs/设置中心.md", "docs/专家内核与配置.md", "docs/投研工具.md", "apps", "bots", "config", "featured-data", "gateways", "overlays", "packages", "patches", "presets",
-          "scripts", "skills", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml",
+          "scripts", "skills", "VERSION", "CHANGELOG.md", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml",
           "tsconfig.base.json", "LICENSE")
 
 

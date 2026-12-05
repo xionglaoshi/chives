@@ -163,6 +163,10 @@ def check(work, target):
 
     with running_server():
         assert read("/api/public-access") == {"servers": []}
+        seats = read("/api/settings/desk/employment")
+        assert [s for s in seats if s["id"] == "cef"] == [
+            {"id": "cef", "name": "首席经济学家", "permanent": True, "hired": True}]
+        assert [b["id"] for b in read("/api/bots")][:2] == ["ceo", "cef"]
         initial_generation = read("/api/health")["browserState"]["generation"]
         state = read("/api/settings/desk/initialization")
         for key in ("model", "portrait", "profile", "holdings", "watchlist", "weixin", "watch", "briefing"):

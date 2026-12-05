@@ -48,3 +48,48 @@ html[data-font-size=large] #root{zoom:1.1;height:90.91vh}html[data-font-size=sma
 .model-picker label{display:flex;flex-direction:column;gap:6px;font-size:13px}
 .model-tuning small{color:var(--color-text-secondary);font-size:12px}
 .model-tuning:empty{display:none}
+
+.desk-updates { display: grid; gap: 16px; }
+.desk-updates .desk-update-card {
+  margin: 0;
+  min-width: 0;
+  padding: clamp(12px, 3vw, 22px);
+  overflow-wrap: anywhere;
+}
+.desk-update-heading { display: flex; align-items: center; gap: 12px; }
+.desk-update-heading p { margin: 3px 0 0; font-size: 13px; }
+.desk-update-heading p strong { color: var(--desk-ink); font-variant-numeric: tabular-nums; }
+.desk-update-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 40px;
+  height: 40px;
+  border-radius: 9px;
+  background: var(--desk-soft);
+}
+.desk-update-icon img { width: 26px; height: 26px; object-fit: contain; }
+.desk-update-card > .desk-row { margin-top: 6px; flex-wrap: nowrap; }
+.desk-update-card .desk-row input[role="switch"] { flex: none; }
+.desk-update-repository { margin-top: 14px; padding: 12px; border-radius: 8px; background: var(--desk-soft); }
+.desk-update-repository-title { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
+.desk-update-repository p { margin: 4px 0 0; font-size: 13px; }
+.desk-update-card small, .desk-update-versions dt { color: var(--color-text-muted); }
+.desk-update-card .desk-actions { margin: 12px 0 0; }
+.desk-update-details { margin-top: 14px; border-top: 1px solid var(--desk-line); }
+.desk-update-details summary { cursor: pointer; padding-top: 12px; font-weight: 600; }
+.desk-update-history { margin: 0; padding: 0; list-style: none; }
+.desk-update-history li { padding: 12px 0; border-bottom: 1px solid var(--desk-line); }
+.desk-update-history li > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.desk-update-history li p { margin: 4px 0; font-size: 13px; }
+.desk-update-versions { margin: 14px 0 0; border-top: 1px solid var(--desk-line); }
+.desk-update-versions > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 4px 12px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--desk-line);
+  font-size: 13px;
+}
+.desk-update-versions dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }

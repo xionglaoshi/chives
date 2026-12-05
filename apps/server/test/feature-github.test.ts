@@ -26,8 +26,8 @@ it('reads installed and local-only data offline; ignores old server cache and ne
   publication(join(root,'public-data/chives-cache'),{[other]:{strategy:'旧服务器'}});
   publication(bundled,{[code]:{strategy:'正式',valuation:{low:1,high:100,score:5}}});
   const data=await featureDataService({bundled,local}).read(true);
-  expect(data?.stockProfiles[code]).toEqual({code,strategy:'正式'});
-  expect(data?.stockProfiles[other]?.strategy).toBe('独有');expect(fetch).not.toHaveBeenCalled();
+  expect(data?.stockProfiles[code]).toEqual({code,publicOperationAdvice:'正式'});
+  expect(data?.stockProfiles[other]?.publicOperationAdvice).toBe('独有');expect(fetch).not.toHaveBeenCalled();
 });
 it('checks without writing, repairs locally edited official files even at the same revision, and keeps private estimates',async()=>{
   const src=join(root,'release'),dst=join(root,'featured-data'),privateFile=join(root,'user-data/user/portfolio/ai-estimates.json');
@@ -62,6 +62,6 @@ it('does not promote a conflicting local strategy after a corrupt cold start',as
   const bundled=join(root,'featured-data'),local=join(root,'public-data/featured-local');
   publication(bundled,{[code]:{strategy:'已发布'}});publication(local,{[code]:{strategy:'本地'}});
   const warm=featureDataService({bundled,local});await warm.read();
-  save(join(bundled,file),'损坏');expect((await warm.read(true))?.stockProfiles[code]?.strategy).toBe('已发布');
+  save(join(bundled,file),'损坏');expect((await warm.read(true))?.stockProfiles[code]?.publicOperationAdvice).toBe('已发布');
   expect(await featureDataService({bundled,local}).read()).toBeNull();
 });

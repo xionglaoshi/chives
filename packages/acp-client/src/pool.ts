@@ -88,6 +88,8 @@ export class HarnessPool {
   private readonly starting = new Map<string, Promise<AcpClient>>();
   private readonly crashedListeners = new Set<(event: CrashedEvent) => void>();
   private readonly waiters: Array<() => void> = [];
+  private evictionTimer?: ReturnType<typeof setTimeout> | undefined;
+  private evictionPending = false;
   private activeProcesses = 0;
   private stopped = false;
 
@@ -165,6 +167,7 @@ export class HarnessPool {
 
   async stopAll(): Promise<void> {
     this.stopped = true;
+    this.scheduleWaitingEviction();
     while (this.waiters.length > 0) {
       const waiter = this.waiters.shift();
       waiter?.();
@@ -335,6 +338,7 @@ export class HarnessPool {
   private touch(entry: PoolEntry): void {
     entry.lastUsed = Date.now();
     this.clearIdle(entry);
+    this.scheduleWaitingEviction();
     if (entry.busy > 0 || entry.closing || this.idleMs <= 0) return;
     entry.idleTimer = setTimeout(() => {
       entry.idleTimer = undefined;
@@ -358,19 +362,36 @@ export class HarnessPool {
     const granted = new Promise<void>((resolve) => {
       this.waiters.push(resolve);
     });
-    // At the cap: free the least-recently-used idle process now instead of waiting for its idle timer.
-    // Its sessions stay on disk and are resumed on the next acquire.
-    const idle = [...this.entries.values()]
-      .filter((entry) => entry.busy === 0 && !entry.closing && Date.now() - entry.lastUsed >= this.evictIdleAfterMs)
-      .sort((left, right) => left.lastUsed - right.lastUsed)[0];
-    if (idle !== undefined) void this.destroy(idle);
+    this.scheduleWaitingEviction();
     await granted;
+  }
+
+  private scheduleWaitingEviction(): void {
+    clearTimeout(this.evictionTimer);
+    this.evictionTimer = undefined;
+    if (this.stopped || this.evictionPending || this.waiters.length === 0) return;
+    const idle = [...this.entries.values()]
+      .filter(entry => entry.busy === 0 && !entry.closing)
+      .sort((left, right) => left.lastUsed - right.lastUsed)[0];
+    if (!idle) return;
+    const remaining = idle.lastUsed + this.evictIdleAfterMs - Date.now();
+    if (remaining > 0) {
+      this.evictionTimer = setTimeout(() => this.scheduleWaitingEviction(), remaining);
+      this.evictionTimer.unref();
+      return;
+    }
+    this.evictionPending = true;
+    void this.destroy(idle).finally(() => {
+      this.evictionPending = false;
+      this.scheduleWaitingEviction();
+    });
   }
 
   private releaseSlot(): void {
     const next = this.waiters.shift();
     if (next !== undefined) next();
     else this.activeProcesses = Math.max(0, this.activeProcesses - 1);
+    this.scheduleWaitingEviction();
   }
 
   private emitCrashed(event: CrashedEvent): void {

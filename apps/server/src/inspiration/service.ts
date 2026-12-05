@@ -1,160 +1,156 @@
-import {createHash,randomUUID} from 'node:crypto';
-import {readFileSync} from 'node:fs';
-import {join} from 'node:path';
-import {z} from 'zod';
+import {randomUUID} from "node:crypto";
 import type {Store} from '../store/index.js';
 import {transaction} from '../store/db.js';
 import type {EventBus} from '../events/index.js';
 import {toMessageDto,toTaskDto} from '../api/dto.js';
 import type {NotificationService} from '../notifications/service.js';
 
-export const roles=['ceo','cio','cro','trader','analyst'] as const;
+import {meetingSeats} from '../api/meeting.js';
+export const roles=meetingSeats;
 export type Role=typeof roles[number];
 export type Fact={id:string; at:string; text:string; url?:string; story?:string};
 export type Brief={facts:Fact[]; context:unknown};
 export type ModelCall=(role:Role|'editor',instructions:string,input:unknown)=>Promise<unknown>;
-const proposal=z.object({candidate:z.object({title:z.string().trim().min(2).max(80),body:z.string().trim().min(10).max(360),
-  angle:z.string().min(1).max(100),subject:z.string().min(1).max(120),claim:z.string().min(2).max(240),
-  evidence:z.array(z.string()).min(1).max(3)}).nullable()});
-const verdict=z.object({decisions:z.array(z.object({bot:z.enum(roles),action:z.enum(['new','progress','skip']),
-  prior:z.string(),quote:z.string(),reason:z.string().min(1)})).max(5)});
-type Draft=NonNullable<z.infer<typeof proposal>['candidate']>&{bot:Role;facts:Fact[]};
-export type History={id:string;bot:string;title:string;body:string;subject:string;angle:string;claim?:string;facts:Fact[];at:string};
-type Options={store:Store;repo:string;now:()=>Date;active:(role:Role)=>boolean;
+export type History={origin?:string;id:string;bot:string;title:string;body:string;subject:string;angle:string;claim?:string;facts:Fact[];at:string;slot?:number};
+type Options={roster?:()=>{id:string,name:string,role:string}[];allowed?:(role:string,group:string,id:string)=>boolean;store:Store;repo:string;now:()=>Date;active:(role:Role)=>boolean;
   brief:(bot:Role,at:Date)=>Promise<Brief>; call:ModelCall;persona:(bot:Role)=>string;
-  notifications:NotificationService;bus:EventBus; dailyLimit:number};
+  notifications:NotificationService;bus:EventBus; dailyLimit?:number};
 export const beijingDay=(at:Date)=>new Date(at.getTime()+8*3600000).toISOString().slice(0,10);
-const hash=(s:string)=>createHash('sha256').update(s).digest('hex');
-const signature=(f:Fact)=>hash(f.text.replace(/[\p{P}\s]/gu,'').toLowerCase());
-const key=(s:string)=>s.replace(/[\s\p{P}]/gu,'').toLowerCase();
-const prompt=(root:string,name:string)=>readFileSync(join(root,'presets/inspiration',name+'.md'),'utf8');
-// Large watch histories must fit a provider's context without dropping the oldest signals.
-async function review(call:ModelCall,instructions:string,now:string,history:History[],candidates:Draft[]){
-  type Decision=z.infer<typeof verdict>['decisions'][number];
-  const groups:History[][]=[[]];let size=0;
-  for(const item of history){
-    const weight=JSON.stringify(item).length;
-    if(size&&size+weight>18000){groups.push([]);size=0;}
-    groups.at(-1)!.push(item);size+=weight;
+import {ReasoningJournal} from '../reasoning/journal.js';
+import {ResearchTools} from '../reasoning/tools.js';
+import {Researcher} from '../reasoning/research.js';
+import {review,audit,type Draft as Candidate} from '../reasoning/review.js';
+type Approved=Candidate&{scores:number[]};
+export class ThinkingEngine{
+ readonly journal:ReasoningJournal;
+ private busy=false;
+ private error='';
+ constructor(private opt:Options&{cache:string}){
+  this.journal=new ReasoningJournal(opt.store.db);
+  opt.store.db.exec(`CREATE TABLE IF NOT EXISTS reasoning_outbox(id TEXT PRIMARY KEY REFERENCES reasoning_cases(id),day TEXT,owner TEXT,data TEXT);
+   CREATE TABLE IF NOT EXISTS reasoning_reviews(id TEXT PRIMARY KEY,attempts INTEGER,at INTEGER);
+   CREATE TABLE IF NOT EXISTS reasoning_budget(day TEXT,owner TEXT,attempts INTEGER,at INTEGER,PRIMARY KEY(day,owner))`);
+ }
+ status(){
+  const db=this.opt.store.db,day=beijingDay(this.opt.now());
+  const start=new Date(day+'T00:00:00+08:00').toISOString();
+  const n=(sql:string,...params:string[])=>Number(db.prepare('SELECT count(*) n FROM '+sql).get(...params)?.n);
+  return {researching:n("reasoning_cases WHERE phase='researching'"),queued:n('reasoning_outbox WHERE day=?',day),
+   sent:n("inspiration_log WHERE at>=? AND json_extract(record,'$.origin')='reasoning'",start),
+   tools:n("reasoning_events WHERE kind='tool' AND at>=?",start),error:this.error};
+ }
+ enqueue(p:Approved,now:Date){
+  this.opt.store.db.prepare('INSERT OR IGNORE INTO reasoning_outbox VALUES(?,?,?,?)').run(p.id,beijingDay(now),p.owner,JSON.stringify(p));
+ }
+ async tick(){
+  if(this.busy)return;
+  this.busy=true;
+  try{await this.run();this.error='';}
+  catch(e){this.error='研究暂未完成，请检查行情快照、模型连接和审核记录。';throw e;}
+  finally{this.busy=false;}
+ }
+ private async run(){
+  const o=this.opt,now=o.now(),day=beijingDay(now),db=o.store.db;
+  const hour=new Date(+now+28800000).getUTCHours(),due=[8,11,15].filter(h=>hour>=h).length;
+  if(!due)return;
+  const start=new Date(day+'T00:00:00+08:00').toISOString();
+  transaction(db,()=>{
+   for(const row of db.prepare("SELECT id FROM reasoning_cases WHERE phase='ready' AND updated<?").all(start))
+    this.journal.move(String(row.id),'ready','archived',now,{reason:'跨日未发送，需新证据'});
+   db.prepare('DELETE FROM reasoning_outbox WHERE day<?').run(day);
+  });
+  const history=db.prepare('SELECT record FROM inspiration_log ORDER BY at DESC LIMIT 500').all().map(r=>JSON.parse(String(r.record)) as History);
+  const prior=history.map(h=>h.bot+' '+h.title+' '+(h.claim||h.body));
+  for(const r of db.prepare('SELECT data FROM reasoning_outbox WHERE day=?').all(day)){
+   const item=JSON.parse(String(r.data)) as Approved;
+   prior.push(item.owner+' '+item.title+' '+item.decision);
   }
-  const ask=async(p:string,h:History[],c:Draft[])=>verdict.parse(await call('editor',p,{now,history:h,candidates:c})).decisions;
-  if(groups.length===1)return ask(instructions,history,candidates);
-  const blocked=new Map<Role,Decision>(),progress=new Map<Role,Decision>();
-  for(const group of groups){
-    const pending=candidates.filter(d=>!blocked.has(d.bot));
-    if(!pending.length)break;
-    const votes=await ask(instructions+'\n本步仅与这批历史核对。岗位之间的本轮择优由最后一步办理。每个岗位逐一返回。',group,pending);
-    for(const d of pending){
-      const v=votes.find(x=>x.bot===d.bot);
-      if(!v||v.action==='skip'){blocked.set(d.bot,v??{bot:d.bot,action:'skip',prior:'',quote:'',reason:'历史核对未完整放行'});continue;}
-      if(v.action==='progress'){
-        const ref=group.find(h=>h.id===v.prior);
-        if(!ref){blocked.set(d.bot,{...v,action:'skip',reason:'进展没有指向该批历史原文'});continue;}
-        const previous=progress.get(d.bot);
-        if(!previous||ref.at>=(history.find(h=>h.id===previous.prior)?.at??''))progress.set(d.bot,v);
-      }
-    }
+  const batch:Candidate[]=[];
+  const failures:unknown[]=[];
+  for(const owner of (o.roster?.().map(b=>b.id)??roles) as Role[]){
+   if(!o.active(owner))continue;
+   const sent=history.filter(h=>h.bot===owner&&h.at>=start);
+   const slot=sent.length<due?sent.length+1:([18,21].includes(hour)&&!sent.some(h=>h.slot===hour)&&sent.length<5?hour:0);
+   if(!slot)continue;
+   const queued=db.prepare('SELECT data FROM reasoning_outbox WHERE day=? AND owner=? ORDER BY rowid').all(day,owner).map(r=>JSON.parse(String(r.data)) as Approved);
+   if(slot<=3&&queued.length){this.deliver(queued[0]!,now,slot);continue;}
+   const resumable=db.prepare(`SELECT result FROM reasoning_cases WHERE owner=? AND phase='ready' AND updated BETWEEN ? AND ?
+     AND id NOT IN (SELECT id FROM reasoning_outbox)
+     AND id NOT IN (SELECT id FROM reasoning_reviews WHERE attempts>=3 OR at>?) ORDER BY updated LIMIT 5`).all(owner,start,now.toISOString(),+now-300000);
+   if(resumable.length){batch.push(...resumable.map(r=>JSON.parse(String(r.result)) as Candidate));continue;}
+   try{
+   const budget=db.prepare('SELECT attempts,at FROM reasoning_budget WHERE day=? AND owner=?').get(day,owner);
+   if(budget&&(Number(budget.at)>+now-600000||Number(budget.attempts)>=8))continue;
+   const brief=await o.brief(owner,now);
+   const facts=brief.facts.filter(f=>Date.parse(f.at)<=+now).map(f=>({source:f.url||f.id,subject:f.story||f.id,occurred:f.at,visible:now.toISOString(),text:f.text}));
+   const fresh=facts.filter(f=>Date.parse(f.occurred)>Date.parse(sent[0]?.at??start)&&!db.prepare('SELECT 1 FROM reasoning_facts WHERE json_extract(data,\'$.text\')=?').get(f.text));
+   if(slot>3&&!fresh.length)continue;
+   db.prepare('INSERT INTO reasoning_budget VALUES(?,?,1,?) ON CONFLICT(day,owner) DO UPDATE SET attempts=attempts+1,at=excluded.at').run(day,owner,+now);
+   const tools=new ResearchTools(o.cache,(group,id)=>(o.allowed?.(owner,group,id)??true)&&!(o.store.settings.get<string[]>('capabilities/disabled-v1')??[]).includes(group+'/'+id));
+   try{
+    const feedback=db.prepare(`SELECT c.assignment,e.data FROM reasoning_events e JOIN reasoning_cases c ON c.id=e.case_id
+     WHERE c.owner=? AND e.kind='archived' AND e.at>=? ORDER BY e.seq DESC LIMIT 8`).all(owner,start);
+    const worker=new Researcher(this.journal,tools,o.call,o.repo,o.roster?()=>o.roster!().filter(b=>b.id===owner||o.allowed?.(owner,'tools','delegate')!==false):undefined,o.persona);
+    batch.push(...await worker.batch(owner,now,prior,slot>3?fresh:facts,{context:brief.context,feedback,preferences:o.store.settings.get('inspiration/preferences/'+owner),slot},slot>3?1:5,()=>o.active(owner)&&beijingDay(o.now())===day));
+   }finally{tools.close();}
+   }catch(error){failures.push(error);}
   }
-  const survivors=candidates.filter(d=>!blocked.has(d.bot));
-  if(!survivors.length)return [...blocked.values()];
-  const refs=new Set([...progress.values()].map(v=>v.prior));
-  const final=await ask(instructions+'\n各批历史已经核对。现在比较本轮岗位，仅保留最适合的一条，并复核关联的原消息。',history.filter(h=>refs.has(h.id)),survivors);
-  return [...final.filter(v=>!blocked.has(v.bot)).map(v=>v.action==='skip'?v:progress.get(v.bot)??v),...blocked.values()];
-}
-export class Inspiration {
-  private busy=false;
-  constructor(private opt:Options){}
-  async run(slot:string){
-    const o=this.opt,now=o.now(),at=now.toISOString(),day=beijingDay(now),runId=day+'/'+slot;
-    const historyStart=new Date(Date.parse(day+'T00:00:00+08:00')-2*86400000).toISOString();
-    const audit:{bot:string;reason:string;sent?:boolean}[]=[];
-    const attempts=o.store.settings.get<Record<string,{at:string;tries:number;done:boolean}>>('inspiration/checks')??{};
-    const last=attempts[runId];
-    if(this.busy||last?.done||last&&(last.tries>=2||+now-Date.parse(last.at)<600000))return audit;
-    this.busy=true;
-    try{
-      for(const id of Object.keys(attempts))if(id.slice(0,10)<beijingDay(new Date(historyStart)))delete attempts[id];
-      attempts[runId]={at,tries:(last?.tries??0)+1,done:false};
-      o.store.settings.set('inspiration/checks',attempts);
-      const history=o.store.db.prepare('SELECT record FROM inspiration_log WHERE at BETWEEN ? AND ? ORDER BY at').all(historyStart,at)
-        .map(row=>JSON.parse(String(row.record)) as History);
-      const recentWatch=o.store.db.prepare("SELECT id,botId,title,detail,createdAt FROM watch_inbox WHERE createdAt BETWEEN ? AND ? ORDER BY createdAt DESC").all(historyStart,at)
-        .map(row=>({id:String(row.id),bot:String(row.botId),title:String(row.title),body:String(row.detail),at:String(row.createdAt),facts:[] as Fact[],angle:'盯盘已发',subject:''}));
-      const dialogues=o.store.db.prepare(`SELECT m.id,m.bot_id,m.created_at,m.content,coalesce(t.title,'') title FROM messages m
-        LEFT JOIN tasks t ON t.id=m.task_id WHERE m.role='bot' AND m.kind IN ('text','proactive')
-        AND coalesce(t.origin,'') NOT IN ('technical','inspiration') AND m.created_at BETWEEN ? AND ? ORDER BY m.created_at DESC`).all(historyStart,at)
-        .map(r=>({id:String(r.id),bot:String(r.bot_id),at:String(r.created_at),title:String(r.title),body:String(r.content),facts:[] as Fact[],angle:'会话已发',subject:''}));
-      const past:History[]=[...history,...recentWatch,...dialogues];
-      let remaining=o.dailyLimit-history.filter(h=>beijingDay(new Date(h.at))===day).length;
-      if(remaining<=0){attempts[runId]!.done=true;o.store.settings.set('inspiration/checks',attempts);return audit;}
-      const active=roles.filter(o.active);
-      const shared=prompt(o.repo,'common');
-      const candidates=await Promise.all(active.map(async bot=>{
-        try{
-          const {facts,context}=await o.brief(bot,now);
-          const valid=facts.filter(f=>Number.isFinite(Date.parse(f.at))&&Date.parse(f.at)<=+now&&Date.parse(f.at)>=Date.parse(historyStart));
-          if(!valid.length){audit.push({bot,reason:'无近期证据'});return;}
-          const raw=await o.call(bot,[shared,prompt(o.repo,bot),o.persona(bot)].join('\n\n'),
-            {date:day,context,facts:valid,recent:past.filter(h=>h.bot===bot).sort((a,b)=>b.at.localeCompare(a.at)).slice(0,30).map(h=>({title:h.title,body:h.body.slice(0,500),angle:h.angle}))});
-          const c=proposal.parse(raw).candidate;
-          if(!c){audit.push({bot,reason:'岗位判断本轮无需提醒'});return;}
-          const refs=c.evidence.map(id=>valid.find(f=>f.id===id));
-          if(refs.some(f=>!f)){audit.push({bot,reason:'缺少可核验依据'});return;}
-          return {...c,bot,facts:refs as Fact[],context};
-        }catch(err){audit.push({bot,reason:'候选失败：'+(err instanceof Error?err.name:'Error')});}
-      }));
-      const drafts=candidates.filter(d=>d!==undefined);
-      if(drafts.length){
-        const needles=drafts.flatMap(d=>[d.subject,...(d.body.match(/[0-9]{6}|[\p{Script=Han}]{2,4}(?:材料|科技|工业|设备|电气|集团|股份)/gu)??[])]);
-        // Long conversations are excerpted around the company or subject. Never silently truncate the dates of the comparison.
-        const comparison=past.map(h=>{
-          if(h.facts.length||h.body.length<450)return h;
-          const match=needles.map(n=>h.body.indexOf(n)).find(i=>i>=0)??0;
-          return {...h,body:h.body.slice(0,100)+'…'+h.body.slice(Math.max(0,match-80),match+350)};
-        });
-        const decisions=await review(o.call,prompt(o.repo,'editor'),at,comparison,drafts);
-        const seen=new Set<string>();
-        for(const v of decisions){
-          const d=drafts.find(x=>x.bot===v.bot);
-          if(!d||seen.has(d.bot))continue;
-          seen.add(d.bot);
-          if(v.action==='skip'||!remaining||!o.active(d.bot)){audit.push({bot:d.bot,reason:v.action==='skip'?v.reason:'额度或岗位状态'});continue;}
-          const cited=d.facts;
-          const overlaps=past.filter(h=>h.facts.some(f=>cited.some(e=>f.story&&f.story===e.story||f.id===e.id||signature(f)===signature(e)))||
-            key(d.claim).length>=8&&key(h.body).includes(key(d.claim))||h.claim&&key(h.claim)===key(d.claim)||h.subject&&key(h.subject)===key(d.subject)&&key(h.title)===key(d.title));
-          const prior=past.find(h=>h.id===v.prior);
-          const newFacts=cited.filter(e=>!past.some(h=>h.facts.some(f=>signature(f)===signature(e))));
-          if(!newFacts.length||v.action==='new'&&overlaps.length||
-            v.action==='progress'&&(!prior||(overlaps.length>0&&!overlaps.includes(prior))||v.quote.trim().length<4||!newFacts.some(f=>Date.parse(f.at)>Date.parse(prior.at)&&f.text.includes(v.quote.trim())))){
-            audit.push({bot:d.bot,reason:'相同事件缺少可核验的新进展'});continue;
-          }
-          const record=this.post(d,at);
-          past.push(record);remaining--;audit.push({bot:d.bot,reason:v.reason,sent:true});
-        }
-        for(const d of drafts)if(!seen.has(d.bot))audit.push({bot:d.bot,reason:'审阅未放行'});
-      }
-      attempts[runId]!.done=!audit.some(a=>a.reason.startsWith('候选失败'));
-      o.store.settings.set('inspiration/checks',attempts);
-      o.store.settings.set('inspiration/lastReview',{at,slot,audit});
-      return audit;
-    }finally{this.busy=false;}
+  if(!batch.length||!o.active('ceo')){
+   if(failures.length)throw new AggregateError(failures,'部分岗位研究未完成');
+   return;
   }
-  private post(d:Draft,at:string):History{
+  transaction(db,()=>{
+   for(const item of batch)db.prepare('INSERT INTO reasoning_reviews VALUES(?,1,?) ON CONFLICT(id) DO UPDATE SET attempts=attempts+1,at=excluded.at').run(item.id,+now);
+  });
+  const reasons=new Map<string,string>();
+  const selected=await review(o.call,batch,prior,reasons);
+  if(!o.active('ceo'))return;
+  const rejected=await audit(o.call,selected,prior);
+  const score=(id:string)=>selected.find(p=>p.id===id)?.scores.reduce((a,b)=>a+b,0)??0;
+  for(const row of batch.sort((a,b)=>score(b.id)-score(a.id))){
+   const p=selected.find(x=>x.id===row.id);
+   const veto=rejected.find(v=>selected[v.i]?.id===row.id);
+   if(!o.active(row.owner))continue;
+   if(!p||veto||beijingDay(o.now())!==day){this.journal.move(row.id,'ready','archived',o.now(),{reason:veto?.reason??reasons.get(row.id)??'已跨日'});continue;}
+   const count=history.filter(h=>h.bot===row.owner&&h.at>=start).length;
+   if(count<due){
+    const queued=Number(db.prepare('SELECT count(*) n FROM reasoning_outbox WHERE owner=? AND day=?').get(p.owner,day)?.n);
+    if(count+queued<3)this.enqueue(p,now);
+    else this.journal.move(p.id,'ready','archived',o.now(),{reason:'常规时段已满，晚间须有新增依据'});
+   }
+   else if(!p.evidence||Date.parse(p.evidence.occurred)<=Date.parse(history.find(h=>h.bot===p.owner)?.at??start)||p.scores[5]!<9||!this.deliver(p,o.now(),hour))this.journal.move(p.id,'ready','archived',o.now(),{reason:!p.evidence?'晚间追加缺少可核实的新增依据':p.scores[5]!<9?'晚间时效评分不足 9 分':'依据未晚于上次提交或该时段已提交'});
+  }
+  if(failures.length)throw new AggregateError(failures,'部分岗位研究未完成');
+ }
+ deliver(p:Approved,now:Date,slot:number){
+  const at=now.toISOString(),origin='reasoning';
+  const d={bot:p.owner,title:p.title,body:p.body,claim:p.decision,subject:p.receipt.query.code,angle:p.receipt.query.tool,
+   facts:p.receipt.source.map((source):Fact=>({id:p.id,at,text:source}))};
+    if(p.evidence)d.facts.push({id:p.id,at:p.evidence.occurred,text:p.evidence.text,...(/^https?:\/\//.test(p.evidence.source)?{url:p.evidence.source}:{})});
     const {store,bus,notifications}=this.opt;
     const refs=d.facts.filter(f=>f.url&&/^https?:\/\//i.test(f.url)).map((f,i)=>'[来源'+(i+1)+']('+encodeURI(f.url!).replaceAll(')','%29')+')');
     const content=[d.body,...(refs.length?[refs.join(' · ')]:[])].join('\n\n');
     const result=transaction(store.db,()=>{
+      if(slot!==undefined){
+        const start=Date.parse(beijingDay(new Date(at))+'T00:00:00+08:00');
+        const receipts=store.db.prepare("SELECT json_extract(record,'$.slot') slot FROM inspiration_log WHERE bot=? AND at>=? AND at<?")
+          .all(d.bot,new Date(start).toISOString(),new Date(start+86400000).toISOString());
+        if(receipts.length>=5||receipts.some(r=>r.slot===slot)||slot<=3&&receipts.length>=slot)return;
+      }
       const task=store.tasks.create({botId:d.bot,startedAt:at,origin:'inspiration',title:d.title,brief:d.claim});
       const message=store.messages.append({id:randomUUID(),taskId:task.id,botId:d.bot,role:'bot',kind:'text',content,
-        meta:{source:'inspiration',angle:d.angle,evidence:d.facts},createdAt:at});
+        meta:{source:'inspiration',adviceOrigin:origin,angle:d.angle,evidence:d.facts},createdAt:at});
       const finished=store.tasks.finish(task.id,'done',at);
-      const record={id:message.id,bot:d.bot,angle:d.angle,subject:d.subject,claim:d.claim,title:d.title,body:d.body,facts:d.facts,at};
+      const record={origin,...(slot!==undefined?{slot}:{}),id:message.id,bot:d.bot,angle:d.angle,subject:d.subject,claim:d.claim,title:d.title,body:d.body,facts:d.facts,at};
       store.db.prepare('INSERT INTO inspiration_log(id,at,bot,task_id,record) VALUES(?,?,?,?,?)')
         .run(message.id,at,d.bot,task.id,JSON.stringify(record));
       const notice=store.notifications.add({id:'inspiration:'+message.id,taskId:task.id,messageId:message.id,botId:d.bot,
         title:d.title,body:d.body,level:'info',inboxKind:'inspiration',createdAt:at});
+      if(!this.journal.move(p.id,"ready","submitted",new Date(at),message.id))throw Error("研究事项已提交或过期");
+      store.db.prepare("DELETE FROM reasoning_outbox WHERE id=?").run(p.id);
       return {record,message,finished,notice};
     });
+    if(!result)return;
     bus.publish({type:'task.updated',botId:d.bot,taskId:result.finished.id,task:toTaskDto(result.finished)});
     bus.publish({type:'message.created',botId:d.bot,taskId:result.finished.id,message:toMessageDto(result.message)});
     if(result.notice)notifications.publishCreated(result.notice);

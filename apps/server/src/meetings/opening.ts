@@ -1,16 +1,15 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { meetingSeats, type MeetingOpening, type Seat } from '../api/meeting.js';
+import { meetingSeats, meetingSeatNames as named, type MeetingOpening, type Seat } from '../api/meeting.js';
 import type { Store } from '../store/index.js';
 
-export const greeting = '您好，欢迎来到 Chives 会议室！我代表投研总监、风控总监、盯盘交易员和个股研究员欢迎您。今天由我主持，大家会从各自的角度发言，最后由您来判断。';
+export const greeting = '尊敬的董事长，您好，欢迎来到Chives会议室！今天的会议由我主持，大家会从各自的角度回答您的问题，最终由您形成决策。会后，我会将您的决策分派给合适的员工去执行。这次您想聊点什么？';
 export type OpeningSource = { id:string; label:string; text:string; kind:'memory'|'work' };
 const compact=(s:string,n:number)=>s.replace(/\s+/g,' ').trim().slice(0,n);
 const excerpt=(s:string)=>s.length<=800?s:s.slice(0,420)+' … '+s.slice(-340);
-const named:Record<Seat,string>={ceo:'总经理',cio:'投研总监',cro:'风控总监',trader:'盯盘交易员',analyst:'个股研究员'};
 
 /** Take a fresh snapshot only when opening the meeting. No task briefs, pending jobs or private input messages. */
-export function openingSources(data:string,store:Store,allowed:(bot:Seat)=>boolean,at:string):OpeningSource[] {
+export function openingSources(data:string,store:Store,allowed:(bot:string)=>boolean,at:string,roster:readonly {id:string,name:string}[]=meetingSeats.map(id=>({id,name:named[id]}))):OpeningSource[] {
   if(!allowed('ceo'))return [];
   const sources:OpeningSource[]=[];
   const file=join(data,'user','recent-memory.md');
@@ -29,11 +28,11 @@ export function openingSources(data:string,store:Store,allowed:(bot:Seat)=>boole
     WHERE t.bot_id=? AND t.status='done' AND t.ended_at>=? AND t.ended_at<=?
       AND coalesce(t.segment_reason,'') NOT IN ('style_report_sample','manual_memory')
     ORDER BY t.ended_at DESC,t.rowid DESC LIMIT 2`);
-  for(const bot of meetingSeats){
+  for(const {id:bot,name} of roster){
     if(!allowed(bot))continue;
     for(const [i,r] of query.all(bot,from,at).entries()){
       const title=compact(String(r.title??''),70),date=new Date(String(r.ended_at)).toLocaleDateString('zh-CN',{timeZone:'Asia/Shanghai'});
-      sources.push({id:bot+i,label:named[bot]+' · '+date+(title?' · '+title:''),text:excerpt(String(r.content).trim()),kind:'work'});
+      sources.push({id:bot+i,label:name+' · '+date+(title?' · '+title:''),text:excerpt(String(r.content).trim()),kind:'work'});
     }
   }
   return sources;

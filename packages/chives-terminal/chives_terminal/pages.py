@@ -417,6 +417,23 @@ def watchlist_page(entries, prices):
 
 
 async def browse(api, view, page, *, replace_page):
+    if page == "surge":
+        payload = await api(DESK + "surge")
+        board = payload["board"]
+        paper = Paper()
+        coverage = board.get("coverage") or {}
+        paper.text(f"{board['date']} · {board.get('status', '已计算')} · 日线 {coverage.get('valid', '—')}/{coverage.get('expected', '—')}")
+        stocks = {s["code"]: s for s in board.get("stocks", [])}
+        if "picks" in board:
+            paper.heading(f"今日关注 · {len(board['picks'])} 只")
+            for code in board["picks"]:
+                s = stocks[code]
+                paper.text(f"{s['name']} {code} · {number(s['price'], '元')} · {s['category']}")
+                paper.text(s["reason"], "dim")
+            if payload.get("comment"):
+                paper.heading("盯盘分析员点评")
+                paper.text(payload["comment"])
+        return await view("主升浪", paper)
     if page.startswith("board/") or page == "trends":
         if page == "trends":
             payload = await api(DESK + "hotspots", {}, "POST")

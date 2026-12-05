@@ -16,7 +16,7 @@ const root=fileURLToPath(new URL('../../../',import.meta.url));
 const temp=()=>mkdtempSync(join(process.env.CHIVES_TEST_DIR??tmpdir(),'ceo-'));
 function config(data:string){return {...loadConfig({CHIVES_REPO_ROOT:root,CHIVES_DATA_DIR:data}),repoRoot:root,botsDir:join(root,'bots'),dataDir:data,dshHome:join(data,'dsh'),port:0,harness:'fake' as const};}
 const header={'Content-Type':'application/json','X-Chives-Kernel-Manager':'local'};
-const ids=['ceo','cio','cro','trader','analyst'];
+const ids=['ceo','cio','cro','mmo','analyst'];
 it('reads all three current documents on consecutive turns of every job and protects the factory task',async()=>{
   const dir=temp();
   const driver:HarnessDriver=new FakeDriver();
@@ -81,7 +81,7 @@ it('retains P0 when both a new survey and a stated fact conflict, preserving the
     expect(finding.status).toBe('待核实');expect(finding.reason).toContain('P0');
   }finally{await app.close();rmSync(dir,{recursive:true,force:true});}
 });
-it('allows only the CEO to propose an edit, and publishes only after the customer receives and confirms it',async()=>{
+it('allows every direct role to propose an edit, and publishes only after the customer receives and confirms it',async()=>{
   const dir=temp(), app=createApp({config:config(dir),startSchedulers:false});
   try{
     await new Promise<void>(r=>app.server.listen(0,'127.0.0.1',r));
@@ -95,7 +95,10 @@ it('allows only the CEO to propose an edit, and publishes only after the custome
       const res=await fetch(base+'/api/internal/user/propose-note',{method:'POST',headers:{...header,authorization:'Bearer '+token},body:JSON.stringify({destination:'preferences',quote,text:'先给两句结论',reason:'本人明确的长期沟通要求'})});
       return {task,res,at};
     }
-    expect((await propose('analyst')).res.status).toBe(403);
+    const audit=vi.spyOn(app.orchestrator,'reviewCustomerArchive').mockResolvedValue(JSON.stringify({approve:true,reason:'本人原话支持'}));
+    const request=await propose('analyst');expect(request.res.status).toBe(200);
+    expect(await request.res.json()).toMatchObject({status:'awaiting_ceo_confirmation'});
+    expect(audit).toHaveBeenCalledOnce();
     const {task,res,at}=await propose('ceo');expect(res.status).toBe(200);
     const preview=await res.json(),file=join(dir,'user/preferences/instructions.md');
     expect(readFileSync(file,'utf8')).not.toContain('两句结论');

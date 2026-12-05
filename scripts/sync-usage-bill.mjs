@@ -22,7 +22,7 @@ if(!ledger.prepare('PRAGMA table_info(cursors)').all().some(c=>c.name==='model')
 const put=ledger.prepare('INSERT INTO calls VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET at=excluded.at,state=excluded.state,tokens=excluded.tokens,model=excluded.model WHERE calls.state IN (\'pending\',\'interrupted\') AND excluded.state<>\'pending\'');
 const mark=ledger.prepare('INSERT INTO monitored VALUES(?,?) ON CONFLICT(session) DO UPDATE SET since=min(monitored.since,excluded.since) WHERE excluded.since<monitored.since');
 const get=ledger.prepare('SELECT * FROM cursors WHERE file=?'),save=ledger.prepare('INSERT OR REPLACE INTO cursors VALUES(?,?,?,?,?,?)');
-const bots=['ceo','cio','cro','trader','analyst'];let changed=false,issues=0;const dayKey=at=>new Date(at+28800000).toISOString().slice(0,10);
+const bots=['ceo','cef','cio','hqr','cro','analyst','mmo'];let changed=false,issues=0;const dayKey=at=>new Date(at+28800000).toISOString().slice(0,10);
 function files(path){try{return readdirSync(path,{withFileTypes:true});}catch(e){if(e.code==='ENOENT')return [];throw e;}}
 const taskBots=new Map();
 if(existsSync(join(data,'chives.sqlite'))){const db=new DatabaseSync(join(data,'chives.sqlite'),{readOnly:true});try{for(const r of db.prepare('SELECT DISTINCT harness_session_id,bot_id FROM tasks WHERE harness_session_id IS NOT NULL').all())taskBots.set(r.harness_session_id,r.bot_id);}finally{db.close();}}

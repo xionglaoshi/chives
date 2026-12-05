@@ -130,7 +130,7 @@ describe('proactive HTTP API', () => {
       1,
     );
     const body = await json<{ error: string }>(response);
-    expect(body.error).toBe('forbidden');
+    expect(response.status).toBe(403);expect(body.error).toMatchObject({code:'collaboration_read_only'});
   });
 
   it('serves and updates proactive settings and alert events', async () => {

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 export type Entry={path:string;sha256:string};
 export type Catalog={schema:2;publishedAt:string;files:Entry[]};
-type StockProfile={code:string;name?:string;asOf?:string;analysis?:string;strategy?:string};
+type StockProfile={code:string;name?:string;asOf?:string;analysis?:string;publicOperationAdvice?:string};
 type Release={stockProfiles:Record<string,StockProfile>;publishedAt:string};
 export const digest=(bytes:Buffer)=>createHash('sha256').update(bytes).digest('hex');
 export function parseCatalog(bytes:Buffer):Catalog{
@@ -23,8 +23,15 @@ export function parseObject(entry:Entry,bytes:Buffer,installed=false){
   if(entry.path.startsWith('rankings/'))throw Error('机会榜单条目不能随仓库发布');
   // Old installations may still contain legacy public valuations. Do not expose them to Bots.
   if(installed&&entry.path.startsWith('stocks/'))delete o.valuation;
-  if(entry.path.startsWith('stocks/')&&(o.code!==id||Object.keys(o).some(k=>!['code','name','asOf','analysis','strategy'].includes(k))||
-     Object.values(o).some(v=>typeof v!=='string'&&v!==null)))throw Error('个股公共档案仅可包含公开研究及策略');
+  if(entry.path.startsWith('stocks/')&&(o.code!==id||Object.keys(o).some(k=>!['code','name','asOf','analysis','publicOperationAdvice','strategy'].includes(k))||
+     Object.values(o).some(v=>typeof v!=='string'&&v!==null)))throw Error('个股公共档案仅可包含公开研究及公开操作建议');
+  if (entry.path.startsWith('stocks/')) {
+    // Retain support for published archives signed before the field was renamed.
+    if (!Object.hasOwn(o, 'publicOperationAdvice') && Object.hasOwn(o, 'strategy')) {
+      o.publicOperationAdvice = o.strategy;
+    }
+    delete o.strategy;
+  }
   return {id,o};
 }
 async function load(dir:string):Promise<Release|null>{

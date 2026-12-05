@@ -87,7 +87,7 @@ export class MemoryService {
   }
 
   private store(botId: string): MemoryFileStore | undefined {
-    if (!/^[a-z0-9][a-z0-9-]*$/.test(botId)) return undefined;
+    if (!/^[a-z0-9][a-z0-9_-]*$/.test(botId)) return undefined;
     const existing = this.stores.get(botId);
     if (existing !== undefined) return existing;
     const store = new MemoryFileStore(this.dataDir, botId);

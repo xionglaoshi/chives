@@ -5,6 +5,19 @@ from chives_terminal.pages import browse, holdings, watchlist_page
 
 
 class WorkbenchLabels(unittest.TestCase):
+    def test_surge_text_in_both_widths(self):
+        assert ("主升浪", "surge") in PAGES
+        async def api(path):
+            assert path.endswith("/surge")
+            return {"board": {"date": "2026-12-04", "picks": ["000001.SZ"], "stocks": [
+                {"code": "000001.SZ", "name": "样本", "price": 12, "category": "启动关注", "reason": "二板入池"}]}}
+        async def view(title, paper):
+            assert title == "主升浪"
+            for width in (26, 100):
+                text = "".join(span for line in paper.lines(width) for _, span in line)
+                assert "二板入池" in text and "000001.SZ" in text
+        asyncio.run(browse(api, view, "surge", replace_page=None))
+
     def test_watchlist_menu_and_title_match(self):
         assert ("自选股", "watchlist") in PAGES
         async def api(path):

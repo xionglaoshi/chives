@@ -3,6 +3,7 @@ import type { BotPortraitDto, BotSummary } from '@chives/server/protocol';
 import { appPath } from '../appPath';
 
 export function botPortraitUrl(id: string): string {
+  if(id.startsWith('data:image/webp;base64,'))return id;
   return appPath(`/bot-portraits/${encodeURIComponent(id)}.webp`);
 }
 

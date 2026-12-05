@@ -29,6 +29,7 @@ workspace = Path(workspace_path).resolve() if workspace_path else (
 config = root / 'profile/resources.json'
 profile = json.loads(config.read_text()) if config.exists() else {}
 profile.update(json.loads(os.environ.get('CHIVES_EFFECTIVE_RESOURCES', '{}')))
+shared = profile.get('shared') is True
 server = FastMCP('bot_assets')
 library = root / 'profile/library.sqlite'
 with closing(sqlite3.connect(library)) as db:
@@ -39,10 +40,7 @@ with closing(sqlite3.connect(library)) as db:
 def read_skill(name: str = '') -> str:
     """List available skill names, or read the complete SKILL.md for one name."""
     library_root = repo / 'skills'
-    if 'CHIVES_SELECTED_STRATEGIES' in os.environ:
-        library_root = library_root / 'strategies'
-        candidates = json.loads(os.environ['CHIVES_SELECTED_STRATEGIES'])
-    elif profile.get('skillMode', os.environ.get('CHIVES_SKILL_MODE')) == 'all':
+    if profile.get('skillMode', os.environ.get('CHIVES_SKILL_MODE')) == 'all':
         candidates = (entry.name for entry in library_root.iterdir())
     else:
         mount = root / 'skills'
@@ -86,7 +84,7 @@ def internal_call(route, params):
     req=urllib.request.Request(url,data=json.dumps(params).encode(),headers={
         'Content-Type':'application/json','Authorization':'Bearer '+os.environ['CHIVES_SESSION_TOKEN']})
     try:
-        with urllib.request.urlopen(req, timeout=75 if route == "desk/briefing" else 30) as response:
+        with urllib.request.urlopen(req, timeout=250 if route.startswith("user/propose") else 75 if route == "desk/briefing" else 30) as response:
             return json.load(response)
     except urllib.error.HTTPError as error:
         message = json.load(error).get('error', {})
@@ -104,14 +102,26 @@ def recall_memory(query: str = '') -> dict:
 
 
 def inspect_database(database: str, table: str = '', limit: int = 10) -> dict:
-    """列出 SQLite 表或抽样读表。总经理传 chives-databases 枚举全部业务数据库，再传返回的数据库名。"""
+    """列出 SQLite 表或抽样读表。传 chives-databases 枚举已授权的业务数据库，再传返回的数据库名。"""
     selected_dbs = profile.get('databases',['bot-library'])
     stores = {}
-    if bot == 'ceo' and 'chives-databases' in selected_dbs:
+    if (shared or bot == 'ceo') and 'chives-databases' in selected_dbs:
         from ceo_documents import databases
         stores = databases(data, data.parent/'runtime')
+        if shared:
+            # Never expose the application store, session history, credentials, or another role's library.
+            stores = {k:v for k,v in stores.items() if
+                      (k.startswith('data/library/') and v.name in selected_dbs)
+                      or (k.startswith('runtime/market/') and 'market-monitor' in selected_dbs)
+                      or (k.startswith('runtime/strategy-hub/') and 'strategy-results' in selected_dbs)}
+            if 'daily.sqlite' in selected_dbs:
+                daily=data.parent/'public-data/mechanical-cache/marketdata/daily.sqlite'
+                if daily.is_file() and daily.resolve()==daily:
+                    stores['daily.sqlite']=daily
         if database in ('','chives-databases'):
             return {'databases':sorted(stores)}
+    if shared and database == 'daily.sqlite' and 'daily.sqlite' in selected_dbs:
+        stores['daily.sqlite']=data.parent/'public-data/mechanical-cache/marketdata/daily.sqlite'
     if database not in selected_dbs and database not in stores:
         raise ValueError('本 Bot 未选择此库')
     folder=data/'library'
@@ -120,9 +130,9 @@ def inspect_database(database: str, table: str = '', limit: int = 10) -> dict:
     market_monitor=data.parent/'public-data/mechanical-cache/market/market.db'
     if market_monitor.is_file():
         stores['market-monitor']=market_monitor
-    elif data==installed/'data':
+    elif data in (installed/'data',installed/'user-data'):
         stores['market-monitor']=installed/'runtime/market/market.db'
-    if data==installed/'data':
+    if data in (installed/'data',installed/'user-data'):
         stores['strategy-results']=installed/'runtime/strategy-hub/strategy.sqlite'
     path=stores.get(database,folder/database)
     if path.resolve()!=path or (database not in stores and (path.parent!=folder or not re.fullmatch(r'[\w-]+\.sqlite', database))):
@@ -148,7 +158,7 @@ def research_library() -> Path:
 
 def publish_research(topic: str, conclusion: str, as_of: str, source_url: str, method: str) -> dict:
     """发布行业或市场研究，保留日期、方法、结论和可追溯原文。同题同日同源可更新。"""
-    if bot not in ('research', 'ceo'):
+    if not shared and bot not in ('research', 'ceo'):
         raise ValueError('此 Bot 未获发布权限')
     topic, conclusion, method, source_url = (v.strip() for v in (topic, conclusion, method, source_url))
     if not all((topic, conclusion, method)) or len(topic)>300 or max(len(conclusion),len(method))>30000:
@@ -183,7 +193,7 @@ def find_research(query: str = '', limit: int = 10) -> list[dict]:
 
 
 tools=[read_skill,save_report,export_research_document,remember,recall_memory,inspect_database,find_research]
-if bot in ("research","ceo"):
+if shared or bot in ("research","ceo"):
     tools.append(publish_research)
 repo = Path(__file__).resolve().parent.parent
 catalog = json.loads((repo/'config/equity-tools.json').read_text())
@@ -206,7 +216,7 @@ async def browser_research(url: str, steps: list[BrowserStep] | None = None, scr
     return await asyncio.to_thread(research_page, url, steps or [], directory)
 
 
-if bot == "ceo":
+if shared or bot == "ceo":
     from ceo_documents import read_document
 
     def read_local_document(mount: str = "", path: str = "", offset: int = 0) -> dict:
@@ -229,31 +239,31 @@ tools.append(browser_research)
 for tool in tools:
     if tool.__name__ in selected:
         server.tool()(tool)
-if bot in {'analyst', 'cio'}:
+if shared or bot in {'analyst', 'cio'}:
     @server.tool()
     def published_valuation(code: str) -> dict:
-        """读取本机个股研究员的合理股价与盯盘交易员的后市判断。没有已测算结果时返回空。证券代码带交易所后缀。"""
+        """读取本机个股研究员的合理股价与盯盘分析员的后市判断。没有已测算结果时返回空。证券代码带交易所后缀。"""
         return internal_call("published-valuation", {"code": code})
 
-if bot in {'ceo', 'analyst', 'trader', 'cro', 'cio'}:
+if shared or bot in {'ceo', 'analyst', 'mmo', 'cro', 'cio'}:
     @server.tool()
     def preview_holdings_additions(rows: list[dict]) -> dict:
-        """用户要求向用户持仓添加数据时预览新增。每行含 code、name、qty（股）、cost_price（元/股），可含 note。展示新增明细及跳过项，原样给出 confirmation 供用户回复。仅确认后登记为真实持仓，不下单。"""
+        """用户要求向用户持仓添加数据时预览新增。每行含 code、name、qty（股）、cost_price（元/股），可含 note。展示新增明细及跳过项，由总经理接收 PR，仅在总经理会话确认。仅确认后登记为真实持仓，不下单。"""
         return internal_call("desk/holdings-preview", {"rows": rows})
 
-if bot in {'analyst', 'trader', 'cro', 'cio'}:
+if shared or bot in {'analyst', 'mmo', 'cro', 'cio'}:
     @server.tool()
     def portfolio_snapshot() -> dict:
         """只读获取用户登记的真实持仓。行情和数据时间需用行情工具核对。"""
         return internal_call("desk/portfolio", {})
 
-if bot in {'analyst', 'cro', 'cio', 'ceo'}:
+if shared or bot in {'analyst', 'cro', 'cio', 'ceo'}:
     @server.tool()
     def user_watchlist(action: str = "read") -> dict | list:
-        """读取自选股。总经理核对关注变动并取得本人明确确认后可添加，其他岗位只读。"""
+        """读取自选股。专岗可提交新增 PR，只有总经理经本人确认后执行。"""
         return internal_call("desk/watchlist", {"action": action})
 
-if bot == 'ceo':
+if shared or bot == 'ceo':
     from research_bridge import ResearchBridge
     research = ResearchBridge(json.loads(os.environ.get('CHIVES_RESEARCH_SERVERS', '[]')))
 
@@ -290,21 +300,21 @@ def handoff_request(intent: str, brief: str) -> dict:
     return internal_call('desk/handoff', {'intent':intent,'brief':brief})
 
 
-if bot == 'trader':
+if shared or bot == 'mmo':
     @server.tool()
     def technical_watch(action: str = 'list', code: str = '') -> dict | list:
         """默认技术盯盘；客户点名即 start，无需阈值。list、pause、resume、delete 管理同一只股票。另有价位条件用 watch_plan_create 叠加。"""
         return internal_call('desk/technical', {'action':action,'code':code})
 
 
-if bot in {'cio','cro'}:
+if shared or bot in {'cio','cro'}:
     @server.tool()
-    def briefing_inputs(offset: int = 0, flow_code: str = '') -> dict:
-        """取本次简报一致截稿的全部股票池、新闻覆盖及榜单。重复传 nextOffset 直至为空。可传 flow_code 读取该股最近三个已收盘交易日资金流。"""
-        return internal_call('desk/briefing', {'offset':offset,'flowCode':flow_code})
+    def briefing_inputs(offset: int = 0, flow_code: str = '', view: str = 'page') -> dict:
+        """简报先传 view='overview'，取全量筛查、完整股票池及每个新闻窗口和榜单的摘要。偏移量 offset 可查对应原始明细。flow_code 取选定股票最近三个已收盘交易日的量价与资金。"""
+        return internal_call('desk/briefing', {'offset':offset,'flowCode':flow_code,'view':view})
 
 
-if bot == 'ceo':
+if shared or bot == 'ceo':
     @server.tool()
     def customer_behavior(code: str = '', mode: str = '', days: int = 90) -> dict:
         """按证券、期间和 live 或 simulation 总结已记录成交，结合真实表述和近期记忆辨认本次资金用途。"""
@@ -318,7 +328,7 @@ if bot == 'ceo':
 
     @server.tool()
     def propose_user_attribute(key: str, value: object, quote: str, reason: str, alternatives: str) -> dict:
-        """依据本次对话中的本人原话提议新属性值。列出理由和其他解释。向本人列出原值、新值、影响和确认短语；等待二次确认。"""
+        """专岗向总经理提交 PR，只有总经理审核后在总经理会话取得确认并执行。依据本次对话中的本人原话提议新属性值。value 遵守属性字典的值类型，A29 比较基准用一段文本写清基准、生效日及适用范围，不能传对象。列出理由和其他解释。向本人列出原值、新值、影响和确认短语；等待二次确认。"""
         return internal_call('user/propose',dict(key=key,value=value,quote=quote,reason=reason,alternatives=alternatives))
 
 
@@ -342,11 +352,11 @@ if bot == 'ceo':
 
     @server.tool()
     def propose_customer_note(destination: str, text: str, quote: str, reason: str) -> dict:
-        """客户提出改档时拟定近期事项 recent、长期偏好 preferences 或主题笔记 thesis/research/watch/review。逐字引用客户原话，向本人展示影响及确认短语。"""
+        """专岗向总经理提 PR，总经理审核并执行。客户提出改档时拟定近期事项 recent、长期偏好 preferences 或主题笔记 thesis/research/watch/review。逐字引用客户原话，向本人展示影响及确认短语。"""
         return internal_call('user/propose-note',dict(destination=destination,text=text,quote=quote,reason=reason))
 
 
-if policy.get('databaseRead',True) and bot in {'analyst','cio','ceo','cro','trader'}:
+if policy.get('databaseRead',True) and (shared or bot in {'analyst','cio','ceo','cro','mmo'}):
     @server.tool()
     def meeting_record(query: str = '', meeting_id: str = '', offset: int = 0) -> dict:
         """搜索本人的历史会议，或按会议编号分页读回原发言、各岗观点和纪要。旧会议数据仅供参考。"""
@@ -367,6 +377,11 @@ if policy.get('databaseRead',True) and bot in {'analyst','cio','ceo','cro','trad
                 if not query or query.casefold() in (title+f.name).casefold(): records.append({'id':identifier,'date':f.name[:10],'title':title})
                 if len(records)>=40: break
         return {'meetings':records}
+
+if shared:
+    for item in asyncio.run(server.list_tools()):
+        if item.name not in selected:
+            server.remove_tool(item.name)
 
 if os.environ.get('CHIVES_MEETING_READ_ONLY')=='1':
     # Keep the participant's own configured read tools. The room service owns every write and delegation.

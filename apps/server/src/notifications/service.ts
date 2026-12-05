@@ -33,6 +33,7 @@ export interface NotificationServiceOptions {
   store: Store;
   bus: EventBus;
   now: () => Date;
+  hired?: (id:string)=>boolean;
   botName?: (botId: string) => string;
   forward?: (botId:string, title:string, body:string)=>void;
   platform?: NodeJS.Platform;
@@ -57,9 +58,11 @@ export class NotificationService {
   private readonly execFile: ExecFileFn | undefined;
   private readonly log: (message: string, detail?: unknown) => void;
 
+  private readonly hired: NotificationServiceOptions['hired'];
   private readonly botName: NotificationServiceOptions['botName'];
   private readonly forward: NotificationServiceOptions['forward'];
   constructor(options: NotificationServiceOptions) {
+    this.hired=options.hired;
     this.forward=options.forward;
     this.botName=options.botName;
     this.store = options.store;
@@ -160,10 +163,10 @@ export class NotificationService {
     return { ok: true, notification };
   }
 
-  notifySystem(service:string,signature:string,title:string,body:string):void {
+  notifySystem(service:string,signature:string,title:string,body:string,botId='system'):void {
     if(this.store.settings.get<string>(service)===signature)return;
     const notification=transaction(this.store.db,()=>{
-      const saved=this.store.notifications.add({id:randomUUID(),botId:'system',inboxKind:'system',taskId:'system:'+service,
+      const saved=this.store.notifications.add({id:randomUUID(),botId,inboxKind:'system',taskId:'system:'+service,
         title,body,level:'important',createdAt:this.now().toISOString()});
       this.store.settings.set(service,signature);
       return saved;
@@ -173,7 +176,7 @@ export class NotificationService {
 
   completed(key:string,botId:string,taskId:string,title:string,body:string,messageId:string|null):void {
     const id='completed:'+key;
-    if (!['ceo','cio','cro','analyst','trader'].includes(botId)||this.store.notifications.get(id))return;
+    if (this.hired?.(botId)===false||this.store.notifications.get(id))return;
     this.publishCreated(this.store.notifications.add({id,botId,taskId,title,body,messageId,
       level:'info',inboxKind:'completion',createdAt:this.now().toISOString()}));
   }
@@ -204,7 +207,7 @@ export class NotificationService {
   toDto(record: NotificationRecord) {
     const dto = toNotificationDto(record);
     if(record.inboxKind==='completion'&&!record.id.startsWith('completed:'))dto.body='任务已完成，点击查看结果。';
-    if(record.inboxKind==='system')return {...dto,botName:'Chives 系统'};
+    if(record.inboxKind==='system'&&record.botId==='system')return {...dto,botName:'Chives 系统'};
     return this.botName ? { ...dto, botName: this.botName(record.botId) } : dto;
   }
 

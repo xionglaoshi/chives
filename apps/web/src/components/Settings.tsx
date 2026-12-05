@@ -64,10 +64,9 @@ export interface SettingsProps {
   onAskExpert: AskExpert;
   initializeModel?:boolean;
   onModelInitialized?:()=>void;
-  onOpenProfile: (botId: string) => void;
 }
 
-export function Settings({ ceoPortraitId='man-01',onOpenProfile,onAskExpert,initializeModel=false,onModelInitialized }: SettingsProps): ReactElement {
+export function Settings({ ceoPortraitId='man-01',onAskExpert,initializeModel=false,onModelInitialized }: SettingsProps): ReactElement {
   const fromHash=()=>new URLSearchParams(window.location.hash.split('?')[1]).get('tab') ?? 'account';
   const [page,select]=useState(fromHash),[prefs,setPrefs]=useState<Preferences|null>(null),[deskError,deskErr]=useState('');
   useEffect(()=>{const update=()=>select(fromHash());window.addEventListener('hashchange',update);
@@ -202,10 +201,10 @@ export function Settings({ ceoPortraitId='man-01',onOpenProfile,onAskExpert,init
     {page==='public-entry'&&<PublicEntry/>}
     {page==='billing'&&<UsageBill/>}
     {page==='channels'&&<ChannelSettings/>}
-    {page==='capabilities'&&<CapabilitiesDesk onOpenProfile={onOpenProfile}/>}
+    {page==='capabilities'&&<CapabilitiesDesk/>}
     {page==='models'&&<ModelsDesk initialize={initializeModel} onInitialized={onModelInitialized}/>}
     {page==='help'&&<HelpDesk/>}
-    {page==='updates'&&prefs&&<><Updates auto={prefs.autoUpdateOnCheck} save={save}/><KernelManager/></>}
+    {page==='updates'&&<div className="desk-updates"><Updates auto={prefs?.autoUpdateOnCheck} save={save}/><KernelManager/></div>}
     {(page==='chat'||page==='permissions')&&prefs&&<Behavior p={prefs} save={save} page={page}/>}
     {page==='permissions'&&<>
       <Row title="允许Bot开启自动分析" hint="行情、盯盘或定时任务可自动调用模型，每日不限次数。关闭后仍可手动发起分析。">
@@ -296,7 +295,7 @@ export function Settings({ ceoPortraitId='man-01',onOpenProfile,onAskExpert,init
         </section>}
 
     {page==='tasks'&&<TaskManagement/>}
-        {page==='kernels'&&<><KernelManager/><RuntimeProcesses runtime={runtime} error={runtimeError}/></>}
+        {page==='kernels'&&<RuntimeProcesses runtime={runtime} error={runtimeError}/>}
         {page==='appearance'&&<section className="settings__section" aria-labelledby="settings-appearance">
           <h2 className="settings__section-title" id="settings-appearance">
             外观与数据

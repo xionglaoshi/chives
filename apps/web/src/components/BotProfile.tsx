@@ -484,6 +484,7 @@ export function BotProfile({
         />
         <div className="bot-profile__identity">
           <h1 className="bot-profile__name">{headerName}{view === 'data' ? ' · Bot 数据' : view === 'tools' ? ' · 工具管理' : ''}</h1>
+          {bot.englishName && <div className="bot-profile__role">{bot.englishName}{bot.englishTitle ? ` · ${bot.englishTitle}` : null}</div>}
           {!view && <>
           <div className="bot-profile__role">{profile?.role ?? bot.role}</div>
           {profile?.personaSummary !== undefined ? (
@@ -501,7 +502,7 @@ export function BotProfile({
           </button>
         </div>}
       </header>
-      {view === 'tools' && <p className="bot-profile__model-link">这里可以查看此 Bot 的技能、工具和权限，配置由开发者维护。</p>}
+      {view === 'tools' && <p className="bot-profile__model-link">所有岗位共享已启用的能力，统一到设置中的能力管理调整。</p>}
 
       {profileError !== null ? (
         <div className="bot-profile__error" role="alert">
@@ -533,7 +534,7 @@ export function BotProfile({
             </div>
             {skills.map((skill) => (
               <div className="bot-profile__row" key={skill.name}>
-                <span className="bot-profile__row-name">{skill.name}</span>
+                <span className="bot-profile__row-name">{skill.name === 'zhushenglang' ? '主升浪使用规范' : skill.name}</span>
                 <span className="bot-profile__row-body">
                   {skill.description === '' ? '暂无说明' : skill.description}
                 </span>

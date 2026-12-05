@@ -31,7 +31,7 @@ const bots = [
 describe('BotList', () => {
   it('combines enabled bots and marks the selected one', () => {
     render(<BotList bots={bots} selectedId="expert" onSelect={() => {}} />);
-    expect(screen.getByRole('heading', { name: '已在岗Bot' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '在岗员工' })).toBeTruthy();
     expect(screen.queryByRole('heading', { name: '后台同事' })).toBeNull();
     expect(screen.getByRole('button', { name: /投资专家/ }).getAttribute('aria-current')).toBe('page');
     expect(screen.getByRole('button', { name: /数据员/ }).getAttribute('aria-current')).toBeNull();

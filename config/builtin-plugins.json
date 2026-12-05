@@ -28,7 +28,7 @@
       "description": "将研究结果交付为报告、演示文稿、工作簿或可筛选的 HTML 看板，文件可在负责 Bot 的工作区下载。",
       "access": "本地生成。导出文件须开启工作区写入。",
       "mounts": [
-        {"roles": ["cio", "cro", "trader", "analyst"], "tools": ["export_research_document"], "skills": ["report-generate", "ui-design"]}
+        {"roles": ["cio", "cro", "mmo", "analyst"], "tools": ["export_research_document"], "skills": ["report-generate", "ui-design"]}
       ]
     },
     {
@@ -38,7 +38,7 @@
       "access": "使用 Chives 已接入的公开来源。品种、历史深度和更新时间取决于数据源。",
       "mounts": [
         {"roles": ["ceo", "cio", "cro", "analyst"], "mcp": ["cn_market", "cn_research", "yahoo_finance"], "skills": ["global-market-data"]},
-        {"roles": ["trader"], "mcp": ["cn_market", "yahoo_finance"], "skills": ["global-market-data"]}
+        {"roles": ["mmo"], "mcp": ["cn_market", "yahoo_finance"], "skills": ["global-market-data"]}
       ]
     },
     {
@@ -51,7 +51,7 @@
         {"roles": ["analyst"], "skills": ["3-statements", "valuation-model", "dcf-model", "company-profile", "competitive-analysis", "comps-analysis", "earnings-analysis", "earnings-preview", "initiating-coverage", "model-update", "thesis-tracker", "check-model", "check-deck"]},
         {"roles": ["cio"], "skills": ["catalyst-calendar", "idea-generation", "impact-analysis", "morning-note", "sector-overview", "trade-pitch"]},
         {"roles": ["cro"], "skills": ["portfolio-diagnosis", "impact-analysis"]},
-        {"roles": ["trader"], "skills": ["watch-briefing"]}
+        {"roles": ["mmo"], "skills": ["watch-briefing"]}
       ]
     },
     {
@@ -60,9 +60,9 @@
       "description": "复用研究步骤，管理岗位定时任务，并在后续会话中读取有依据的客户或岗位记忆。",
       "access": "使用本机任务和记忆库。任务启用、资料写入遵循当前岗位和用户设置。",
       "mounts": [
-        {"roles": ["ceo", "cio", "cro", "trader", "analyst"], "skills": ["workbench-service"]},
+        {"roles": ["ceo", "cio", "cro", "mmo", "analyst"], "skills": ["workbench-service"]},
         {"roles": ["ceo"], "skills": ["customer-horizon"]},
-        {"roles": ["cio", "cro", "trader", "analyst"], "skills": ["daily-review"]}
+        {"roles": ["cio", "cro", "mmo", "analyst"], "skills": ["daily-review"]}
       ]
     },
     {
@@ -71,7 +71,7 @@
       "description": "通过 yfinance 查询历史价格与分红拆股、财报估值、分析师预期与股东动态，也可筛选股票和浏览业绩日历。",
       "access": "通常无需密钥。按 Yahoo 服务条款和可用额度访问。",
       "mounts": [
-        {"roles": ["ceo", "cio", "cro", "trader", "analyst"], "mcp": ["yahoo_finance"], "skills": ["global-market-data"]}
+        {"roles": ["ceo", "cio", "cro", "mmo", "analyst"], "mcp": ["yahoo_finance"], "skills": ["global-market-data"]}
       ]
     }
   ]

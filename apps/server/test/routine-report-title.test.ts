@@ -20,7 +20,7 @@ function seed(id:string,origin:string,at:string,title:string,botId='cio'){
   const msg=store.messages.append({id:id+'-result',botId,taskId:id,role:'bot',kind:'text',content:'本期正文',createdAt:nextDay});
   store.tasks.finish(id,'done',nextDay);return msg.id;
 }
-it.each(['ceo','cio','cro','trader','analyst'])('shows the same issue title live and in both inboxes for %s',bot=>{
+it.each(['ceo','cio','cro','hqr','mmo','analyst'])('shows the same issue title live and in both inboxes for %s',bot=>{
   const id='report',msg=seed(id,'routine',start,'盘前简报',bot),seen:string[]=[];
   bus.subscribe(e=>{if(e.type==='notification.created')seen.push(e.notification.title);});
   notices.completed(id,bot,id,'会话后来改名','完成',msg);
@@ -38,7 +38,7 @@ it('migrates earlier receipts without touching read state, re-delivering or chan
     const m=seed(origin,origin,start,'不加日期');notices.completed(origin,'cio',origin,'不加日期','完成',m);
   }
   // Exercise the actual upgrade entry point against a pre-upgrade receipt.
-  store.db.prepare('DELETE FROM schema_version WHERE version=?').run(MIGRATIONS.length);
+  store.db.prepare('DELETE FROM schema_version WHERE version>=?').run(MIGRATIONS.length - 1);
   migrate(store.db);migrate(store.db);
   expect(store.notifications.get(receipt.id)).toMatchObject({title:'2026年11月27日盘前简报',messageId:msg,readAt:nextDay,body:'正文摘要'});
   expect(store.notifications.get('completed:'+userKey)?.title).toBe('用户另行交办');

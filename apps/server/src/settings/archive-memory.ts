@@ -14,7 +14,7 @@ const midnight=(day:string)=>Date.parse(day+'T00:00:00+08:00');
 const key='ceo.archive.daily.';
 type Access={enabled:boolean;portfolio:boolean;roles:{id:string;role:string}[]};
 type Scope={day:string;after:number};
-type Input={evidence:Evidence;document:{day:string;readAt:string;roles:Access['roles'];memories:Record<string,ReturnType<MemoryService['list']>>;recent:unknown; priorAttributes:unknown; userIndex:string};after:number;more:boolean;access:string};
+type Input={evidence:Evidence;document:{conflicts?:unknown[];day:string;readAt:string;roles:Access['roles'];memories:Record<string,ReturnType<MemoryService['list']>>;recent:unknown; priorAttributes:unknown; userIndex:string};after:number;more:boolean;access:string};
 
 export class ArchiveMemory {
   private timer?:ReturnType<typeof setInterval>;
@@ -80,7 +80,8 @@ export class ArchiveMemory {
         ORDER BY d.attribute,d.decision`).all();
     }finally{archiveDb.close();}
     const userIndex=readFileSync(join(this.reviewer.dir,'user/user-index.md'),'utf8').slice(0,6000);
-    return {document:{day,readAt:at.toISOString(),roles:access.roles,memories,recent:openRecent,priorAttributes,userIndex},evidence,after:end,more:rows.some(row=>Number(row.n)>end),access:JSON.stringify(access)};
+    const conflicts=Object.values(this.store.settings.get<Record<string,{bot:string}>>('ceo.archive.conflicts/'+day)??{}).filter(c=>allowed.has(c.bot));
+    return {document:{conflicts,day,readAt:at.toISOString(),roles:access.roles,memories,recent:openRecent,priorAttributes,userIndex},evidence,after:end,more:rows.some(row=>Number(row.n)>end),access:JSON.stringify(access)};
   }
   private publishStaff(job:ReviewJob,input:Input){
     const roles=new Set(input.document.roles.map(b=>b.id));
@@ -124,7 +125,8 @@ export class ArchiveMemory {
         const completedDay=scope.day;
         const reportKey=key+'report/'+completedDay;
         const parts=this.store.settings.get<Record<string,string>>(reportKey)??{};
-        parts[saved.job.id]=saved.job.review.overview;
+        const count=saved.input.after>=0&&scope.after===0?saved.input.document.conflicts?.length:0;
+        parts[saved.job.id]=saved.job.review.overview+(count?'\n已拦截 '+count+' 项过期档案变更。保留现值，仍有歧义时请本人重新确认。':'');
         this.store.settings.set(reportKey,parts);
         scope=saved.input.more?{day:scope.day,after:saved.input.after}:{day:dateAt(midnight(scope.day)+DAY),after:0};
         if(!saved.input.more){this.completed?.(completedDay,completedDay+' 客户档案整理报告\n\n'+Object.values(parts).join('\n\n'));this.store.settings.delete(reportKey);this.store.settings.set(key+'through',completedDay);}

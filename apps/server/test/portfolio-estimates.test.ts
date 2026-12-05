@@ -18,7 +18,7 @@ it('starts empty, deduplicates both lists, calculates twice after close and pers
  clock=new Date(day+'T15:00:00+08:00');await service.tick();await service.idle();
  expect(calc).toHaveBeenCalledTimes(2);expect(service.view(code)).toMatchObject({low:80,high:100,score:0,value:{asOf:day,state:'done'},outlook:{asOf:day,state:'done'}});
  const file=join(dir,'user/portfolio/ai-estimates.json'),r=JSON.parse(readFileSync(file,'utf8')).stocks[code];
- expect(r.value.last.bot).toBe('analyst');expect(r.outlook.last.bot).toBe('trader');
+ expect(r.value.last.bot).toBe('analyst');expect(r.outlook.last.bot).toBe('mmo');
  const resumed=make();await resumed.tick();await resumed.idle();expect(calc).toHaveBeenCalledTimes(2);expect(resumed.view(code)).toEqual(service.view(code));
  clock=new Date('2026-12-05T16:00:00+08:00');await resumed.tick();await resumed.idle();expect(calc).toHaveBeenCalledTimes(2);
 });

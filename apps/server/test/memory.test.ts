@@ -673,7 +673,7 @@ describe('memory HTTP API', () => {
     ).toEqual(['created', 'updated', 'deleted']);
   });
 
-  it('lets a delegated session read but not write', async () => {
+  it('blocks private reads and writes during delegation', async () => {
     const { app, baseUrl } = await start();
     const { taskId } = seedUserTask(app);
     const delegated = app.sessions.issue({ botId: 'expert', taskId, depth: 1 });
@@ -687,15 +687,27 @@ describe('memory HTTP API', () => {
         evidence: '请记住我偏好高股息',
       }),
     });
-    expect(write.status).toBe(200);
-    expect(await write.json()).toMatchObject({ error: 'forbidden' });
+    expect(write.status).toBe(403);
+    expect(await write.json()).toMatchObject({error:{code:'collaboration_read_only'}});
 
     const read = await fetch(`${baseUrl}/api/internal/memory/read`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${delegated}` },
       body: JSON.stringify({}),
     });
-    expect(read.status).toBe(200);
-    expect((await read.json()) as { count: number }).toMatchObject({ count: 0 });
+    expect(read.status).toBe(403);
+    expect(await read.json()).toMatchObject({error:{code:'collaboration_read_only'}});
   });
+});
+
+it('keeps underscored custom bot memory isolated across reloads', async()=>{
+ const dataDir=await tempDir('chives-custom-memory-');
+ const memory=service(dataDir);
+ const input={botId:'macro_cn',taskId:'test-custom',actor:'capture' as const,candidate:candidate(),userTexts:['以后多看高股息']};
+ expect(memory.write(input).ok).toBe(true);
+ memory.reloadFromDisk();
+ expect(memory.list('macro_cn')).toHaveLength(1);
+ expect(memory.list('macro-cn')).toHaveLength(0);
+ expect(memory.list('ceo')).toHaveLength(0);
+ expect(memory.write({...input,botId:'../ceo'}).ok).toBe(false);
 });

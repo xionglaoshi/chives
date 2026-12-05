@@ -35,13 +35,15 @@ it('loads the shipped rules in an actual meeting request and excludes them from 
     vi.spyOn(app.memory,'renderInjection').mockReturnValue('其他会话的哨兵内容不许出现在散会记录');
     const {meeting}=await (await post('/api/meetings',{})).json();
     expect((await post('/api/meetings/'+meeting.id+'/question',{key:'recap',text:'请回顾本次会议。'})).ok).toBe(true);
-    await vi.waitFor(()=>expect(meetingTurns.length).toBe(2));
+    const turns=2*app.registry.residents().length; // plan, each specialist and receipt, summary
+    await vi.waitFor(()=>expect(meetingTurns.length).toBe(turns));
     expect((await post('/api/meetings/'+meeting.id+'/close',{})).ok).toBe(true);
-    await vi.waitFor(()=>expect(meetingTurns.length).toBe(3));
+    await vi.waitFor(()=>expect(meetingTurns.length).toBe(turns+1));
     expect(meetingTurns.at(-1)).toContain(meeting.id);
     expect(meetingTurns.at(-1)).toContain('请回顾本次会议。');
-    expect(meetingTurns.every(t=>!t.includes('其他会话的哨兵内容'))).toBe(true);
-    expect(scopes.every(o=>o.meetingRecordOnly===true&&!o.meetingResearch)).toBe(true);
+    expect(scopes.at(-1)?.meetingRecordOnly).toBe(true);
+    expect(scopes.some(o=>o.meetingResearch)).toBe(true);
+    scopes.forEach((o,i)=>{if(!o.meetingResearch){expect(o.meetingRecordOnly).toBe(true);expect(meetingTurns[i]).not.toContain('其他会话的哨兵内容')}});
     const patch=buildDshPatch(app.registry.get('ceo')!,{dataDir:dir,personaText:'仅本场材料',meetingRecordOnly:true,workspaceWrite:false,attachmentsRead:false});
     expect(patch).toContain('customSkillDirs: []');expect(patch).not.toContain('chives-staff-boundary');
     expect((await post('/api/bots/ceo/messages',{text:'普通私聊测试'})).status).toBe(202);

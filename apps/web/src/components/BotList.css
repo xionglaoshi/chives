@@ -40,7 +40,7 @@
   position: relative;
   display: flex;
   align-items: center;
-  gap: var(--space-5);
+  gap: 8px;
   width: 100%;
   min-width: 0;
   padding: var(--space-5) var(--space-4);
@@ -60,6 +60,12 @@
 
 .bot-row--selected {
   background: var(--color-raised);
+}
+
+.bot-row__portrait {
+  flex: none;
+  object-fit: contain;
+  border-radius: var(--radius-sm);
 }
 
 .bot-row__body {
@@ -84,6 +90,11 @@
   font-weight: var(--weight-semibold);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Keep touch dragging on the title so the rest of the row can scroll the sidebar. */
+.bot-list__item[draggable="true"] .bot-row__name {
+  touch-action: none;
 }
 
 .bot-row__status {

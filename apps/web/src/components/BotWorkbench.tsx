@@ -1,3 +1,4 @@
+import {CollaborationToday} from './CollaborationToday';
 import {AdviceInbox} from './AdviceInbox';
 import type {AdviceItem} from '@chives/server/protocol';
 import { retiredRoutes } from '../utils/routes';
@@ -24,6 +25,7 @@ interface Props {
   onClosePreview: () => void;
   onLocateTask: (id: string) => void;
   adviceRevision:number;
+  onUnreadAdvice?:(bot:string,ids:string[])=>void;
   onAdvice:(item:AdviceItem)=>void;
 }
 
@@ -123,12 +125,13 @@ function taskStatus(task: ManagedTaskDto): '执行中' | '错误' | '已完成' 
   }
 }
 
-function BotWorkbenchContent({ bot, runningTask, watchRevision, onLocateTask, adviceRevision,onAdvice }:
+function BotWorkbenchContent({ bot, runningTask, watchRevision, onLocateTask, adviceRevision,onAdvice,onUnreadAdvice }:
   Omit<Props, 'previewOpen' | 'onClosePreview'>) {
   const sections = bot.workbench?.filter(section => section.kind !== 'activity') ?? defaultSections;
   const hasTasks = sections.some(section => section.kind === 'tasks');
   const [tasks, setTasks] = useState<ManagedTaskDto[] | null>(null);
   const [tasksError, setTasksError] = useState(false);
+  const [collaborating, showCollaboration] = useState(false);
   const [retry, setRetry] = useState(0);
 
   useEffect(() => {
@@ -155,6 +158,8 @@ function BotWorkbenchContent({ bot, runningTask, watchRevision, onLocateTask, ad
 
     if (section.kind === 'tasks') return <section key={section.kind} aria-labelledby="bot-workbench-tasks">
         <h3 id="bot-workbench-tasks">{section.title ?? '现有任务'}</h3>
+        <button type="button" onClick={()=>showCollaboration(true)}>今日协作 · 主责与协助</button>
+        {collaborating&&<CollaborationToday owner={bot.id} close={()=>showCollaboration(false)}/>}
         {!bot.runningTaskId && tasks?.length === 0 && !tasksError && <p>无任务</p>}
         {!tasks && !tasksError && <p>正在读取任务…</p>}
         {tasksError && <p role="alert">暂时无法读取任务。 <button type="button" onClick={() => setRetry(n => n + 1)}>重试</button></p>}
@@ -180,7 +185,7 @@ function BotWorkbenchContent({ bot, runningTask, watchRevision, onLocateTask, ad
     {pinned && renderSection(pinned)}
     <div className="bot-workbench__scroll">
       {(pinned ? sections.slice(1) : sections).map(renderSection)}
-      <AdviceInbox bot={bot.id} revision={adviceRevision} open={onAdvice}/>
+      <AdviceInbox key={bot.id} bot={bot.id} revision={adviceRevision} open={onAdvice} onUnread={onUnreadAdvice}/>
     </div>
   </>;
 }

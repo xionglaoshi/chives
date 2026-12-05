@@ -7,14 +7,14 @@ import {shanghaiDayKey} from '../time.js';
 
 export const estimateKinds=['value','outlook'] as const;
 export type EstimateKind=typeof estimateKinds[number];
-export const estimateRoles={value:'analyst',outlook:'trader'} as const;
+export const estimateRoles={value:'analyst',outlook:'mmo'} as const;
 export type Stock={code:string;name:string};
 const reason=z.string().trim().min(1).max(1800),day=z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const common={code:z.string(),asOf:day,basis:reason};
 export const valueAnswer=z.object({...common,low:z.number().finite().positive().nullable(),high:z.number().finite().positive().nullable()})
   .refine(v=>v.low===null?v.high===null:v.high!==null&&v.high>=v.low,{message:'合理股价区间无效'});
 export const outlookAnswer=z.object({...common,score:z.number().int().min(-5).max(5).nullable()});
-const result=z.object({asOf:day,at:z.string(),bot:z.enum(['analyst','trader']),basis:reason,low:z.number().nullable().optional(),high:z.number().nullable().optional(),score:z.number().nullable().optional()});
+const result=z.object({asOf:day,at:z.string(),bot:z.enum(['analyst','mmo','trader']).transform(bot => bot === 'trader' ? 'mmo' : bot),basis:reason,low:z.number().nullable().optional(),high:z.number().nullable().optional(),score:z.number().nullable().optional()});
 const job=z.object({day,stage:z.enum(['queued','working','done','error']),automatic:z.boolean(),attempts:z.number().int(),at:z.string(),error:z.string().optional(),last:result.optional()});
 const row=z.object({value:job.optional(),outlook:job.optional()});
 const ledger=z.object({version:z.literal(1),stocks:z.record(z.string(),row)});

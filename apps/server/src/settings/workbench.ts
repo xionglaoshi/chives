@@ -6,6 +6,7 @@ export const defaults = {
   name:'', avatar:'', email:'', phone:'', locale:'zh-CN', timezone:'Asia/Shanghai',
   density:'comfortable', fontSize:'standard', showProcess:true, showTools:true, busyMode:'queue',
   autoUpdateOnCheck:false, attachmentsRead:true, workspaceWrite:true, databaseRead:true, memoryWrite:true, portfolioAccess:true,
+  localFileWrite:true, browserResearch:true, thirdPartyMcp:true,
 };
 export type Preferences = typeof defaults;
 const choices: Record<string, string[]> = {

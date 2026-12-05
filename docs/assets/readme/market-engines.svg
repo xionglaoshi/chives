@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="618" height="378" viewBox="0 0 618 378" role="img" aria-labelledby="t d" lang="zh-CN">
+<title id="t">两条市场跟踪路径</title>
+<desc id="d">雷达与罗盘监测个股和大盘条件，由信号枢纽整理告警。数据站提供研究数据，策略引擎运行规则，把结果提供给岗位和工作台。</desc>
+<style>
+text{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;fill:#183d34}
+.title{font-size:30px;font-weight:700}.label{font-size:24px;font-weight:650}.body{font-size:20px}.kicker{font:700 15px ui-monospace,monospace;letter-spacing:2px;fill:#247058}
+</style>
+<rect x="1" y="1" width="616" height="376" rx="20" fill="#f6f8f4" stroke="#cbd8ce"/>
+<text x="28" y="34" class="kicker">CHIVES   /   03</text>
+<text x="28" y="76" class="title">个股异动和策略入选从哪里来？</text>
+<g fill="#fff" stroke="#c4d5c9"><rect x="26" y="103" width="252" height="92" rx="12"/><rect x="26" y="218" width="252" height="92" rx="12"/></g>
+<g fill="#dfeee3"><rect x="337" y="103" width="255" height="92" rx="12"/><rect x="337" y="218" width="255" height="92" rx="12"/></g>
+<g stroke="#397556" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M283 149h43m-8 -7 8 7-8 7"/><path d="M283 264h43m-8 -7 8 7-8 7"/></g>
+<text class="label" x="43" y="142">雷达、罗盘</text><text class="body" x="43" y="174">监测个股和大盘条件</text>
+<text class="label" x="353" y="142">信号枢纽</text><text class="body" x="353" y="174">整理告警与复盘记录</text>
+<text class="label" x="43" y="257">数据站</text><text class="body" x="43" y="289">按研究需要提供数据</text>
+<text class="label" x="353" y="257">策略引擎</text><text class="body" x="353" y="289">计算入选条件与事件</text>
+<text class="body" x="29" y="351">岗位按任务查询结果，再决定是否需要研究或提醒。</text>
+</svg>

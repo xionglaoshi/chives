@@ -1,3 +1,4 @@
+import {normalizeSymbolCode} from '../symbols.js';
 import { botHasWatches, WATCH_REFERRAL } from '../bots/types.js';
 /** Watch lifecycle: local persistence, chives-radar sync, expiry, reconciliation and triggers. */
 
@@ -41,6 +42,7 @@ export const REPEAT_COOLDOWN_MS = 30 * 60_000;
 export const WATCH_NOTICE_PREFIX = 'watch.notices.';
 
 export interface WatchServiceOptions {
+  universe?:(code?:string)=>Promise<Set<string>>;
   store: Store;
   registry: BotRegistry;
   orchestrator: Orchestrator;
@@ -135,7 +137,12 @@ export class WatchService {
   private readonly pending = new Map<string, { input: WatchTriggerInput; since: number }>();
   private unsubscribe: (() => void) | undefined;
 
+  private readonly universe:WatchServiceOptions['universe'];
+  private async inScope(bot:string,code:string){
+    return bot!=='mmo'||!this.universe||(await this.universe(code)).has(normalizeSymbolCode(code));
+  }
   constructor(options: WatchServiceOptions) {
+    this.universe=options.universe;
     this.store = options.store;
     this.registry = options.registry;
     this.orchestrator = options.orchestrator;
@@ -453,6 +460,7 @@ export class WatchService {
   async create(botId: string, taskId: string | null, raw: WatchCreateInput, handoffId?: string): Promise<WatchDto> {
     this.requireBot(botId);
     const input = validateWatchInput(raw);
+    if(!await this.inScope(botId,input.code))throw new WatchValidationError('stock','仅监测持仓和自选股，请先加入自选。');
     const identity=[handoffId,input.code,input.when,input.giveUp,input.market,input.match,input.repeat,input.expiresInDays];
     const id=handoffId?createHash('sha256').update(JSON.stringify(identity)).digest('hex').slice(0,24):randomUUID().replace(/-/g,'').slice(0,24);
     const existing=this.store.watches.get(id);
@@ -548,6 +556,7 @@ export class WatchService {
       throw new WatchValidationError('not_active', '这条盯盘已经不在生效中');
     }
     const input = this.mergedInput(watch, patch);
+    if(!await this.inScope(botId,input.code))throw new WatchValidationError('stock','请先加入自选。');
     const now = this.now();
     const expiresAt = patch.expiresInDays === undefined ? watch.expiresAt : this.expiryFrom(input, now);
     const plan = { ...this.planFor(input, watch.id, expiresAt), id: savedPlanId(watch) };
@@ -714,7 +723,9 @@ export class WatchService {
         await this.expire(watch);
       }
       const remote = await this.engine.list();
-      const active = this.store.watches.list({ status: 'active' }).filter(watch => this.enabled(watch));
+      const candidates = this.store.watches.list({status:'active'}).filter(w=>this.enabled(w));
+      const scope=candidates.some(w=>w.botId==='mmo')?await this.universe?.():undefined;
+      const active=candidates.filter(w=>w.botId!=='mmo'||!scope||scope.has(normalizeSymbolCode(w.code)));
       if (!remote.ok) {
         for (const watch of active) {
           if (watch.syncError !== 'engine_unreachable') {
@@ -758,7 +769,7 @@ export class WatchService {
         if (activePlanIds.has(planId)) continue;
         const id = watchIdFromPlan(planId);
         const current = id === null ? undefined : this.store.watches.get(id);
-        if (!current || !this.enabled(current)) await this.engine.remove(state.id);
+        if (!current || !this.enabled(current)||(scope&&current.botId==='mmo'&&!scope.has(normalizeSymbolCode(current.code)))) await this.engine.remove(state.id);
       }
     } finally {
       this.ticking = false;
@@ -803,7 +814,7 @@ export class WatchService {
     const watch = this.store.watches.get(id);
     if (watch === undefined) return { status: 'skipped', reason: 'unknown_watch' };
     if (!this.registry.isHired(watch.botId)) return { status: 'skipped', reason: 'bot_not_hired' };
-    if (!this.enabled(watch)) return { status: 'skipped', reason: 'watch_not_active' };
+    if (!this.enabled(watch)||!await this.inScope(watch.botId,watch.code)) return { status: 'skipped', reason: 'watch_not_active' };
     const resumed = this.store.settings.get<boolean | string>(PAUSE_KEY + id);
     if (typeof resumed === 'string' && (!input.alert.ts || Date.parse(input.alert.ts) < Date.parse(resumed))) {
       return { status: 'skipped', reason: 'before_watch_resume' };

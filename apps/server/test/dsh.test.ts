@@ -244,7 +244,7 @@ describe('buildMcpServers', () => {
     expect(cnData.env).toEqual([{ name: 'GILDATA_TOKEN', value: 'test-token' }]);
 
     const portfolio = requireStdio(servers.find((item) => item.name === 'portfolio'));
-    expect(portfolio.env).toEqual([{ name: 'DSH_HOME', value: '/tmp/dsh-home' }]);
+    expect(portfolio.env).toEqual([{ name: 'DSH_HOME', value: '/tmp/dsh-home' },{name:'CHIVES_PORTFOLIO_PR_ONLY',value:'1'}]);
 
     const marketWatch = requireStdio(servers.find((item) => item.name === 'market_watch'));
     expect(marketWatch.env).toEqual([{ name: 'MARKET_WATCH_URL', value: 'http://127.0.0.1:8866' }]);
@@ -259,7 +259,7 @@ describe('buildMcpServers', () => {
     const fallback = requireStdio(
       buildMcpServers(envBots, { HOME: '/tmp/home' }, repoRoot).find((item) => item.name === 'portfolio'),
     );
-    expect(fallback.env).toEqual([{ name: 'DSH_HOME', value: '/tmp/home/.dsh' }]);
+    expect(fallback.env).toEqual([{ name: 'DSH_HOME', value: '/tmp/home/.dsh' },{name:'CHIVES_PORTFOLIO_PR_ONLY',value:'1'}]);
   });
 
   it('rejects unknown !!js shapes instead of evaluating them', () => {
@@ -302,6 +302,15 @@ describe('dshSpawnSpec', () => {
     ]);
     expect(spec.env.DSH_HOME).toBe('/tmp/dsh-home');
     expect(spec.env.DSH_PERMISSION_MODE).toBe('danger-full-access');
+    const readOnly = dshSpawnSpec(expert, {
+      dataDir,
+      dshHome: '/tmp/dsh-home',
+      modelOverlay: '',
+      personaText: personaText(expert.id),
+      repoRoot,
+      localFileWrite: false,
+    });
+    expect(readOnly.env.DSH_PERMISSION_MODE).toBe('read-only');
     expect(spec.env.DSH_TELEMETRY_MODE).toBe('DISABLED');
     expect(spec.cwd).toBe(join(dataDir, 'bots', 'expert', 'workspace'));
     expect(statSync(spec.cwd).isDirectory()).toBe(true);

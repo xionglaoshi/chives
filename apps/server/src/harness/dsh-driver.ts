@@ -1,4 +1,3 @@
-import { strategyProcessKey, taskStrategyIds } from '../strategies/skill-catalog.js';
 /** dsh-backed harness: one long-lived ACP process per bot, sessions resume when possible. */
 
 import { botWorkspace } from '../deliverables/files.js';
@@ -59,9 +58,12 @@ export interface DshDriverOptions {
   /** Read at every spawn: the settings-page model endpoint, which replaces `modelOverlay` when set. */
   modelRuntime?: (bot: BotManifest) => DshModelRuntime | undefined;
   repoRoot?: string;
-  effectiveBot?: (bot: BotManifest) => BotManifest;
+  disabledTools?:(bot:BotManifest,task:TaskRecord)=>string[];
+  effectiveBot?: (bot: BotManifest,task?:TaskRecord) => BotManifest;
   extraServers?: (bot: BotManifest, api: string, token: string) => McpServer[];
   workspaceWrite?: () => boolean;
+  localFileWrite?: () => boolean;
+  readOnlySession?: (sessionId: string, remember?: true) => boolean;
   attachmentsRead?: () => boolean;
   env?: Readonly<Record<string, string | undefined>>;
   /** Route-name map forwarded to `buildDshPatch`, e.g. `{ default: ... }`. */
@@ -158,6 +160,8 @@ export class DshDriver implements HarnessDriver, TemporaryPromptDriver, HiddenPr
   /** Sessions already loaded in each harness process; a restarted process gets a new client and starts empty. */
   private readonly liveSessions = new WeakMap<AcpClient, Set<string>>();
   private readonly selections = new WeakMap<AcpSpawnSpec,DshModelRuntime>();
+  private readonly clientFileModes = new WeakMap<AcpClient, boolean>();
+  private readonly readOnlySessions = new Set<string>();
   private readonly spawnSpecs = new Map<string, AcpSpawnSpec>();
   private readonly bots = new Map<string, BotManifest>();
   /** Which task owns each ACP session, so a permission request can be routed. */
@@ -204,13 +208,24 @@ export class DshDriver implements HarnessDriver, TemporaryPromptDriver, HiddenPr
     return this.pool;
   }
 
-  private spawnSpec(bot: BotManifest, strategyIds: string[] = [],meetingRecordOnly=false): AcpSpawnSpec {
+  private async acquire(pool: HarnessPool, key: string, spec: AcpSpawnSpec) {
+    const client = await pool.acquire(key, spec);
+    const readOnly = spec.env?.DSH_PERMISSION_MODE === 'read-only';
+    const activeMode = this.clientFileModes.get(client);
+    if (activeMode !== undefined && activeMode !== readOnly) {
+      throw Error('本地文件权限正在切换，请在当前任务结束后重试。');
+    }
+    this.clientFileModes.set(client, readOnly);
+    return client;
+  }
+
+  private spawnSpec(bot: BotManifest, meetingRecordOnly=false,collaboration=false): AcpSpawnSpec {
     bot = this.options.effectiveBot?.(bot) ?? bot;
     const injected = this.options.spawnSpecFor;
     if (injected !== undefined) return injected(bot);
     const spawnOptions: DshSpawnOptions = {
-      strategyIds,
-      meetingRecordOnly,
+      meetingRecordOnly,collaboration,
+      localFileWrite: this.options.localFileWrite?.() ?? true,
       personaText: meetingRecordOnly?'你是本场会议的'+bot.name+'。仅使用本次任务附带的材料，准确区分提议、用户原话和实际回报。':this.options.personaTextFor(bot),
       dataDir: this.options.dataDir,
       dshHome: this.options.dshHome,
@@ -227,12 +242,12 @@ export class DshDriver implements HarnessDriver, TemporaryPromptDriver, HiddenPr
   }
 
   private mcpServers(bot: BotManifest, task: TaskRecord): McpServer[] {
-    bot = this.options.effectiveBot?.(bot) ?? bot;
+    bot = this.options.effectiveBot?.(bot,task) ?? bot;
     const issued = this.options.sessionCredentialFor?.(bot, task);
     const chives = {
       api: this.options.chivesApi ?? 'http://127.0.0.1:8880',
       ...(issued === undefined ? {} : { token: issued }),
-      features: [...(botHasWatches(bot) ? ['watches'] : []), ...(bot.id==='ceo'?['coordinator']:[]), ...(bot.can_delegate_to.length?[]:['no-delegates'])],
+      features: [...(task.delegated?['collaboration-readonly']:[]), ...(botHasWatches(bot) ? ['watches'] : []), ...(this.options.disabledTools?.(bot,task)??[]).map(id=>'disabled:'+id), ...(bot.can_delegate_to.length?[]:['no-delegates'])],
     };
     const servers = buildMcpServers(
       bot,
@@ -243,16 +258,13 @@ export class DshDriver implements HarnessDriver, TemporaryPromptDriver, HiddenPr
         ? { strategies: bot.strategies ?? [] }
         : { paperStateDir: this.options.paperStateDir, strategies: bot.strategies ?? [] },
     );
+    if(task.delegated)return servers.filter(s=>['chives','cn_market','cn_extra','cn_data','cn_research','strategy','tavily','yahoo_finance','firecrawl','scrape','fmp','openbb'].includes(s.name));
     const extra = this.options.extraServers?.(bot,chives.api,issued ?? '') ?? [];
     const bridge = extra.find(server => server.name === 'bot_assets');
-    const strategyIds = taskStrategyIds(task.contextMeta);
-    if (strategyIds.length && bridge && 'env' in bridge) {
-      bridge.env.push({name: 'CHIVES_SELECTED_STRATEGIES', value: JSON.stringify(strategyIds)});
-    }
-    if (bot.id !== 'ceo' || !bridge || !('env' in bridge)) return servers.concat(extra);
+    if (!bridge || !('env' in bridge)) return servers.concat(extra);
     // Research providers are independent and stateless. Discover them on demand so an
     // offline feed cannot prevent a conversation. The broker retains its native approval path.
-    const research = new Set(['cn_market','cn_data','cn_extra','cn_research','tavily','scrape','strategy','x','firecrawl','yahoo_finance']);
+    const research = new Set(['cn_data','cn_extra','cn_research','tavily','scrape','x','firecrawl','yahoo_finance','fmp','openbb']);
     const deferred = servers.filter(server => research.has(server.name));
     bridge.env.push({name:'CHIVES_RESEARCH_SERVERS',value:JSON.stringify(deferred)});
     return servers.filter(server => !research.has(server.name)).concat(extra);
@@ -278,9 +290,9 @@ export class DshDriver implements HarnessDriver, TemporaryPromptDriver, HiddenPr
       }
     });
     client.onPermission(async (request) => {
-      if (this.hiddenSessions.has(request.sessionId)) return 'reject' as const;
+      if (this.clientFileModes.get(client) || this.hiddenSessions.has(request.sessionId)) return 'reject' as const;
       const task = this.sessionTasks.get(request.sessionId);
-      if (task === undefined) return 'reject' as const;
+      if (task === undefined||task.delegated) return 'reject' as const;
       try {
         const decision = await this.options.onPermission?.(bot, request, task);
         return decision === 'allow' || decision === 'reject' || decision === 'cancelled'
@@ -314,11 +326,15 @@ export class DshDriver implements HarnessDriver, TemporaryPromptDriver, HiddenPr
   }
 
   private async applySelection(client:AcpClient, sessionId:string, options:readonly SessionConfigOption[], spec:AcpSpawnSpec) {
-    const permission=options.find(option=>option.id==='permission'||option.category==='mode'&&option.options?.some(choice=>choice.value==='danger-full-access'));
-    if(permission?.options?.some(choice=>choice.value==='danger-full-access')&&permission.currentValue!=='danger-full-access'){
-      options=await client.setConfigOption(sessionId,permission.id,'danger-full-access');
-      if(options.find(option=>option.id===permission.id)?.currentValue!=='danger-full-access')
-        throw Error('dsh 未启用完全访问模式');
+    const mode = spec.env?.DSH_PERMISSION_MODE === 'read-only' ? 'read-only' : 'danger-full-access';
+    const permission = options.find(option => option.id === 'permission' ||
+      option.category === 'mode' && option.options?.some(choice => choice.value === mode));
+    if (permission?.currentValue !== mode && permission?.options?.some(choice => choice.value === mode)) {
+      options = await client.setConfigOption(sessionId, permission.id, mode);
+    }
+    if (permission && (mode === 'read-only' || permission.options?.some(choice => choice.value === mode)) &&
+        options.find(option => option.id === permission?.id)?.currentValue !== mode) {
+      throw Error('Chives 无法应用本地文件权限设置。');
     }
     const selected=this.selections.get(spec);
     if(!selected)return options;
@@ -341,33 +357,37 @@ export class DshDriver implements HarnessDriver, TemporaryPromptDriver, HiddenPr
     task: TaskRecord,
     options: { silent?: boolean; onLiveSession?: () => void } = {},
   ): Promise<string> {
-    const ids = taskStrategyIds(task.contextMeta);
-    const key = strategyProcessKey(bot.id, ids);
+    const key = task.delegated?bot.id+'--collaboration':bot.id;
     this.bots.set(key, bot);
-    const spec = this.spawnSpec(bot, ids);
+    const spec = this.spawnSpec(bot,false,task.delegated);
     this.spawnSpecs.set(key, spec);
     const pool = this.getPool(spec);
-    const client = await pool.acquire(key, spec);
+    const client = await this.acquire(pool, key, spec);
     this.configure(bot, client, key);
     this.options.processMonitor?.markRunning(bot.id);
 
-    const cwd = this.workspace(bot);
+    const cwd = task.delegated&&spec.cwd?spec.cwd:this.workspace(bot);
     let live = this.liveSessions.get(client);
     if (live === undefined) {
       live = new Set();
       this.liveSessions.set(client, live);
     }
-    if (task.harnessSessionId !== null && live.has(task.harnessSessionId)) {
+    const readOnly = spec.env?.DSH_PERMISSION_MODE === 'read-only';
+    const priorId = task.harnessSessionId;
+    // ACP may omit permission options. Never resume a session pinned to another mode.
+    const compatible = priorId !== null &&
+      (this.options.readOnlySession?.(priorId) ?? this.readOnlySessions.has(priorId)) === readOnly;
+    if (compatible && live.has(priorId)) {
       // Already loaded in this process: dsh rejects a second resume of a live session.
       // Reuse the token the MCP child was started with; issuing here would revoke it.
-      this.sessionTasks.set(task.harnessSessionId, task);
+      this.sessionTasks.set(priorId, task);
       options.onLiveSession?.();
-      return task.harnessSessionId;
+      return priorId;
     }
     // Only a session that is actually established needs a fresh token.
     const mcpServers = this.mcpServers(bot, task);
-    if (task.harnessSessionId !== null) {
-      const id=task.harnessSessionId;
+    if (compatible) {
+      const id=priorId;
       const resumed=await client.resumeSession({sessionId:id,cwd,mcpServers}).catch(()=>null);
       if(resumed){
         const config=await this.applySelection(client,id,resumed.configOptions??[],spec);
@@ -381,6 +401,10 @@ export class DshDriver implements HarnessDriver, TemporaryPromptDriver, HiddenPr
     }
     const created = await client.newSession({ cwd, mcpServers });
     const configOptions=await this.applySelection(client,created.sessionId,created.configOptions??[],spec);
+    if(readOnly){
+      if(this.options.readOnlySession)this.options.readOnlySession(created.sessionId,true);
+      else this.readOnlySessions.add(created.sessionId);
+    }
     live.add(created.sessionId);
     this.sessionTasks.set(created.sessionId, task);
     this.options.onSessionEstablished?.(bot);
@@ -421,11 +445,10 @@ export class DshDriver implements HarnessDriver, TemporaryPromptDriver, HiddenPr
     text: string,
     sink: HarnessSink,
   ): Promise<HarnessPromptResult> {
-    const ids = taskStrategyIds(this.sessionTasks.get(sessionId)?.contextMeta);
-    const key = strategyProcessKey(bot.id, ids);
-    const spec = this.spawnSpecs.get(key) ?? this.spawnSpec(bot, ids);
+    const key = this.sessionTasks.get(sessionId)?.delegated?bot.id+'--collaboration':bot.id;
+    const spec = this.spawnSpecs.get(key) ?? this.spawnSpec(bot);
     const pool = this.getPool(spec);
-    const client = await pool.acquire(key, spec);
+    const client = await this.acquire(pool, key, spec);
     this.configure(bot, client, key);
     this.sinks.set(sessionId, sink);
     try {
@@ -450,9 +473,9 @@ export class DshDriver implements HarnessDriver, TemporaryPromptDriver, HiddenPr
   ): Promise<string | null> {
     options.signal?.throwIfAborted();
     const key=options.meetingRecordOnly?bot.id+'--meeting-record':bot.id;
-    const spec=this.spawnSpec(bot,[],options.meetingRecordOnly);
+    const spec=this.spawnSpec(bot,options.meetingRecordOnly);
     this.spawnSpecs.set(key,spec);
-    const pool=this.getPool(spec),client=await pool.acquire(key,spec);
+    const pool=this.getPool(spec),client=await this.acquire(pool,key,spec);
     this.configure(bot,client,key);
     const effective=this.options.effectiveBot?.(bot)??bot;
     const allowed=new Set(['cn_market','cn_data','cn_extra','cn_research','tavily','scrape','strategy','firecrawl','yahoo_finance','x','openbb','fmp']);
@@ -520,9 +543,8 @@ export class DshDriver implements HarnessDriver, TemporaryPromptDriver, HiddenPr
     timeoutMs: number,
   ): Promise<string | null> {
     const sessionId = await this.ensureSession(bot, task, { silent: true });
-    const ids = taskStrategyIds(task.contextMeta);
-    const key = strategyProcessKey(bot.id, ids);
-    const spec = this.spawnSpecs.get(key) ?? this.spawnSpec(bot, ids);
+    const key = this.sessionTasks.get(sessionId)?.delegated?bot.id+'--collaboration':bot.id;
+    const spec = this.spawnSpecs.get(key) ?? this.spawnSpec(bot);
     const pool = this.getPool(spec);
     const parts: string[] = [];
     this.hiddenSessions.add(sessionId);
@@ -576,7 +598,7 @@ export class DshDriver implements HarnessDriver, TemporaryPromptDriver, HiddenPr
   }
 
   cancel(bot: BotManifest, sessionId: string): void {
-    this.pool?.cancel(strategyProcessKey(bot.id, taskStrategyIds(this.sessionTasks.get(sessionId)?.contextMeta)), sessionId);
+    this.pool?.cancel(this.sessionTasks.get(sessionId)?.delegated?bot.id+'--collaboration':bot.id, sessionId);
   }
 
   /**

@@ -1,3 +1,5 @@
+meeting_order: 10
+permanent: true
 id: ceo
 portrait_id: investor-buffett
 name: 总经理
@@ -7,10 +9,12 @@ persona: bots/ceo/persona.md
 avatar: {emblem: compass, tone: jade}
 model: default
 skills: [investor-lenses, research-conventions, web-reader, customer-horizon]
-mcp: [cn_market, tavily, scrape]
+mcp: [cn_market, tavily, scrape, strategy]
+strategies: [zhushenglang]
+strategy_alerts: false
 tools: {code: sandboxed, write: workspace-only}
 accepts_handoffs: [consultation, customer_archive]
-can_delegate_to: [analyst, trader, cro, cio]
+can_delegate_to: [cef, cio, cro, hqr, analyst, mmo]
 factory_tasks: [customer_archive_daily]
 routines: []
 memory: {user: read, bot: read-write}

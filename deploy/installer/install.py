@@ -725,9 +725,23 @@ def configure(root, release, base_python, node_pair):
         run(python, "scripts/user_archive.py", "--data", env["CHIVES_DATA_DIR"], "init", cwd=release, env=env, label="初始化共享用户档案")
 
 
+def product_version(release):
+    import runpy
+    rules = runpy.run_path(str(release / "scripts/version.py"))
+    version = rules["check"](release)
+    print("    ✓ Chives "+version, flush=True)
+    return rules["number"](version)
+
+
 def activate(root, release):
     stage(6, "启动服务，检查工作台并注册 chives")
     ready = root / "ready"
+    target = product_version(release)
+    prior = ready.read_text().strip() if ready.is_file() else ""
+    if prior and Path(prior).name == prior and prior not in (".",".."):
+        old = root / "releases" / prior / "VERSION"
+        if old.is_file() and tuple(map(int,old.read_text().strip().split("."))) > target:
+            raise ValueError("本机版本领先，禁止降级")
     previous = ready.read_text().strip() if ready.is_file() else ""
     try:
         user, _ = storage_directories(root)
@@ -809,6 +823,7 @@ def install(root, tag, platform_id):
                 except BaseException:
                     shutil.rmtree(release)
                     raise
+        product_version(release)
         if os.environ.get("CHIVES_INSTALL_BUILD_ONLY") == "1":
             print("    ✓ 环境检查通过（5/6）；本次仅验收安装包。")
             return

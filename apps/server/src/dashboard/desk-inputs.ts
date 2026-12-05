@@ -19,6 +19,53 @@ export function portfolioFields(raw:unknown,id:string) {
   return {...(Array.isArray(p.positions)?{mode:'live',source:'工作台 · 用户登记的真实持仓'}:{}),positions,asOf:p.as_of??p.asOf??p.updated_at??null,...(id==='cro'?{cash:p.cash??null}: {})};
 }
 
+/** Screen each input group mechanically and keep the original row offsets for follow-up. */
+export function briefingOverview(items: Fields[]) {
+  const types: Record<string, number> = {};
+  const boards = new Map<unknown, { source: Fields; rows: Fields[] }>();
+  const news = new Map<string, { source: Fields; rows: Fields[] }>();
+  const records: Fields[] = [];
+  const newsKey = (item: Fields) => JSON.stringify([item.scope, item.start, item.end]);
+  for (const [offset, item] of items.entries()) {
+    const type = String(item.type);
+    types[type] = (types[type] ?? 0) + 1;
+    if (type === '榜单') boards.set(item.id, { source: item, rows: [] });
+    else if (type === '榜单条目') boards.get(item.id)?.rows.push({
+      code: item.code, name: item.name, metric: item.metric, r5: item.r5, offset,
+    });
+    else if (type === '新闻覆盖') news.set(newsKey(item), { source: item, rows: [] });
+    else if (type === '财经热榜') news.get(newsKey(item))?.rows.push({
+      title: item.title, url: item.url, firstSeen: item.firstSeen, lastSeen: item.lastSeen,
+      bestRank: item.bestRank, offset,
+    });
+    else if (type === '收盘后资金榜观测' || type === '当前资金排名') {
+      const data = fields(item.data);
+      const rows = list(item.rows ?? data.rows);
+      records.push({
+        type, day: item.day, scope: item.scope, kind: item.kind, asOf: item.asOf ?? item.observedAt,
+        stale: item.stale, basis: item.basis, rowCount: rows.length, offset,
+        top: rows.slice(0, 3).map(row => ({
+          code: row.code, name: row.name, main_net_yuan: row.main_net_yuan, change_pct: row.change_pct,
+        })),
+      });
+    } else records.push(item);
+  }
+
+  return {
+    scannedTotal: items.length,
+    countsByType: types,
+    records,
+    boards: [...boards.values()].map(({ source, rows }) => ({
+      ...source, count: rows.length, top: rows.slice(0, 5),
+    })),
+    news: [...news.values()].map(({ source, rows }) => ({
+      ...source, count: rows.length,
+      top: rows.sort((a, b) => Number(a.bestRank) - Number(b.bestRank) || Number(b.lastSeen) - Number(a.lastSeen)).slice(0, 5),
+    })),
+    basis: '全量按类型、榜单和新闻窗口统计。返回全部证券、仓位和资金覆盖，榜单及新闻各组最多给五条摘要，资金榜给三条；原始明细可按 offset 读取。请分别说明机器扫描范围、抽查明细和上游缺口。',
+  };
+}
+
 export class DeskInputs {
   readonly directory:Record<string,string>;
   private names:Record<string,string>;

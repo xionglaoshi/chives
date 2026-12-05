@@ -40,7 +40,7 @@ export class CustomerReviewer {
     const styleCards=(storedCards??initialStyleCards(null)).items.map(card=>({id:card.id,title:card.title,
       previous:('review' in card?card.review:undefined)??card.reading}));
     const markdown=kind==='intake'&&typeof document==='string';
-    const prompt=preset+(markdown?'\n\n随消息提交的 Markdown 附件全文\n\n'+document:'')+
+    const prompt=preset+(kind==='daily'?'\n请按属性、时间和适用范围归并 document.conflicts 中被拦截的过期变更。在 overview 说明已解决或需要本人重新确认的冲突。过期提案不可作为变更授权，不可覆盖已确认值。':'')+(markdown?'\n\n随消息提交的 Markdown 附件全文\n\n'+document:'')+
       '\n资料包（JSON）\n'+JSON.stringify({asOf:new Date().toISOString(),dictionary,styleCards,...(markdown?{}:{document}),evidence});
     let feedback='';
     for(let attempt=0;attempt<(kind==='daily'?3:2);attempt++){

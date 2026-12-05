@@ -5,21 +5,18 @@ import { DEFAULT_ENTRY_BOT_ID, type BotRegistry } from './registry.js';
 
 import { WATCH_TRADER_ID, botHasWatches } from './types.js';
 
-const permanentIds = new Set([DEFAULT_ENTRY_BOT_ID, 'cio', 'cro', WATCH_TRADER_ID, 'analyst']);
-export const isPermanentBot = (id: string): boolean => permanentIds.has(id);
-
 const key = 'bots.hired.v1';
 
 export function transferActiveWatches(store: Store, registry: BotRegistry, now: Date): void {
-  const trader = registry.get(WATCH_TRADER_ID);
-  if (!trader || !botHasWatches(trader)) return;
-  const plan = store.db.prepare("SELECT id FROM watches WHERE status='active' AND bot_id<>? AND expires_at>?").all(trader.id, now.toISOString());
+  const mmo = registry.get(WATCH_TRADER_ID);
+  if (!mmo || !botHasWatches(mmo)) return;
+  const plan = store.db.prepare("SELECT id FROM watches WHERE status='active' AND bot_id<>? AND expires_at>?").all(mmo.id, now.toISOString());
   if (!plan.length) return;
   // Persist the successor's employment before transferring plans. A failed transfer can be retried.
   const prior = store.settings.get<string[]>(key) ?? [DEFAULT_ENTRY_BOT_ID];
-  if (!prior.includes(trader.id)) store.settings.set(key, [...prior, trader.id]);
+  if (!prior.includes(mmo.id)) store.settings.set(key, [...prior, mmo.id]);
   store.db.prepare("UPDATE watches SET bot_id=? WHERE status='active' AND bot_id<>? AND expires_at>?")
-    .run(trader.id, trader.id, now.toISOString());
+    .run(mmo.id, mmo.id, now.toISOString());
 }
 const selection = z.object({
   expected: z.record(z.string(), z.boolean()),
@@ -32,7 +29,7 @@ export class BotEmployment {
     const ids = registry.list().map(bot => bot.id);
     const prior = store.settings.get<string[]>(key);
     const initial = ids.includes(DEFAULT_ENTRY_BOT_ID) ? [DEFAULT_ENTRY_BOT_ID] : ids;
-    const hired = ids.filter(id => isPermanentBot(id) || (prior ?? initial).includes(id));
+    const hired = ids.filter(id => this.registry.isPermanent(id) || (prior ?? initial).includes(id));
     if (prior === undefined || hired.length !== prior.length || hired.some(id => !prior.includes(id))) {
       store.settings.set(key, hired);
     }
@@ -41,7 +38,7 @@ export class BotEmployment {
 
   list() {
     return this.registry.list().map(b => ({
-      id: b.id, name: b.name, permanent: isPermanentBot(b.id), hired: this.registry.isHired(b.id),
+      id: b.id, name: b.name, permanent: this.registry.isPermanent(b.id), hired: this.registry.isHired(b.id),
     }));
   }
 
@@ -55,7 +52,7 @@ export class BotEmployment {
       throw new AppError(409, 'roster_changed', '聘用名册已更新，请按最新名单重新选择。');
     }
     const hired = new Set(hiredIds);
-    if (current.some(bot => isPermanentBot(bot.id) && !hired.has(bot.id))) {
+    if (current.some(bot => this.registry.isPermanent(bot.id) && !hired.has(bot.id))) {
       throw new AppError(400, 'ceo_required', '常驻 Bot 始终启用，无法解聘。');
     }
     if (hired.size !== hiredIds.length || hiredIds.some(id => !this.registry.get(id))) {

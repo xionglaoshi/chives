@@ -16,6 +16,14 @@ T142 增加 `company_search`、`company_financials`、`company_valuation`、`com
 - MCP 转发层无状态、不缓存、不直连上游
 - 返回外壳不出现来源名、主机名、URL、原始错误、栈或实现词
 
+## 宏观与证券状态
+
+投研总监和风控总监通过现有 `cn_market` 调用 `market_macro`（指标目录与序列）、`policy_events`（官方栏目标题、日期与原文链接）和 `company_risk`（每批最多 50 只 A 股）。证券状态依据名称标识及交易所名单，接口保留名单不可用和缓存过期状态，监管措施及风险原因需核验原始公告。
+
+数据网关启动后台采集，将宏观观测版本、政策索引和统计局预计发布日期写入本机 `macro.sqlite`。可用 `CN_MACRO_STORE_DB` 指定位置，默认与 `CN_DAILY_STORE_DB` 同目录，独立启动时默认在仓库 `runtime/marketdata`。首次采集逐源完成。`as_of_visible` 适用于留版指标，按首次观察及修订时间回读，排除历史回填；按需读取指标遇到历史查询会明确返回不可用。历史响应使用版本记录自带的发布时间，不附当前版本的发布链接。
+
+宏观、政策和证券状态适配自 [Midas 数据网关 45d6d35](https://github.com/shihaoxiong/midas/tree/45d6d35fc9092507f41c867234bd5ce4f59ed044/packages/cn-market-gateway)，该包元数据声明 MIT。
+
 ## 安装
 
 ```bash

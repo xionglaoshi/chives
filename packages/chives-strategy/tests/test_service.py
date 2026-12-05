@@ -141,3 +141,10 @@ def test_alert_cursor_advances_without_publishing_uncertified_legacy_rows(databa
     payload = service.alerts_payload(0, 100)
     assert payload["next_id"] == 3 and payload["alerts"] == []
     assert service.pools("zhushenglang")["status"] == "待重算"
+
+
+def test_historical_round_hides_later_events_and_final_state(databases: dict[str, Path]) -> None:
+    detail = build_service(databases).round("zhushenglang", "600519.SH", "2026-11-02")
+    assert detail is not None
+    assert not detail["events"] and not detail["snapshots"]
+    assert "T_star" not in detail["round"] and "ma10_count" not in detail["round"]

@@ -1,4 +1,3 @@
-import { strategyPriority, strategyProcessKey } from '../strategies/skill-catalog.js';
 /** Translates a bot manifest into dsh ACP process configuration (patch YAML, MCP list, spawn spec). */
 
 import { botWorkspace } from '../deliverables/files.js';
@@ -35,7 +34,7 @@ export interface DshModelRoute {
 
 export interface DshPatchOptions {
   meetingRecordOnly?: boolean;
-  strategyIds?: string[];
+  collaboration?: boolean;
   /** `BotRegistry.personaText(bot.id)` — shared rules plus the bot persona. */
   personaText: string;
   /** Route-name to provider/model mapping supplied by the caller, never read from a private overlay. */
@@ -49,6 +48,7 @@ export interface DshPatchOptions {
   repoRoot?: string;
   /** Mount the verbatim-streaming side-channel plugin. Defaults to true. */
   streaming?: boolean;
+  localFileWrite?: boolean;
   attachmentsRead?:boolean;
   workspaceWrite?:boolean;
 }
@@ -104,10 +104,13 @@ function resolveRoute(bot: BotManifest, options: DshPatchOptions): DshModelRoute
  */
 export function buildDshPatch(bot: BotManifest, options: DshPatchOptions): string {
   const repoRoot = options.repoRoot ?? DEFAULT_REPO_ROOT;
-  const ids = options.strategyIds ?? [];
-  const scope = options.meetingRecordOnly?bot.id+'--meeting-record':strategyProcessKey(bot.id, ids);
+  const scope = options.collaboration?bot.id+'--collaboration':options.meetingRecordOnly?bot.id+'--meeting-record':bot.id;
   const entries: PatchEntry[] = [
-    { id: 'system-prompt', config: { personaPrefix: ids.length ? options.personaText + "\n\n" + strategyPriority : options.personaText } },
+    { id: 'system-prompt', config: { personaPrefix: options.personaText } },
+    ...(options.localFileWrite === false ? [
+      { id: 'sandbox-policy', config: { mode: 'read-only' } },
+      { id: 'permission', config: { defaultPreset: 'read-only' } },
+    ] : []),
   ];
 
   if (options.dataDir !== undefined) {
@@ -117,7 +120,7 @@ export function buildDshPatch(bot: BotManifest, options: DshPatchOptions): strin
       id: 'skill-filesystem',
       config: {
         includeDefaultRoots: false,
-        customSkillDirs: options.meetingRecordOnly?[]:[botSkillsDir(ids.length ? join(options.dataDir, "harness", "strategy-scopes") : options.dataDir, scope)],
+        customSkillDirs: options.meetingRecordOnly?[]:[botSkillsDir(options.dataDir, bot.id)],
       },
     });
   }
@@ -127,6 +130,7 @@ export function buildDshPatch(bot: BotManifest, options: DshPatchOptions): strin
     entries.push({ id: 'acp', config: { provider: route.provider, model: route.model } });
   }
 
+  if(options.collaboration)entries.push({insert:[{id:'chives-collaboration-guard',name:join(repoRoot,'overlays/collaboration-guard.plugin.mjs'),config:{}}]});
   if (bot.trading_guard) {
     const guardPath = join(repoRoot, 'overlays/trading-guard.cordis.yml');
     entries.push(...readCordisPatch(guardPath));
@@ -148,7 +152,7 @@ export function buildDshPatch(bot: BotManifest, options: DshPatchOptions): strin
 /** Writes the generated patch and returns its path. */
 export function writeDshPatch(bot: BotManifest, options: DshPatchOptions & { dataDir: string }): string {
   buildDshPatch(bot, options);
-  return dshPatchPath(options.dataDir, options.meetingRecordOnly?bot.id+'--meeting-record':strategyProcessKey(bot.id, options.strategyIds ?? []));
+  return dshPatchPath(options.dataDir, options.collaboration?bot.id+'--collaboration':options.meetingRecordOnly?bot.id+'--meeting-record':bot.id);
 }
 
 const SIMPLE_ENV = /^process\.env\.([A-Za-z_][A-Za-z0-9_]*)\s*\?\?\s*''$/;
@@ -261,9 +265,11 @@ export function buildMcpServers(
         : raw;
       if (value !== '') envPairs.push({ name, value });
     }
-    if (serverName === 'cn_market' && ['ceo','trader','analyst','cro','cio'].includes(bot.id))
+    if(serverName==='portfolio'&&bot.id!=='ceo')envPairs.push({name:'CHIVES_PORTFOLIO_PR_ONLY',value:'1'});
+    if (serverName === 'profile')envPairs.push({name:'CHIVES_SHARED_ARCHIVE',value:'1'});
+    if (serverName === 'cn_market')
       envPairs.push({name:'CHIVES_MARKET_DESK',value:bot.id});
-    if (serverName === 'strategy' && bot.id !== 'ceo' && options.strategies !== undefined) {
+    if (serverName === 'strategy' && options.strategies !== undefined) {
       const kept = envPairs.filter((entry) => entry.name !== 'CHIVES_STRATEGIES');
       envPairs.length = 0;
       envPairs.push(...kept, { name: 'CHIVES_STRATEGIES', value: options.strategies.join(',') });
@@ -303,13 +309,7 @@ export function buildMcpServers(
  */
 export function dshSpawnSpec(bot: BotManifest, options: DshSpawnOptions): DshSpawnSpec {
   const repoRoot = options.repoRoot ?? DEFAULT_REPO_ROOT;
-  const ids = options.strategyIds ?? [];
-  if (ids.length) {
-    const sources = new Map(ids.map(name => [name, { name, path: join(repoRoot, 'skills', 'strategies', name) }]));
-    syncBotSkills({...bot, id: strategyProcessKey(bot.id, ids), skills: ids}, {
-      repoRoot, dataDir: join(options.dataDir, 'harness', 'strategy-scopes'), sources,
-    });
-  } else if(!options.meetingRecordOnly) {
+  if (!options.meetingRecordOnly) {
     syncBotSkills(bot, { repoRoot, dataDir: options.dataDir });
   }
   const runtime = options.modelRuntime;
@@ -320,7 +320,7 @@ export function dshSpawnSpec(bot: BotManifest, options: DshSpawnOptions): DshSpa
     repoRoot,
     ...(routes === undefined ? {} : { routes }),
   });
-  const cwd = options.meetingRecordOnly?join(options.dataDir,'harness','meeting-record-workspace'):botWorkspace(options.dataDir, bot.id);
+  const cwd = options.collaboration?join(options.dataDir,'harness','collaboration',bot.id):options.meetingRecordOnly?join(options.dataDir,'harness','meeting-record-workspace'):botWorkspace(options.dataDir, bot.id);
   mkdirSync(cwd, { recursive: true });
   const modelPatch = runtime?.patchPath ?? options.modelOverlay;
 
@@ -340,7 +340,7 @@ export function dshSpawnSpec(bot: BotManifest, options: DshSpawnOptions): DshSpa
       ...options.env,
       ...runtime?.env,
       DSH_HOME: options.dshHome,
-      DSH_PERMISSION_MODE: 'danger-full-access',
+      DSH_PERMISSION_MODE: options.localFileWrite === false ? 'read-only' : 'danger-full-access',
       DSH_TELEMETRY_MODE: 'DISABLED',
     },
     cwd,

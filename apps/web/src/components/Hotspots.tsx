@@ -1,3 +1,4 @@
+import {BoardIcon} from './BoardIcon';
 import { workbenchTools } from '../utils/routes';
 import { askAiPrompts, fillAskPrompt } from '../utils/askAiPrompts';
 import content from '../../../../packages/chives-terminal/chives_terminal/workbench-content.json';
@@ -76,7 +77,7 @@ export function Hotspots({onAskExpert}:{onAskExpert:AskExpert}){
     finally{revision.current++;posting.current=false;setPending(false);}
   }
   const running=pending||data?.status.state==='running';
-  return <article className="market-board hotspots"><header className="mb-title"><div><small>工作台</small><h1>{workbenchTools.trends}</h1></div>
+  return <article className="market-board hotspots"><header className="mb-title"><div><h1 style={{display:'flex',alignItems:'center',gap:8,margin:0}}><BoardIcon board="trends" size={28} />{workbenchTools.trends}</h1></div>
     <div className="hs-actions"><button className={running?'hs-refreshing':undefined} aria-busy={running}
       disabled={running||!data} onClick={update}>{running?'榜单刷新中':'刷新榜单'}</button></div></header>
     <div role="status">{error||(running?'正在从公开来源采集并更新本地榜单。':data?.status.state==='error'?(data.status.reason??'本次未能更新。'):

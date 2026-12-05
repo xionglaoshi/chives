@@ -46,7 +46,7 @@ export interface AlertsConfig {
 }
 
 export const DEFAULT_ROUTES: AlertRoute[] = [
-  { source: 'cn-watch', ruleId: '*', code: '*', bot: 'trader' },
+  { source: 'cn-watch', ruleId: '*', code: '*', bot: 'mmo' },
   { source: 'market-watch', ruleId: '*', code: '*', bot: 'cio' },
 ];
 
@@ -178,7 +178,7 @@ function readRoutes(raw: unknown): AlertRoute[] {
       source: readString(entry['source'], `routes[${index}].source`),
       ruleId: readString(entry['rule_id'] ?? '*', `routes[${index}].rule_id`),
       code: readString(entry['code'] ?? '*', `routes[${index}].code`).toUpperCase(),
-      bot: readString(entry['bot'], `routes[${index}].bot`),
+      bot: entry['bot'] === 'trader' ? 'mmo' : readString(entry['bot'], `routes[${index}].bot`),
     };
   });
 }

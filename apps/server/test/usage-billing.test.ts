@@ -30,7 +30,7 @@ it('replays incremental receipts once, splits Beijing dates and isolates five bo
  appendFileSync(journal,frame(msg('overlap',after+1,40)));
  const d=sync(),feb=d.periods.month['2026-02-01'].all,mar=d.periods.month['2026-03-01'],w=d.periods.week['2026-02-23'].all;
  expect(feb.tokens).toBe(100);expect(mar.all).toMatchObject({tokens:100,coins:.001,calls:3,unknown:1,pending:0});
- expect(w).toMatchObject({tokens:200,calls:5,unknown:2,bots:{ceo:{tokens:0},cio:{tokens:60},cro:{tokens:140},trader:{tokens:0},analyst:{tokens:0},unassigned:{unknown:1}}});
+ expect(w).toMatchObject({tokens:200,calls:5,unknown:2,bots:{ceo:{tokens:0},cio:{tokens:60},cro:{tokens:140},mmo:{tokens:0},analyst:{tokens:0},unassigned:{unknown:1}}});
  expect(mar.models.other.all).toBeUndefined();expect(mar.models.other.unknown).toBe(1);
  expect(d.periods.day['2026-03-01'].all.buckets['00'].tokens).toBe(100);expect(d.issues).toBe(0);
  expect(readFileSync(doc,'utf8')).not.toMatch(/PRIVATE_PROMPT|session-X|ended-across-midnight/);expect(sync()).toEqual(d);

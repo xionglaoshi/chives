@@ -8,12 +8,12 @@ export function subscribeTaskCompletions(bus:EventBus,store:Store,notifications:
   return bus.subscribe(event=>{
     if(event.type!=='task.updated'||event.task.status!=='done')return;
     const task=store.tasks.get(event.task.id);
-    if(!task||task.delegated||!hired(task.botId)||!['ceo','cio','cro','analyst','trader'].includes(task.botId))return;
+    if(!task||task.delegated||!hired(task.botId))return;
     const messages=store.messages.listByTask(task.id);
     const userIndex=messages.findLastIndex(m=>m.role==='user');
     const user=messages[userIndex], result=messages.slice(userIndex+1).findLast(m=>m.role==='bot'&&(m.kind==='text'||m.kind==='deliverable')&&m.content.trim());
     // A price-rule report already has a home in the watch inbox. Identify its producer, regardless of bot.
-    if(!user&&(task.origin==='technical'||messages.some(m=>m.meta?.source==='cn-watch')||
+    if((!user||task.botId==='mmo')&&(task.origin==='technical'||messages.some(m=>m.meta?.source==='cn-watch')||
       store.db.prepare("SELECT 1 FROM watch_events WHERE task_id=? AND kind IN ('triggered','trigger_queued') LIMIT 1").get(task.id)))return;
     if(user&&!result)return;
     const assigned=user&&store.settings.get<string>('completionRequest/'+user.id);

@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="618" height="503" viewBox="0 0 618 503" role="img" aria-labelledby="t d" lang="zh-CN">
+<title id="t">Chives 如何复核一个库存判断</title>
+<desc id="d">取证、岗位分工、主责验收和后续复查。数字为假设，图中是一次适用协作的研究示例。</desc>
+<style>text{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;fill:#183d34}.title{font-size:30px;font-weight:700}.label{font-size:24px;font-weight:650}.body{font-size:21px}.small{font-size:17px;fill:#476359}.num{font:700 18px ui-monospace,monospace;fill:#fff}.kicker{font:700 15px ui-monospace,monospace;letter-spacing:2px;fill:#247058}</style>
+<rect x="1" y="1" width="616" height="501" rx="20" fill="#f6f8f4" stroke="#cbd8ce"/>
+<text x="28" y="34" class="kicker">CHIVES   /   01</text>
+<text x="28" y="77" class="title">库存多了，哪些判断站得住？</text>
+<rect x="26" y="101" width="566" height="55" rx="12" fill="#dfeee3" stroke="none"/>
+<text x="43" y="136" class="body">假设：一家设备厂披露期末库存增加三成。</text>
+<path d="M51 208v58" stroke="#729b82" stroke-width="2" fill="none" stroke-linejoin="round"/>
+<circle cx="51" cy="198" r="17" fill="#286349"/>
+<text x="40" y="204" class="num">01</text>
+<text x="86" y="199" class="label">取证</text>
+<text x="86" y="231" class="body">同一报告期，核对存货构成、订单和期后交付。</text>
+<path d="M51 293v58" stroke="#729b82" stroke-width="2" fill="none" stroke-linejoin="round"/>
+<circle cx="51" cy="283" r="17" fill="#286349"/>
+<text x="40" y="289" class="num">02</text>
+<text x="86" y="284" class="label">分工</text>
+<text x="86" y="316" class="body">研究员查履约，风控查回款与客户集中度。</text>
+<path d="M51 378v58" stroke="#729b82" stroke-width="2" fill="none" stroke-linejoin="round"/>
+<circle cx="51" cy="368" r="17" fill="#286349"/>
+<text x="40" y="374" class="num">03</text>
+<text x="86" y="369" class="label">验收</text>
+<text x="86" y="401" class="body">主责 Bot 引用原文，写明采纳与保留意见。</text>
+<circle cx="51" cy="453" r="17" fill="#286349"/>
+<text x="40" y="459" class="num">04</text>
+<text x="86" y="454" class="label">跟踪</text>
+<text x="86" y="486" class="body">列出待查资料，下次披露时再看假设是否成立。</text>
+</svg>

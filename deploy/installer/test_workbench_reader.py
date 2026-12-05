@@ -41,6 +41,14 @@ class FixtureAPI:
             return self.bots
         if path.endswith("/hotspots"):
             return {"snapshot":self.snapshot,"status":{"state":"running" if method=="POST" else "ready"}}
+        if path.endswith("/surge"):
+            return {"board": {
+                "date": "2026-12-04", "status": "已计算",
+                "coverage": {"valid": 5014, "expected": 5016},
+                "picks": ["000001.SZ"],
+                "stocks": [{"code": "000001.SZ", "name": "测试主升浪",
+                            "price": 10, "category": "启动关注", "reason": "测试策略依据"}],
+            }}
         if path.endswith("/channels"):
             return self.channels if body is None else {"ok":True}
         if path.endswith("/watchlist"):
@@ -123,7 +131,7 @@ class KeyFlow(unittest.IsolatedAsyncioTestCase):
         await self.key("\r", lambda: self.showing("资金流入榜"))
         self.assertIn("中A公司", self.body())
         self.assertIn("-2.08%", self.body())
-        for expected, text in [("机会榜单","榜单刷新中"),("行情看板","测试指数"),("用户持仓","测试持仓"),("自选股","后市AI预测"),("风格评估","人物生平")]:
+        for expected, text in [("机会榜单","榜单刷新中"),("主升浪","测试主升浪"),("行情看板","测试指数"),("用户持仓","测试持仓"),("自选股","后市AI预测"),("风格评估","人物生平")]:
             await self.key("\x1b", lambda: not desk.in_dialog)
             await self.key("\x1b[B\r", lambda: self.showing(expected))
             self.assertIn(text, self.body())

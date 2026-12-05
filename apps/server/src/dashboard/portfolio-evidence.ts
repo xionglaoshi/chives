@@ -4,7 +4,7 @@ import type {EstimateKind,Stock} from './portfolio-estimates.js';
 type Row=Record<string,unknown>;
 export const estimateInstructions={
   value:'你是个股研究员。根据提供的截至交易日的财务报表、盈利、现金流、净资产、股本及可核实的估值倍数独立估算人民币每股合理价格区间。区分单季、累计与TTM，列明估值方法、关键输入与假设，引用至少一项有日期的可复算数据。亏损企业不要套用正市盈率，证据不足时 low 和 high 一并返回 null 并说明原因。仅返回 JSON，字段 code、asOf、low、high、basis。',
-  outlook:'你是盯盘交易员。根据截至指定收盘日的日线，分析趋势、量能、波动与可能的失效条件，预测未来20个交易日方向。引用带日期的价格与量能或趋势证据。score 为 -5 至 5 的整数，负数看跌，正数看涨，0 只表示中性，证据不足使用 null。仅返回 JSON，字段 code、asOf、score、basis。',
+  outlook:'你是盯盘分析员。根据截至指定收盘日的日线，分析趋势、量能、波动与可能的失效条件，预测未来20个交易日方向。引用带日期的价格与量能或趋势证据。score 为 -5 至 5 的整数，负数看跌，正数看涨，0 只表示中性，证据不足使用 null。仅返回 JSON，字段 code、asOf、score、basis。',
 };
 export async function estimateEvidence(baseUrl:string,stock:Stock,kind:EstimateKind,asOf:string){
   const call=async(tool:string,args:Row)=>{

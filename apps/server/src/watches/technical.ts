@@ -16,6 +16,7 @@ type Monitor={code:string;title:string;held:number;manual:number;enabled:number;
 export interface TechnicalOptions{
   store:Store;bus:EventBus;notifications:NotificationService;now:()=>Date;
   hired:()=>boolean;canReadHoldings:()=>boolean;active:()=>boolean;tradingDay:(date:Date)=>boolean;
+  followed?:()=>Set<string>;
   names:Record<string,string>;holdings:()=>Promise<{code:string;name?:string}[]>;
   calculate:(bars:Bar[])=>Promise<Crossing[]>;
   quote?:(code:string)=>Promise<MarketTick|undefined>;
@@ -70,7 +71,7 @@ export class TechnicalWatches{
   private row(code:string){return this.db.prepare('SELECT * FROM technical_watches WHERE code=?').get(code) as unknown as Monitor|undefined;}
   list(){
     return (this.db.prepare('SELECT * FROM technical_watches WHERE removed=0 AND (manual=1 OR held=1) ORDER BY code').all() as unknown as Monitor[])
-      .filter(r=>!!r.manual||this.o.canReadHoldings()).map(r=>({id:r.code,code:r.code,botId:'trader',kind:'technical' as const,title:r.title,
+      .filter(r=>!!r.manual||this.o.canReadHoldings()).map(r=>({id:r.code,code:r.code,botId:'mmo',kind:'technical' as const,title:r.title,
         enabled:!!r.enabled,createdAt:r.created_at,conditionText:technicalPeriod,state:r.state,checkedAt:r.checked_at,
         sources:[...(r.held&&this.o.canReadHoldings()?['持仓']:[]),...(r.manual?['客户点名']:[])],pending:pendingTape}));
   }
@@ -129,7 +130,8 @@ export class TechnicalWatches{
     const close=minute>='15:00'?'15:00':minute>='11:30'&&minute<'13:00'?'11:30':null;
     if(!live&&!close)return;
     const recoveryClose=live?undefined:Date.parse(local.slice(0,10)+'T'+close+':00+08:00');
-    const rows=this.list().filter(r=>r.enabled&&(ledgerReady||r.sources.includes('客户点名'))&&
+    const followed=this.o.followed?.();
+    const rows=this.list().filter(r=>r.enabled&&(!followed||followed.has(r.code)||(ledgerReady&&r.sources.includes('持仓')))&&(ledgerReady||r.sources.includes('客户点名'))&&
       (live||recoverableStates.has(r.state)));
     for(let i=0;i<rows.length;i+=4)await Promise.all(rows.slice(i,i+4).map(async r=>{
       await Promise.all([this.evaluate(r.code,at,recoveryClose),live&&this.evaluateQuote(r.code,at)]);
@@ -239,23 +241,23 @@ export class TechnicalWatches{
       if(this.authorized(code)&&at.getTime()-Date.parse(String(r.created_at))<=5*60_000){
         if(!this.o.store.tasks.get(id)){
           try{
-            if(!this.o.analyze || this.o.store.tasks.findRunning('trader'))throw new Error('busy');
+            if(!this.o.analyze || this.o.store.tasks.findRunning('mmo'))throw new Error('busy');
             await this.o.analyze(id,title,text);
           }catch{
             if(!this.authorized(code))continue;
             if(!this.o.store.tasks.get(id)){
-              const t=this.o.store.tasks.create({id,botId:'trader',title,startedAt:at.toISOString(),origin:'technical'});
-              const message=this.o.store.messages.append({id:randomUUID(),botId:'trader',taskId:t.id,role:'bot',kind:'text',
+              const t=this.o.store.tasks.create({id,botId:'mmo',title,startedAt:at.toISOString(),origin:'technical'});
+              const message=this.o.store.messages.append({id:randomUUID(),botId:'mmo',taskId:t.id,role:'bot',kind:'text',
                 content:text+(String(r.direction).startsWith('盘中')?'留意后续报价能否维持在参考线这一侧。':'留意下一根5分钟 K 线收盘时，信号是否仍然成立。'),meta:{code},createdAt:at.toISOString()});
               const done=this.o.store.tasks.finish(t.id,'done',at.toISOString());
               this.db.prepare('UPDATE tasks SET closed_at=? WHERE id=?').run(at.toISOString(),id);
-              this.o.bus.publish({type:'message.created',botId:'trader',taskId:id,message:toMessageDto(message)});
-              this.o.bus.publish({type:'task.updated',botId:'trader',taskId:id,task:toTaskDto(done)});
+              this.o.bus.publish({type:'message.created',botId:'mmo',taskId:id,message:toMessageDto(message)});
+              this.o.bus.publish({type:'task.updated',botId:'mmo',taskId:id,task:toTaskDto(done)});
             }
           }
         }
         if(this.authorized(code)&&!this.o.store.notifications.countForTask(id))
-          this.o.notifications.notify({botId:'trader',taskId:id,title,body:Array.from(text).slice(0,300).join(''),level:'info',localOnly:true});
+          this.o.notifications.notify({botId:'mmo',taskId:id,title,body:Array.from(text).slice(0,300).join(''),level:'info',localOnly:true});
       }
       this.db.prepare('UPDATE technical_events SET delivered=1 WHERE task_id=?').run(id);
     }

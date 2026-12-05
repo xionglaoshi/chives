@@ -1,10 +1,11 @@
-import { WATCH_TRADER_ID } from '../bots/types.js';
+import { INVESTMENT_DIRECTOR_ID, WATCH_TRADER_ID } from '../bots/types.js';
 import { watchIdFromPlan } from '../watches/plan.js';
 /** Polls the two read-only watch engines, applies cost guardrails, starts bot tasks. */
 
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { isAppError } from '../errors.js';
 import type { BotRegistry } from '../bots/index.js';
 import type { Orchestrator } from '../orchestrator.js';
 import { readProactiveSettings } from '../proactive-settings.js';
@@ -318,7 +319,7 @@ export class AlertService {
   private strategyBots(strategyId: string): string[] {
     return this.registry
       .list()
-      .filter((bot) => bot.strategies?.includes(strategyId) === true)
+      .filter((bot) => bot.strategy_alerts !== false && bot.strategies?.includes(strategyId) === true)
       .map((bot) => bot.id);
   }
 
@@ -374,7 +375,8 @@ export class AlertService {
           this.skip(source, alert, 'not_strategy_event', now);
           continue;
         }
-        if (alert.level !== 'important') {
+        if (alert.level !== 'important' && !(alert.strategyId === 'zhushenglang' &&
+            ['启动', '支撑跌破', 'MA10跌破', '确认失败移出'].includes(alert.event))) {
           this.skip(source, alert, 'not_important', now);
           continue;
         }
@@ -383,10 +385,12 @@ export class AlertService {
           continue;
         }
         let bots = this.strategyBots(alert.strategyId);
-        if (bots.includes(WATCH_TRADER_ID) && this.heldSymbols) {
-          heldSymbols ??= this.registry.isHired(WATCH_TRADER_ID) ? await this.heldSymbols() : new Set();
-          if (!heldSymbols.has(alert.code.toUpperCase().split('.')[0] ?? '')) {
-            bots = bots.filter(id => id !== WATCH_TRADER_ID);
+        if (alert.strategyId === 'zhushenglang') {
+          bots = bots.filter(id => id !== WATCH_TRADER_ID);
+          if (!['优先级一确定','入主升浪池','启动'].includes(alert.event)) {
+            heldSymbols ??= await this.heldSymbols?.() ?? new Set<string>();
+            if (!heldSymbols.has(alert.code.toUpperCase().split('.')[0] ?? ''))
+              bots = bots.filter(id => id !== INVESTMENT_DIRECTOR_ID);
           }
         }
         if (bots.length === 0) {
@@ -405,10 +409,14 @@ export class AlertService {
           groups.set(key, group);
         }
       }
+      let waitingForBot = false;
       for (const group of groups.values()) {
-        await this.processStrategyGroup(source, group.botId, group.strategyId, group.day, group.alerts, now);
+        const outcome = await this.processStrategyGroup(
+          source, group.botId, group.strategyId, group.day, group.alerts, now,
+        );
+        if (outcome === 'retry') waitingForBot = true;
       }
-      if (views.length > 0) this.setCursor(source, views[views.length - 1]?.id ?? known);
+      if (!waitingForBot) this.setCursor(source, views[views.length - 1]?.id ?? known);
     } catch (error) {
       this.markFailure(source, now);
       void error;
@@ -422,7 +430,7 @@ export class AlertService {
     day: string,
     alerts: AlertView[],
     now: Date,
-  ): Promise<void> {
+  ): Promise<void | 'retry'> {
     const skipAll = (reason: string): void => {
       for (const alert of alerts) this.skip(source, alert, reason, now);
     };
@@ -442,11 +450,18 @@ export class AlertService {
     }
     if (!this.registry.isHired(botId)) { skipAll('bot_not_hired'); return; }
     const markerKey = `alerts.strategyDay.${botId}.${strategyId}`;
-    if (this.store.settings.get<string>(markerKey) === day) {
+    const allowanceByEvent = strategyId === 'zhushenglang' &&
+      (botId === INVESTMENT_DIRECTOR_ID || botId === WATCH_TRADER_ID);
+    const deliveredKey = `alerts.strategyDelivered.${botId}.${strategyId}.${day}`;
+    if (allowanceByEvent) {
+      const delivered = this.store.settings.get<number>(deliveredKey) ?? 0;
+      alerts = alerts.filter(alert => alert.id > delivered);
+      if (alerts.length === 0) return;
+    } else if (this.store.settings.get<string>(markerKey) === day) {
       skipAll('already_woken_today');
       return;
     }
-    const previous = this.store.alertEvents.lastStartedAtForStrategy(source.name, strategyId);
+    const previous = strategyId === 'zhushenglang' ? null : this.store.alertEvents.lastStartedAtForStrategy(source.name, strategyId);
     if (previous !== null) {
       const previousAt = Date.parse(previous);
       if (Number.isFinite(previousAt) && now.getTime() - previousAt < this.config.limits.cooldownSeconds * 1000) {
@@ -472,16 +487,21 @@ export class AlertService {
       title: alert.title,
       created_at: alert.ts,
     }));
+    const roleInstruction = botId === INVESTMENT_DIRECTOR_ID
+      ? '筛选新增投资机会，并单列持仓和自选股的策略变化，说明原有机会是否失效。区分规则触发与未来判断，说明依据、风险与失效条件。'
+      : botId === WATCH_TRADER_ID
+        ? '仅报告事件清单所列持仓或自选股，说明状态变化、关键价位和下一观察条件。'
+        : '报告本批策略事件及需要复核的标的。';
     const prompt = [
       '<strategy_events>',
       JSON.stringify(rows, null, 2),
       '</strategy_events>',
       '',
-      `这是 ${strategyId} 策略在同一交易日（${day}）产生的全部重要事件，服务端已合并为一次唤醒。`,
+      `这是 ${strategyId} 策略在同一交易日（${day}）分派给你核对的事件，服务端已合并为一次唤醒。`,
       '请按以下顺序处理：',
-      `1. 先调用 strategy_pools，strategy_id 填 "${strategyId}"，看当日两个池的排序与分项。`,
-      `2. 对下列每个 code 调用 strategy_round（strategy_id="${strategyId}"）取当前轮次、事件与分项：${codes.join('、') || '（无代码）'}。`,
-      '3. 先给结论（今日池子变化），再列优先级一/二、主升浪池前列与移出、需要人工复核的票与不确定性；规则筛选结果，不是买卖建议。',
+      `1. 先调用 strategy_pools，strategy_id 填 "${strategyId}"，将 date 设为 "${day}", 核对两个池的排序与分项。`,
+      `2. 对下列每个 code 调用 strategy_round（strategy_id="${strategyId}"）将 date 设为 "${day}"，取当日轮次、事件与分项：${codes.join('、') || '（无代码）'}。`,
+      '3. ' + roleInstruction,
       '4. 值得用户立即知道才调用 notify_user（一条结论 + 关键数字 + 数据日期），否则只在时间线写结论。',
       '',
       NOTIFY_INSTRUCTION,
@@ -501,11 +521,12 @@ export class AlertService {
         },
       });
       for (const alert of alerts) this.record(source, alert, 'started', null, now, result.taskId);
-      this.store.settings.set(markerKey, day);
+      if (allowanceByEvent) this.store.settings.set(deliveredKey, Math.max(...alerts.map(alert => alert.id)));
+      else this.store.settings.set(markerKey, day);
       this.scheduleRunTimeout(result.taskId);
     } catch (error) {
+      if (strategyId === 'zhushenglang' && isAppError(error) && error.code === 'bot_busy') return 'retry';
       skipAll('bot_busy');
-      void error;
     }
   }
 

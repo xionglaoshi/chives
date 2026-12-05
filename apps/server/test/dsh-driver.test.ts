@@ -147,7 +147,7 @@ describe('DshDriver', () => {
     const { store, driver, logPath } = await setup('resume-fail', {
       sessionCredentialFor: () => 'issued-session-token',
     });
-    const bot = makeBot({ id:'trader', mcp: ['cn_data'], panels: ['market', 'portfolio', 'watches'] });
+    const bot = makeBot({ id:'mmo', mcp: ['cn_data'], panels: ['market', 'portfolio', 'watches'] });
     const task = store.tasks.create({ botId: bot.id, startedAt: new Date().toISOString() });
     store.tasks.setHarnessSession(task.id, 'missing-session');
     const stale = store.tasks.get(task.id);

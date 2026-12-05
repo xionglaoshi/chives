@@ -14,7 +14,33 @@ export class BotRegistry {
   private ordered: readonly BotManifest[];
   private byId: ReadonlyMap<string, BotManifest>;
   private personas: ReadonlyMap<string, string>;
+  private originalTargets=new Map<string,string[]>();
+  private customIds = new Set<string>();
+  private archived = new Map<string,string>();
+  isOfficial(id:string){return this.byId.has(id)&&!this.customIds.has(id)}
+  replaceCustom(rows:{manifest:BotManifest,persona:string}[], names:Record<string,string>){
+    const official=this.list().filter(b=>this.isOfficial(b.id));
+    const accepted=rows.filter(r=>!this.isOfficial(r.manifest.id));
+    const personas=new Map(official.map(b=>[b.id,this.personas.get(b.id)!]));
+    for(const row of accepted)personas.set(row.manifest.id,row.persona);
+    this.customIds=new Set(accepted.map(r=>r.manifest.id));
+    const all=[...official,...accepted.map(r=>r.manifest)];
+    this.ordered=all.map(bot=>{
+      if(!this.customIds.has(bot.id)&&!this.originalTargets.has(bot.id))this.originalTargets.set(bot.id,bot.can_delegate_to);
+      const original=this.originalTargets.get(bot.id);
+      const targets=original?[...original,...this.customIds]:all.map(b=>b.id);
+      return {...bot,can_delegate_to:[...new Set(targets)].filter(id=>id!==bot.id)};
+    });
+    this.byId=new Map(this.ordered.map(b=>[b.id,b]));
+    this.personas=personas;
+    this.archived=new Map(Object.entries(names));
+  }
   private sharedRules: string;
+  private personaOverride?: (id: string) => string | undefined;
+
+  setPersonaOverride(read: (id: string) => string | undefined): void {
+    this.personaOverride = read;
+  }
   private hired: ReadonlySet<string> | undefined;
 
   /** Resolve a sender or task owner, including archived records from retired roles. */
@@ -25,8 +51,21 @@ export class BotRegistry {
       case 'operator': return '总经理';
       case 'expert': return '投资专家';
       case 'zhushenglang': return '主升浪研究员';
-      default: return '历史 Bot';
+      default: return this.archived.get(id) ?? '历史 Bot';
     }
+  }
+
+  isPermanent(id: string): boolean {
+    return this.byId.has(id) && (id === DEFAULT_ENTRY_BOT_ID || this.get(id)?.permanent === true);
+  }
+
+  residents(): BotManifest[] {
+    return this.list().filter(bot => this.isPermanent(bot.id))
+      .sort((a, b) => (a.meeting_order ?? Infinity) - (b.meeting_order ?? Infinity));
+  }
+
+  active(): BotManifest[] {
+    return this.list().filter(bot => this.isHired(bot.id));
   }
 
   setHired(ids: readonly string[]): void {
@@ -34,7 +73,7 @@ export class BotRegistry {
   }
 
   isHired(id: string): boolean {
-    return this.byId.has(id) && (id === DEFAULT_ENTRY_BOT_ID || this.hired === undefined || this.hired.has(id));
+    return this.byId.has(id) && (this.isPermanent(id) || this.hired === undefined || this.hired.has(id));
   }
 
   constructor(
@@ -52,6 +91,8 @@ export class BotRegistry {
   }
 
   replaceWith(next: BotRegistry): void {
+    this.customIds = next.customIds;
+    this.archived = next.archived;
     this.ordered = next.ordered;
     this.byId = next.byId;
     this.personas = next.personas;
@@ -66,11 +107,20 @@ export class BotRegistry {
     return this.byId.get(id);
   }
 
-  /** Shared rules first, then this bot's persona. The order is fixed. */
-  personaText(id: string): string {
+  defaultRoleText(id: string): string {
     const persona = this.personas.get(id);
     if (persona === undefined) throw new Error(`unknown bot id: ${id}`);
-    return `${this.sharedRules.trimEnd()}\n\n${persona.trimEnd()}\n`;
+    return persona;
+  }
+
+  roleText(id: string): string {
+    const original = this.defaultRoleText(id);
+    return this.personaOverride?.(id) ?? original;
+  }
+
+  /** Shared rules first, then the effective Bot persona. */
+  personaText(id:string):string {
+    return `${this.sharedRules.trimEnd()}\n\n${this.roleText(id).trimEnd()}\n`;
   }
 
   /** First body paragraph of this bot's persona, excluding headings. */

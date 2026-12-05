@@ -7,6 +7,7 @@ store="$PWD/.pnpm-store"
 mkdir -p "$PWD/runtime/tmp"
 export TMPDIR="$PWD/runtime/tmp/" UV_CACHE_DIR="$PWD/runtime/uv-cache" UV_PYTHON_INSTALL_DIR="$PWD/runtime/python"
 [ -x "$env_dir/bin/python" ] || uv venv --managed-python --python 3.12 "$env_dir"
+"$env_dir/bin/python" scripts/version.py check
 packages=()
 for manifest in packages/*/pyproject.toml; do packages+=("${manifest%/pyproject.toml}"); done
 editable=()

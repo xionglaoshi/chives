@@ -83,7 +83,7 @@ export function Holdings({onAskExpert}:{onAskExpert:AskExpert}){
      estimate?.low!=null&&estimate.high!=null
       ? '个股研究员估算的合理股价 '+formatPrice(estimate.low)+'–'+formatPrice(estimate.high)
       : '暂无本地合理股价测算结果',
-     ...(typeof estimate?.score==='number'?['盯盘交易员后市预测 '+(estimate.score>0?'看涨':estimate.score<0?'看跌':'中性')]:[]),
+     ...(typeof estimate?.score==='number'?['盯盘分析员后市预测 '+(estimate.score>0?'看涨':estimate.score<0?'看跌':'中性')]:[]),
     ].join(' · ');
    })
   ];

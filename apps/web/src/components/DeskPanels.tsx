@@ -3,6 +3,7 @@ import {useEffect,useRef,useState} from 'react';
 import type {ReactNode} from 'react';
 import {desk, type Preferences} from './deskApi';
 import {appPath} from '../appPath';
+import {ProductVersion} from './ProductVersion';
 export type Save=(patch:Partial<Preferences>)=>Promise<void>;
 export function Row({title,hint,children}:{title:string;hint?:string|undefined;children:ReactNode}){
  return <div className="desk-row"><div><strong>{title}</strong>{hint&&<p>{hint}</p>}</div>{children}</div>;
@@ -35,7 +36,9 @@ export function DisplayPrefs({p,save}:{p:Preferences;save:Save}){
 export function Behavior({p,save,page}:{p:Preferences;save:Save;page:string}){
  const check=(key:keyof Preferences,label:string,hint:string)=><Row title={label} hint={hint}><input aria-label={label} type="checkbox" role="switch" checked={!!p[key]} onChange={e=>void save({[key]:e.target.checked}).catch(()=>{})}/></Row>;
  return page==='chat'?<>{check('showProcess','显示实时思考摘要','显示内核公开返回的推理片段。')}{check('showTools','显示工具调用','在对话中展开本轮工具执行步骤。')}<Row title="任务执行期间的新消息" hint="排队会等本轮结束。优先引导会结束当前轮次，优先处理新要求。"><Picker label="新消息方式" value={p.busyMode} onChange={v=>void save({busyMode:v}).catch(()=>{})} choices={[['queue','顺序排队'],['interrupt','优先引导']]}/></Row></>:<>
- {check('attachmentsRead','向 Bot 提供工作区附件','允许将选中的工作区文件随消息交给 Bot 阅读。')}<Row title="DSH 本机文件权限" hint="DSH 可读写运行 Chives 的系统账号有权访问的文件，无需逐次批准。"><span>完全访问</span></Row>{check('workspaceWrite','报告保存工具','控制 Chives 的报告保存工具。')}{check('databaseRead','查询本地资料库','控制 Bot 的表格抽样查询工具。')}{check('memoryWrite','写入 Bot 记忆','关闭后只允许读取已有记忆。')}{check('portfolioAccess','访问持仓服务','关闭后下轮任务不再挂载私人持仓 MCP。')}</>;
+ {check('attachmentsRead','向 Bot 提供工作区附件','允许将选中的工作区文件随消息交给 Bot 阅读。')}{check('localFileWrite','本地文件读写权','开启后，Chives 可读写当前系统账号有权访问的文件。关闭后，Bot 的本地文件与命令执行切换为只读，报告保存由下方开关另行控制。')}{check('workspaceWrite','报告保存工具','控制 Chives 的报告保存工具。')}{check('databaseRead','查询本地资料库','控制 Bot 的表格抽样查询工具。')}{check('memoryWrite','写入记忆和用户档案','专岗提交 PR，总经理经本人确认后修改用户档案。关闭后只允许读取。')}{check('portfolioAccess','访问持仓服务','关闭后下轮任务不再挂载私人持仓 MCP。')}
+ {check('browserResearch','使用浏览器研究工具','允许 Bot 使用 Chives 的浏览器研究工具访问公开网页并提取内容。')}
+ {check('thirdPartyMcp','调用第三方连接','关闭后，Bot 的下一轮任务不再挂载数据市场和手动接入的 MCP。')}</>;
 }
 export function HelpDesk(){
  const [query,setQuery]=useState('');
@@ -79,7 +82,7 @@ export function Backup(){
 }
 type Job={state?:string;message?:string;finished?:number};
 type Report={revision:string;installed:string;count:number;changedRevision:boolean;protected:boolean;summary:string[];job?:Job};
-export function Updates({auto,save}:{auto:boolean;save:Save}){
+export function Updates({auto,save}:{auto:boolean|undefined;save:Save}){
  const [report,set]=useState<Report>(),[job,setJob]=useState<Job>({}),[pending,wait]=useState(false),[error,say]=useState('');
  useEffect(()=>{let alive=true;const load=async()=>{try{const r=await desk<Report>('updates');if(alive){set(r);setJob(r.job??{});say('');}}catch(e){if(alive)say(e instanceof Error?e.message:String(e));}};
  void load();const id=setInterval(()=>void load(),120000);return()=>{alive=false;clearInterval(id);};},[]);
@@ -87,12 +90,32 @@ export function Updates({auto,save}:{auto:boolean;save:Save}){
  if(j.state==='done'||j.state==='current'){const r=await desk<Report>('updates');if(alive)set(r);}
  }catch{/* The workbench can restart during activation. Keep polling. */}},job.state==='installing'?2500:7000);return()=>{alive=false;clearInterval(id);};},[auto,job.state,job.finished]);
  async function run(){wait(true);say('');try{const r=await desk<Report>('updates','POST',{action:'update'});set(r);setJob(r.job?.state?r.job:{state:r.protected?'protected':'current'});}catch(e){say(e instanceof Error?e.message:String(e));}finally{wait(false);}}
- return <section aria-label="Chives 仓库更新">
- <Row title="自动更新" hint="开启后，启动及运行期间发现 GitHub main 更新会自动安装。持仓、会话及私人设置保留在本机。">
- <input type="checkbox" role="switch" aria-label="自动更新" checked={auto} disabled={pending} onChange={async e=>{const enabled=e.target.checked;wait(true);try{await save({autoUpdateOnCheck:enabled});}catch(err){say(String(err));}finally{wait(false);}}}/></Row>
- <div className="desk-actions"><button disabled={pending||job.state==='installing'} onClick={()=>void run()}>{pending?'处理中…':job.state==='installing'?'正在更新…':'手动更新'}</button></div>
- <h3>与 GitHub main 的差异</h3>
- {report?.summary.map((s,i)=><p key={i}>{s}</p>)}{!report&&!error&&<p>正在比对本机与仓库…</p>}
- {report&&<small>仓库版本 {report.revision.slice(0,8)}</small>}
- <p role="status">{error||({installing:'正在安装。工作台重启后会自动恢复连接。',done:'上次整库更新已完成。',current:'已完成检查。',protected:'开发改动已保留。',error:job.message??'更新失败，可重试。'}[job.state??'']??'')}</p></section>;
+ async function check(){
+  wait(true);say('');
+  try{const r=await desk<Report>('updates');set(r);setJob(r.job??{});}
+  catch(e){say(e instanceof Error?e.message:String(e));}
+  finally{wait(false);}
+ }
+ const status=error||({installing:'正在安装。工作台重启后会自动恢复连接。',done:'上次整库更新已完成。',current:'已完成检查。',protected:'开发改动已保留。',error:job.message??'更新失败，可重试。'}[job.state??'']??'');
+ return <ProductVersion installed={report?.installed??''}>
+  <Row title="自动更新" hint="发现 GitHub main 更新后自动安装。">
+   <input type="checkbox" role="switch" aria-label="自动更新" checked={auto??false} disabled={pending||auto===undefined}
+    onChange={async e=>{const enabled=e.target.checked;wait(true);say('');try{await save({autoUpdateOnCheck:enabled});}catch(err){say(String(err));}finally{wait(false);}}}/>
+  </Row>
+  <div className="desk-update-repository">
+   <div className="desk-update-repository-title">
+    <strong>GitHub main 差异</strong>
+    {report&&<small>仓库提交 {report.revision.slice(0,8)}</small>}
+   </div>
+   {report?.summary.map((s,i)=><p key={i}>{s}</p>)}
+   {!report&&!error&&<p>正在比对本机与仓库…</p>}
+  </div>
+  <div className="desk-actions">
+   <button disabled={pending||job.state==='installing'} onClick={()=>void check()}>检查更新</button>
+   <button className="desk-primary" disabled={pending||job.state==='installing'} onClick={()=>void run()}>
+    {pending?'处理中…':job.state==='installing'?'正在更新…':'手动更新'}
+   </button>
+  </div>
+  {status&&<p role="status">{status}</p>}
+ </ProductVersion>;
 }

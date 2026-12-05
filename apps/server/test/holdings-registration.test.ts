@@ -23,11 +23,11 @@ it('migrates only the workbench and registers confirmed batch additions as live 
   try {
     expect(read(ledger)).toMatchObject({mode:'live',as_of:'2026-11-20',cash:7,positions:[{...original,note:'按2026-09-01不复权收盘价计成本'}]});
     expect(read(archive).accounts).toHaveLength(2);expect(read(archive).accounts[1]).toEqual(demo);
-    app.registry.setHired(['cio','trader','cro','analyst']);
+    app.registry.setHired(['cio','mmo','cro','analyst']);
     await new Promise<void>(r=>app.server.listen(0,'127.0.0.1',r));
     const base='http://127.0.0.1:'+(app.server.address() as AddressInfo).port;
     let phrase='';
-    for(const botId of ['ceo','cio','cro','trader','analyst']){
+    for(const botId of ['ceo','cio','cro','mmo','analyst']){
       expect(app.registry.personaText(botId)).toContain('批量导入一律如此');
       const startedAt=new Date().toISOString(), task=app.store.tasks.create({botId,startedAt});
       const msg=(role:'user'|'bot',content:string)=>app.store.messages.append({id:task.id+role,botId,taskId:task.id,role,kind:'text',content,createdAt:startedAt});
@@ -42,7 +42,10 @@ it('migrates only the workbench and registers confirmed batch additions as live 
       phrase=proposal.confirmation;msg('bot','将新增宁德时代 100 股，成本 120 元。'+phrase);
       app.store.tasks.finish(task.id,'done',startedAt);
     }
-    await app.orchestrator.submitMessage('analyst',phrase);
+    const blocked=await app.orchestrator.submitMessage('analyst',phrase);
+    await vi.waitFor(()=>expect(app.store.tasks.get(blocked.taskId)?.status).toBe('done'));
+    expect(read(ledger).positions).toHaveLength(1);
+    await app.orchestrator.submitMessage('ceo',phrase);
     await vi.waitFor(()=>expect(read(ledger).positions).toHaveLength(2),{timeout:5000});
     const book=read(ledger),snapshot=read(archive).accounts[0];
     expect(book.positions[0].qty).toBe(20);expect(book.cash).toBe(7);expect(book.trades).toBeUndefined();

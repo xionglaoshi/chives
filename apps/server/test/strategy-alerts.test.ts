@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { buildCatalog, loadBots } from '../src/bots/index.js';
 import { AlertService, type AlertsConfig } from '../src/alerts/index.js';
 import { EventBus } from '../src/events/index.js';
 import { FakeDriver } from '../src/harness/fake.js';
@@ -59,11 +60,12 @@ function strategyAlert(
   };
 }
 
-async function setup(engine: Engine, limits: Partial<AlertsConfig['limits']> = {}) {
+async function setup(engine: Engine, limits: Partial<AlertsConfig['limits']> = {}, desk = false) {
+  const registry = desk ? loadBots(join(repoRoot, 'bots'), buildCatalog(repoRoot)) : makeRegistry();
   const dataDir = await mkdtemp(join(tmpdir(), 'chives-strategy-alert-'));
   const store = Store.open(dataDir);
   const orchestrator = new Orchestrator({
-    registry: makeRegistry(),
+    registry,
     store,
     bus: new EventBus(),
     driver: new FakeDriver(),
@@ -81,12 +83,13 @@ async function setup(engine: Engine, limits: Partial<AlertsConfig['limits']> = {
   const service = new AlertService({
     config: { ...config, limits: { ...config.limits, ...limits } },
     store,
-    registry: makeRegistry(),
+    registry,
     orchestrator,
     now: () => holder.now,
     dataDir,
     repoRoot,
     fetchImpl,
+    ...(desk ? { heldSymbols: async () => new Set(['600519']) } : {}),
     log: () => undefined
   });
   cleanups.push(async () => {
@@ -128,8 +131,8 @@ describe('strategy-hub alerts', () => {
       }),
       strategyAlert(3, holder.now, {
         level: 'info',
-        event: 'MA10跌破',
-        rule_id: 'zhushenglang:MA10跌破',
+        event: 'MA10修复',
+        rule_id: 'zhushenglang:MA10修复',
         code: '600519.SH'
       })
     );
@@ -149,7 +152,7 @@ describe('strategy-hub alerts', () => {
     expect(text).toContain('strategy_round');
     expect(text).toContain('600519.SH');
     expect(text).toContain('000001.SZ');
-    expect(text).not.toContain('MA10跌破');
+    expect(text).not.toContain('MA10修复');
 
     const events = store.alertEvents.list(20);
     expect(events.filter((event) => event.status === 'started')).toHaveLength(2);
@@ -193,6 +196,30 @@ describe('strategy-hub alerts', () => {
     expect(store.alertEvents.list(20).find((event) => event.alertId === 3)?.reason).toBe(
       'already_woken_today'
     );
+  });
+
+  it('routes opportunities broadly and only followed risks to the cio', async () => {
+    const engine: Engine = { alerts: [], calls: [] };
+    const { store, service } = await setup(engine, {}, true);
+    await service.tick();
+    engine.alerts.push(
+      strategyAlert(1, holder.now, { code: '000001.SZ', title: '平安银行新增机会' }),
+      strategyAlert(2, holder.now, { event: '主升浪移出', code: '600519.SH' }),
+      strategyAlert(3, holder.now, { event: '主升浪移出', code: '600004.SH' }),
+    );
+    await service.tick();
+    const promptFor = (botId: string) => {
+      const task = store.db.prepare('SELECT id FROM tasks WHERE bot_id=?').get(botId);
+      return store.messages.listByTask(String(task?.id)).map(message => message.content).join('\n');
+    };
+    await waitFor(() => promptFor('cio').includes('000001.SZ') && promptFor('cio').includes('600519.SH'));
+    expect(promptFor('cio')).not.toContain('600004.SH');
+    expect(store.db.prepare("SELECT id FROM tasks WHERE bot_id='mmo'").get()).toBeUndefined();
+    await waitFor(() => store.tasks.findRunning('cio') === undefined);
+    engine.alerts.push(strategyAlert(4, holder.now, { event: 'MA10跌破', code: '600519.SH' }));
+    await service.tick();
+    expect(store.alertEvents.list(20).find(event => event.alertId === 4)?.status).toBe('started');
+
   });
 
   it('ignores an old positive daily cap after more than twenty analyses', async () => {

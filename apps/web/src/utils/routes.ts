@@ -4,6 +4,7 @@ export const workbenchTools = {
   holdings: '用户持仓',
   watchlist: '自选股',
   trends: '机会榜单',
+  surge: '主升浪',
   data: '数据市场',
   portrait: '用户画像',
  } as const;
@@ -16,7 +17,7 @@ export type AppRoute =
   | { name: 'profile'; botId: string; view?: 'data' | 'tools' }
   | { name: 'conversation'; botId: string | null };
 
-export const retiredRoutes: Record<string, string> = { operator: 'ceo', emma: 'cio', noah: 'cro', jerry: 'trader', luna: 'analyst' };
+export const retiredRoutes: Record<string, string> = { operator: 'ceo', emma: 'cio', noah: 'cro', jerry: 'mmo', trader: 'mmo', luna: 'analyst' };
 
 function decode(value: string): string | null {
   try {

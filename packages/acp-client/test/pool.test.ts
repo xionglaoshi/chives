@@ -93,6 +93,14 @@ describe('HarnessPool', () => {
     await waitFor(() => started);
   });
 
+  it('rechecks queued acquires when an idle process passes the grace period', async () => {
+    const { pool } = await makePool('normal', { maxProcesses: 1, evictIdleAfterMs: 100, idleMs: 60_000 });
+    const previous = await pool.acquire('a');
+    const replacement = await pool.acquire('b');
+    expect(replacement.process.pid).not.toBe(previous.process.pid);
+    expect(pool.size).toBe(1);
+  });
+
   it('queues acquires above maxProcesses while every process is busy', async () => {
     const { pool } = await makePool('silent', { maxProcesses: 1, promptTimeoutMs: 60_000, evictIdleAfterMs: 0 });
     const client = await pool.acquire('a');

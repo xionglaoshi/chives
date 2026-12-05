@@ -5,12 +5,13 @@ import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import { ChivesClient } from './client.js';
 
 export const MAX_WAIT_SECONDS = 40;
-export const DEFAULT_TIMEOUT_MINUTES = 20;
+export const DEFAULT_TIMEOUT_MINUTES = 3;
 export const MIN_TIMEOUT_MINUTES = 1;
 export const MAX_TIMEOUT_MINUTES = 60;
 export const CHIVES_TOOL_NAMES = [
   'delegate',
   'delegate_wait',
+  'collaboration_review',
   'timeline_search',
   'memory_read',
   'memory_write',
@@ -34,15 +35,16 @@ export const WATCH_TOOL_NAMES = [
   'watch_plan_list',
 ] as const;
 
-export const WATCH_DISABLED_MESSAGE = '请找盯盘交易员办理盯盘。';
+export const WATCH_DISABLED_MESSAGE = '请找盯盘分析员办理盯盘。';
 
 export function hasWatchFeature(features: readonly string[]): boolean {
   return features.includes('watches');
 }
 
 export function isToolEnabled(name: string, features: readonly string[]): boolean {
-  if (features.includes('coordinator') && ['routine_create','routine_delete'].includes(name)) return false;
-  if (features.includes('no-delegates') && ['delegate','delegate_wait'].includes(name)) return false;
+  if(features.includes('collaboration-readonly')&&!['delegate','delegate_wait','collaboration_review'].includes(name))return false;
+  if(features.includes('disabled:'+name))return false;
+  if (features.includes('no-delegates') && ['delegate','delegate_wait','collaboration_review'].includes(name)) return false;
   if ((WATCH_TOOL_NAMES as readonly string[]).includes(name)) return hasWatchFeature(features);
   return true;
 }
@@ -70,6 +72,11 @@ const DELEGATE_WAIT_DESCRIPTION = [
 const JSON_OBJECT = { type: 'object' as const };
 
 export const CHIVES_TOOLS: readonly Tool[] = [
+  {
+    name:'collaboration_review',
+    description:'主代理对每份已完成的协作成果先 read，再原样带回 version 和 nonce、至少六字原文 quote、处理理由 reason。accept 采纳，reject 不采纳，return 退回，clarify 追问（两者自动派发修订任务，结束本轮等待回传，不要再派）。仅采纳后可在最终报告引用。',
+    inputSchema:{type:'object',properties:{id:{type:'string'},action:{type:'string',enum:['read','accept','reject','return','clarify']},version:{type:'string'},nonce:{type:'string'},quote:{type:'string'},reason:{type:'string'}},required:['id','action']},
+  },
   {
     name: 'delegate',
     description: DELEGATE_DESCRIPTION,
@@ -393,6 +400,7 @@ export async function callTool(
 ): Promise<ToolCallResult> {
   const input = asRecord(args);
   switch (name) {
+    case 'collaboration_review':return {value:await client.reviewCollaboration(input),isError:false};
     case 'delegate': {
       const bot = requiredString(input, 'bot');
       const brief = requiredString(input, 'brief');

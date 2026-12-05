@@ -9,8 +9,8 @@ import {Markdown} from './Markdown';
 import {Composer} from './Composer';
 import './MeetingRoom.css';
 
-const seats:Seat[]=['analyst','cio','ceo','cro','trader'];
-const names:Record<Seat,string>={analyst:'个股研究员',cio:'投研总监',ceo:'总经理',cro:'风控总监',trader:'盯盘交易员'};
+import { meetingSeatNames as legacyNames } from '@chives/server/protocol';
+
 const when=(t:string)=>{const d=new Date(Date.parse(t)+8*3600000);return d.getUTCFullYear()+'年'+(d.getUTCMonth()+1)+'月'+d.getUTCDate()+'日 '+String(d.getUTCHours()).padStart(2,'0')+'时';};
 type Snapshot={meeting:Meeting;history:MeetingEntry[];live:string;openingPending?:boolean;chairBusy?:boolean};
 class MeetingRequestError extends Error {constructor(message:string,readonly code:string){super(message);}}
@@ -40,6 +40,10 @@ export function MeetingRoom({bots}:{bots:BotSummary[]}){
  const drafts=useRef(new Map<string,{text:string;files:MessageAttachmentDto[]}>());
  const draft=useRef({text,files});draft.current={text,files};
  const m=snap?.meeting,round=m?.rounds.at(-1),activeRound=m?.rounds.find(r=>r.state==='working');
+ const names=m?.participants??legacyNames;
+ const seats=Object.keys(names) as Seat[];
+ const [inviting,setInviting]=useState(false);
+ const available=bots.filter(b=>b.hired!==false&&!Object.hasOwn(names,b.id));
  const open=m?.phase==='open'||continuing,archive=m?.phase==='closed',waiting=!!m&&!m.rounds.length;
  function useAddress(room:Meeting){history.replaceState(null,'','#/workspace/meeting'+(room.rounds.length?'?id='+encodeURIComponent(room.id):''));}
  function leavePreview(){const id=preview.current;preview.current='';if(id&&!posting.current)discardPreview(id);}
@@ -87,7 +91,20 @@ export function MeetingRoom({bots}:{bots:BotSummary[]}){
   if(latest&&latest!==previousSummary.current){idle.current=Date.now();if(selected==='ceo'){const r=m.rounds.find(r=>r.id===latest)!;present('ceo',r.id,'summary',r.summary);}}previousSummary.current=latest;
  },[m?.revision,archive]);
  useEffect(()=>{if(selected==='ceo'||!m)return;const tick=window.setInterval(()=>{if(!document.hidden&&!voting&&!tools&&Date.now()-idle.current>=30000){chosen.current='ceo';select('ceo');stopPlayback();nearEnd.current=true;}},400);return()=>clearInterval(tick);},[selected,m?.id,archive,voting,tools]);
- useLayoutEffect(()=>{const el=strip.current;if(!el)return;const measure=()=>{const c=el.querySelector<HTMLElement>('[data-seat="'+selected+'"]');if(c){const b=c.getBoundingClientRect();if(!b.width)return;point(b.left+b.width/2-el.getBoundingClientRect().left);}};measure();const ob=new ResizeObserver(measure);ob.observe(el);return()=>ob.disconnect();},[selected,m?.id]);
+ useLayoutEffect(()=>{
+  const el=strip.current;
+  if(!el)return;
+  const measure=()=>{
+   const seat=el.querySelector<HTMLElement>('button[data-selected="true"]');
+   const bounds=el.getBoundingClientRect();
+   const rect=seat?.getBoundingClientRect();
+   point(rect?.width&&Math.abs(rect.bottom-bounds.bottom)<1?rect.left+rect.width/2-bounds.left:null);
+  };
+  measure();
+  const observer=new ResizeObserver(measure);
+  observer.observe(el);
+  return()=>observer.disconnect();
+ },[selected,m?.id,seats.length,desk]);
  useEffect(()=>{if(nearEnd.current&&display.current)display.current.scrollTop=display.current.scrollHeight;},[m?.revision,snap?.live,selected]);
  useEffect(()=>{if(!tools)return;const close=(e:PointerEvent)=>{if(!closeTools.current?.contains(e.target as Node))setTools(false);};const esc=(e:KeyboardEvent)=>{if(e.key==='Escape')setTools(false);};document.addEventListener('pointerdown',close);document.addEventListener('keydown',esc);return()=>{document.removeEventListener('pointerdown',close);document.removeEventListener('keydown',esc);};},[tools]);
  useEffect(()=>{if(voting)dialog.current?.showModal();else dialog.current?.close();},[voting]);
@@ -127,10 +144,11 @@ export function MeetingRoom({bots}:{bots:BotSummary[]}){
  <button className="meeting-desk-toggle" disabled={!m||!snap} aria-expanded={desk} onClick={()=>setDesk(!desk)}>{desk?'返回发言区':'会议工作台'}</button></header>
  <div className="meeting-layout" data-desk={desk}><div className="meeting-floor">
  {!m||!snap?loadingPanel:<>
+ {open&&available.length>0&&<><button type="button" aria-expanded={inviting} onClick={()=>setInviting(v=>!v)}>添加 Bot</button>{inviting&&<select aria-label="添加 Bot" value="" onChange={e=>{if(e.target.value)void act('invite',{bot:e.target.value}).catch(err=>note(errText(err)))}}><option value="">选择参会同事</option>{available.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select>}</>}
  <div ref={strip} className="meeting-seats" aria-label="选择发言岗位">{seats.map(b=>{const s=state(b);return <button key={b} data-seat={b} data-selected={selected===b} aria-pressed={selected===b} onClick={()=>void pick(b)} aria-label={names[b]+'，'+s}>
  <img src={botPortraitUrl(bots.find(x=>x.id===b)?.portraitId??'man-01')} alt=""/><strong>{names[b]}</strong><span className="meeting-badge" data-state={s}>{s}</span></button>;})}</div>
- <section className="meeting-panel" style={{'--pointer-x':pointer===null?((seats.indexOf(selected)+.5)*20)+'%':pointer+'px'} as CSSProperties}>
- <div className="meeting-pointer" aria-hidden="true"/><header><span>{names[selected]}</span><small>{selected==='ceo'?'会议主持':'岗位发言'}</small></header>
+ <section className="meeting-panel">
+ {pointer!==null&&<div className="meeting-pointer" style={{'--pointer-x':pointer+'px'} as CSSProperties} aria-hidden="true"/>}<header><span>{names[selected]}</span><small>{selected==='ceo'?'会议主持':'岗位发言'}</small></header>
  <div ref={display} className="meeting-feed" onScroll={e=>{const el=e.currentTarget;nearEnd.current=el.scrollHeight-el.scrollTop-el.clientHeight<55;}}>
  {selected==='ceo'&&m.opening&&<article className="meeting-welcome" aria-label="总经理开场致辞"><small>开场致辞 · 总经理</small>
  <p>{m.opening.greeting}</p>{snap.openingPending?<p className="meeting-muted" role="status">我正在翻阅短期记忆和各岗位最近的工作，给今天挑一个值得讨论的问题…</p>:<><p>{m.opening.proposal}</p>{m.opening.sources.length>0&&<details><summary>议题依据</summary><ul>{m.opening.sources.map(source=><li key={source}>{source}</li>)}</ul></details>}</>}</article>}
@@ -168,7 +186,7 @@ export function MeetingRoom({bots}:{bots:BotSummary[]}){
  <div className="meeting-compose">
  {archive&&!continuing&&<div className="meeting-closed"><button onClick={()=>void resume()}>继续会议</button><button onClick={()=>void enter()}>打开当前会议或新建</button></div>}
  <Composer notice={null} value={text} onChange={v=>{touch();setText(v);}} onSend={v=>void send('question',v)} disabled={blocked} disabledReason={reason} onStop={()=>{}} running={false} sending={sending} showHint={false} placeholder={archive?'输入新议题，发送后继续本场会议…':'向总经理提出会议问题…'} botId="ceo" attachments={files} uploading={uploading} onAddFiles={f=>void upload(f)} onRemoveAttachment={p=>setFiles(files.filter(f=>f.path!==p))} suggestion={hint} suggesting={hintBusy}
- strategyPicker={<div className="meeting-tools" ref={closeTools}><button type="button" className="strategy-trigger" disabled={!canTool} aria-expanded={tools} onClick={()=>setTools(!tools)}>会议工具</button>{tools&&<div className="meeting-menu"><button type="button" disabled={!open} onClick={()=>{setTools(false);setVoting(true);}}>发起投票</button><button type="button" onClick={()=>void close()}>{waiting?'离开会议室':continuing?'取消继续':'结束会议'}</button></div>}</div>}/>
+ composerTools={<div className="meeting-tools" ref={closeTools}><button type="button" className="meeting-tools-trigger" disabled={!canTool} aria-expanded={tools} onClick={()=>setTools(!tools)}>会议工具</button>{tools&&<div className="meeting-menu"><button type="button" disabled={!open} onClick={()=>{setTools(false);setVoting(true);}}>发起投票</button><button type="button" onClick={()=>void close()}>{waiting?'离开会议室':continuing?'取消继续':'结束会议'}</button></div>}</div>}/>
  </div></div>
  <dialog ref={dialog} className="meeting-dialog" onCancel={()=>setVoting(false)}><form onSubmit={e=>{e.preventDefault();if(!blocked)void send('vote',vote);}}><h2>发起投票</h2><label>投票问题<textarea autoFocus value={vote} onChange={e=>setVote(e.target.value)} placeholder="输入希望五个岗位表态的问题" required maxLength={20000}/></label><p>每人一票，可选赞同、反对或弃权。</p>{notice&&<p role="alert">{notice}</p>}<div><button type="button" onClick={()=>setVoting(false)}>取消</button><button disabled={blocked||sending||!vote.trim()}>提交投票</button></div></form></dialog>
  </section>;

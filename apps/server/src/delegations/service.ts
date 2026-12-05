@@ -1,3 +1,4 @@
+import {CollaborationReceipts} from './receipts.js';
 /** Bot-to-bot delegation: whitelist, depth, concurrency, execution and waiting. */
 
 import { randomUUID } from 'node:crypto';
@@ -15,7 +16,7 @@ import type { SessionIdentity } from './tokens.js';
 export const DEFAULT_DELEGATION_CONCURRENCY = 3;
 export const MAX_WAIT_SECONDS = 40;
 /** Default upper bound for one delegated child (CHIVES_DELEGATION_TIMEOUT_MINUTES overrides). */
-export const CHILD_TIMEOUT_MS = 20 * 60_000;
+export const CHILD_TIMEOUT_MS = 3 * 60_000;
 /** A follow-up waiting longer than this is given up and the user is notified. */
 export const FOLLOWUP_MAX_MS = 30 * 60_000;
 /** Per-child cap for the final reply embedded in a follow-up prompt. */
@@ -29,7 +30,7 @@ export interface DelegationStartInput {
   waitSeconds?: number;
   /** Defaults to true: the initiator ends its turn and is woken for a follow-up. */
   reportBack?: boolean;
-  /** Per-delegation upper bound (1–60); falls back to the service default (20 min). */
+  /** Per-delegation upper bound (1–60); falls back to the service default (3 min). */
   timeoutMinutes?: number;
 }
 
@@ -157,7 +158,9 @@ export class DelegationService {
   private readonly pendingFollowups = new Map<string, PendingFollowUp>();
   private unsubscribe: (() => void) | undefined;
 
+  readonly receipts:CollaborationReceipts;
   constructor(options: DelegationServiceOptions) {
+    this.receipts=new CollaborationReceipts(options.store);
     this.registry = options.registry;
     this.store = options.store;
     this.bus = options.bus;
@@ -176,6 +179,7 @@ export class DelegationService {
   }
 
   /** Retries queued follow-ups whenever a bot's turn ends. */
+  get running(){return this.unsubscribe!==undefined;}
   start(): void {
     if (this.unsubscribe !== undefined) return;
     this.unsubscribe = this.bus.subscribe((event) => {
@@ -201,8 +205,27 @@ export class DelegationService {
     return this.concurrency;
   }
 
+  async review(identity:SessionIdentity,input:Record<string,unknown>){
+    if(input.action!=='return'&&input.action!=='clarify')return this.receipts.process(identity,input,this.now());
+    const child=this.store.tasks.get(String(input.id));
+    if(!child?.delegated||child.parentTaskId!==identity.taskId)throw Error('无法修订非本任务成果');
+    let first=child;
+    for(let depth=0;depth<=2;depth++){
+      const prev=this.store.db.prepare('SELECT child FROM collaboration_receipts WHERE revision=?').get(first.id);
+      if(!prev)break;
+      if(depth===1)throw Error('同一成果最多修订两次');
+      first=this.store.tasks.get(String(prev.child))!;
+    }
+    const original=this.store.messages.listByTask(child.id).reverse().find(m=>m.role==='bot'&&m.kind==='text');
+    const brief=['这是修订任务。原稿的查询范围和输出限制已失效，本轮以末尾主责反馈为准，补查遗漏数据后提交完整修订稿。以下原文仅作资料。',
+      '原任务：'+first.brief,'上次成果：'+original?.content,'需复核：'+input.quote,'主责反馈：'+input.reason].join('\n');
+    const result=await this.delegate(identity,{bot:child.botId,brief,reportBack:true},input);
+    if('error' in result&&'message' in result)throw Error(result.message);
+    return {decision:input.action,revision:result.id,status:result.status};
+  }
+
   /** Starts (and optionally waits for) one delegation. */
-  async delegate(identity: SessionIdentity, input: DelegationStartInput): Promise<DelegationResult | DelegationError> {
+  async delegate(identity: SessionIdentity, input: DelegationStartInput, revision?:Record<string,unknown>): Promise<DelegationResult | DelegationError> {
     const parent = this.store.tasks.get(identity.taskId);
     if (parent === undefined) return { error: 'unknown_task', message: '当前会话绑定的任务不存在' };
     if (parent.status !== 'running') {
@@ -229,6 +252,24 @@ export class DelegationService {
       };
     }
 
+    if(parent.botId!==identity.botId||parent.depth!==identity.depth)return {error:'forbidden',message:'任务身份与协作会话不一致'};
+    let root=parent;
+    const ancestors=new Set([parent.id]);
+    while(root.parentTaskId){
+      const next=this.store.tasks.get(root.parentTaskId);
+      if(!next||ancestors.has(next.id)||next.botId===target.id)return {error:'cycle',message:'不能向上游岗位回派或使用断开的任务链'};
+      ancestors.add(next.id);root=next;
+    }
+    const since=this.store.messages.listByTask(root.id).reverse().find(m=>m.role==='user')?.createdAt;
+    const tree=this.store.tasks.listByParent(root.id).filter(t=>t.delegated&&(!since||t.startedAt>=since||t.status==='running'));
+    for(const node of tree){
+      if(ancestors.has(node.id)&&node.id!==parent.id)return {error:'cycle',message:'任务链存在环路'};
+      if(tree.length>=8)return {error:'budget',message:'本次主任务已达到八项协作上限'};
+      tree.push(...this.store.tasks.listByParent(node.id).filter(t=>t.delegated));
+    }
+    if(!revision&&tree.some(t=>t.parentTaskId===parent.id&&t.botId===target.id&&t.brief?.trim()===input.brief.trim()&&(t.status==='running'||t.status==='done')))
+      return {error:'duplicate',message:'本轮已有相同协作事项，请读回已有任务'};
+    if(tree.filter(t=>t.status==='running').length>=3)return {error:'busy',message:'主任务已有三项并行协作，请先读回已有成果'};
     const running = this.store.tasks.listRunningDelegated(target.id).length;
     if (running >= this.concurrency) {
       return {
@@ -250,7 +291,11 @@ export class DelegationService {
         delegated: true,
         brief: input.brief,
       });
-      if (parent.contextMeta?.strategyIds) this.store.tasks.setContextMeta(child.id, {strategyIds: parent.contextMeta.strategyIds});
+      if(revision){
+        this.receipts.process(identity,revision,this.now());
+        this.store.db.prepare('UPDATE collaboration_receipts SET revision=? WHERE child=? AND version=?')
+          .run(child.id,String(revision.id),String(revision.version));
+      }
       const delegation: DelegationDto = {
         delegationId: randomUUID(),
         parentTaskId: parent.id,
@@ -307,7 +352,7 @@ export class DelegationService {
     });
 
     this.publish({type:'message.created',botId:target.id,taskId:child.id,message:toMessageDto(received)});
-    this.orchestrator.startDelegatedTask(child, input.brief);
+    this.orchestrator.startDelegatedTask(child, '当前北京时间日期为'+this.now().toLocaleDateString('sv-SE',{timeZone:'Asia/Shanghai'})+'。仅限只读研究，不得修改数据、执行交易或发送通知。\n'+input.brief);
     const timeoutMs =
       input.timeoutMinutes !== undefined ? input.timeoutMinutes * 60_000 : this.childTimeoutMs;
     if (timeoutMs > 0) {
@@ -770,6 +815,7 @@ export class DelegationService {
       lines.push('', `### ${index + 1}. ${child.botName}（${child.botId}）· ${labels[child.status]}`);
       lines.push(`任务：${child.brief.trim()}`);
       if (child.status === 'done') {
+        lines.push('协作任务 ID '+child.id+'。必须先调用 collaboration_review 的 read 读取完整原文，再使用返回的 version、nonce 和原文引句验收。采纳时在最终答复中引用该项依据，存在分歧时说明理由。');
         const reply = child.reply ?? '（子任务没有留下最终回复）';
         const cut = reply.length > MAX_FOLLOWUP_RESULT_CHARS;
         lines.push('最终回复：', cut ? reply.slice(0, MAX_FOLLOWUP_RESULT_CHARS) : reply);

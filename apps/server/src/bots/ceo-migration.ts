@@ -4,12 +4,16 @@ import { join } from 'node:path';
 
 export const retiredBotIds = { emma: 'cio', noah: 'cro', jerry: 'trader', luna: 'analyst' } as const;
 
+const currentRoleIds = { ...retiredBotIds, jerry: 'mmo', trader: 'mmo' } as const;
+
 export function migrateRoleFiles(dataDir: string, workspaceRoot?: string): void {
   const directories = new Set([join(dataDir, 'bots'), ...(workspaceRoot ? [join(workspaceRoot, 'bots')] : [])]);
-  const moves = [...directories].flatMap(dir => Object.entries(retiredBotIds).map(([from, to]) =>
+  const moves = [...directories].flatMap(dir => Object.entries(currentRoleIds).map(([from, to]) =>
     [join(dir, from), join(dir, to)] as const)).filter(([from]) => existsSync(from));
+  const destinations = new Set<string>();
   for (const [from, to] of moves) {
-    if (existsSync(to)) throw new Error(`岗位目录同时存在，请核对 ${from} 与 ${to}`);
+    if (existsSync(to) || destinations.has(to)) throw new Error(`岗位目录同时存在，请核对 ${from} 与 ${to}`);
+    destinations.add(to);
   }
   for (const [from, to] of moves) renameSync(from, to);
   for (const name of ['bot-employment.json', 'sidebar-order.json']) {
@@ -17,8 +21,8 @@ export function migrateRoleFiles(dataDir: string, workspaceRoot?: string): void 
     if (!existsSync(file)) continue;
     const prior: unknown = JSON.parse(readFileSync(file, 'utf8'));
     if (!Array.isArray(prior)) continue;
-    const next = [...new Set(prior.map(id => Object.hasOwn(retiredBotIds, id)
-      ? retiredBotIds[id as keyof typeof retiredBotIds] : id))];
+    const next = [...new Set(prior.map(id => Object.hasOwn(currentRoleIds, id)
+      ? currentRoleIds[id as keyof typeof currentRoleIds] : id))];
     if (JSON.stringify(prior) === JSON.stringify(next)) continue;
     const temp = file + '.' + randomUUID();
     try {

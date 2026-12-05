@@ -175,17 +175,22 @@ def dispatch(service: ProfileService, name: str, args: dict[str, Any]) -> dict[s
 
 
 def create_server(service: ProfileService) -> Server:
+    import os
+    shared = os.getenv("CHIVES_SHARED_ARCHIVE") == "1"
     server: Server = Server(SERVER_NAME, version=__version__)
 
     @server.list_tools()
     async def list_tools() -> list[types.Tool]:
-        return TOOLS
+        return [t for t in TOOLS if not shared or t.name == "profile_get"]
 
     async def call_tool_handler(request: types.CallToolRequest) -> types.ServerResult:
         name = request.params.name
         args = request.params.arguments or {}
         try:
-            payload = dispatch(service, name, args)
+            if shared and name != "profile_get":
+                payload = envelope(status="error", error_code="confirmation_required", error_message="请通过共享档案工具提交预览并等待本人确认")
+            else:
+                payload = dispatch(service, name, args)
         except Exception as exc:  # defensive boundary: stdout carries protocol frames only
             logger.error("unexpected tool error in %s: %s", name, type(exc).__name__)
             payload = envelope(

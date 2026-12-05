@@ -147,8 +147,9 @@ class ZhushenglangStrategy:
                         "SELECT * FROM pool_snapshots WHERE pool=? AND date=? ORDER BY rank",
                         (pool, target),
                     ))
-            for row in first + main:
-                row["name"] = self._name(str(row["code"]), target)
+            with DailyStore(self.daily_db) as store:
+                for row in first + main:
+                    row["name"] = store.name_on(str(row["code"]), target)
         return {
             "strategy": self.id,
             "name": self.name,
@@ -211,6 +212,20 @@ class ZhushenglangStrategy:
                     (code, round_id),
                 )
             ]
+        if target:
+            events = [item for item in events if item["date"] <= target]
+            snapshots = [item for item in snapshots if item["date"] <= target]
+        if day and day != self.latest_date():
+            # The rounds table holds terminal state. Only expose facts known at this close.
+            row = {key: row[key] for key in ("code", "round_id", "F", "C_F", "L_F", "G",
+                                             "window_max", "window_min", "drawdown") if key in row}
+            for item in snapshots:
+                if item["date"] == target:
+                    for source, field in (("t_star", "T_star"), ("p_star", "P_star"), ("priority", "priority"),
+                                          ("priority_date", "priority_date"), ("entry_date", "E"), ("basis", "B"),
+                                          ("vr", "vr"), ("ma10_count", "ma10_count")):
+                        if item.get(source) is not None:
+                            row[field] = item[source]
         for event in events:
             event["values"] = json.loads(str(event["values"]))
         current = [item for item in snapshots if item["date"] == target] if target else []

@@ -10,6 +10,9 @@ from chives_data.mcp_server import fetch_tools, forward_call
 from fakes import FakeSources, make_service, tencent_fixture_rows
 
 EXPECTED_TOOLS = {
+    "market_macro",
+    "policy_events",
+    "company_risk",
     "market_quote",
     "market_bars",
     "market_intraday",

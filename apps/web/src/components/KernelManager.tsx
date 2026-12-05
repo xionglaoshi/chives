@@ -13,8 +13,21 @@ export function KernelManager(){
  async function upgrade(){wait(true);say('');try{
   if(!info?.latest){set(await api('check'));return;}set(await api('upgrade'));say('DSH 已更新并通过 ACP 验证。');
  }catch(e){say(e instanceof Error?e.message:String(e));}finally{wait(false);}}
- return <section aria-label="DSH 内核更新"><div className="desk-kernel"><img src={dshIcon} alt=""/><div><h3>DSH 内核</h3><p>单独手动更新，Chives 自动更新不会切换内核。</p></div></div>
- <p>本机版本　{info?.current??'读取中…'}<br/>官方最新版　{info?.latest??(error?'暂未获取':'查询中…')}<br/>Chives 官方推荐（本版）　{info?.recommended??'读取中…'}</p>
- <div className="desk-actions"><button disabled={pending||!info||info.busy||!!info.latest&&!info.available} onClick={()=>void upgrade()}>{pending?'处理中…':!info?.latest&&error?'重试查询官方版本':'手动更新 DSH'}</button></div>
- <p role="status">{error}</p></section>;
+ return <section className="desk-card desk-update-card" aria-labelledby="dsh-update-title">
+  <header className="desk-update-heading">
+   <span className="desk-update-icon"><img src={dshIcon} alt=""/></span>
+   <div><h3 id="dsh-update-title">DSH 内核</h3><p>内核版本由此处手动更新。</p></div>
+  </header>
+  <dl className="desk-update-versions">
+   <div><dt>本机版本</dt><dd>{info?.current??'读取中…'}</dd></div>
+   <div><dt>官方最新版</dt><dd>{info?.latest??(error?'暂未获取':'查询中…')}</dd></div>
+   <div><dt>Chives 推荐版本</dt><dd>{info?.recommended??'读取中…'}</dd></div>
+  </dl>
+  <div className="desk-actions">
+   <button disabled={pending||!info||info.busy||!!info.latest&&!info.available} onClick={()=>void upgrade()}>
+    {pending?'处理中…':!info?.latest&&error?'重试查询官方版本':'手动更新 DSH'}
+   </button>
+  </div>
+  {error&&<p role="status">{error}</p>}
+ </section>;
 }

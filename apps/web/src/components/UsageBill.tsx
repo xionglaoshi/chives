@@ -6,8 +6,8 @@ type Amount={tokens:number;coins:number;calls:number;unknown:number;pending:numb
 type Bucket=Amount&{models:Record<string,Amount>};
 type View=Amount&{bots:Record<string,Amount>;buckets:Record<string,Bucket>};
 type Period={all:View;models:Record<string,View>};
-type Bill={schemaVersion:number;rate:number;updatedAt:string;models:string[];bots:string[];issues:number;firstDay:string|null;periods:Record<Scope,Record<string,Period>>};
-const names:Record<string,string>={ceo:'总经理',cio:'投研总监',cro:'风控总监',trader:'盯盘交易员',analyst:'个股研究员',unassigned:'未归属'};
+type Bill={botNames?:Record<string,string>;schemaVersion:number;rate:number;updatedAt:string;models:string[];bots:string[];issues:number;firstDay:string|null;periods:Record<Scope,Record<string,Period>>};
+const names:Record<string,string>={ceo:'总经理',cef:'首席经济学家',cio:'投研总监',cro:'风控总监',mmo:'盯盘交易员',analyst:'个股研究员',hqr:'量化总监',unassigned:'其他'};
 const num=(n:number)=>n.toLocaleString('zh-CN'),coins=(n:number)=>n>0&&n<.01?'不足 0.01':n.toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2});
 const empty:View={tokens:0,coins:0,calls:0,unknown:0,pending:0,bots:{},buckets:{}};
 const iso=(t:Date)=>t.toISOString().slice(0,10);
@@ -39,7 +39,14 @@ export function UsageBill(){
  const tick=(n:number)=>unit==='tokens'?Intl.NumberFormat('zh-CN',{notation:'compact',maximumFractionDigits:1}).format(n):Number(n.toFixed(3)).toLocaleString('zh-CN');
  const change=(s:Scope)=>{setScope(s);setPoint('');};const move=(n:number)=>{setAnchor(shift(scope,key,n));setPoint('');};
  const pointText=(k:string)=>short(k)+'　'+(ms.filter(m=>v.buckets[k]?.models[m]?.calls).map(m=>m+' '+display(v.buckets[k]!.models[m]!,unit)).join('　')||'暂无已记录的用量');
- const botIds=[...doc.bots,...Object.keys(v.bots).filter(b=>!doc.bots.includes(b))];
+ const botIds=[...new Set([...doc.bots,...Object.keys(v.bots)].map(id=>id==='trader'?'mmo':id))];
+ const rows={...v.bots};
+ if(rows.trader){
+   const current=rows.mmo??empty, legacy=rows.trader;
+   const tokens=current.tokens+legacy.tokens;
+   rows.mmo={tokens,coins:tokens/doc.rate,calls:current.calls+legacy.calls,
+     unknown:current.unknown+legacy.unknown,pending:current.pending+legacy.pending};
+ }
  return <div className="usage-bill">
  {error&&<p role="alert">{error}以下保留上次读取的数字。 <button onClick={reload}>重试</button></p>}
  {doc.issues>0&&<p role="status">部分回执暂未读完，以下为已取得的用量。系统会自动重试。</p>}
@@ -57,8 +64,8 @@ export function UsageBill(){
  {ms.map(m=><i key={m} style={{background:c[m],height:100*(v.buckets[k]?.models[m]?.[unit]??0)/max+'%'}}/>)}{(count<=7||[0,Math.floor(count/2),count-1].includes(i))&&<small>{scope==='week'?['一','二','三','四','五','六','日'][i]:scope==='month'?k.slice(-2):k}</small>}</button>;})}</div></div>
  <p className="bill-note" aria-live="polite">{point?pointText(point)+' · '+(unit==='tokens'?'Tokens':'韭菜币'):'点选柱子可查看该时段各模型用量。'}</p></section>
  <section className="bill-roles"><div className="bill-heading"><h3>各 Bot 用量</h3><small>{label} · {model||'全部模型'}</small></div>
- <table><thead><tr><th>Bot</th><th>Tokens</th><th>韭菜币</th></tr></thead><tbody>{botIds.map(b=>{const r=v.bots[b]??empty;return <tr key={b}><th scope="row">{names[b]??b}{!!(r.unknown||r.pending)&&<small>有待计量调用</small>}</th><td>{display(r,'tokens')}</td><td>{display(r,'coins')}</td></tr>;})}</tbody></table></section>
+ <table><thead><tr><th>Bot</th><th>Tokens</th><th>韭菜币</th></tr></thead><tbody>{botIds.map(b=>{const r=rows[b]??empty;return <tr key={b}><th scope="row">{doc.botNames?.[b]??names[b]??'其他'}</th><td>{display(r,'tokens')}</td><td>{display(r,'coins')}</td></tr>;})}</tbody></table></section>
  <details className="bill-method"><summary>数据来源与更新时间</summary><p>账单最近变更于北京时间 {new Date(doc.updatedAt).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false})}。Chives 运行层在本机统计模型回执，每 {num(doc.rate)} Tokens 折算 1 韭菜币。后台每 30 秒核对，页面打开时每 10 秒读取一次。</p>
- <p>历史仅含可核验回执{doc.firstDay?'，最早记录为 '+doc.firstDay:''}。缺失的历史用量不按回复长度估算。未归属包含没有对应岗位的系统调用。</p></details>
+ <p>历史仅含可核验回执{doc.firstDay?'，最早记录为 '+doc.firstDay:''}。缺失的历史用量不按回复长度估算。“其他”包含没有对应岗位的系统调用。</p></details>
  </div>;
 }

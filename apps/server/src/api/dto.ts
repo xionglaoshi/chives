@@ -155,6 +155,8 @@ export function toBotSummary(
   return {
     id: bot.id,
     name: bot.name,
+    ...(bot.english_name === undefined ? {} : { englishName: bot.english_name }),
+    ...(bot.english_title === undefined ? {} : { englishTitle: bot.english_title }),
     role: bot.role,
     ...(bot.workbench ? { workbench: bot.workbench } : {}),
     ...(bot.capability_tags ? { capabilityTags: bot.capability_tags } : {}),

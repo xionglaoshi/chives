@@ -1,4 +1,4 @@
-# Chives 策略台
+# Chives 策略引擎
 
 正式程序名为 `chives-strategy`，生产服务监听本机 8869。由 `scripts/chives.sh start --engines` 启动，通过设置页「内核设置」查看状态。配置中的旧标识、MCP 工具名和已有数据目录用于兼容升级。
 

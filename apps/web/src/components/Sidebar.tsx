@@ -1,3 +1,4 @@
+import {BoardIcon} from './BoardIcon';
 import { useEffect, useId, useRef, useState, type CSSProperties, type ReactElement } from 'react';
 
 import type { BotSummary } from '@chives/server/protocol';
@@ -159,17 +160,19 @@ export function Sidebar({
           </svg>
         </button>}
       </div>
-      <section className="desk-shortcuts" aria-label="市场动态">
-        <h2 className="bot-list__heading">市场动态</h2>
+      <section className="desk-shortcuts" aria-label="策略榜单">
+        <h2 className="bot-list__heading">策略榜单</h2>
         <div className="sidebar-tool-row">
           <button type="button" aria-label={workbenchTools.trends} title={workbenchTools.trends}
             aria-current={activeTool === 'trends' ? 'page' : undefined} onClick={() => onTool('trends')}>
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M13 3c1 5 6 6 6 12a7 7 0 0 1-14 0c0-3 2-6 4-8 0 4 1 5 2 5 2-2 3-5 2-9z"/>
-            </svg><span>{workbenchTools.trends}</span>
+            <BoardIcon board="trends" /><span>{workbenchTools.trends}</span>
           </button>
         </div>
-
+        <div className="sidebar-tool-row">
+          <button type="button" aria-current={activeTool==='surge'?'page':undefined} onClick={()=>onTool('surge')}>
+            <BoardIcon board="surge" /><span>{workbenchTools.surge}</span>
+          </button>
+        </div>
       </section>
       {loading && bots.length === 0 ? (
         <SidebarSkeleton />

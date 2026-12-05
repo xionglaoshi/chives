@@ -2,12 +2,12 @@ import {deflateRawSync,inflateRawSync} from 'node:zlib';
 import {randomUUID} from 'node:crypto';
 import {existsSync,mkdirSync,readFileSync,readdirSync,renameSync,unlinkSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
-import {meetingSeats,type Seat,type Meeting,type MeetingRound,type MeetingSpeech,type Ballot} from '../api/meeting.js';
+import {meetingSeats,meetingSeatNames,type Seat,type Meeting,type MeetingRound,type MeetingSpeech,type Ballot} from '../api/meeting.js';
 import {AppError} from '../errors.js';
 import {DEFAULT_REPO_ROOT} from '../config.js';
 import {withMeetingPolicy} from './policy.js';
 import {defaultOpening,openingPrompt,readOpeningReply,type OpeningSource} from './opening.js';
-export const jobs:Record<Seat,string>={analyst:'个股研究员',cio:'投研总监',ceo:'总经理',cro:'风控总监',trader:'盯盘交易员'};
+export const jobs = meetingSeatNames;
 const ballots:Ballot[]=['赞同','反对','弃权'];
 type Stage='welcome'|'plan'|'research'|'receipt'|'summary'|'vote'|'close'|'suggest';
 export type MeetingCall=(bot:Seat,stage:Stage,prompt:string,signal:AbortSignal,onText?:(text:string)=>void)=>Promise<string>;
@@ -19,12 +19,19 @@ const now=()=>new Date().toISOString();
 const date=(s:string)=>new Date(s).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour:'2-digit',hourCycle:'h23',year:'numeric',month:'2-digit',day:'2-digit'});
 const short=(s:unknown,n:number)=>typeof s==='string'?s.trim().slice(0,n):'';
 function json(text:string){const s=text.trim().replace(/^\x60\x60\x60(?:json)?\s*/i,'').replace(/\s*\x60\x60\x60$/,'');return JSON.parse(s);}
-const agree=(r:MeetingRound)=>ballots.map(b=>b+'　'+(r.speeches.filter(s=>s.vote===b).map(s=>jobs[s.bot]).join('、')||'无')).join('\n');
-function minutes(r:MeetingRound){return [r.questionNote||r.question,...r.speeches.map(s=>s.note?jobs[s.bot]+'：'+s.note:s.error?jobs[s.bot]+'：'+s.error:''),r.kind==='vote'?agree(r):'',r.summary].filter(Boolean).join('\n');}
-function context(m:Meeting){return JSON.stringify({时间:m.at,主题:m.topic,主持开场建议:m.opening?.proposal,历轮:m.rounds.map(r=>({用户:r.question,纪要:minutes(r).slice(0,2200),阶段:r.state})),最近发言:m.rounds.filter(r=>r.speeches.some(s=>s.text)).slice(-2).flatMap(r=>r.speeches.map(s=>({岗位:jobs[s.bot],原文:s.text.slice(0,3500)})))});}
+const agree=(r:MeetingRound,jobs:Record<string,string>)=>ballots.map(b=>b+'　'+(r.speeches.filter(s=>s.vote===b).map(s=>jobs[s.bot]).join('、')||'无')).join('\n');
+function minutes(r:MeetingRound,jobs:Record<string,string>){return [r.questionNote||r.question,...r.speeches.map(s=>s.note?jobs[s.bot]+'：'+s.note:s.error?jobs[s.bot]+'：'+s.error:''),r.kind==='vote'?agree(r,jobs):'',r.summary].filter(Boolean).join('\n');}
+function context(m:Meeting){const jobs=m.participants??meetingSeatNames;return JSON.stringify({时间:m.at,主题:m.topic,主持开场建议:m.opening?.proposal,历轮:m.rounds.map(r=>({用户:r.question,纪要:minutes(r,jobs).slice(0,2200),阶段:r.state})),最近发言:m.rounds.filter(r=>r.speeches.some(s=>s.text)).slice(-2).flatMap(r=>r.speeches.map(s=>({岗位:jobs[s.bot],原文:s.text.slice(0,3500)})))});}
 function archiveFooter(m:Meeting){return m.phase==='closed'?'<!-- chives-meeting-v1 '+deflateRawSync(Buffer.from(JSON.stringify(m))).toString('base64')+' -->':'';}
 const valid=(m:Meeting)=>m&&/^[0-9a-f-]{36}$/.test(m.id)&&/^\d{4}-\d{2}-\d{2}T/.test(m.at)&&Array.isArray(m.rounds)&&typeof m.topic==='string';
-export function markdown(m:Meeting){return ['# '+m.topic,'会议时间（北京时间）　'+date(m.at),'会议编号　'+m.id,'会议状态　'+({open:'进行中',closing:'收尾中','close-failed':'等待重试收尾',closed:'已结束'}[m.phase]),...(m.opening?['## 总经理开场致辞',m.opening.greeting,m.opening.proposal,...(m.opening.sources.length?['议题依据　'+m.opening.sources.join('、')]:[])]:[]),'## 会议纪要',...m.rounds.map((r,i)=>'### '+(i+1)+'　'+(r.kind==='vote'?'投票':'提问')+'\n\n'+minutes(r)),'## 完整发言',...m.rounds.flatMap((r,i)=>['### 第 '+(i+1)+' 轮 · '+date(r.at),'**用户**\n\n'+r.question,...r.files.map(f=>'附件　'+f),...r.speeches.map(s=>'**'+jobs[s.bot]+'**\n\n'+[s.vote,s.text,s.error].filter(Boolean).join('\n\n')+(s.state==='cancelled'?'\n\n（已停止）':'')),'**主持归纳**\n\n'+(r.summary||r.error||'尚无归纳')]),...(m.pastClosings ?? []).flatMap(c=>['## 历次散会 · '+date(c.at),c.reason,c.conclusion]),'## 散会总结',m.closeReason,m.conclusion||'尚未结束',m.end?'结束时间（北京时间）　'+date(m.end):'',archiveFooter(m)].filter(Boolean).join('\n\n')+'\n';}
+export function markdown(m:Meeting){const jobs=m.participants??meetingSeatNames;return ['# '+m.topic,'会议时间（北京时间）　'+date(m.at),'会议编号　'+m.id,'会议状态　'+({open:'进行中',closing:'收尾中','close-failed':'等待重试收尾',closed:'已结束'}[m.phase]),...(m.opening?['## 总经理开场致辞',m.opening.greeting,m.opening.proposal,...(m.opening.sources.length?['议题依据　'+m.opening.sources.join('、')]:[])]:[]),'## 会议纪要',...m.rounds.map((r,i)=>'### '+(i+1)+'　'+(r.kind==='vote'?'投票':'提问')+'\n\n'+minutes(r,jobs)),'## 完整发言',...m.rounds.flatMap((r,i)=>['### 第 '+(i+1)+' 轮 · '+date(r.at),'**用户**\n\n'+r.question,...r.files.map(f=>'附件　'+f),...r.speeches.map(s=>'**'+jobs[s.bot]+'**\n\n'+[s.vote,s.text,s.error].filter(Boolean).join('\n\n')+(s.state==='cancelled'?'\n\n（已停止）':'')),'**主持归纳**\n\n'+(r.summary||r.error||'尚无归纳')]),...(m.pastClosings ?? []).flatMap(c=>['## 历次散会 · '+date(c.at),c.reason,c.conclusion]),'## 散会总结',m.closeReason,m.conclusion||'尚未结束',m.end?'结束时间（北京时间）　'+date(m.end):'',archiveFooter(m)].filter(Boolean).join('\n\n')+'\n';}
+function normalizeMeetingSeats(meeting: Meeting): void {
+ for (const round of meeting.rounds) {
+  for (const speech of round.speeches) {
+   if (String(speech.bot) === 'trader') speech.bot = 'mmo';
+  }
+ }
+}
 function atomic(file:string,text:string){const tmp=file+'.'+randomUUID()+'.tmp';writeFileSync(tmp,text,{mode:0o600});renameSync(tmp,file);}
 const work=(bot:Seat,task:string):MeetingSpeech=>({bot,task,state:'waiting',text:'',note:''});
 export class MeetingRooms {
@@ -60,12 +67,12 @@ export class MeetingRooms {
  }
  private stateDir:string;private archiveDir:string;
  private readonly call:MeetingCall;
- constructor(data:string,invoke:MeetingCall,private memory:WriteMemory=()=>'',private materials:(bot:Seat,files:string[])=>string=()=>'', repoRoot=DEFAULT_REPO_ROOT, private recent:(at:string)=>OpeningSource[]=()=>[]){
+ constructor(data:string,invoke:MeetingCall,private memory:WriteMemory=()=>'',private materials:(bot:Seat,files:string[])=>string=()=>'', repoRoot=DEFAULT_REPO_ROOT, private recent:(at:string)=>OpeningSource[]=()=>[],private roster:()=>{id:string,name:string,permanent:boolean}[]=()=>meetingSeats.map(id=>({id,name:jobs[id],permanent:true}))){
   this.call=async(bot,stage,task,signal,onText)=>invoke(bot,stage,withMeetingPolicy(repoRoot,task),signal,onText);
   this.stateDir=join(data,'meeting-state');this.archiveDir=join(data,'user','meetings');
   const emptyStates=new Map<string,Meeting>();
   if(existsSync(this.stateDir))for(const file of readdirSync(this.stateDir).filter(s=>s.endsWith('.json'))){
-   let m:Meeting;try{m=JSON.parse(readFileSync(join(this.stateDir,file),'utf8'));if(!valid(m)||file!==m.id+'.json')throw Error();}catch{console.warn('会议状态文件暂不可读，保留原件，尝试从用户纪要恢复。');continue;}if(!m.rounds.length){emptyStates.set(m.id,m);continue;}this.rooms.set(m.id,m);
+   let m:Meeting;try{m=JSON.parse(readFileSync(join(this.stateDir,file),'utf8'));if(!valid(m)||file!==m.id+'.json')throw Error();normalizeMeetingSeats(m);}catch{console.warn('会议状态文件暂不可读，保留原件，尝试从用户纪要恢复。');continue;}if(!m.rounds.length){emptyStates.set(m.id,m);continue;}this.rooms.set(m.id,m);
    if(m.phase!=='closed'&&(m.phase==='closing'||m.rounds.some(r=>['working','queued'].includes(r.state)))){
     this.interrupt(m,'服务重启，本轮尚未完成。已收到的发言已保留。');
     if(m.phase==='closing'){m.phase='close-failed';m.error='服务重启，请重试结束会议。';}this.save(m);
@@ -78,6 +85,7 @@ export class MeetingRooms {
     if(empty&&file===this.file(empty)&&raw===markdown(empty)){unlinkSync(file);continue;}
     const data=/<!-- chives-meeting-v1 ([A-Za-z0-9+/=]+) -->\s*$/.exec(raw)?.[1];if(!data)continue;
     const m:Meeting=JSON.parse(inflateRawSync(Buffer.from(data,'base64'),{maxOutputLength:64*1024*1024}).toString());if(!valid(m)||m.id!==id||m.phase!=='closed'||this.file(m)!==join(this.archiveDir,f))continue;
+    normalizeMeetingSeats(m);
     if(!m.rounds.length){unlinkSync(file);continue;}
     emptyStates.delete(id);
     this.rooms.set(id,m);mkdirSync(this.stateDir,{recursive:true,mode:0o700});atomic(join(this.stateDir,id+'.json'),JSON.stringify(m));
@@ -125,7 +133,7 @@ export class MeetingRooms {
  }
  private stopOpening(id:string){this.openings.get(id)?.abort();this.openings.delete(id);}
  open(){const existing=this.current();if(existing){this.startOpening(existing);return existing;}
-  const m:Meeting={id:randomUUID(),at:now(),topic:'等待第一个议题',phase:'open',end:'',rounds:[],conclusion:'',error:'',memoryNotice:'',revision:0};this.rooms.set(m.id,m);this.startOpening(m);this.scheduleIdleClose(m);return m;
+  const m:Meeting={participants:Object.fromEntries(this.roster().filter(b=>b.permanent).map(b=>[b.id,b.name])),id:randomUUID(),at:now(),topic:'等待第一个议题',phase:'open',end:'',rounds:[],conclusion:'',error:'',memoryNotice:'',revision:0};this.rooms.set(m.id,m);this.startOpening(m);this.scheduleIdleClose(m);return m;
  }
  discard(id:string){
   const m=this.rooms.get(id);if(!m||m.rounds.length)return false;
@@ -156,6 +164,12 @@ export class MeetingRooms {
   m.error='';
   delete m.closeReason;
  }
+ invite(id:string,bot:string){
+  const m=this.get(id),member=this.roster().find(b=>b.id===bot);
+  if(m.phase!=='open'||!member)throw fail('仅可邀请在岗成员加入进行中的会议',400);
+  m.participants??={...jobs};
+  if(!Object.hasOwn(m.participants,bot)){m.participants[bot]=member.name;this.save(m)}
+ }
  submit(id:string,kind:'question'|'vote',question:string,key:string,files:string[]=[],resume=false){const m=this.get(id);
   if(!question.trim()||question.length>20000||!key||key.length>100)throw fail('请输入有效的问题。',400);
   if(m.rounds.some(r=>r.key===key))return m;
@@ -185,11 +199,21 @@ export class MeetingRooms {
    try{const text=await this.call(bot,stage,prompt,signal,onText);signal.throwIfAborted();return text;}
    finally{busy.delete(key);if(!busy.size&&this.chairCalls.get(m.id)===busy)this.chairCalls.delete(m.id);}
   };
+  const jobs=m.participants??meetingSeatNames;
+  const active=new Set(this.roster().map(b=>b.id));
+  const meetingSeats=Object.keys(jobs).filter(id=>active.has(id)) as Seat[];
   const base=()=>context({...m,rounds:m.rounds.slice(0,m.rounds.indexOf(r)+1)})+'\n本轮用户原话：'+r.question+'\n'+r.files.map(f=>'总经理工作目录内的附件：'+f).join('\n');
   if(!r.questionNote){
-   const instruction='你是主持人。依据会议规范及用户本轮的具体要求重新判断分工，结合历轮更新主题和本轮问题摘要。'+(r.kind==='vote'?'本轮为正式投票，五岗选票由程序统一派发，assignments 返回空数组。':'本轮为普通讨论。每个入选岗位只列一次，task 写明该岗子问题、要用的证据和适用口径。无需新研究时 assignments 返回空数组。')+'只输出 JSON {"topic":"会议主题","question":"本轮问题摘要","assignments":[{"bot":"岗位编号","task":"具体命令"}]}。可派岗位编号为 cio 投研总监、analyst 个股研究员、trader 盯盘交易员、cro 风控总监。';
+   const openingDiscussion = r.kind === 'question' && m.rounds[0] === r;
+   const narrowOpening = /(?:^|[，。；\s])(?:只|仅)(?:请|让|派|听|由)/.test(r.question);
+   const callAll = openingDiscussion && !narrowOpening;
+   const specialists = meetingSeats.filter(b => b !== 'ceo');
+   const instruction='你是主持人。依据会议规范及用户本轮的具体要求重新判断分工，结合历轮更新主题和本轮问题摘要。'+(r.kind==='vote'?'本轮为正式投票，全体参会岗位的选票由程序统一派发，assignments 返回空数组。':('本轮为普通讨论。'+(callAll?'这是首轮，召集所有参会专岗，各岗须给出独立视角。':'按用户要求确定参与岗位，无需新研究时 assignments 返回空数组。')+'每岗只列一次，task 写明该岗子问题、要用的证据和适用口径。'))+'只输出 JSON {"topic":"会议主题","question":"本轮问题摘要","assignments":[{"bot":"岗位编号","task":"具体命令"}]}。可派岗位：'+specialists.map(b=>b+' '+jobs[b]).join('、')+'。';
    let ok=false;for(let i=0;i<2&&!ok;i++){const raw=await ask('ceo','plan',instruction+'\n'+base());try{const p=json(raw);if(!short(p.topic,80)||!short(p.question,500)||!Array.isArray(p.assignments))throw Error();
     const tasks=new Map<Seat,string>();for(const a of p.assignments){if(!meetingSeats.includes(a.bot)||a.bot==='ceo'||!short(a.task,1000))throw Error();tasks.set(a.bot,short(a.task,1000));}
+    if (callAll) for (const bot of specialists) {
+     if (!tasks.has(bot)) tasks.set(bot, '从'+jobs[bot]+'职责出发回答本轮问题，给出独立依据及局限。');
+    }
     m.topic=short(p.topic,80);r.questionNote=short(p.question,500);r.speeches=r.kind==='vote'?meetingSeats.map(b=>work(b,r.question)):[...tasks].map(([b,t])=>work(b,t));ok=true;this.save(m);
    }catch(e){if(i===1)throw fail('总经理派工格式无效，未执行无效派单。',503);}}
   }
@@ -218,7 +242,7 @@ export class MeetingRooms {
   }
   r.summary=report;r.state=r.speeches.some(s=>s.state==='failed')?'failed':'done';r.error=r.state==='failed'?'部分岗位未完成，可重试缺项。':'';m.memoryNotice=this.memory(m);this.save(m);
  }
- reveal(id:string,bot:Seat){const m=this.get(id);if(!meetingSeats.includes(bot))throw fail('未知岗位',400);let changed=false;if(m.phase==='open')for(const r of m.rounds)for(const s of r.speeches)if(s.bot===bot&&s.state==='raised'){s.state='read';changed=true;}if(changed)this.save(m);return m;}
+ reveal(id:string,bot:Seat){const m=this.get(id);if(!Object.hasOwn(m.participants??jobs,bot))throw fail('未知岗位',400);let changed=false;if(m.phase==='open')for(const r of m.rounds)for(const s of r.speeches)if(s.bot===bot&&s.state==='raised'){s.state='read';changed=true;}if(changed)this.save(m);return m;}
  close(id:string,reason?:string){const m=this.get(id);if(!m.rounds.length){this.discard(id);return null;}if(m.phase==='closed'||m.phase==='closing')return m;this.clearIdleTimer(id);this.stopWork(m);
   if(reason)m.closeReason=reason;
   this.interrupt(m,(m.closeReason ?? '用户结束会议。')+'未完成的派工已停止。');m.phase='closing';m.error='';this.save(m);
