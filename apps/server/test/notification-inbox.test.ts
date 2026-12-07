@@ -54,7 +54,7 @@ it('notifies once per revision when manual, retries failures and applies in the 
 
 import {listAdvice,confirmAdvice} from '../src/notifications/advice.js';
 it('routes assignments for all seats and keeps MMO price conditions exclusively in Watch, including legacy rows',()=>{
- for(const botId of ['ceo','cio','cro','hqr','analyst','mmo']){
+ for(const botId of ['ceo','cef','cio','cro','hqr','analyst','mmo']){
   for(const origin of ['routine','alert','one-off','watch','technical']){
    const id=botId+'-'+origin;
    store.tasks.create({id,botId,startedAt:stamp,title:id,origin:origin==='watch'?'alert':origin});

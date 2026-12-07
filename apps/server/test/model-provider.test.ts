@@ -202,7 +202,11 @@ describe('/api/settings/model-provider', () => {
   });
 
   it('keeps individual Bot model selection read-only and follows the global connection', async () => {
-    app=createApp({config:testConfig(tempDir()),driver:new FakeDriver()});
+    const data=tempDir();
+    const legacy=Store.open(data);
+    legacy.settings.set('kernel/expert',{kernel:'dsh',model:'legacy-override',connection:'original'});
+    legacy.close();
+    app=createApp({config:testConfig(data),driver:new FakeDriver()});
     const base=await listen(app.server);
     const put=(path:string,body:unknown)=>fetch(base+path,{
       method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify(body)
@@ -210,13 +214,16 @@ describe('/api/settings/model-provider', () => {
     await put('/api/settings/model-provider',{...FLASH,apiKey:'fixture-only'});
     const path='/api/bots/expert/composer-model';
     const menu=await (await fetch(base+path)).json() as ComposerModelMenu;
-    expect(menu.current.followsGlobal).toBe(true);
+    expect(menu.current).toMatchObject({followsGlobal:true,model:FLASH.model});
     expect(JSON.stringify(menu)).not.toContain('fixture-only');
     const {connection,model}=menu.choices[0]!;
     const selection=await put(path,{connection,model,tuning:{reasoningEffort:'max'}});
     expect(selection.status).toBe(403);
     expect(await selection.json()).toMatchObject({error:{code:'bot_definition_read_only'}});
     const saved=await (await fetch(base+path+'?view=current')).json();
-    expect(saved.current).toMatchObject({followsGlobal:true,tuning:{}});
+    expect(saved.current).toMatchObject({followsGlobal:true,model:FLASH.model,tuning:{}});
+    await put('/api/settings/model-provider',{...FLASH,model:'second-global',apiKey:'fixture-only'});
+    const switched=await (await fetch(base+'/api/bots/expert/model')).json();
+    expect(switched).toMatchObject({model:'',connection:'',current:{followsGlobal:true,model:'second-global'}});
   });
 });

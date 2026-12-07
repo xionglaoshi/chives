@@ -71,8 +71,22 @@ function createFetch(options: Options = {}) {
       init?.body === undefined ? undefined : (JSON.parse(String(init.body)) as Record<string, unknown>);
     if (url === '/api/settings/desk/prefs') return jsonResponse({name:'',email:'',phone:'',avatar:'',locale:'zh-CN',timezone:'Asia/Shanghai',fontSize:'standard',density:'comfortable'});
     if (url === '/api/settings/desk/models') return jsonResponse([]);
-    if (url === '/api/settings/desk/assessment') {
-      return options.assessmentError ? new Response(JSON.stringify({error:{message:options.assessmentError}}),{status:503}) : jsonResponse({questions:[],result:null});
+    if (url === '/api/settings/desk/portrait') {
+      if(init?.method==='POST')return jsonResponse({revision:'new',fields:[],saved:{comment:{style:'测试点评',analogy:'测试人物类比'}}});
+      if(init?.method==='PATCH')return jsonResponse({revision:body?.revision==='current'?'next':body?.revision==='next'?'ready':'defaults-saved',saved:null,fields:[
+        {key:'sample',label:'资料核验',question:'您平时怎样核验资料？',value:null,answered:true,multi:false,
+          scale:[{label:'由他人核验',value:false},{label:'自行核验',value:true}],options:[]},
+        {key:'unanswered',label:'另一项',question:'您是否填过另一项？',value:null,answered:false,multi:false,
+          scale:[{label:'否',value:false},{label:'是',value:true}],options:[]},
+      ]});
+      return options.assessmentError ? new Response(JSON.stringify({error:{message:options.assessmentError}}),{status:503}) : jsonResponse({revision:'current',saved:null,fields:[
+        {key:'sample',label:'资料核验',question:'您平时怎样核验资料？',value:null,answered:false,multi:false,scale:[{label:'由他人核验',value:false},{label:'自行核验',value:true}],
+          options:[{label:'自行核验',value:true},{label:'暂不确定或不填写',value:null}]},
+        {key:'unanswered',label:'另一项',question:'您是否填过另一项？',value:null,answered:false,multi:false,
+          scale:[{label:'否',value:false},{label:'是',value:true}],options:[]},
+        {key:'industry',label:'行业',question:'您熟悉哪些行业？',value:null,answered:false,multi:true,
+          options:[{label:'能源',value:'能源'},{label:'暂不确定或不填写',value:null}]},
+      ]});
     }
     if (url === '/api/settings/proactive' && init?.method === 'PUT') {
       return jsonResponse({ ...proactive, ...(body ?? {}) });
@@ -107,18 +121,40 @@ afterEach(() => {
 });
 
 describe('Settings', () => {
-  it('shows assessment conclusions as read only and saves the automatic analysis permission', async () => {
+  it('saves portrait selections with the CEO comment and saves the automatic analysis permission', async () => {
     const fetchMock = createFetch();
     vi.stubGlobal('fetch', fetchMock);
-    render(<Settings onAskExpert={() => undefined} onOpenProfile={() => undefined} />);
+    render(<Settings />);
 
     expect(await screen.findByRole('heading', { name: '用户资料' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button',{name:'风格评估',exact:true}));
-    await screen.findByText(/由总经理通过一次访谈了解/);
-    expect((screen.getByRole('button',{name:'开始评测'}) as HTMLButtonElement).disabled).toBe(false);
-    expect(screen.queryByRole('combobox')).toBeNull();
-    fireEvent.click(screen.getByRole('button',{name:'补充资料',exact:true}));
-    expect(screen.getByRole('button',{name:'去填问卷'})).toBeTruthy();
+    fireEvent.click(screen.getByRole('button',{name:'用户画像',exact:true}));
+    const option=await screen.findByRole('slider',{name:'您平时怎样核验资料？'});
+    const save=screen.getByRole('button',{name:'保存'}) as HTMLButtonElement;
+    expect((option as HTMLInputElement).value).toBe('1');
+    expect(screen.getByText('由他人核验')).toBeTruthy();
+    expect((screen.getByRole('searchbox',{name:'行业搜索选项'}) as HTMLInputElement).value).toBe('');
+    expect(screen.queryByText('暂不确定或不填写')).toBeNull();
+    expect(fetchMock.mock.calls.some(([,init])=>init?.method==='PATCH')).toBe(false);
+    expect(save.disabled).toBe(false);
+    expect(screen.getByRole('status').textContent).toContain('已选 2 / 3 项');
+    fireEvent.keyDown(option,{key:'Enter'});
+    expect(save.disabled).toBe(false);
+    fireEvent.change(option,{target:{value:'2'}});
+    await waitFor(()=>expect(screen.getByRole('status').textContent).toContain('已自动保存'));
+    fireEvent.click(save);
+    expect(await screen.findByText('测试点评')).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledWith('/api/settings/desk/portrait',expect.objectContaining({
+      method:'PATCH',body:JSON.stringify({revision:'current',values:{sample:false}}),
+    }));
+    expect(fetchMock).toHaveBeenCalledWith('/api/settings/desk/portrait',expect.objectContaining({
+      method:'PATCH',body:JSON.stringify({revision:'next',values:{sample:true}}),
+    }));
+    expect(fetchMock).toHaveBeenCalledWith('/api/settings/desk/portrait',expect.objectContaining({
+      method:'PATCH',body:JSON.stringify({revision:'ready',values:{unanswered:false}}),
+    }));
+    expect(fetchMock).toHaveBeenCalledWith('/api/settings/desk/portrait',expect.objectContaining({
+      method:'POST',body:JSON.stringify({revision:'defaults-saved',values:{}}),
+    }));
 
     fireEvent.click(screen.getByRole('button',{name:'消息权限',exact:true}));
     expect(screen.queryByText('高级')).toBeNull();
@@ -144,7 +180,7 @@ describe('Settings', () => {
     vi.stubGlobal('fetch', createFetch());
     render(
       <>
-        <Settings onAskExpert={() => undefined} onOpenProfile={() => undefined} />
+        <Settings />
         <Change value={1.23} />
       </>
     );
@@ -172,9 +208,11 @@ describe('Settings', () => {
   it('shows the default model without requesting key status', async () => {
     const fetchMock = createFetch();
     vi.stubGlobal('fetch', fetchMock);
-    render(<Settings onAskExpert={() => undefined} onOpenProfile={() => undefined} />);
+    render(<Settings />);
     fireEvent.click(screen.getByRole('button',{name:'模型设置',exact:true}));
-    expect(await screen.findByRole('heading', {name:'各 Bot 的默认模型'})).toBeTruthy();
+    expect(await screen.findByRole('heading', {name:'已添加模型'})).toBeTruthy();
+    expect(document.querySelector('.desk-header')?.textContent).not.toContain('Agent 设置');
+    expect(screen.queryByRole('heading', {name:'各 Bot 的默认模型'})).toBeNull();
     expect(screen.queryByText('模型密钥')).toBeNull();
     expect(fetchMock.mock.calls.some(([url])=>String(url)==='/api/settings/keys')).toBe(false);
   });
@@ -205,9 +243,9 @@ describe('Settings', () => {
       'fetch',
       createFetch({assessmentError:'评测服务暂时不可用'})
     );
-    render(<Settings onAskExpert={() => undefined} onOpenProfile={() => undefined} />);
+    render(<Settings />);
 
-    fireEvent.click(screen.getByRole('button',{name:'风格评估',exact:true}));
+    fireEvent.click(screen.getByRole('button',{name:'用户画像',exact:true}));
     expect(await screen.findByText('评测服务暂时不可用')).toBeTruthy();
     fireEvent.click(screen.getByRole('button',{name:'备份及导入',exact:true}));
     expect(screen.getByText('/Users/me/Chives')).toBeTruthy();

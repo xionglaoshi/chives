@@ -200,6 +200,35 @@ describe('settings runtime, model and keys', () => {
     expect(runtime.bots.find((bot) => bot.id === 'research')?.process).toBe('not_started');
   });
 
+  it('allows a local browser to request an installer restart and blocks proxied requests', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'chives-restart-'));
+    directories.push(directory);
+    const marker = join(directory, 'restart-request');
+    vi.stubEnv('CHIVES_SUPERVISOR_RESTART_FILE', marker);
+    try {
+      const { baseUrl } = await startApp();
+      const runtime = baseUrl + '/api/settings/runtime';
+      const proxy = { 'x-chives-public-auth': 'public-gateway' };
+      expect(await json<RuntimeSettingsDto>(await fetch(runtime))).toMatchObject({ canRestartWorkbench: true });
+      expect(await json<RuntimeSettingsDto>(await fetch(runtime, { headers: proxy })))
+        .toMatchObject({ canRestartWorkbench: false });
+
+      const headers = { 'x-chives-kernel-manager': 'local', origin: baseUrl };
+      const restart = runtime + '/restart';
+      expect((await fetch(restart, { method: 'POST', headers: { ...headers, ...proxy } })).status).toBe(403);
+      expect((await fetch(restart, { method: 'POST', headers: { ...headers, origin: 'https://example.org' } })).status)
+        .toBe(403);
+      expect((await fetch(restart, { method: 'POST' })).status).toBe(403);
+      await expect(readFile(marker)).rejects.toMatchObject({ code: 'ENOENT' });
+
+      const accepted = await fetch(restart, { method: 'POST', headers });
+      expect(accepted.status).toBe(202);
+      expect(await readFile(marker, 'utf8')).toBe('');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('stores default model options captured from session/new', async () => {
     const harness = await startApp();
 
@@ -457,4 +486,43 @@ describe('DshDriver default model', () => {
       store.close();
     }
   });
+});
+
+it('saves the direct portrait through the desk API using the CEO model',async()=>{
+  const {baseUrl,directory}=await startApp();
+  const nativeFetch=globalThis.fetch;
+  const provider=vi.spyOn(globalThis,'fetch');
+  let modelCalls=0;
+  try{
+    provider.mockImplementation(async (input,init)=>{
+      if(String(input)==='http://127.0.0.1:19999/v1/chat/completions'){
+        modelCalls++;
+        expect(String(init?.body)).toContain('Chives 总经理');
+        return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({style:'偏好现金回报。',analogy:'投资人物类比。'})}}]}));
+      }
+      return nativeFetch(input,init);
+    });
+    const configured=await nativeFetch(baseUrl+'/api/settings/model-provider',{
+      method:'PUT',headers:{'content-type':'application/json'},
+      body:JSON.stringify({api:'openai-completions',baseURL:'http://127.0.0.1:19999/v1',model:'test-portrait',apiKey:'test-key'}),
+    });
+    expect(configured.status).toBe(200);
+    const url=baseUrl+'/api/settings/desk/portrait';
+    const headers={'X-Chives-Kernel-Manager':'local','content-type':'application/json'};
+    const before=await json<{revision:string;fields:{key:string}[]}>(await nativeFetch(url,{headers}));
+    const values={...Object.fromEntries(before.fields.map(field=>[field.key,null])),primary_investment_goal:'本金稳定'};
+    const patched=await nativeFetch(url,{method:'PATCH',headers,body:JSON.stringify({
+      revision:before.revision,values:{primary_investment_goal:'本金稳定'},
+    })});
+    expect(patched.status).toBe(200);
+    const partial=await json<{revision:string;saved:null;fields:{answered:boolean}[]}>(patched);
+    expect(partial.saved).toBeNull();
+    expect(partial.fields.filter(field=>field.answered)).toHaveLength(1);
+    expect(modelCalls).toBe(0);
+    const saved=await nativeFetch(url,{method:'POST',headers,body:JSON.stringify({revision:partial.revision,values:{}})});
+    expect(saved.status).toBe(200);
+    expect(modelCalls).toBe(1);
+    expect(await json(saved)).toMatchObject({saved:{comment:{style:'偏好现金回报。'}}});
+    expect(JSON.parse(await readFile(join(directory,'user/attributes/values.json'),'utf8'))).toEqual(values);
+  }finally{provider.mockRestore();}
 });

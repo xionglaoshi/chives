@@ -25,7 +25,7 @@ describe('useEventStream', () => {
 
     expect(MockEventSource.instances).toHaveLength(1);
     const first = MockEventSource.instances[0];
-    expect(first?.url).toBe('/api/events');
+    expect(first?.url).toBe('/api/events?channel=browser');
 
     act(() => {
       first?.open();
@@ -53,6 +53,6 @@ describe('useEventStream', () => {
       vi.advanceTimersByTime(1000);
     });
     expect(MockEventSource.instances).toHaveLength(2);
-    expect(MockEventSource.instances[1]?.url).toBe('/api/events?since=7');
+    expect(MockEventSource.instances[1]?.url).toBe('/api/events?channel=browser&since=7');
   });
 });

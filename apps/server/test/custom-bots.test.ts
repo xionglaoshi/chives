@@ -84,6 +84,24 @@ it('transfers custom versions and employment together and rejects tampered privi
  }finally{source.close();dest.close();for(const dir of [a,b])rmSync(dir,{recursive:true,force:true})}
 });
 
+it('resolves legacy portraits on custom profiles, including saved history',()=>{
+ const dir=mkdtempSync(join(tmpdir(),'custom-portrait-')),root=resolve('../..'),store=Store.open(dir);
+ try{
+  const registry=loadBots(join(root,'bots'),buildCatalog(root));
+  const profile={id:'mra',name:'宏观研究员',englishTitle:'Macro Research Analyst',
+    role:'负责从全球宏观经济的变化中研判对中国股市的影响。',headline:'分析宏观',persona:'根据公开数据核对宏观变化。'.repeat(12)};
+  const portrait='investor-xu';
+  store.settings.set('bots.custom.v1',{entries:[{uuid:'legacy',version:2,profile:{...profile,portrait},
+    history:[{...profile,portrait:'investor-wood'}]}],retired:{}});
+  const custom=new CustomBots(store,registry);
+  expect(registry.get('mra')?.portrait_id).toBe('portrait-white');
+  expect(custom.state().entries[0]?.history[0]?.portrait).toBe('portrait-rosewell');
+  custom.save({...profile,portrait},2);
+  const saved=store.settings.get<ReturnType<CustomBots['state']>>('bots.custom.v1');
+  expect(saved?.entries[0]?.profile.portrait).toBe('portrait-white');
+ }finally{store.close();rmSync(dir,{recursive:true,force:true});}
+});
+
 it('shares an enabled market connection with a custom role whose built-in MCP list is empty',async()=>{
  const dir=mkdtempSync(join(tmpdir(),'shared-market-')),root=resolve('../..'),store=Store.open(dir);
  try{

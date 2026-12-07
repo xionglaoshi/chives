@@ -11,8 +11,8 @@ const dirs:string[]=[];
 function temp(){const dir=mkdtempSync(join(tmpdir(),'chives-market-'));dirs.push(dir);return dir;}
 afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals();vi.unstubAllEnvs();for(const d of dirs.splice(0))rmSync(d,{recursive:true,force:true});});
 it('shows the catalog once per vendor and counts overlapping markets',()=>{
-  expect(new Set(publicProviders.map(p=>p.id)).size).toBe(26);
-  expect(['US','CN','HK','global'].map(r=>providers.filter(p=>p.regions.some(s=>s===r)).length)).toEqual([12,6,3,19]);
+  expect(new Set(publicProviders.map(p=>p.id)).size).toBe(32);
+  expect(['US','CN','HK','global'].map(r=>providers.filter(p=>p.regions.some(s=>s===r)).length)).toEqual([16,7,4,23]);
 });
 it('mounts only the tools the key can access and preserves a working connection on rejected replacement',async()=>{
   const dir=temp();

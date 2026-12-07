@@ -67,3 +67,35 @@ it('keeps manual connections usable when the subscription is unavailable',async(
   expect(catalog.subscriptionUnavailable).toBe(true);
   expect(catalog.choices).toEqual([expect.objectContaining({model:'manual',subscription:false,efforts:['high','max'],fast:false})]);
 });
+
+it('validates a preset before saving and preserves its full configuration',async()=>{
+  const config={api:'openai-completions',baseURL:'https://api.deepseek.com/v1',
+    model:'deepseek-flash',displayName:'DeepSeek · DeepSeek Flash',deepseekThinking:true};
+  const upstream=vi.spyOn(globalThis,'fetch')
+    .mockResolvedValueOnce(Response.json({}, {status:401}))
+    .mockResolvedValueOnce(Response.json({choices:[{message:{content:'OK'}}]}));
+  try{
+    await expect(library.perform('verify-save',{config,key:'test-key'})).rejects.toMatchObject({code:'provider_error'});
+    expect(library.list()).toEqual([]);
+    await library.perform('verify-save',{config,key:'test-key'});
+    expect(library.list()[0]).toMatchObject({...config,active:true,keyConfigured:true});
+    expect(upstream.mock.calls[1]?.[0]).toBe('https://api.deepseek.com/v1/chat/completions');
+  }finally{upstream.mockRestore();}
+});
+
+it('discovers and restores custom connection details through initial setup',async()=>{
+  const config={api:'openai-completions',baseURL:'https://example.test/v1',model:'',
+    displayName:'Research',website:'https://example.test',notes:'Internal research',
+    contextWindow:16384,maxTokens:2048,deepseekThinking:false};
+  const upstream=vi.spyOn(globalThis,'fetch')
+    .mockResolvedValueOnce(Response.json({data:[{id:'research-model'}]}))
+    .mockResolvedValueOnce(Response.json({choices:[{message:{content:'OK'}}]}));
+  try{
+    await library.perform('initialize-save',{config,key:'test-key'});
+    expect(upstream.mock.calls.map(([url])=>url)).toEqual([
+      'https://example.test/v1/models','https://example.test/v1/chat/completions',
+    ]);
+    expect(library.list()[0]).toMatchObject({...config,model:'research-model',active:true});
+    expect(provider.read()).toMatchObject({...config,model:'research-model'});
+  }finally{upstream.mockRestore();}
+});

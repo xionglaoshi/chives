@@ -20,7 +20,7 @@ function seed(id:string,origin:string,at:string,title:string,botId='cio'){
   const msg=store.messages.append({id:id+'-result',botId,taskId:id,role:'bot',kind:'text',content:'本期正文',createdAt:nextDay});
   store.tasks.finish(id,'done',nextDay);return msg.id;
 }
-it.each(['ceo','cio','cro','hqr','mmo','analyst'])('shows the same issue title live and in both inboxes for %s',bot=>{
+it.each(['ceo','cef','cio','cro','hqr','mmo','analyst'])('shows the same issue title live and in both inboxes for %s',bot=>{
   const id='report',msg=seed(id,'routine',start,'盘前简报',bot),seen:string[]=[];
   bus.subscribe(e=>{if(e.type==='notification.created')seen.push(e.notification.title);});
   notices.completed(id,bot,id,'会话后来改名','完成',msg);

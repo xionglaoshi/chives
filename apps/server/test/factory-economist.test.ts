@@ -17,6 +17,7 @@ it.each(['fresh','upgraded'])('ships one protected economist on a %s installatio
   const db=Store.open(data);
   db.settings.set('bots.custom.v1',{entries:[{uuid,version:2,history:[],profile:{id:'cef',name:'首席经济学家',englishTitle:'Chief Economist',role:'负责从全球宏观经济的变化中研判对中国股市的影响。',headline:'分析宏观',persona:own,portrait:'investor-wood'}}],retired:{}});
   db.settings.set('bots.custom.permanent.v1',[uuid]);
+  db.settings.set('bot.portrait/mmo','investor-buffett');
   const at='2026-12-01T00:00:00Z';
   const task=db.tasks.create({botId:'cef',startedAt:at});
   db.messages.append({id:'old-macro-note',botId:'cef',taskId:task.id,role:'user',kind:'text',content:'旧会话',createdAt:at});
@@ -34,6 +35,15 @@ it.each(['fresh','upgraded'])('ships one protected economist on a %s installatio
    expect(rows.filter((b:{id:string})=>b.id==='cef')).toEqual([{id:'cef',name:'首席经济学家',hired:true,permanent:true}]);
    const bots=await (await fetch(base+'/api/bots')).json();
    expect(bots.slice(0,2).map((b:{id:string})=>b.id)).toEqual(['ceo','cef']);
+   expect(bots.find((b:{id:string})=>b.id==='cef').portraitId).toBe('portrait-rosewell');
+   expect(bots.find((b:{id:string})=>b.id==='mmo').portraitId).toBe(mode==='upgraded'?'portrait-langley':'portrait-white');
+   const portraits=await (await fetch(base+'/api/bot-portraits')).json();
+   expect(portraits).toContainEqual({id:'portrait-white',name:'怀特',group:'man'});
+   expect(portraits.every((p:{id:string})=>!p.id.startsWith('investor-'))).toBe(true);
+   const oldClient=await fetch(base+'/api/bots/ceo/portrait',{method:'PUT',headers,body:JSON.stringify({portraitId:'investor-xu'})});
+   expect(oldClient.status).toBe(200);
+   expect((await oldClient.json()).portraitId).toBe('portrait-white');
+   expect(app.store.settings.get('bot.portrait/ceo')).toBe('portrait-white');
    expect(app.registry.isOfficial('cef')).toBe(true);
    expect(app.registry.residents().slice(0,2).map(b=>b.id)).toEqual(['ceo','cef']);
    expect(app.registry.list().filter(b=>b.id!=='cef').every(b=>b.can_delegate_to.includes('cef'))).toBe(true);
