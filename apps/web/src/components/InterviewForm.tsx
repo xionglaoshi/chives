@@ -23,7 +23,7 @@ export function QuestionnairePage(){
  },[attempt]);
  return <main className="exam-page">{data?<InterviewForm data={data}/>:error?<section>
   <h1>用户画像问卷</h1><p role="alert">{error}</p>
-  <div className="exam-head"><button onClick={()=>window.location.replace(reportUrl)}>返回风格评估</button>
+  <div className="exam-head"><button onClick={()=>window.location.replace(reportUrl)}>返回用户画像</button>
    <button className="exam-primary" onClick={()=>{setError('');retry(n=>n+1);}}>重试</button></div>
  </section>:<p role="status">正在读取本机问卷…</p>}</main>;
 }

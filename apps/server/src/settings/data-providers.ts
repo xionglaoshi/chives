@@ -9,14 +9,16 @@ export interface Provider {
   id: string; publisher: string; description: string; access: Access; regions: Region[]; docs: string;
   urls: string[]; header?: string; query?: string; bearer?: boolean;
 }
-type PublicProvider = Pick<Provider,'id'|'publisher'|'description'|'access'|'regions'|'docs'>;
-const catalog = JSON.parse(readFileSync(resolve(import.meta.dirname,'../../../../config/market-public.json'),'utf8')) as {providers:PublicProvider[];freeSources:{name:string;text:string}[]};
+type PublicProvider = Pick<Provider,'id'|'publisher'|'description'|'access'|'regions'|'docs'> & {name:string;website:string};
+const catalog = JSON.parse(readFileSync(resolve(import.meta.dirname,'../../../../config/market-public.json'),'utf8')) as {providers:PublicProvider[];freeSources:{name:string;text:string;website:string;logos?:string[]}[]};
 export const {providers:publicProviders,freeSources} = catalog;
 const routes:Record<string,Pick<Provider,'urls'|'header'|'query'|'bearer'>>={
   "aiera": {"urls":["https://mcp-pub.aiera.com/"]},
   "alpha-vantage": {"urls":["https://mcp.alphavantage.co/mcp"]},
+  "benzinga": {"urls":["https://mcp.benzinga.com/mcp"]},
   "bigdata": {"urls":["https://mcp.bigdata.com/"],"header":"X-API-Key"},
   "chronograph": {"urls":["https://ai.chronograph.pe/mcp"]},
+  "coinapi": {"urls":["https://mcp.md.coinapi.io/mcp","https://mcp.indexes.coinapi.io/mcp"],"header":"X-CoinAPI-Key"},
   "coingecko": {"urls":["https://mcp.api.coingecko.com/mcp"]},
   "coinmarketcap": {"urls":["https://mcp.coinmarketcap.com/mcp"],"header":"X-CMC-MCP-API-KEY"},
   "daloopa": {"urls":["https://mcp.daloopa.com/server/mcp"]},
@@ -28,6 +30,8 @@ const routes:Record<string,Pick<Provider,'urls'|'header'|'query'|'bearer'>>={
   "gildata": {"urls":["https://api.gildata.com/mcp-servers/aidata-assistant-srv-api"],"query":"token"},
   "hithink-finance": {"urls":["https://fuyao.aicubes.cn/mcp/a-share","https://fuyao.aicubes.cn/mcp/a-share-index","https://fuyao.aicubes.cn/mcp/meta","https://fuyao.aicubes.cn/mcp/fund","https://fuyao.aicubes.cn/mcp/futures","https://fuyao.aicubes.cn/mcp/options"],"header":"X-api-key"},
   "ifind": {"urls":["https://api-mcp.51ifind.com:8643/ds-mcp-servers/hexin-ifind-ds-stock-mcp","https://api-mcp.51ifind.com:8643/ds-mcp-servers/hexin-ifind-ds-fund-mcp","https://api-mcp.51ifind.com:8643/ds-mcp-servers/hexin-ifind-ds-edb-mcp","https://api-mcp.51ifind.com:8643/ds-mcp-servers/hexin-ifind-ds-news-mcp","https://api-mcp.51ifind.com:8643/ds-mcp-servers/hexin-ifind-ds-bond-mcp","https://api-mcp.51ifind.com:8643/ds-mcp-servers/hexin-ifind-ds-global-stock-mcp","https://api-mcp.51ifind.com:8643/ds-mcp-servers/hexin-ifind-ds-index-mcp"],"header":"Authorization"},
+  "intrinio": {"urls":["https://intrinio-mcp.intrinio.com/mcp"]},
+  "itick": {"urls":["https://api.itick.org/mcp"],"header":"token"},
   "kensho": {"urls":["https://kfinance.kensho.com/integrations/mcp"]},
   "llmquant-data": {"urls":[]},
   "massive": {"urls":["https://mcp.massive.com/"]},
@@ -36,6 +40,8 @@ const routes:Record<string,Pick<Provider,'urls'|'header'|'query'|'bearer'>>={
   "mt-newswires": {"urls":["https://vast-mcp.blueskyapi.com/mtnewswires"]},
   "pitchbook": {"urls":["https://premium.mcp.pitchbook.com/mcp"]},
   "quartr": {"urls":["https://mcp.quartr.com/mcp"]},
+  "tipranks": {"urls":["https://mcp.tipranks.com/mcp/"]},
+  "trading-economics": {"urls":["https://mcp.tradingeconomics.com"],"header":"Authorization","bearer":true},
   "tushare": {"urls":["https://api.tushare.pro/mcp/token={key}"]},
   "twelve-data": {"urls":["https://mcp.twelvedata.com/mcp"]},
   "wind": {"urls":["https://mcp.wind.com.cn/vserver_stock_data/mcp/","https://mcp.wind.com.cn/vserver_global_stock_data/mcp/","https://mcp.wind.com.cn/vserver_fund_data/mcp/","https://mcp.wind.com.cn/vserver_index_data/mcp/","https://mcp.wind.com.cn/vserver_bond_data/mcp/","https://mcp.wind.com.cn/vserver_financial_docs/mcp/","https://mcp.wind.com.cn/vserver_economic_data/mcp/","https://mcp.wind.com.cn/vserver_analytics_data/mcp/"],"header":"Authorization","bearer":true}

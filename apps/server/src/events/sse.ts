@@ -22,6 +22,7 @@ function parseSince(request: IncomingMessage, url: URL): number | undefined {
 /** Tracks open SSE responses so shutdown can end them instead of hanging. */
 export class SseHub {
   private readonly clients = new Set<() => void>();
+  private readonly browserClients = new Set<() => void>();
   private readonly heartbeatMs: number;
 
   constructor(
@@ -34,6 +35,8 @@ export class SseHub {
   get size(): number {
     return this.clients.size;
   }
+
+  get browserOpen(): boolean { return this.browserClients.size > 0; }
 
   /** Returns false when it already answered with an error (bad `since`). */
   handle(request: IncomingMessage, response: ServerResponse, url: URL): boolean {
@@ -96,6 +99,7 @@ export class SseHub {
       clearInterval(heartbeat);
       unsubscribe();
       this.clients.delete(cleanup);
+      this.browserClients.delete(cleanup);
       try {
         response.end();
       } catch {
@@ -103,6 +107,7 @@ export class SseHub {
       }
     };
     this.clients.add(cleanup);
+    if(url.searchParams.get('channel')==='browser')this.browserClients.add(cleanup);
     response.on('close', cleanup);
     request.socket.on('close', cleanup);
     return true;

@@ -143,5 +143,5 @@ export function useEventStream(
 }
 
 export function eventStreamUrl(lastEventId: number | null): string {
-  return appPath(lastEventId === null || lastEventId <= 0 ? '/api/events' : `/api/events?since=${lastEventId}`);
+  return appPath(lastEventId === null || lastEventId <= 0 ? '/api/events?channel=browser' : `/api/events?channel=browser&since=${lastEventId}`);
 }

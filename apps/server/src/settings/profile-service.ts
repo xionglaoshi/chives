@@ -123,7 +123,7 @@ export class ProfileService {
   try{
    if(confirmation)await this.confirm(bot,confirmation[1]!);
    else await this.directChange(bot,direct![1]!);
-   return '您的本地画像已经更新。可以在「设置 → 风格评估」查看新报告，其他 Bot 下次执行任务时也会读到这次更正。';
+   return '您的本地画像已经更新。可以在「设置 → 用户画像」查看新报告，其他 Bot 下次执行任务时也会读到这次更正。';
   }catch(e){
    return e instanceof AppError?e.message:'这次画像更正未完成，请重新核对要更改的选项。';
   }

@@ -1,0 +1,46 @@
+.user-portrait {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+.portrait-comment,
+.portrait-field {
+  border: 1px solid var(--color-border, #80808045);
+  border-radius: 12px;
+  padding: 1rem;
+}
+.portrait-comment h3 { margin: 0 0 .75rem; }
+.portrait-comment > div { display: flex; gap: 1rem; align-items: flex-start; }
+.portrait-comment img { width: 54px; height: 66px; object-fit: contain; flex: none; }
+.portrait-comment p { margin: 0 0 .6rem; line-height: 1.6; overflow-wrap: anywhere; }
+.portrait-fields { border: 0; padding: 0; margin: 0; min-width: 0; }
+.portrait-fields > legend { font-weight: 700; padding: 0 0 .5rem; }
+.portrait-field { min-width: 0; margin: 0 0 .85rem; }
+.portrait-field legend { max-width: 100%; font-weight: 650; line-height: 1.55; padding: 0 .25rem; overflow-wrap: anywhere; }
+.portrait-field p { margin: 0 0 .5rem; line-height: 1.5; }
+.portrait-save { position: sticky; bottom: 0; z-index: 1; display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; justify-content: space-between; padding: .65rem .85rem; border: 1px solid var(--color-border, #80808045); border-radius: 10px; background: var(--surface, Canvas); }
+.user-portrait button { min-height: 40px; border: 1px solid var(--color-border, #80808060); border-radius: 7px; padding: .4rem .75rem; }
+.portrait-save button { background: #242428; color: #fff; }
+.portrait-save button:disabled { opacity: .55; }
+.portrait-search {
+  width: min(100%, 34rem);
+  min-height: 42px;
+  border: 1px solid var(--color-border, #80808060);
+  border-radius: 8px;
+  padding: .4rem .55rem;
+  background: var(--surface, Canvas);
+  color: inherit;
+}
+.portrait-range { width: min(100%, 34rem); }
+.portrait-range input { width: 100%; margin: .4rem 0; accent-color: currentColor; }
+.portrait-search { display: flex; flex-wrap: wrap; gap: .3rem; align-items: center; }
+.portrait-search input { flex: 1 1 8rem; min-width: 0; border: 0; color: inherit; background: transparent; }
+.portrait-tag { display: inline-flex; align-items: center; gap: .25rem; padding: 0 .35rem; background: #80808022; border-radius: 5px; overflow-wrap: anywhere; }
+.portrait-tag button { min-height: 28px; padding: 0 .25rem; border: 0; background: transparent; color: inherit; }
+.portrait-menu { display: grid; width: min(100%, 34rem); max-height: 12rem; overflow: auto; padding: .25rem; border: 1px solid var(--color-border, #80808060); border-radius: 8px; margin: .2rem 0 .4rem; }
+.portrait-menu button { text-align: left; border: 0; background: transparent; color: inherit; }
+.portrait-menu button[aria-pressed="true"] { background: #80808025; font-weight: 650; }
+.portrait-search .portrait-toggle { min-height: 32px; padding: 0 .4rem; border: 0; background: transparent; color: inherit; }
+.portrait-menu h4 { margin: .4rem .5rem .15rem; }
+.portrait-check { display: flex; align-items: center; gap: .5rem; min-height: 40px; padding: .25rem .5rem; cursor: pointer; }
+.portrait-check input { margin: 0; }

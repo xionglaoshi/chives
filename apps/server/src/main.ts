@@ -1,8 +1,11 @@
 import { createApp } from './app.js';
 import { loadConfig } from './config.js';
+import { WorkbenchBackup } from './settings/workbench-backup.js';
 import { CHIVES_SERVER_HOST } from './index.js';
 
 const config = loadConfig();
+const restored = await new WorkbenchBackup(config).applyPending();
+if(restored)console.log('workbench import:',restored.status);
 const app = createApp({ config });
 
 app.server.listen(config.port, CHIVES_SERVER_HOST, () => {

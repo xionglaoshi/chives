@@ -378,7 +378,7 @@ export class Orchestrator {
   clarificationTask(botId:string,id:string) {
     const task=this.store.tasks.get(id);
     if(botId!=='ceo'||task?.botId!==botId||task.contextMeta?.attributeClarification!==true)
-      throw new AppError(400,'invalid_clarification_task','请从风格评估重新打开待核属性会话。');
+      throw new AppError(400,'invalid_clarification_task','请从用户画像重新打开待核属性会话。');
     return task;
   }
 

@@ -85,3 +85,6 @@
 .holding-price-pnl { font-size: .78rem; }
 .holding-price-profit { color: var(--color-up); }
 .holding-price-loss { color: var(--color-down); }
+
+.holding-security-matches{display:grid;gap:5px;max-height:15rem;overflow:auto}
+.holding-security-matches button{text-align:start;overflow-wrap:anywhere}

@@ -1,5 +1,6 @@
 import {useEffect,useState} from 'react';
-import {appPath} from '../appPath';
+import {useSecuritySearch} from './useSecuritySearch';
+import {securityLabel} from './securityLabel';
 import {EstimateHeading,estimateLabels} from './EstimateHeading';
 import {ValuationNotice,EstimateCell,estimatePending,type EstimateRange,type EstimateKind} from './ValuationRange';
 import {desk} from './deskApi';
@@ -36,7 +37,6 @@ function WatchPrices({code,latest}:{code:string;latest:EstimateRange|null|undefi
 
 export function Watchlist({onConversation}:{onConversation:()=>void}) {
    const [entries,setEntries]=useState<Entry[]|null>(null);
-  const [directory,setDirectory]=useState<Record<string,string>>({});
   const [search,setSearch]=useState('');
   const [adding,setAdding]=useState(false);
   const [busy,setBusy]=useState(false);
@@ -47,17 +47,7 @@ export function Watchlist({onConversation}:{onConversation:()=>void}) {
     const timer=window.setInterval(()=>void refresh().catch(()=>{}),3000);
     return ()=>window.clearInterval(timer);
   },[]);
-  useEffect(()=>{
-    if(!adding)return;
-    const controller=new AbortController();
-    void fetch(appPath('/holdings-securities.json'),{signal:controller.signal})
-      .then(response=>{if(!response.ok)throw Error();return response.json();}).then(setDirectory)
-      .catch(()=>{if(!controller.signal.aborted)setNotice('无法加载证券名录。');});
-    return ()=>controller.abort();
-  },[adding]);
-  const keyword=search.trim().toUpperCase();
-  const matches=keyword?Object.entries(directory).filter(([code,name])=>
-    /\.((SH)|(SZ)|(BJ))$/.test(code)&&(code.startsWith(keyword)||name.includes(keyword))).slice(0,12):[];
+  const {matches,loading,failed}=useSecuritySearch(adding,search,true);
   async function measure(code:string,kind:EstimateKind){
     const estimate=await desk<EstimateRange>('watchlist','POST',{action:'estimate',code,kind});
     setEntries(current=>current?.map(e=>e.code===code?{...e,estimate}:e)??null);
@@ -72,7 +62,10 @@ export function Watchlist({onConversation}:{onConversation:()=>void}) {
         setNotice(result.added?.length?'已加入自选股。':'已在自选股中。');
       }
       await refresh();
-    }catch(error){setNotice(error instanceof Error?error.message:String(error));}
+    }catch(error){
+      setNotice(error instanceof Error?error.message:String(error));
+      if(action==='add')void refresh().catch(()=>{});
+    }
     finally{setBusy(false);}
   }
   return <section className="watchlist">
@@ -81,10 +74,10 @@ export function Watchlist({onConversation}:{onConversation:()=>void}) {
       <button data-init-target="watchlist" disabled={busy} onClick={()=>setAdding(!adding)}>{adding?'收起添加':'添加关注'}</button>
     </div></header>
     <ValuationNotice/>
-    {adding&&<div className="watchlist-search"><label>股票代码或名称
-      <input autoFocus value={search} onChange={event=>setSearch(event.target.value)} placeholder="例如 600519 或 贵州茅台"/>
-    </label>{matches.map(([code,name])=><button key={code} disabled={busy} onClick={()=>void act('add',code)}>{name} · {code}</button>)}
-    {keyword&&!matches.length&&<small>未找到匹配的沪深北证券。</small>}</div>}
+    {adding&&<div className="watchlist-search"><label>股票代码、拼音首字母或名称
+      <input autoFocus value={search} onChange={event=>setSearch(event.target.value)} placeholder="例如 002183、YYT 或 怡亚通"/>
+    </label>{matches.map(stock=><button key={stock.code} disabled={busy} onClick={()=>void act('add',stock.code)}>{securityLabel(stock)}</button>)}
+    {search.trim()&&!matches.length&&<small role="status">{loading?'正在加载证券名录…':failed?'无法加载证券名录，请重新打开添加。':'未找到匹配的沪深北证券。'}</small>}</div>}
     {notice&&<p role="status">{notice}</p>}
     {entries===null?<p>正在读取关注列表…</p>:entries.length===0?<p>还没有关注的股票。可直接添加，也可请总经理筛选。</p>:
     <div className="watchlist-grid">

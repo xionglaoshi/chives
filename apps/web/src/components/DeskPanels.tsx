@@ -3,6 +3,7 @@ import {useEffect,useRef,useState} from 'react';
 import type {ReactNode} from 'react';
 import {desk, type Preferences} from './deskApi';
 import {appPath} from '../appPath';
+import {restartWorkbench} from '../api/client';
 import {ProductVersion} from './ProductVersion';
 export type Save=(patch:Partial<Preferences>)=>Promise<void>;
 export function Row({title,hint,children}:{title:string;hint?:string|undefined;children:ReactNode}){
@@ -56,30 +57,85 @@ export function HelpDesk(){
    {!matches.length&&<p role="status">没有找到匹配的问题，试试其他关键词。</p>}
  </>;
 }
+type BackupKind='user'|'assets';
+type ImportReceipt={status:'idle'|'pending'|'restored'|'failed';files?:number;error?:string};
+
 export function Backup(){
- const picker=useRef<HTMLInputElement>(null);
- const [msg,set]=useState(''),[file,choose]=useState<File|null>(null),[busy,wait]=useState(false);
- async function run(restore=false){wait(true);try{if(restore&&file){const b=JSON.parse(await file.text());const result=await desk<{files:number}>('restore','POST',b);set('已恢复 '+result.files+' 个个性化文件，刷新工作台后生效');choose(null);}else{const b=await desk('backup');const a=document.createElement('a');const url=URL.createObjectURL(new Blob([JSON.stringify(b,null,2)],{type:'application/json'}));a.href=url;a.download='Chives-个性化备份-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),5000);set('个性化备份已生成');}}catch(e){set(String(e));}finally{wait(false);}}
+ const [selection,choose]=useState<{kind:BackupKind;file:File}|null>(null);
+ const [receipt,setReceipt]=useState<ImportReceipt>(),[message,setMessage]=useState('');
+ const [busy,setBusy]=useState(false),[restarting,setRestarting]=useState(false);
+ const userPicker=useRef<HTMLInputElement>(null),assetPicker=useRef<HTMLInputElement>(null);
+
+ useEffect(()=>{
+   let active=true;
+   const refresh=async()=>{
+     try{const next=await desk<ImportReceipt>('zip-backup');if(active){
+       setReceipt(next);
+       if(next.status!=='pending')setRestarting(false);
+     }}catch{/* The service may be restarting. */}
+   };
+   void refresh();
+   const timer=window.setInterval(()=>void refresh(),2000);
+   return()=>{active=false;window.clearInterval(timer);};
+ },[]);
+
+ async function restart(){
+   setRestarting(true);setMessage('');
+   try{await restartWorkbench();}
+   catch{setRestarting(false);setMessage('ZIP 已校验并暂存。请完整退出并重新启动 Chives，启动后会应用导入。');}
+ }
+
+ async function stage(){
+   if(!selection)return;
+   setBusy(true);setMessage('');
+   try{
+     const response=await fetch(appPath('/api/settings/desk/zip-backup?kind='+selection.kind),{
+       method:'POST',headers:{'Content-Type':'application/zip','X-Chives-Kernel-Manager':'local'},body:selection.file,
+     });
+     const result=await response.json();
+     if(!response.ok)throw Error(result.error?.message||'导入失败，请检查 ZIP。');
+     setReceipt(result);choose(null);
+     await restart();
+   }catch(error){setMessage(error instanceof Error?error.message:String(error));}
+   finally{setBusy(false);}
+ }
+
+ const pending=receipt?.status==='pending';
+ const chooseFile=(kind:BackupKind,file?:File)=>{
+   setMessage('');
+   if(file&& !/\.zip$/i.test(file.name)){choose(null);setMessage('请选择 ZIP 备份包。');return;}
+   if(file)choose({kind,file});
+ };
  return <>
    <div className="desk-backup-rows">
-     <Row title="备份个人配置" hint="包含资料、持仓账本、画像、外观、消息偏好及 Bot 记忆。">
-       <button className="desk-backup-action" disabled={busy} onClick={()=>void run()}>下载备份</button>
+     <Row title="备份用户数据" hint="下载 ZIP，包含会话、用户文件、持仓、配置、Bot 记忆及连接凭证。请妥善保管。">
+       <a className="desk-download-link desk-backup-action" href={appPath('/api/settings/desk/zip-backup?kind=user')} download>下载用户数据 ZIP</a>
      </Row>
-     <Row title="导入个人配置" hint="覆盖备份中的同名项目。应用前会在本机留存一份当前配置。">
-       <input ref={picker} hidden aria-label="选择个性化备份" type="file" accept=".json" onChange={e=>{
-         const selected=e.currentTarget.files?.[0];if(selected)choose(selected);
-         e.currentTarget.value='';
-       }}/>
-       <button type="button" className="desk-backup-action" disabled={busy} onClick={()=>picker.current?.click()}>选择文件</button>
+     <Row title="导入用户数据" hint="选择用户数据 ZIP。恢复会替换工作台数据库及包内同名文件，重启前会保留回滚备份。">
+       <input ref={userPicker} hidden type="file" accept=".zip,application/zip" aria-label="选择用户数据 ZIP" onChange={e=>{chooseFile('user',e.currentTarget.files?.[0]);e.currentTarget.value='';}}/>
+       <button type="button" className="desk-backup-action" disabled={busy||pending} onClick={()=>userPicker.current?.click()}>选择用户数据 ZIP</button>
      </Row>
-     {file&&<button className="desk-primary" disabled={busy} onClick={()=>void run(true)}>确认导入 {file.name}</button>}
-     <Row title="研究记录" hint="单独导出会话、任务和交付记录索引。">
-       <a className="desk-download-link desk-backup-action" href={appPath('/api/export')} download>导出研究记录</a>
+     <Row title="备份 Chives 数据资产" hint="下载 ZIP，包含估值、调研资料、Bot 交付件及本地行情和策略资产。">
+       <a className="desk-download-link desk-backup-action" href={appPath('/api/settings/desk/zip-backup?kind=assets')} download>下载数据资产 ZIP</a>
+     </Row>
+     <Row title="导入 Chives 数据资产" hint="选择 Chives 数据资产 ZIP。重启时恢复包内文件，导入前会保留回滚备份。">
+       <input ref={assetPicker} hidden type="file" accept=".zip,application/zip" aria-label="选择数据资产 ZIP" onChange={e=>{chooseFile('assets',e.currentTarget.files?.[0]);e.currentTarget.value='';}}/>
+       <button type="button" className="desk-backup-action" disabled={busy||pending} onClick={()=>assetPicker.current?.click()}>选择数据资产 ZIP</button>
      </Row>
    </div>
-   {msg&&<p role="status">{msg}</p>}
+   {selection&&!pending&&<div className="desk-actions">
+     <span>{selection.file.name}</span>
+     <button type="button" className="desk-primary" disabled={busy} onClick={()=>void stage()}>{busy?'正在校验 ZIP…':'确认导入并重启'}</button>
+     <button type="button" disabled={busy} onClick={()=>choose(null)}>取消</button>
+   </div>}
+   {pending&&<p role="status">{restarting?'已校验 ZIP，正在重启并恢复…':'ZIP 已暂存，等待重启。'}{' '}
+     {!restarting&&<button type="button" onClick={()=>void restart()}>重启 Chives</button>}</p>}
+   {receipt?.status==='restored'&&<p role="status">上次导入已恢复 {receipt.files} 个文件，导入前备份已保存在本机。</p>}
+   {receipt?.status==='failed'&&<p role="alert">上次导入失败。{receipt.error}</p>}
+   {message&&<p role="alert">{message}</p>}
  </>;
 }
+
 type Job={state?:string;message?:string;finished?:number};
 type Report={revision:string;installed:string;count:number;changedRevision:boolean;protected:boolean;summary:string[];job?:Job};
 export function Updates({auto,save}:{auto:boolean|undefined;save:Save}){

@@ -36,6 +36,7 @@ export interface NotificationServiceOptions {
   hired?: (id:string)=>boolean;
   botName?: (botId: string) => string;
   forward?: (botId:string, title:string, body:string)=>void;
+  browserOpen?: () => boolean;
   platform?: NodeJS.Platform;
   /** Injected so tests can assert the exact osascript arguments. */
   execFile?: ExecFileFn;
@@ -61,9 +62,11 @@ export class NotificationService {
   private readonly hired: NotificationServiceOptions['hired'];
   private readonly botName: NotificationServiceOptions['botName'];
   private readonly forward: NotificationServiceOptions['forward'];
+  private readonly browserOpen: NotificationServiceOptions['browserOpen'];
   constructor(options: NotificationServiceOptions) {
     this.hired=options.hired;
     this.forward=options.forward;
+    this.browserOpen=options.browserOpen;
     this.botName=options.botName;
     this.store = options.store;
     this.bus = options.bus;
@@ -150,15 +153,10 @@ export class NotificationService {
     if(!foreground && settings.enabled && (!settings.importantOnly || input.level!=='info'))this.forward?.(input.botId,title,body);
     if (
       !foreground &&
-      settings.systemNotify &&
+      settings.enabled && settings.systemNotify &&
       (!settings.importantOnly || input.level !== 'info')
     ) {
-      const sender = this.botName?.(input.botId);
-      sendSystemNotification(sender ? `${sender} · ${title}` : title, body, {
-        ...(this.platform === undefined ? {} : { platform: this.platform }),
-        ...(this.execFile === undefined ? {} : { execFile: this.execFile }),
-        log: this.log,
-      });
+      void this.sendToSystem(input.botId,title,body);
     }
     return { ok: true, notification };
   }
@@ -195,8 +193,22 @@ export class NotificationService {
     });
   }
 
+  sendToSystem(botId:string,title:string,body:string):Promise<boolean> {
+    const sender = botId==='system' ? 'Chives' : this.botName?.(botId);
+    return sendSystemNotification(sender ? `${sender} · ${title}` : title, body, {
+      ...(this.platform === undefined ? {} : { platform: this.platform }),
+      ...(this.execFile === undefined ? {} : { execFile: this.execFile }),
+      log: this.log,
+    });
+  }
+
   publishCreated(notification: NotificationRecord): void {
     if(!notification.inboxKind)return;
+    const settings=readProactiveSettings(this.store);
+    if(settings.systemNotify && !(settings.browserNotify&&this.browserOpen?.()) && (notification.inboxKind==='system'||settings.enabled)
+      && (!settings.importantOnly||notification.level!=='info')){
+      void this.sendToSystem(notification.botId,notification.title,notification.body);
+    }
     this.bus.publish({
       type: 'notification.created',
       botId: notification.botId,

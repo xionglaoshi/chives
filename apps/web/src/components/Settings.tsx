@@ -3,8 +3,7 @@ import {UserDataLibrary} from './UserDataLibrary';
 import { ResponsiveNavigation } from './ResponsiveNavigation';
 import {CapabilitiesDesk} from './CapabilitiesDesk';
 import {TaskManagement} from './TaskManagement';
-import type {AskExpert} from './askExpert';
-import {StyleAssessment} from './StyleAssessment';
+import {UserPortrait} from './UserPortrait';
 import {settingsEnglish,groupNames} from './deskLanguage';
 import { appPath } from '../appPath';
 import { useEffect, useState } from 'react';
@@ -25,6 +24,7 @@ import {
   fetchProactiveSettings,
   fetchRuntimeSettings,
   revealDataLocation,
+  restartWorkbench,
   saveAppearance,
   saveProactiveSettings,
 } from '../api/client';
@@ -61,12 +61,14 @@ function initialAppearance(): AppearanceSettingsDto {
 
 export interface SettingsProps {
   ceoPortraitId?:string;
-  onAskExpert: AskExpert;
+  onPortraitSaved?:()=>void;
   initializeModel?:boolean;
   onModelInitialized?:()=>void;
+  onBrowserTest?:()=>void;
+  onProactiveSaved?:(settings:ProactiveSettingsDto)=>void;
 }
 
-export function Settings({ ceoPortraitId='man-01',onAskExpert,initializeModel=false,onModelInitialized }: SettingsProps): ReactElement {
+export function Settings({ ceoPortraitId='man-01',onPortraitSaved,initializeModel=false,onModelInitialized,onBrowserTest,onProactiveSaved }: SettingsProps): ReactElement {
   const fromHash=()=>new URLSearchParams(window.location.hash.split('?')[1]).get('tab') ?? 'account';
   const [page,select]=useState(fromHash),[prefs,setPrefs]=useState<Preferences|null>(null),[deskError,deskErr]=useState('');
   useEffect(()=>{const update=()=>select(fromHash());window.addEventListener('hashchange',update);
@@ -78,6 +80,9 @@ export function Settings({ ceoPortraitId='man-01',onAskExpert,initializeModel=fa
   const item=group.items.find(item=>item[0]===page)??group.items[0]!;
   const [proactive, setProactive] = useState<ProactiveSettingsDto | null>(null);
   const [proactiveError, setProactiveError] = useState<string | null>(null);
+  const [browserPermission,setBrowserPermission]=useState(()=>typeof Notification==='undefined'?'unsupported':Notification.permission);
+  const [systemTestBusy,setSystemTestBusy]=useState(false);
+  const [systemTestSubmitted,setSystemTestSubmitted]=useState(false);
 
   const [runtime, setRuntime] = useState<RuntimeSettingsDto | null>(null);
   const [runtimeError, setRuntimeError] = useState<string | null>(null);
@@ -108,6 +113,23 @@ export function Settings({ ceoPortraitId='man-01',onAskExpert,initializeModel=fa
       .catch(report(setDataError));
     return () => controller.abort();
   }, []);
+
+  const [restarting, setRestarting] = useState(false);
+  const [restartFeedback, setRestartFeedback] = useState<{ error: boolean; text: string } | null>(null);
+
+  async function forceRestart() {
+    setRestarting(true);
+    setRestartFeedback(null);
+    try {
+      await restartWorkbench();
+      setRestartFeedback({ error: false, text: english ?
+        'Restart requested. Status will refresh automatically.' : '已发出重启指令，进程状态会自动刷新。' });
+    } catch (error) {
+      setRestartFeedback({ error: true, text: errorText(error) });
+    } finally {
+      setRestarting(false);
+    }
+  }
 
   useEffect(() => {
     if (page !== 'kernels') return;
@@ -144,21 +166,32 @@ export function Settings({ ceoPortraitId='man-01',onAskExpert,initializeModel=fa
   const saveProactive = async (patch: Partial<ProactiveSettingsDto>): Promise<void> => {
     setProactiveError(null);
     try {
-      setProactive(await saveProactiveSettings(patch));
+      const saved=await saveProactiveSettings(patch);
+      setProactive(saved);
+      onProactiveSaved?.(saved);
     } catch (error) {
       setProactiveError(errorText(error));
     }
   };
 
+  const requestBrowserPermission = async (): Promise<void> => {
+    if(typeof Notification==='undefined'||Notification.permission!=='default')return;
+    try {setBrowserPermission(await Notification.requestPermission());}
+    catch {setBrowserPermission('unsupported');}
+  };
   const toggleBrowserNotify = async (next: boolean): Promise<void> => {
-    if (next && typeof Notification !== 'undefined' && Notification.permission !== 'granted') {
-      const permission = await Notification.requestPermission();
-      if (permission !== 'granted') {
-        setProactiveError('浏览器没有授权通知，先在浏览器设置里允许');
-        return;
-      }
-    }
-    await saveProactive({ browserNotify: next });
+    if(next)await requestBrowserPermission();
+    await saveProactive({browserNotify:next});
+  };
+  const testSystemNotification = async (): Promise<void> => {
+    setSystemTestBusy(true);
+    setSystemTestSubmitted(false);
+    setProactiveError(null);
+    try {
+      await desk('system-notification-test','POST',{});
+      setSystemTestSubmitted(true);
+    } catch (error) {setProactiveError(errorText(error));}
+    finally {setSystemTestBusy(false);}
   };
 
   const changeAppearance = async (patch: Partial<AppearanceSettingsDto>): Promise<void> => {
@@ -194,7 +227,13 @@ export function Settings({ ceoPortraitId='man-01',onAskExpert,initializeModel=fa
     <ResponsiveNavigation label={english ? 'Settings navigation' : '设置目录'} shortLabel={english ? 'Menu' : '目录'} closeLabel={english ? 'Close menu' : '关闭目录'}>
       {close => <SettingsNav page={page} english={english} go={id => { close(); go(id); }}/>}
     </ResponsiveNavigation>
-    <section className="desk-content" key={page}><div className="desk-page">{page!=='history'&&<header className="desk-header"><p>{english?groupNames[group.label]:group.label}</p><h2>{english?settingsEnglish[item[0]!]![0]:item[1]}</h2><p>{english?settingsEnglish[item[0]!]![1]:item[2]}</p></header>}
+    <section className="desk-content" key={page}><div className="desk-page">{page!=='history'&&<header className="desk-header">{page!=='models'&&<p>{english?groupNames[group.label]:group.label}</p>}{page === 'kernels' ? <div className="desk-kernel-heading">
+      <h2>{english?settingsEnglish[item[0]!]![0]:item[1]}</h2>
+      {runtime?.canRestartWorkbench && <button type="button" className="desk-restart" disabled={restarting}
+        onClick={() => void forceRestart()}>
+        {restarting ? (english ? 'Restarting…' : '正在重启…') : (english ? 'Force restart' : '强制重启')}
+      </button>}
+    </div> : <h2>{english?settingsEnglish[item[0]!]![0]:item[1]}</h2>}<p>{english?settingsEnglish[item[0]!]![1]:item[2]}</p></header>}
     {deskError&&<p role="alert">{deskError}</p>}
     {page==='account'&&prefs&&<ProfileCard p={prefs} save={save}/>}
     {page==='history'&&<UserDataLibrary/>}
@@ -219,7 +258,7 @@ export function Settings({ ceoPortraitId='man-01',onAskExpert,initializeModel=fa
       {proactiveError&&<p role="alert">{proactiveError}</p>}
     </>}
     {page==='backup'&&<Backup/>}
-    {page==='risk'&&<StyleAssessment ceoPortraitId={ceoPortraitId} onAskExpert={onAskExpert}/>}
+    {page==='risk'&&<UserPortrait ceoPortraitId={ceoPortraitId} {...(onPortraitSaved?{onSaved:onPortraitSaved}:{})}/>}
         {page==='messages'&&<section className="settings__section" aria-labelledby="settings-proactive">
           <h2 className="settings__section-title" id="settings-proactive">
             主动消息
@@ -250,7 +289,7 @@ export function Settings({ ceoPortraitId='man-01',onAskExpert,initializeModel=fa
           <div className="settings__row">
             <span className="settings__row-text">
               <span className="settings__row-label">浏览器通知</span>
-              <span className="settings__row-hint">页面打开时用系统通知弹窗；需要浏览器授权。</span>
+              <span className="settings__row-hint">页面打开时提醒。{browserPermission==='granted'?'浏览器已授权系统弹窗。':browserPermission==='default'?'可授权系统弹窗，也可在页面中显示。':'当前浏览器使用页面内弹窗。'}</span>
             </span>
             <input
               type="checkbox"
@@ -260,12 +299,14 @@ export function Settings({ ceoPortraitId='man-01',onAskExpert,initializeModel=fa
               disabled={proactive === null}
               onChange={event => void toggleBrowserNotify(event.currentTarget.checked)}
             />
+            <button type="button" disabled={!proactive?.browserNotify} onClick={onBrowserTest}>测试浏览器通知</button>
+            {browserPermission==='default'&&<button type="button" onClick={()=>void requestBrowserPermission()}>授权浏览器通知</button>}
           </div>
 
           <div className="settings__row">
             <span className="settings__row-text">
               <span className="settings__row-label">系统通知</span>
-              <span className="settings__row-hint">页面没打开时，在 macOS 通知中心提醒你（默认开）。</span>
+              <span className="settings__row-hint">网页通知未接管时，通过工作台所在电脑的系统通知提醒。</span>
             </span>
             <input
               type="checkbox"
@@ -275,8 +316,10 @@ export function Settings({ ceoPortraitId='man-01',onAskExpert,initializeModel=fa
               disabled={proactive === null}
               onChange={event => void saveProactive({ systemNotify: event.currentTarget.checked })}
             />
+            <button type="button" disabled={!proactive?.systemNotify||systemTestBusy} onClick={()=>void testSystemNotification()}>测试系统通知</button>
           </div>
 
+          {systemTestSubmitted&&<p role="status">已向系统提交通知，可在通知中心查看。</p>}
           <div className="settings__row">
             <span className="settings__row-text">
               <span className="settings__row-label">只通知重要及以上</span>
@@ -295,7 +338,10 @@ export function Settings({ ceoPortraitId='man-01',onAskExpert,initializeModel=fa
         </section>}
 
     {page==='tasks'&&<TaskManagement/>}
-        {page==='kernels'&&<RuntimeProcesses runtime={runtime} error={runtimeError}/>}
+        {page === 'kernels' && <>
+          {restartFeedback && <p role={restartFeedback.error ? 'alert' : 'status'}>{restartFeedback.text}</p>}
+          <RuntimeProcesses runtime={runtime} error={runtimeError}/>
+        </>}
         {page==='appearance'&&<section className="settings__section" aria-labelledby="settings-appearance">
           <h2 className="settings__section-title" id="settings-appearance">
             外观与数据

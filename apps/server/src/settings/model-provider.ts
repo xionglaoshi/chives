@@ -31,6 +31,8 @@ export interface ModelProviderConfig extends ModelTuning {
   model: string;
   /** Display name in model pickers; defaults to the model id. */
   displayName?: string;
+  website?: string;
+  notes?: string;
   contextWindow?: number;
   maxTokens?: number;
   /** DeepSeek V4-style thinking switch over an OpenAI-compatible endpoint. */
@@ -95,6 +97,8 @@ export function parseModelProvider(raw: unknown): ModelProviderConfig {
     'api',
     'model',
     'displayName',
+    'website',
+    'notes',
     'contextWindow',
     'maxTokens',
     'deepseekThinking', 'reasoningEffort', 'fastMode',
@@ -115,6 +119,9 @@ export function parseModelProvider(raw: unknown): ModelProviderConfig {
   if (displayName !== undefined && displayName !== null && typeof displayName !== 'string') {
     throw new ModelProviderError('显示名称必须是文本');
   }
+  const {website,notes}=raw;
+  if(website!==undefined && typeof website!=='string')throw new ModelProviderError('官网链接必须是文本');
+  if(notes!==undefined && (typeof notes!=='string' || notes.length>1000))throw new ModelProviderError('备注不能超过 1000 字');
   const thinking = raw['deepseekThinking'] ?? DEFAULT_MODEL_PROVIDER.deepseekThinking;
   if (typeof thinking !== 'boolean') throw new ModelProviderError('deepseekThinking 必须是布尔值');
   const effort = raw.reasoningEffort;
@@ -133,6 +140,8 @@ export function parseModelProvider(raw: unknown): ModelProviderConfig {
       : {}),
     ...(contextWindow === undefined ? {} : { contextWindow }),
     ...(maxTokens === undefined ? {} : { maxTokens }),
+    ...(website?.trim() ? {website:checkBaseURL(website)} : {}),
+    ...(notes?.trim() ? {notes:notes.trim()} : {}),
     deepseekThinking: thinking,
     ...(effort === undefined ? {} : {reasoningEffort: effort as ReasoningEffort}),
     ...(raw.fastMode === true ? {fastMode:true} : {}),

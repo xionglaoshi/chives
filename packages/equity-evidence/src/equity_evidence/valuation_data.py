@@ -72,14 +72,14 @@ def financial_versions(code, current, through):
     return older + current
 
 
-def rows(table, fields, condition, order, *, first=False):
+def rows(table, fields, condition, order, *, first=False, page_size=500):
     params = dict(
         reportName=table,
         columns=fields,
         filter=condition,
         sortColumns=order,
         sortTypes=",".join("-1" for _ in order.split(",")),
-        pageSize=1 if first else 500,
+        pageSize=1 if first else page_size,
     )
     key = hashlib.sha256(json.dumps(params, sort_keys=True).encode()).hexdigest()
     path = library() / "market" / "valuation-inputs" / (key + ".json")
@@ -269,6 +269,8 @@ def collect(code, day):
             REPORT_FIELDS,
             f"(SECUCODE=\"{code}\")(REPORT_DATE>='{start}')(NOTICE_DATE<='{quote_day}')",
             "REPORT_DATE",
+            # The financial report endpoint rejects the 500-row market-data page size.
+            page_size=50,
         )
         flow = pool.submit(
             rows,

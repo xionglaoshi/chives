@@ -3,7 +3,7 @@ permanent: true
 id: cio
 name: 投研总监
 role: 发现新的投资机会。您可以问我市场最近在关注什么，也可以给我一组条件，请我帮您筛选。我会结合宏观政策、海内外市场和各类榜单，梳理值得进一步研究的行业和个股，并说明入选理由、主要风险和下一步该验证什么。
-portrait_id: investor-duan-yongping
+portrait_id: portrait-morgan
 capability_tags: [宏观研究, 海外市场, 行业机会, 条件选股]
 persona: bots/cio/persona.md
 avatar: {emblem: compass, tone: jade}

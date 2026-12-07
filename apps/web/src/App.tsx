@@ -1,7 +1,6 @@
 import {useWatchInbox} from './components/WatchInbox';
 import {MeetingRoom} from './components/MeetingRoom';
 import { DataMarket } from './components/DataMarket';
-import {openQuestionnaire} from './appPath';
 import { BotWorkbench } from './components/BotWorkbench';
 import {useAdviceRead,type AdviceTarget} from './hooks/useAdviceRead';
 import { useFollowupSuggestion } from './hooks/useFollowupSuggestion';
@@ -11,7 +10,7 @@ import { Hotspots } from './components/Hotspots';
 import { DashboardBotMessagesDemo } from './components/DashboardBotMessagesDemo';
 import { DashboardBotMessages } from './components/DashboardBotMessages';
 import { MarketBoard } from './components/MarketBoard';
-import {StyleAssessment} from './components/StyleAssessment';
+import {UserPortrait} from './components/UserPortrait';
 import {portraitDescription} from './components/SettingsNav';
 import {Watchlist} from './components/Watchlist';
 import {Holdings} from './components/Holdings';
@@ -179,6 +178,24 @@ export function App(): ReactElement {
   const [composerText, setComposerText] = useState('');
   const [askFile, setAskFile] = useState<File | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [browserPopup,setBrowserPopup]=useState<{title:string;body:string;open?:()=>void}|null>(null);
+  const showBrowserPopup = useCallback((title:string,body:string,open?:()=>void) => {
+    try {
+      if(typeof Notification!=='undefined' && Notification.permission==='granted'){
+        const popup=new Notification(title,{body});
+        if(open)popup.onclick=()=>{window.focus();open();};
+        return;
+      }
+    } catch {
+      // Some embedded browsers expose the constructor but cannot present native notifications.
+    }
+    setBrowserPopup({title,body,...(open?{open}:{})});
+  },[]);
+  useEffect(()=>{
+    if(!browserPopup)return;
+    const timer=window.setTimeout(()=>setBrowserPopup(null),12000);
+    return ()=>window.clearTimeout(timer);
+  },[browserPopup]);
   const [sending, setSending] = useState(false);
   useEffect(()=>{void desk<Preferences>('prefs').then(applyDesk).catch(()=>{});},[]);
   const [attachments, setAttachments] = useState<MessageAttachmentDto[]>([]);
@@ -488,21 +505,13 @@ export function App(): ReactElement {
 
   const maybeShowBrowserNotification = useCallback(
     (notification: NotificationDto): void => {
-      if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
       if (proactiveSettings?.browserNotify === false) return;
       if (proactiveSettings?.importantOnly !== false && notification.level === 'info') return;
-      if (route.name === 'conversation' && selectedId === notification.botId) return;
-      try {
-        const popup = new Notification(notification.botName ? `${notification.botName} · ${notification.title}` : notification.title, { body: notification.body });
-        popup.onclick = () => {
-          window.focus();
-          void openNotification(notification);
-        };
-      } catch {
-        // Some browsers refuse Notification construction outside a user gesture.
-      }
+      if (document.hasFocus() && route.name === 'conversation' && selectedId === notification.botId) return;
+      showBrowserPopup(notification.botName ? `${notification.botName} · ${notification.title}` : notification.title,
+        notification.body,()=>void openNotification(notification));
     },
-    [openNotification, proactiveSettings, route.name, selectedId]
+    [openNotification, proactiveSettings, route.name, selectedId, showBrowserPopup]
   );
 
   const handleEvent = useCallback(
@@ -708,7 +717,7 @@ export function App(): ReactElement {
     }else if(step==='holdings'||step==='watchlist'){
       navigate({name:'workspace',tool:step});
     }else if(step==='portrait'){
-      openQuestionnaire('workspace');
+      navigate({name:'workspace',tool:'portrait'});
     }else{
       const botId = step === 'watch' ? 'mmo' : 'cio';
       if (!hiredBots.some(bot => bot.id === botId)) {
@@ -956,6 +965,12 @@ export function App(): ReactElement {
 
   return (
     <div className="app" data-initialization-focus={initialization.steps.some(([id])=>id===initializationFocus)?initializationFocus:undefined}>
+      {browserPopup&&<aside className="browser-notification" role="status">
+        <strong>{browserPopup.title}</strong>
+        <p>{browserPopup.body}</p>
+        {browserPopup.open&&<button type="button" onClick={()=>{browserPopup.open?.();setBrowserPopup(null);}}>查看</button>}
+        <button type="button" aria-label="关闭浏览器通知" onClick={()=>setBrowserPopup(null)}>关闭</button>
+      </aside>}
       <ServiceBanner serverError={serverError} eventStatus={eventStatus} onRetry={reload} />
       {!(route.name==='workspace' && route.tool==='meeting') && <Dock
         initialization={import.meta.env.VITE_CHIVES_HIDE_INITIALIZATION === '1' ? [] : initialization.steps} onInitialize={openInitialization}
@@ -991,7 +1006,7 @@ export function App(): ReactElement {
           {route.name==='workspace' && route.tool==='watchlist' && <Watchlist onConversation={()=>openConversationTarget({botId:'cio'})}/> }
           {route.name==='workspace' && route.tool==='portrait' && <section className="desk-settings desk-workspace-portrait"><div className="desk-content"><div className="desk-page">
             <header className="desk-header"><p>工作台</p><h2>{workbenchTools.portrait}</h2><p>{portraitDescription}</p></header>
-            <StyleAssessment ceoPortraitId={ceoPortraitId} onAskExpert={askOperator} interviewReturn="workspace"/>
+            <UserPortrait ceoPortraitId={ceoPortraitId} onSaved={initialization.portraitSaved}/>
           </div></div></section>}
           {route.name==='workspace' && route.tool==='surge' && <Surge open={openConversationTarget}/>}
           {route.name==='workspace' && route.tool==='trends' && <Hotspots onAskExpert={askOperator} />}
@@ -1005,7 +1020,7 @@ export function App(): ReactElement {
           />} />}
           {route.name==='workspace' && route.tool==='data' && <DataMarket/>}
           {route.name === 'settings' ? (
-            <Settings ceoPortraitId={ceoPortraitId} onAskExpert={askOperator} initializeModel={initializationFocus==='model'} onModelInitialized={()=>setInitializationFocus(null)}
+            <Settings onProactiveSaved={setProactiveSettings} onBrowserTest={()=>showBrowserPopup("Chives · 浏览器通知测试","这是一条来自 Chives 工作台的测试通知。")} ceoPortraitId={ceoPortraitId} onPortraitSaved={initialization.portraitSaved} initializeModel={initializationFocus==='model'} onModelInitialized={()=>setInitializationFocus(null)}
             />
           ) : null}
 

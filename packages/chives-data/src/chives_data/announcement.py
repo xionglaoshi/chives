@@ -15,6 +15,8 @@ from urllib.parse import parse_qs, unquote, urlsplit
 DETAIL_HOST = "www.cninfo.com.cn"
 DETAIL_PATH = "/new/disclosure/detail"
 PDF_HOST = "static.cninfo.com.cn"
+HK_PDF_HOST = "www1.hkexnews.hk"
+HK_PDF_PATH = re.compile(r"^/listedco/listconews/(?:sehk|gem)/[0-9]{4}/[0-9]{4}/[A-Za-z0-9_-]+\.(?i:pdf)$")
 PDF_URL_TEMPLATE = "https://static.cninfo.com.cn/finalpage/{day}/{announcement_id}.PDF"
 
 PDFTOTEXT_ENV = "CN_MARKET_GATEWAY_PDFTOTEXT"
@@ -106,6 +108,10 @@ def resolve_pdf_url(url: object) -> str:
         if path != DETAIL_PATH:
             raise InvalidAnnouncementUrl(f"详情页必须是 {DETAIL_PATH} 路径")
         return _detail_pdf_url(parts.query)
+    if host == HK_PDF_HOST:
+        if parts.scheme != "https" or parts.query or not HK_PDF_PATH.fullmatch(path):
+            raise InvalidAnnouncementUrl("港股公告须使用交易所原始 PDF 链接")
+        return f"https://{HK_PDF_HOST}{path}"
     if host == PDF_HOST:
         if parts.query:
             raise InvalidAnnouncementUrl("PDF 链接不能带 query")

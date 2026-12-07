@@ -5,7 +5,7 @@ name: 盯盘交易员
 english_name: mmo
 english_title: Market-monitoring officer
 role: 实时汇报盯盘个股的交易动态。我会跟踪您持仓和自选股的实时K线、价格、成交量和技术指标。您可以指定关注的价位、周期和提醒条件。触发时，我会告诉您发生了什么、何时发生，以及下一步要观察什么。
-portrait_id: investor-xu
+portrait_id: portrait-white
 capability_tags: [持股跟踪, 自选股盯盘, 实时K线, 量价信号]
 persona: bots/mmo/persona.md
 avatar: {emblem: bars, tone: jade}

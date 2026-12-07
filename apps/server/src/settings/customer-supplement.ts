@@ -59,7 +59,7 @@ export async function reviewSupplement({workspace,revision,batch,request,review,
   const receiptPath=join(reviewer.dir,'user-archive-state',source+'-receipt.json');
   if(existsSync(receiptPath))return readJson<string>(receiptPath);
   const current=intake.result();
-  if(current?.updated!==revision&&current?.revision!==source)throw new AppError(409,'stale','画像已更新，请在风格评估页核对后重新提交资料。');
+  if(current?.updated!==revision&&current?.revision!==source)throw new AppError(409,'stale','画像已更新，请在用户画像页核对后重新提交资料。');
   const inputs:ReviewInput[]=[];
   for(const [index,file] of batch.files.entries()){
     assertActive();

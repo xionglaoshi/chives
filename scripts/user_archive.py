@@ -111,7 +111,7 @@ def valid_value(field, value):
     if kind == "percent":
         return value in args or number and 0 <= value <= 100
     if kind in ("enum", "named"):
-        return short and named(value)
+        return short and (named(value) or value in rule.get("legacy_arguments", []))
     if kind == "text":
         return short
     if kind in ("ordered", "list"):
@@ -281,8 +281,8 @@ def save_index(user, generated, fields):
 
 
 def write_index(user, db, fields, values, pending, provisional):
-    assessed = db.execute("SELECT 1 FROM batches WHERE origin='questionnaire' LIMIT 1").fetchone()
-    summary = ["# 用户索引", "", "已完成评测，未确认的属性保留未知。" if assessed else "尚未登记已完成的评测。最终答复提醒本人完成评测，当前答复基于有限资料，仅供研究参考。",""]
+    assessed = db.execute("SELECT 1 FROM batches WHERE origin IN ('questionnaire','portrait') LIMIT 1").fetchone()
+    summary = ["# 用户索引", "", "已保存用户画像，未确认的属性保留未知。" if assessed else "尚未保存用户画像。当前答复基于有限资料。",""]
     if provisional:
         ids = "、".join(f["id"] for key,f in fields.items() if key in provisional)
         summary.append("等新版问卷再核："+ids+" 是临时代填；个性化建议、仓位提醒和实绩统计均只使用有依据的值。这些项目当前无需追问。")
@@ -332,7 +332,7 @@ def evidence_rank(origin):
 def apply(user, db, fields, packet):
     # Verify the preview revision under the archive lock, including A → B → A.
     ref=packet["source_id"]
-    if not re.fullmatch(r"[A-Za-z0-9_-]{1,100}",ref) or packet["origin"] not in ("questionnaire","owner","review","provisional","ceo","operator","observed","dialogue"):
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,100}",ref) or packet["origin"] not in ("questionnaire","owner","review","provisional","ceo","operator","observed","dialogue","portrait"):
         raise ValueError("来源无效")
     stamp=packet["effective_at"]
     if datetime.fromisoformat(stamp.replace("Z","+00:00")).tzinfo is None:
@@ -344,6 +344,16 @@ def apply(user, db, fields, packet):
         if previous[0]!=digest:
             raise ValueError("来源编号已被另一版本使用")
         return
+    portrait = packet["origin"] == "portrait"
+    if portrait:
+        latest=db.execute("SELECT source_path FROM batches WHERE origin='portrait' ORDER BY rowid DESC LIMIT 1").fetchone()
+        if packet["previous_portrait"] != (latest[0] if latest else None):
+            raise ValueError("画像版本已变化")
+        reviewed_revisions=packet.get("portrait_base_revisions")
+        if reviewed_revisions is not None:
+            current=dict(db.execute("SELECT attribute, MAX(seq) FROM decisions WHERE decision='applied' GROUP BY attribute"))
+            if reviewed_revisions!={key:current.get(key,0) for key in fields}:
+                raise ValueError("点评生成期间属性已变化")
     rows=[]
     for key, item in packet["decisions"].items():
         if key not in fields or not valid_value(fields[key],item["value"]):
@@ -358,6 +368,8 @@ def apply(user, db, fields, packet):
             raise ValueError(f"属性版本已变化：{key}")
         if old!=item["old"] or type(old) is not type(item["old"]):
             raise ValueError(f"原值已变化：{key}")
+        if portrait and prior and prior[1] not in ("provisional","questionnaire") and (old is not None or prior[1]=="portrait") and old==item["value"] and type(old) is type(item["value"]):
+            continue
         if prior and item["decision"]=="applied" and evidence_rank(packet["origin"])>evidence_rank(prior[1]):
             raise ValueError(f"已有更高等级依据，保留原判：{key}")
         if packet["origin"]=="provisional" and (old is not None or item["value"] is None or item["decision"]!="applied"):

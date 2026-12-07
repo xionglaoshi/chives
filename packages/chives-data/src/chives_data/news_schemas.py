@@ -37,7 +37,7 @@ NEWS_TOOLS: list[dict[str, Any]] = [
     {
         "name": "company_announcements",
         "description": (
-            "检索公告（code、start、end、category、limit、offset）或读取公告原文（给 url，可选"
+            "港股使用 00700.HK 等代码检索交易所公告。检索公告（code、start、end、category、limit、offset）或读取公告原文（给 url，可选"
             "start_page、end_page、max_chars、layout）。检索返回标题、类别、日期、原文链接、total、"
             "offset 与 next_offset；用 next_offset 继续取下一页，没有下一页时 next_offset 为 null。"
             "读原文返回分页文本、总页数与截断标记。category 留空表示全部类别；默认回看 90 天，"

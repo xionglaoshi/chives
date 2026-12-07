@@ -9,7 +9,7 @@ export interface ProactiveSettings {
   observeOnly: boolean;
   /** Browser Notification popups (the bell list always updates). */
   browserNotify: boolean;
-  /** macOS `osascript` notifications for when the page is closed. */
+  /** Desktop notifications when the browser is unavailable. */
   systemNotify: boolean;
   /** `info` only enters the bell list; `important` and above may pop up. */
   importantOnly: boolean;

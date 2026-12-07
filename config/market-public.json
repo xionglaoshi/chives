@@ -1,247 +1,369 @@
 {
   "providers": [
     {
+      "id": "benzinga",
+      "publisher": "Benzinga",
+      "description": "查询美股实时财经新闻、分析师评级与目标价，以及内部人交易和期权异动。",
+      "access": "oauth",
+      "regions": [
+        "US"
+      ],
+      "docs": "https://www.benzinga.com/pro/mcp",
+      "name": "Benzinga",
+      "website": "https://www.benzinga.com/pro/mcp"
+    },
+    {
+      "id": "coinapi",
+      "publisher": "CoinAPI",
+      "description": "查询数字资产跨交易所报价、逐笔成交、订单簿、历史行情及加密资产指数。",
+      "access": "key",
+      "regions": [
+        "global"
+      ],
+      "docs": "https://www.coinapi.io/mcp",
+      "name": "CoinAPI",
+      "website": "https://www.coinapi.io/pricing"
+    },
+    {
+      "id": "intrinio",
+      "publisher": "Intrinio",
+      "description": "查询美股实时及历史行情、财务报表和估值指标，以及期权链与隐含波动率。",
+      "access": "oauth",
+      "regions": [
+        "US"
+      ],
+      "docs": "https://intrinio.com/mcp",
+      "name": "Intrinio",
+      "website": "https://intrinio.com/mcp"
+    },
+    {
+      "id": "itick",
+      "publisher": "iTick",
+      "description": "查询沪深港美股票、期货与外汇的实时报价、历史K线及多档订单簿深度。",
+      "access": "key",
+      "regions": [
+        "CN",
+        "HK",
+        "US",
+        "global"
+      ],
+      "docs": "https://docs.itick.org/en/sdk/mcp-server",
+      "name": "iTick",
+      "website": "https://itick.org/en/pricing"
+    },
+    {
+      "id": "tipranks",
+      "publisher": "TipRanks",
+      "description": "查询分析师评级与目标价、公司经营指标，以及内部人交易、机构持仓和期权资金流。",
+      "access": "oauth",
+      "regions": [
+        "US",
+        "global"
+      ],
+      "docs": "https://mcp.tipranks.com/docs",
+      "name": "TipRanks",
+      "website": "https://mcp.tipranks.com/"
+    },
+    {
+      "id": "trading-economics",
+      "publisher": "Trading Economics",
+      "description": "查询各国宏观指标、经济日历与预测，以及商品价格、汇率和主权债券收益率。",
+      "access": "key",
+      "regions": [
+        "global"
+      ],
+      "docs": "https://docs.tradingeconomics.com/mcp/get-started/",
+      "name": "Trading Economics",
+      "website": "https://tradingeconomics.com/api/"
+    },
+    {
       "id": "aiera",
       "publisher": "Aiera",
-      "description": "收听上市公司业绩电话会和投资者会议，查阅历史录音与逐字稿。",
+      "description": "查询上市公司业绩电话会、投资者会议录音与逐字稿，检索历史发言。",
       "access": "oauth",
       "regions": [
         "global"
       ],
-      "docs": "https://github.com/aiera-inc/aiera-mcp"
+      "docs": "https://github.com/aiera-inc/aiera-mcp",
+      "name": "Aiera",
+      "website": "https://aiera.com/"
     },
     {
       "id": "alpha-vantage",
       "publisher": "Alpha Vantage",
-      "description": "查询股票、ETF、外汇和数字资产行情，以及经济时间序列、基本面和技术指标。",
+      "description": "查询股票、外汇和数字资产行情，以及公司基本面与常用技术指标。",
       "access": "oauth",
       "regions": [
         "US",
         "global"
       ],
-      "docs": "https://mcp.alphavantage.co/"
+      "docs": "https://mcp.alphavantage.co/",
+      "name": "Alpha Vantage",
+      "website": "https://www.alphavantage.co/premium/"
     },
     {
       "id": "bigdata",
       "publisher": "Bigdata.com by RavenPack",
-      "description": "检索新闻、公告和电话会记录，追踪公司事件、情绪信号及相关证据。",
+      "description": "检索财经新闻、公司公告和业绩电话会，追踪重要事件及市场情绪。",
       "access": "key",
       "regions": [
         "global"
       ],
-      "docs": "https://docs.bigdata.com/"
+      "docs": "https://docs.bigdata.com/",
+      "name": "Bigdata.com",
+      "website": "https://bigdata.com/"
     },
     {
       "id": "chronograph",
       "publisher": "Chronograph",
-      "description": "按账户权限查看私募股权组合、底层投资及基金表现。",
+      "description": "查询私募股权组合的底层资产、估值和业绩，跟踪基金运营表现。",
       "access": "oauth",
       "regions": [
         "global"
       ],
-      "docs": "https://www.chronograph.pe/"
+      "docs": "https://www.chronograph.pe/",
+      "name": "Chronograph",
+      "website": "https://www.chronograph.pe/"
     },
     {
       "id": "coingecko",
       "publisher": "CoinGecko",
-      "description": "查询数字资产价格、历史走势、市场规模和去中心化交易所流动池。",
+      "description": "查询数字资产价格、历史走势、市值和成交量，以及去中心化流动池。",
       "access": "free",
       "regions": [
         "global"
       ],
-      "docs": "https://docs.coingecko.com/reference/mcp-server"
+      "docs": "https://docs.coingecko.com/reference/mcp-server",
+      "name": "CoinGecko",
+      "website": "https://www.coingecko.com/en/api/pricing"
     },
     {
       "id": "coinmarketcap",
       "publisher": "CoinMarketCap",
-      "description": "查看数字资产报价、全球市场指标、技术指标和行业资讯。",
+      "description": "查询数字资产报价、市场排名和全球指标，跟踪成交及交易所活动。",
       "access": "key",
       "regions": [
         "global"
       ],
-      "docs": "https://coinmarketcap.com/api/mcp/"
+      "docs": "https://coinmarketcap.com/api/mcp/",
+      "name": "CoinMarketCap",
+      "website": "https://coinmarketcap.com/api/pricing/"
     },
     {
       "id": "daloopa",
       "publisher": "Daloopa",
-      "description": "从财报和演示材料查找历史财务指标与经营数据，并回溯原始出处。",
+      "description": "查询上市公司的历史财务指标、业务分部和经营数据，追溯原始披露。",
       "access": "oauth",
       "regions": [
         "US"
       ],
-      "docs": "https://daloopa.com/"
+      "docs": "https://daloopa.com/",
+      "name": "Daloopa",
+      "website": "https://daloopa.com/plans"
     },
     {
       "id": "eastmoney-miaoxiang",
       "publisher": "东方财富",
-      "description": "通过妙想查询 Choice 的 A 股行情、财务数据和选股结果。",
+      "description": "查询 Choice 的 A 股行情、公司财报及公告，并支持选股。",
       "access": "key",
       "regions": [
         "CN"
       ],
-      "docs": "https://mxapi.eastmoney.com/mxds/doc/mcp-install.md"
+      "docs": "https://mxapi.eastmoney.com/mxds/doc/mcp-install.md",
+      "name": "东方财富-妙想",
+      "website": "https://miaoxiang.eastmoney.com/"
     },
     {
       "id": "eodhd",
       "publisher": "EODHD",
-      "description": "覆盖全球 70 多家交易所的日线、盘中行情、基本面、分红及宏观数据。",
+      "description": "查询全球证券日线、盘中行情、公司基本面、分红及部分宏观指标。",
       "access": "oauth",
       "regions": [
         "US",
         "global"
       ],
-      "docs": "https://eodhd.com/financial-apis/mcp-server-for-financial-data-by-eodhd"
+      "docs": "https://eodhd.com/financial-apis/mcp-server-for-financial-data-by-eodhd",
+      "name": "EODHD",
+      "website": "https://eodhd.com/pricing"
     },
     {
       "id": "factset",
       "publisher": "FactSet",
-      "description": "查阅公司基本面、盈利预期、证券价格和股权结构。",
+      "description": "查询全球证券行情、公司基本面、盈利预测、股权结构和机构持仓。",
       "access": "oauth",
       "regions": [
         "US",
         "global"
       ],
-      "docs": "https://www.factset.com/"
+      "docs": "https://www.factset.com/",
+      "name": "慧甚 FactSet",
+      "website": "https://www.factset.com/"
     },
     {
       "id": "financial-datasets",
       "publisher": "Financial Datasets",
-      "description": "查询美国公司的财务报表、股价、SEC 披露、内部人交易和新闻。",
+      "description": "查询美股行情、财务报表、监管文件、内部人交易及公司新闻。",
       "access": "key",
       "regions": [
         "US"
       ],
-      "docs": "https://docs.financialdatasets.ai/mcp-server"
+      "docs": "https://docs.financialdatasets.ai/mcp-server",
+      "name": "Financial Datasets",
+      "website": "https://www.financialdatasets.ai/"
     },
     {
       "id": "fmp",
       "publisher": "Financial Modeling Prep",
-      "description": "汇集全球股票报价、财报、盈利预期与监管披露，也覆盖外汇、大宗商品和数字资产。",
+      "description": "查询全球股票行情、财报与估值，并获取外汇、大宗商品和宏观指标。",
       "access": "key",
       "regions": [
         "US",
         "global"
       ],
-      "docs": "https://site.financialmodelingprep.com/developer/docs/mcp-server"
+      "docs": "https://site.financialmodelingprep.com/developer/docs/mcp-server",
+      "name": "Financial Modeling Prep",
+      "website": "https://site.financialmodelingprep.com/pricing-plans"
     },
     {
       "id": "gildata",
       "publisher": "恒生聚源",
-      "description": "通过聚源数据地图查询 A 股日行情及结构化金融数据。",
+      "description": "通过聚源数据地图查询 A 股历史日行情、上市公司财务和结构化数据。",
       "access": "key",
       "regions": [
         "CN"
       ],
-      "docs": "https://www.gildata.com/"
+      "docs": "https://www.gildata.com/",
+      "name": "恒生聚源",
+      "website": "https://www.gildata.com/"
     },
     {
       "id": "hithink-finance",
       "publisher": "同花顺 HiThink",
-      "description": "查询 A 股行情和财报、指数成分、基金、期货与期权。",
+      "description": "查询 A 股行情与财报、指数成分，以及基金、期货及期权交易数据。",
       "access": "key",
       "regions": [
         "CN"
       ],
-      "docs": "https://fuyao.aicubes.cn/admin/"
+      "docs": "https://fuyao.aicubes.cn/admin/",
+      "name": "同花顺 HiThink",
+      "website": "https://fuyao.aicubes.cn/admin/"
     },
     {
       "id": "ifind",
       "publisher": "同花顺 iFinD",
-      "description": "覆盖股票、基金、债券、指数、宏观经济指标与公告，按订阅权限取数。",
+      "description": "查询股票、基金、债券及指数行情，以及公司公告和宏观经济指标。",
       "access": "key",
       "regions": [
         "US",
         "CN",
         "HK"
       ],
-      "docs": "https://mcp.51ifind.com/"
+      "docs": "https://mcp.51ifind.com/",
+      "name": "同花顺 iFinD",
+      "website": "https://www.51ifind.com/"
     },
     {
       "id": "kensho",
       "publisher": "标普全球 Kensho",
-      "description": "查询标普 Capital IQ 的公司财务、价格、业绩会逐字稿及并购数据。",
+      "description": "检索标普全球公司资料、金融数据和研究内容，并回溯原始出处。",
       "access": "oauth",
       "regions": [
         "global"
       ],
-      "docs": "https://docs.kensho.com/llmreadyapi/mcp"
+      "docs": "https://docs.kensho.com/llmreadyapi/mcp",
+      "name": "标普全球 Kensho",
+      "website": "https://kensho.com/"
     },
     {
       "id": "llmquant-data",
       "publisher": "LLMQuant",
-      "description": "研究预测市场赔率、13F 持仓、ETF 组合、SEC 文件及美国宏观数据。",
+      "description": "查询预测市场赔率、基金组合和机构持仓，以及美股披露和宏观数据。",
       "access": "key",
       "regions": [
         "US",
         "global"
       ],
-      "docs": "https://github.com/LLMQuant/data-mcp"
+      "docs": "https://github.com/LLMQuant/data-mcp",
+      "name": "LLMQuant",
+      "website": "https://data.llmquant.com/pricing"
     },
     {
       "id": "massive",
       "publisher": "Massive（原 Polygon.io）",
-      "description": "查询美国股票、期权、指数，以及外汇和数字资产行情。",
+      "description": "查询美股、期权、指数、外汇和数字资产的实时或历史交易行情。",
       "access": "oauth",
       "regions": [
         "US",
         "global"
       ],
-      "docs": "https://github.com/massive-com/mcp_massive"
+      "docs": "https://github.com/massive-com/mcp_massive",
+      "name": "Massive",
+      "website": "https://massive.com/pricing"
     },
     {
       "id": "moodys",
       "publisher": "穆迪",
-      "description": "查看信用评级、发行主体信息与信用研究。",
+      "description": "查询企业与机构的信用评级、财务数据、违约风险和行业研究。",
       "access": "oauth",
       "regions": [
         "global"
       ],
-      "docs": "https://www.moodys.com/"
+      "docs": "https://www.moodys.com/",
+      "name": "穆迪",
+      "website": "https://www.moodys.com/"
     },
     {
       "id": "morningstar",
       "publisher": "晨星",
-      "description": "查看基金、ETF 和股票的研究报告、评级及公允价值估算。",
+      "description": "查询基金、ETF 和证券的持仓、业绩、评级、估值和研究资料。",
       "access": "oauth",
       "regions": [
         "global"
       ],
-      "docs": "https://www.morningstar.com/"
+      "docs": "https://www.morningstar.com/",
+      "name": "晨星",
+      "website": "https://www.morningstar.com/products"
     },
     {
       "id": "mt-newswires",
       "publisher": "MT Newswires",
-      "description": "追踪全球实时财经新闻及可能影响市场的突发消息。",
+      "description": "检索全球实时财经新闻、重要市场事件和上市公司的突发动态。",
       "access": "oauth",
       "regions": [
         "global"
       ],
-      "docs": "https://www.mtnewswires.com/"
+      "docs": "https://www.mtnewswires.com/",
+      "name": "MT Newswires",
+      "website": "https://www.mtnewswires.com/"
     },
     {
       "id": "pitchbook",
       "publisher": "PitchBook",
-      "description": "查询非上市公司、投融资交易、投资机构与私募基金资料。",
+      "description": "查询非上市公司、创业投资、私募股权交易及投资机构和基金资料。",
       "access": "oauth",
       "regions": [
         "global"
       ],
-      "docs": "https://pitchbook.com/"
+      "docs": "https://pitchbook.com/",
+      "name": "PitchBook",
+      "website": "https://pitchbook.com/pricing"
     },
     {
       "id": "quartr",
       "publisher": "Quartr",
-      "description": "查阅上市公司业绩会录音、逐字稿、演示文稿和披露文件。",
+      "description": "查询上市公司业绩会录音、逐字稿、演示材料和投资者关系文件。",
       "access": "oauth",
       "regions": [
         "global"
       ],
-      "docs": "https://mcp.quartr.com/docs"
+      "docs": "https://mcp.quartr.com/docs",
+      "name": "Quartr",
+      "website": "https://quartr.com/pricing"
     },
     {
       "id": "tushare",
       "publisher": "Tushare",
-      "description": "查询股票、港股、基金、期货与宏观数据，涵盖价格、财报和资金流。",
+      "description": "查询股票、基金、期货和宏观历史数据，覆盖行情、财报和交易统计。",
       "access": "key",
       "regions": [
         "US",
@@ -249,88 +371,342 @@
         "HK",
         "global"
       ],
-      "docs": "https://tushare.pro/document/1?doc_id=463"
+      "docs": "https://tushare.pro/document/1?doc_id=463",
+      "name": "Tushare",
+      "website": "https://tushare.pro/document/1?doc_id=13"
     },
     {
       "id": "twelve-data",
       "publisher": "Twelve Data",
-      "description": "查询全球股票、ETF、外汇和数字资产的行情与技术指标。",
+      "description": "查询全球股票、基金、外汇和数字资产行情，并读取基本面和指标。",
       "access": "oauth",
       "regions": [
         "US",
         "global"
       ],
-      "docs": "https://github.com/twelvedata/mcp"
+      "docs": "https://github.com/twelvedata/mcp",
+      "name": "Twelve Data",
+      "website": "https://twelvedata.com/pricing"
     },
     {
       "id": "wind",
       "publisher": "万得 Wind",
-      "description": "查询境内外证券、基金、指数、债券、经济指标和披露文件。",
+      "description": "查询境内外证券行情、基金和债券资料，以及公司公告和宏观指标。",
       "access": "key",
       "regions": [
         "US",
         "CN",
         "HK"
       ],
-      "docs": "https://market.windalice.com/"
+      "docs": "https://market.windalice.com/",
+      "name": "万得 Wind",
+      "website": "https://market.windalice.com/"
     }
   ],
   "freeSources": [
     {
-      "name": "东方财富",
-      "text": "A 股行情、资金流、板块和市场榜单。"
+      "name": "上海证券交易所",
+      "text": "可查上交所主板及科创板上市证券代码、简称、上市日期与证券类别，核对沪市标的身份。",
+      "logos": [
+        "sse.png"
+      ],
+      "website": "https://www.sse.com.cn/"
     },
     {
-      "name": "新浪财经",
-      "text": "聚合 A 股资金流向等公开排行，供机会榜单使用。"
+      "name": "深圳证券交易所",
+      "text": "可查深交所主板及创业板上市证券代码、简称、上市日期与证券类别，核对深市标的身份。",
+      "logos": [
+        "szse.png"
+      ],
+      "website": "https://www.szse.cn/"
     },
     {
-      "name": "腾讯财经",
-      "text": "沪深证券报价及历史日线，供行情接口补充取数。"
+      "name": "北京证券交易所",
+      "text": "可查北交所存量上市公司的新旧证券代码、证券简称和上市日期，核对代码切换对应关系。",
+      "logos": [
+        "bse.png"
+      ],
+      "website": "https://www.bse.cn/"
     },
     {
-      "name": "巨潮资讯",
-      "text": "上市公司公告、披露日期及原文链接。"
-    },
-    {
-      "name": "沪深交易所",
-      "text": "读取上市证券名录、名称及上市日期，用于维护本地行情库。"
-    },
-    {
-      "name": "财联社",
-      "text": "通过 AKShare 获取公开财经快讯。"
-    },
-    {
-      "name": "同花顺公开数据",
-      "text": "通过 AKShare 交叉核对上市公司的盈利预测。"
-    },
-    {
-      "name": "中证指数",
-      "text": "读取指数成分股及对应行业。"
-    },
-    {
-      "name": "乐咕乐股",
-      "text": "查询上证、沪深 300 等指数及全 A 市场估值。"
-    },
-    {
-      "name": "百度股市通",
-      "text": "通过财经日历查看宏观经济事件。"
-    },
-    {
-      "name": "Yahoo Finance",
-      "text": "海外证券的价格、成交量和历史行情。"
+      "name": "香港交易所 · 披露易",
+      "text": "可查港股公司公告、三张财务报表及原文页码，也可查港股通南向成交额和活跃证券。",
+      "logos": [
+        "hkex.png"
+      ],
+      "website": "https://www.hkexnews.hk/"
     },
     {
       "name": "Nasdaq",
-      "text": "分红拆股、机构持仓、卖空数据和市场状态。"
+      "text": "可查美股分红、拆股、机构持仓和卖空统计，并查询纳斯达克的证券资料及市场状态。",
+      "logos": [
+        "nasdaq.png"
+      ],
+      "website": "https://www.nasdaq.com/"
+    },
+    {
+      "name": "国内期货交易所",
+      "text": "可查上期所、上期能源、郑商所、中金所、广期所合约日行情、结算价、成交量与持仓量。",
+      "logos": [
+        "china-futures.svg"
+      ],
+      "website": "https://www.shfe.com.cn/"
+    },
+    {
+      "name": "上海黄金交易所",
+      "text": "可查黄金现货和延期合约的历史开盘、收盘、最高与最低价，主要以人民币每克计价。",
+      "logos": [
+        "sge.png"
+      ],
+      "website": "https://www.sge.com.cn/"
     },
     {
       "name": "美国 SEC · EDGAR",
-      "text": "美国上市公司监管文件、财务披露与内部人交易。"
+      "text": "可查美国上市公司的年度与季度财报、重大事件披露、内部人交易申报，及监管文件原文。",
+      "logos": [
+        "sec.png"
+      ],
+      "website": "https://www.sec.gov/edgar/search/"
+    },
+    {
+      "name": "美国商品期货交易委员会 CFTC",
+      "text": "可查原油、黄金、农产品等期货合约的周度总持仓，以及商业和非商业交易者的多空持仓。",
+      "logos": [
+        "cftc.png"
+      ],
+      "website": "https://www.cftc.gov/"
+    },
+    {
+      "name": "中国国家统计局",
+      "text": "可查全国房地产开发投资、新开工、竣工和商品房销售数据，以及待售面积与到位资金。",
+      "logos": [
+        "nbs.png"
+      ],
+      "website": "https://www.stats.gov.cn/"
+    },
+    {
+      "name": "世界银行",
+      "text": "可查各经济体的经济与发展指标，以及黄金、铜、原油和农产品等大宗商品的月度价格。",
+      "logos": [
+        "world-bank.png"
+      ],
+      "website": "https://data.worldbank.org/"
+    },
+    {
+      "name": "巨潮资讯",
+      "text": "可查上市公司年报、半年报、季报、临时公告和问询回复，以及披露日期与原始文档。",
+      "logos": [
+        "cninfo.png"
+      ],
+      "website": "https://www.cninfo.com.cn/new/index"
+    },
+    {
+      "name": "美国 FINRA",
+      "text": "可按美股代码和交易日查询场外卖空成交量、豁免卖空成交量及相关申报设施的总成交量。",
+      "logos": [
+        "finra.png"
+      ],
+      "website": "https://www.finra.org/finra-data/browse-catalog/short-sale-volume-data"
     },
     {
       "name": "美联储",
-      "text": "通过 OpenBB 查询美国国债收益率。"
+      "text": "可查美国国债各期限的历史收益率，并查询联邦基金利率、通胀、就业和国内生产总值。",
+      "logos": [
+        "fed.png"
+      ],
+      "website": "https://www.federalreserve.gov/"
+    },
+    {
+      "name": "纽约联邦储备银行",
+      "text": "可查美国有担保隔夜融资利率的历史记录，包括各观察日的利率、成交量和利率分位数。",
+      "logos": [
+        "nyfed.png"
+      ],
+      "website": "https://www.newyorkfed.org/"
+    },
+    {
+      "name": "香港金融管理局",
+      "text": "可查港元银行同业拆息，包括隔夜、一周、一月、三月、六月及一年等期限的历史利率。",
+      "logos": [
+        "hkma.png"
+      ],
+      "website": "https://www.hkma.gov.hk/"
+    },
+    {
+      "name": "欧洲中央银行",
+      "text": "可查询欧元对美元和其他主要货币的每日参考汇率，以及各笔官方汇率的观察日期。",
+      "logos": [
+        "ecb.png"
+      ],
+      "website": "https://data.ecb.europa.eu/"
+    },
+    {
+      "name": "国际清算银行 BIS",
+      "text": "可查中国内地、香港、美国等经济体的季度住宅价格，比较相同基期的名义房价指数。",
+      "logos": [
+        "bis.png"
+      ],
+      "website": "https://data.bis.org/"
+    },
+    {
+      "name": "经济合作与发展组织 OECD",
+      "text": "可按经济体查询季度名义住宅价格指数，并核对指数基期和季节调整口径等统计信息。",
+      "logos": [
+        "oecd.png"
+      ],
+      "website": "https://data-explorer.oecd.org/"
+    },
+    {
+      "name": "欧盟统计局",
+      "text": "可查询欧元区二十一国的月度调和消费价格指数，查看全项目价格指数的基期和历史变化。",
+      "logos": [
+        "eurostat.png"
+      ],
+      "website": "https://ec.europa.eu/eurostat/"
+    },
+    {
+      "name": "美国劳工统计局 BLS",
+      "text": "可查美国城镇消费者价格指数最新公布值，取得全项目未季调总指数和对应统计月份。",
+      "logos": [
+        "bls.png"
+      ],
+      "website": "https://www.bls.gov/"
+    },
+    {
+      "name": "美国人口普查局",
+      "text": "可查美国私人住宅月度新开工套数，观测未经季节调整的全国总量和历月建设活动变化。",
+      "logos": [
+        "census.png"
+      ],
+      "website": "https://www.census.gov/"
+    },
+    {
+      "name": "美国能源信息署 EIA",
+      "text": "可查西德克萨斯和布伦特原油现货价格，以及美国商业原油周度库存和对应统计日期。",
+      "logos": [
+        "eia.png"
+      ],
+      "website": "https://www.eia.gov/"
+    },
+    {
+      "name": "美国联邦住房金融局 FHFA",
+      "text": "可查美国全国及地区的住宅价格指数，追踪基于购房交易的未经季节调整的房价变化。",
+      "logos": [
+        "fhfa.png"
+      ],
+      "website": "https://www.fhfa.gov/data/hpi"
+    },
+    {
+      "name": "美国财政部",
+      "text": "可查美国国债各期限的每日名义平价收益率，比较短期国债与中长期国债收益率曲线。",
+      "logos": [
+        "treasury.png"
+      ],
+      "website": "https://home.treasury.gov/"
+    },
+    {
+      "name": "香港差饷物业估价署",
+      "text": "可查香港私人零售物业的月度租金指数与售价指数，以及统计月份和指数基期等资料。",
+      "logos": [
+        "rvd.png"
+      ],
+      "website": "https://www.rvd.gov.hk/"
+    },
+    {
+      "name": "财联社",
+      "text": "可查市场快讯、财经事件、产业动态和上市公司最新消息，以及各条快讯的发布时间。",
+      "logos": [
+        "cls.png"
+      ],
+      "website": "https://www.cls.cn/"
+    },
+    {
+      "name": "新浪财经",
+      "text": "可查询沪深北股票日线、个股资金流向、行业资金排名、市场涨跌榜和上市证券报价。",
+      "logos": [
+        "sina.png"
+      ],
+      "website": "https://finance.sina.com.cn/"
+    },
+    {
+      "name": "腾讯财经",
+      "text": "可查询沪深北证券报价、指数点位、成交量和成交额，以及部分证券的历史日线数据。",
+      "logos": [
+        "tencent.png"
+      ],
+      "website": "https://finance.qq.com/"
+    },
+    {
+      "name": "东方财富",
+      "text": "可查询沪深北股票报价、历史估值、个股资金流水、行业板块表现和两融交易记录。",
+      "logos": [
+        "eastmoney.png"
+      ],
+      "website": "https://www.eastmoney.com/"
+    },
+    {
+      "name": "Yahoo Finance",
+      "text": "可查港美股和其他海外证券的历史价格、成交量、分红拆股、财务与分析师预期数据。",
+      "logos": [
+        "yahoo.png"
+      ],
+      "website": "https://finance.yahoo.com/"
+    },
+    {
+      "name": "中证指数",
+      "text": "可查沪深三百等指数的成分股、证券代码和对应行业，了解指数样本构成及行业分布。",
+      "logos": [
+        "csindex.png"
+      ],
+      "website": "https://www.csindex.com.cn/"
+    },
+    {
+      "name": "同花顺公开数据",
+      "text": "可查A股上市公司的机构盈利预测与评级，了解分析师对每股收益和净利润的预期水平。",
+      "logos": [
+        "ths.png"
+      ],
+      "website": "https://www.10jqka.com.cn/"
+    },
+    {
+      "name": "通达信盘后数据",
+      "text": "可查沪深北股票指定交易日的未复权开盘、最高、最低和收盘价，以及成交量与成交额。",
+      "logos": [
+        "tdx.png"
+      ],
+      "website": "https://www.tdx.com.cn/"
+    },
+    {
+      "name": "百度股市通",
+      "text": "可查财经日历中的宏观指标发布和重要经济事件，以及各项数据的预计发布时间与前值。",
+      "logos": [
+        "baidu.png"
+      ],
+      "website": "https://gushitong.baidu.com/"
+    },
+    {
+      "name": "乐咕乐股",
+      "text": "可查上证指数、沪深三百与全A市场的历史估值，比较市盈率、市净率在历史序列的位置。",
+      "logos": [
+        "legu.png"
+      ],
+      "website": "https://legulegu.com/stockdata/indices"
+    },
+    {
+      "name": "雪球",
+      "text": "可按股票名称或研究主题检索公开收录的雪球帖子，查看标题、搜索摘要和原文链接。",
+      "logos": [
+        "xueqiu.png"
+      ],
+      "website": "https://xueqiu.com/"
+    },
+    {
+      "name": "知乎",
+      "text": "可按关键词检索已公开收录的问答和专栏文章，查看标题、搜索摘要及原文链接。",
+      "logos": [
+        "zhihu.png"
+      ],
+      "website": "https://www.zhihu.com/"
     }
   ]
 }

@@ -297,6 +297,33 @@ TOOLS.extend([
         },
     },
 ])
+TOOLS.append({
+    "name": "public_market_data",
+    "description": (
+        "查询免费公开数据：bse_codes 北交所新旧代码；cn_stock_eod 沪深北盘后日线；hk_southbound 港股通南向成交；us_short_volume 美股场外卖空成交；"
+        "cn_futures_daily 国内期货交易所日表；sge_gold 上金所黄金；eia_petroleum 能源现货与库存；"
+        "cftc_positions 美国期货持仓；wb_commodity 世界银行商品月价；hk_retail_property 香港零售物业；"
+        "us_house_prices FHFA 房价；us_housing_starts 美国新屋开工；cn_property_activity 中国房地产开发销售；bis_house_prices BIS 房价；hk_hibor 港元拆息；"
+        "world_bank_wdi 世界银行宏观；ecb_fx 欧洲央行汇率；us_cpi 美国 CPI；us_sofr 美国 SOFR；us_treasury_curve 美国财政部收益率曲线；oecd_house_prices OECD 房价；eurostat_hicp 欧元区调和 CPI。"
+        "返回原始来源链接、日期、单位或统计口径。"
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "dataset": {"type": "string", "enum": [
+                "bse_codes", "cn_stock_eod", "hk_southbound", "us_short_volume", "cn_futures_daily", "sge_gold", "eia_petroleum",
+                "cftc_positions", "wb_commodity", "hk_retail_property", "us_house_prices", "us_housing_starts", "cn_property_activity",
+                "bis_house_prices", "hk_hibor", "world_bank_wdi", "ecb_fx", "us_cpi", "us_sofr", "us_treasury_curve", "oecd_house_prices", "eurostat_hicp",
+            ]},
+            "code": {"type": "string", "description": "如 833427、AAPL、CU、Au99.99、WTI、CRUDE_STOCKS、067651、GOLD、HK、USD 或 NY.GDP.MKTP.CD"},
+            "market": {"type": "string", "description": "期货交易所如 SHFE 或 WDI 三位经济体代码如 CHN"},
+            "date": {"type": "string", "description": "股票盘后、卖空、南向及期货日表的交易日 YYYY-MM-DD"},
+            "limit": {"type": "integer", "minimum": 1, "maximum": 100},
+        },
+        "required": ["dataset"],
+        "additionalProperties": False,
+    },
+})
 TOOLS.extend(COMPANY_TOOLS)
 TOOLS.extend(NEWS_TOOLS)
 

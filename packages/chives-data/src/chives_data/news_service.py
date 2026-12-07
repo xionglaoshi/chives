@@ -367,16 +367,17 @@ class NewsTools:
                 now_iso(self._now()),
                 "系统没有安装 pdftotext（poppler），无法读取公告原文；请安装后重试",
             )
+        pdf_host = pdfmod.HK_PDF_HOST if pdf_url.startswith(f"https://{pdfmod.HK_PDF_HOST}/") else pdfmod.PDF_HOST
         try:
             body = self.sources.download_pdf(pdf_url)
-            self._event("company_announcements", "static.cninfo.com.cn", ok=True)
+            self._event("company_announcements", pdf_host, ok=True)
         except UpstreamError as exc:
-            self._event("company_announcements", "static.cninfo.com.cn", ok=False, error=exc.code)
+            self._event("company_announcements", pdf_host, ok=False, error=exc.code)
             if exc.code == "redirect_refused":
                 raise NewsError("该公告链接跳转到了别处，已拒绝下载") from None
             raise NewsError("公告原文暂时下载不到，稍后再试") from None
         except pdfmod.PdfExtractionError as exc:
-            self._event("company_announcements", "static.cninfo.com.cn", ok=False, error=exc.code)
+            self._event("company_announcements", pdf_host, ok=False, error=exc.code)
             raise NewsError(exc.message) from None
         try:
             extracted = pdfmod.extract_pdf_text(

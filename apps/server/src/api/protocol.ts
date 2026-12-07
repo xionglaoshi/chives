@@ -406,6 +406,8 @@ export interface ModelProviderDto extends ModelTuning {
   api: ModelApiDto;
   model: string;
   displayName?: string;
+  website?: string;
+  notes?: string;
   contextWindow?: number;
   maxTokens?: number;
   deepseekThinking: boolean;
@@ -451,6 +453,7 @@ export interface EngineHealthDto {
 }
 
 export interface RuntimeSettingsDto {
+  canRestartWorkbench?: boolean;
   harness: {
     name: string;
     version: string | null;
@@ -1036,3 +1039,8 @@ export interface WaveDay {
   date:string; version:string; generated:string; coverage:{valid:number;expected:number;status:string};
   stocks:WaveStock[]; picks:string[];
 }
+
+export type ModelAccount =
+  | {kind:'balance'; amounts:{value:string; currency:string}[]}
+  | {kind:'weekly'; remaining:number; resetsAt:number}
+  | {kind:'unavailable'; reason:'ram'|'unsupported'|'request'};

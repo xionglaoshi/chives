@@ -346,7 +346,7 @@ class NewsSources:
         status, headers, body = self.governor.request_bytes(
             host,
             path,
-            headers={"Accept": "application/pdf", "Referer": "https://www.cninfo.com.cn/"},
+            headers={"Accept": "application/pdf", "Referer": "https://www.cninfo.com.cn/" if host == CNINFO_STATIC else f"https://{host}/"},
             timeout=PDF_TIMEOUT,
             max_bytes=MAX_PDF_BYTES,
         )

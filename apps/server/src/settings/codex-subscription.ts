@@ -1,3 +1,4 @@
+import type {ModelAccount} from '../api/protocol.js';
 import {CallReceipt} from './billing.js';
 import {execFile,spawn} from 'node:child_process';
 import {createInterface} from 'node:readline';
@@ -26,6 +27,7 @@ export class CodexSubscription {
    child.stdin?.on('error',()=>{});child.stdin?.end(input?JSON.stringify(input):'');
   });
  }
+ async usage(){return this.call<ModelAccount>('usage');}
  async status(){return {...await this.call<{authorized:boolean;models:string[];capabilities:Record<string,ModelCapabilities>}>('status'),failed:this.loginError};}
  async complete(model:string,instructions:string,text:string,tuning:ModelTuning={},bot='unassigned'){
   const receipt=new CallReceipt(this.data,bot,model);let usage:unknown,servedModel:unknown;

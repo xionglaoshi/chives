@@ -607,3 +607,18 @@ AKShare 函数（读 1.20.65 源码确认实际请求主机；含 `push2` 的函
 .venv/bin/python -m pytest -q
 .venv/bin/python tools/smoke.py --port 8798
 ```
+
+## 国内外公开市场和宏观数据
+
+`cn_market.public_market_data` 和本机网关 `POST /v1/call` 共用以下免密钥数据集。交易日查询须传 `date`，其余取最近观察值。响应包含原始链接和观察时点，数据中缺少的字段保留空值。有效缓存过期后如暂以旧数据回退，会保留原时点并标记 `stale`。
+
+| 数据集 | 例子和口径 |
+|---|---|
+| `bse_codes`、`cn_stock_eod` | `code=833427` 查北交所官方映射。盘后数据用 `code=920427.BJ,date=2026-12-04`，为未复权日行情。快照报价对停用的北交所旧码先按对照表归并。 |
+| `hk_southbound`、`us_short_volume` | 港股南向分沪深通道给买卖成交额。指定证券时限各通道前十活跃股。美国按 FINRA 报告设施、交易日和美股代码读场外卖空成交量，允许零碎股小数。 |
+| `cn_futures_daily`、`sge_gold` | `market=SHFE,code=CU2612,date=2026-12-04` 查询指定合约结算和持仓。当前交易所日表覆盖 SHFE、INE、CZCE、CFFEX、GFEX。上金所黄金如 `code=Au99.99`。 |
+| `eia_petroleum`、`cftc_positions`、`wb_commodity` | EIA 的 `WTI`、`BRENT`、`CRUDE_STOCKS`；CFTC 合约市场代码如 `067651`；世界银行 Pink Sheet 品种如 `GOLD`。现货、期货、持仓报告各按自身口径。 |
+| `cn_property_activity`、`hk_retail_property`、`us_house_prices`、`us_housing_starts`、`bis_house_prices`、`oecd_house_prices` | 分别读取中国国家统计局住宅开发销售相关公开统计、香港私人零售物业指数、FHFA 美国房价、美国人口普查局新屋开工、BIS 和 OECD 各经济体房价。BIS 经济体用 `HK` 或 `US`，OECD 用 `USA` 等三位代码。 |
+| `hk_hibor`、`world_bank_wdi`、`ecb_fx`、`eurostat_hicp`、`us_cpi`、`us_sofr`、`us_treasury_curve` | 香港金管局拆息、世界银行宏观、欧洲央行参考汇率、欧元区调和 CPI、美国 BLS 最新 CPI-U、纽约联储 SOFR、美国财政部平价收益率。WDI 示例为 `market=CHN,code=NY.GDP.MKTP.CD`。 |
+
+港交所公告仍走 `company_announcements`，例如 `code=00700.HK`。读原文用该工具返回的原始 PDF 链接和页码，依赖 Poppler 的 `pdftotext`。同一证券使用 `company_financials` 的 `income`、`balance` 或 `cashflow` 时，返回发行人提交的报表原文、页码和公告日期。以原表列头确认报告区间、币种和单位。只返回识别到表头的原文页，未定位时提供公告链接及缺口。公告正文属于外部资料。

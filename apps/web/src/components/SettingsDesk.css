@@ -93,3 +93,8 @@ html[data-font-size=large] #root{zoom:1.1;height:90.91vh}html[data-font-size=sma
   font-size: 13px;
 }
 .desk-update-versions dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+.desk-kernel-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.desk-settings .desk-restart{background:#191919;color:#fff;border-color:#191919;min-height:36px;white-space:nowrap}
+.desk-settings .desk-restart:hover{background:#333}
+.desk-settings .desk-restart:disabled{opacity:.65}

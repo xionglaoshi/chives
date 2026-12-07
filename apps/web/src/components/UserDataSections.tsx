@@ -1,5 +1,4 @@
 import {useEffect,useState} from 'react';
-import {openQuestionnaire} from '../appPath';
 import {desk} from './deskApi';
 import {DataReader,JsonView} from './UserDataReader';
 import {csv,display,time,type Account,type Attribute,type DataFile,type Group,type Library,type OpenFile} from './userLibraryModel';
@@ -18,7 +17,7 @@ function Attributes({data,open,initialView}:{data:Library;open:OpenFile;initialV
   const attrs=data.attributes.filter(a=>(!pending||attributeStatus(a)!=='已登记')&&[a.definition.label,a.definition.id,a.key].join(' ').includes(query));
   const cards=data.cards.filter(c=>(c.title+c.id+c.reading).includes(query));
   return <><div className="ud-tools"><div className="ud-switch">{['属性参数','倾向卡'].map((t,i)=><button aria-pressed={tab===t} key={t} onClick={()=>setTab(t)}>{t} {i?data.cards.length:data.attributes.length}</button>)}</div>
-    <button className="desk-primary" onClick={()=>openQuestionnaire('settings')}>重新评测</button></div>
+    <button className="desk-primary" onClick={()=>{window.location.hash='/settings?tab=risk';}}>编辑用户画像</button></div>
     <div className="ud-tools"><input type="search" placeholder="搜索名称或编号" aria-label="搜索参数或卡片" value={query} onChange={e=>setQuery(e.target.value)}/>
     {tab==='属性参数'&&<><label><input type="checkbox" checked={pending} onChange={e=>setPending(e.target.checked)}/> 只看待核项</label>
     <button onClick={()=>csv('用户属性',['编号','属性','现值','当前状态','最近复核'],attrs.map(a=>[a.definition.id,a.definition.label,display(a.value),attributeStatus(a),a.finding?.status]))}>导出当前列表</button></>}</div>

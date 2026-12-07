@@ -85,6 +85,19 @@ async function main(){
   }else if(action==='status'){
    const {catalog,capabilities}=subscriptionCatalog(models,getSupportedThinkingLevels);
    emit({capabilities,authorized:(await storage.readRecord(address))?.kind==='grant',models:[...catalog.keys()]});
+  }else if(action==='usage'){
+   const grant=await credentials.read();
+   if(typeof grant?.access!=='string')throw Error('missing authorization');
+   const res=await fetch('https://chatgpt.com/backend-api/wham/usage',{
+    headers:{Authorization:'Bearer '+grant.access,...(grant.accountId?{'ChatGPT-Account-Id':grant.accountId}:{})},
+    signal:AbortSignal.timeout(12000),redirect:'error',
+   });
+   if(!res.ok)throw Error('usage request failed');
+   const {rate_limit}=await res.json();
+   const week=[rate_limit?.primary_window,rate_limit?.secondary_window].find(window=>window?.limit_window_seconds===604800);
+   if(!week||!Number.isFinite(week.used_percent)||!Number.isSafeInteger(week.reset_at)||week.reset_at<=0)
+    emit({kind:'unavailable',reason:'unsupported'});
+   else emit({kind:'weekly',remaining:Math.max(0,Math.min(100,100-week.used_percent)),resetsAt:week.reset_at*1000});
   }else if(action==='complete'){
    if(!(await credentials.read()))throw Error('missing authorization');
    const m=subscriptionCatalog(models,getSupportedThinkingLevels).catalog.get(model);if(!m)throw Error('model');

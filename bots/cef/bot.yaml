@@ -5,7 +5,7 @@ name: 首席经济学家
 english_title: Chief Economist
 headline: 研判宏观经济对股市影响
 role: 我跟踪中国和全球的经济数据、政策及汇率、债券、黄金、原油和房地产市场，判断哪些变化超出预期，会怎样影响 A 股的资金、估值与企业盈利。我提供宏观简报、政策影响评估和情景对照，告诉各岗位该调整哪些研究假设、优先验证什么，以及何时修正判断。
-portrait_id: investor-wood
+portrait_id: portrait-rosewell
 capability_tags: [宏观经济, 货币与财政政策, 跨市场研究, 情景分析]
 persona: bots/cef/persona.md
 avatar: {emblem: compass, tone: jade}

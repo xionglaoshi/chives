@@ -270,18 +270,34 @@ def stop_component(child):
 
 
 def supervise(root, release):
+    shutdown = root / "stop"
+    restart = root / "restart-request"
+    try:
+        while not shutdown.exists():
+            supervise_cycle(root, release, shutdown, restart)
+            restart.unlink(missing_ok=True)
+    finally:
+        restart.unlink(missing_ok=True)
+        (root / "running").unlink(missing_ok=True)
+
+
+def supervise_cycle(root, release, shutdown, restart):
     node, python, env = runtime(root, release)
     logs = root / "logs"
-    shutdown = root / "stop"
-    specs = service_specs(release, node, python, Path(env["CHIVES_DATA_DIR"]))
+    data = Path(env["CHIVES_DATA_DIR"])
+    if (data.parent / (".chives-backup-" + data.name) / "pending").is_dir():
+        subprocess.run([str(python), str(release / "scripts/workbench-backup.py"),
+                        str(release), str(data), "apply"], env=env, check=True)
+    specs = service_specs(release, node, python, data)
     children = {}
     failures = dict.fromkeys(specs, 0)
 
     def start_component(name):
         cwd, args = specs[name]
+        component_env = {**env, "CHIVES_SUPERVISOR_RESTART_FILE": str(restart)} if name == "server" else env
         with (logs / f"{name}.log").open("ab") as stream:
             children[name] = subprocess.Popen(
-                [str(arg) for arg in args], cwd=cwd, env=env,
+                [str(arg) for arg in args], cwd=cwd, env=component_env,
                 stdin=subprocess.DEVNULL, stdout=stream, stderr=stream,
                 start_new_session=not WINDOWS,
             )
@@ -298,9 +314,9 @@ def supervise(root, release):
             else:
                 raise RuntimeError(f"{name} 健康检查超时")
         (root / "ready").write_text(release.name)
-        while not shutdown.exists():
+        while not shutdown.exists() and not restart.exists():
             for name in specs:
-                if shutdown.exists():
+                if shutdown.exists() or restart.exists():
                     break
                 child = children.get(name)
                 exit_code = child.poll() if child is not None else None
@@ -322,14 +338,13 @@ def supervise(root, release):
                         stream.write(f"Chives supervisor could not start {name}: {error}\n")
                 failures[name] = 0
             for _ in range(30):
-                if shutdown.exists():
+                if shutdown.exists() or restart.exists():
                     break
                 time.sleep(1)
     finally:
         (root / "ready").unlink(missing_ok=True)
         for child in reversed(list(children.values())):
             stop_component(child)
-        (root / "running").unlink(missing_ok=True)
 
 
 @contextmanager
@@ -438,6 +453,7 @@ def start(root, release):
         with socket.socket() as stream:
             if stream.connect_ex(("127.0.0.1", port)) == 0:
                 raise RuntimeError(f"本机端口 {port} 已被占用")
+    (root / "restart-request").unlink(missing_ok=True)
     running.touch(exist_ok=False)
     runner = release / "install.py"
     _, python, _ = runtime(root, release)

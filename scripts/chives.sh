@@ -146,6 +146,12 @@ case "${1:-status}" in
     [ -d "$ROOT/node_modules" ] || { echo "先在仓库根运行 pnpm install"; exit 2; }
     (cd "$ROOT" && pnpm --filter @chives/chives-mcp build >"$RUN/build.log" 2>&1) || { echo "chives-mcp 构建失败，见 $RUN/build.log"; exit 2; }
     if ! alive server && up "http://127.0.0.1:$SERVER_PORT/api/health"; then echo "端口 $SERVER_PORT 已被占用，未启动"; exit 1; fi
+    if ! up "http://127.0.0.1:$SERVER_PORT/api/health"; then
+      backup_data="${CHIVES_DATA_DIR:-$ROOT/user-data}"
+      if [ -d "$(dirname "$backup_data")/.chives-backup-$(basename "$backup_data")/pending" ]; then
+        "${CALENDAR_PYTHON:-$ROOT/.venv/bin/python}" "$ROOT/scripts/workbench-backup.py" "$ROOT" "$backup_data" apply || exit 2
+      fi
+    fi
     start_engine gateway || true
     start_engine strategy || true
     start_one server "$ROOT/apps/server" "$ROOT/apps/server/node_modules/.bin/tsx" src/main.ts

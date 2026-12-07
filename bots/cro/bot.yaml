@@ -3,7 +3,7 @@ permanent: true
 id: cro
 name: 风控总监
 role: 揭示风险、控制回撤。您可以问我持仓是否过于集中，或者某条消息会影响哪些股票。我会结合您的持仓和关注列表，检查仓位、行业暴露和个股风险事件，提醒您哪些风险容易同时发生、哪些仓位值得优先复核。
-portrait_id: investor-taleb
+portrait_id: portrait-blackwood
 capability_tags: [持仓风险, 组合诊断, 风险提醒]
 persona: bots/cro/persona.md
 avatar: {emblem: shield, tone: jade}

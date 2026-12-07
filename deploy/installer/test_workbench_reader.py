@@ -61,6 +61,10 @@ class FixtureAPI:
             return {"positions":[dict(code="1",name="测试持仓",qty=30,cost_price=12.5)]}
         if path.endswith("/portfolio"):
             return {"positions":[],"summary":{}}
+        if path.endswith("/portrait"):
+            return {"saved":{"comment":{"style":"点评正文","analogy":"人物类比"}},
+                    "fields":[{"label":"计划持有周期","value":"超过24至60个月","options":[{"value":"超过24至60个月","label":"我通常打算持有超过 24 个月、最多 60 个月。"}]},
+                              {"label":"财报解读能力","value":1,"options":[{"value":1,"label":"我需要先有人解释几张报表分别是看什么的。"}]}]}
         if path.endswith("/assessment"):
             return {"result":{"report":{"match":{"people":[dict(name="人物文字",bio="人物生平")]}}}}
         if path.endswith("/market"):
@@ -131,10 +135,13 @@ class KeyFlow(unittest.IsolatedAsyncioTestCase):
         await self.key("\r", lambda: self.showing("资金流入榜"))
         self.assertIn("中A公司", self.body())
         self.assertIn("-2.08%", self.body())
-        for expected, text in [("机会榜单","榜单刷新中"),("主升浪","测试主升浪"),("行情看板","测试指数"),("用户持仓","测试持仓"),("自选股","后市AI预测"),("风格评估","人物生平")]:
+        for expected, text in [("机会榜单","榜单刷新中"),("主升浪","测试主升浪"),("行情看板","测试指数"),("用户持仓","测试持仓"),("自选股","后市AI预测"),("用户画像","人物类比")]:
             await self.key("\x1b", lambda: not desk.in_dialog)
             await self.key("\x1b[B\r", lambda: self.showing(expected))
             self.assertIn(text, self.body())
+            if expected == "用户画像":
+                self.assertIn("我需要先有人解释几张报表", self.body())
+                self.assertIn("最多 60 个月", self.body())
             if expected == "机会榜单":
                 self.assertTrue(self.api.writes[-1][0].endswith("/hotspots"))
             if expected == "行情看板":

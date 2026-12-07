@@ -27,6 +27,7 @@ COMPANY_TOOLS: list[dict[str, Any]] = [
     {
         "name": "company_financials",
         "description": (
+            "港股用 00700.HK，支持 income、balance、cashflow，返回发行人公告中的报表原文和页码。"
             "读取 A 股公司按报告期的三表与关键指标。statement 取 indicators（默认，营收、归母净利、"
             "扣非、EPS、BPS、ROE、毛利率、净利率、资产负债率、经营现金流）/income/balance/cashflow；"
             "periods 为最近报告期数，默认 8、最多 40。金额单位为元，比例为百分数。"

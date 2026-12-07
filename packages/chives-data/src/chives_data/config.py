@@ -76,6 +76,7 @@ HOST_POLICIES: dict[str, HostPolicy] = {
     ),
     "gushitong.baidu.com": HostPolicy("gushitong.baidu.com", "baidu", 20, 1, 1.0, 20.0),
     "www.hkex.com.hk": HostPolicy("www.hkex.com.hk", "hkex", 10, 1, 1.0, 15.0),
+    "www1.hkexnews.hk": HostPolicy("www1.hkexnews.hk", "hkexnews", 6, 1, 1.0, 25.0),
     "www3.hkexnews.hk": HostPolicy("www3.hkexnews.hk", "hkexnews", 6, 1, 1.0, 25.0),
     "www.chinamoney.com.cn": HostPolicy("www.chinamoney.com.cn", "chinamoney", 12, 1, 2.0, 25.0),
     "yield.chinabond.com.cn": HostPolicy("yield.chinabond.com.cn", "chinabond", 12, 1, 2.0, 25.0),

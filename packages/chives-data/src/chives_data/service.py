@@ -13,6 +13,7 @@ from .cache import TieredCache
 from .codes import Code, InvalidCode, is_overseas_symbol, normalize_code, normalize_overseas_symbol
 from .company_service import CompanyError, CompanyTools
 from .company_sources import CompanySources
+from .public_data import PublicData, PublicDataError, hk_code
 from .envelope import basis, envelope, missing, now_iso, unavailable
 from .macro_service import MacroTools
 from .macro_store import MacroStore
@@ -97,6 +98,7 @@ class GatewayService:
         self.risk = RiskTools(self, risk_sources)
         self.company = CompanyTools(self, self.company_sources)
         self.news = NewsTools(self, self.news_sources)
+        self.public = PublicData(self)
         self.market.company = self.company
         self.cache = cache or TieredCache(self.clock)
         self.flight = SingleFlight()
@@ -119,8 +121,8 @@ class GatewayService:
             "market_macro": self.macro.market_macro,
             "policy_events": self.policy.policy_events,
             "company_risk": self.risk.company_risk,
-            "company_search": self.company.company_search,
-            "company_financials": self.company.company_financials,
+            "company_search": self._company_search,
+            "company_financials": self._company_financials,
             "company_valuation": self.company.company_valuation,
             "company_consensus": self.company.company_consensus,
             "company_reports": self.company.company_reports,
@@ -128,7 +130,8 @@ class GatewayService:
             "company_holders": self.company.company_holders,
             "company_profile": self.company.company_profile,
             "news": self.news.news,
-            "company_announcements": self.news.company_announcements,
+            "company_announcements": self._company_announcements,
+            "public_market_data": self.public.series,
             "convertible_bonds": self.news.convertible_bonds,
         }.get(tool)
         if handler is None:
@@ -139,7 +142,7 @@ class GatewayService:
                 "market_fund_flow、market_trading_activity、market_northbound、"
                 "market_macro、policy_events、company_risk、company_search、company_financials、company_valuation、company_consensus、"
                 "company_reports、company_earnings、company_holders、company_profile、news、"
-                "company_announcements、convertible_bonds",
+                "company_announcements、convertible_bonds、public_market_data",
             )
         if args is None:
             args = {}
@@ -147,7 +150,7 @@ class GatewayService:
             return unavailable(now_iso(self.now()), "参数必须是一个 JSON 对象，例如 {\"code\": \"600519\"}")
         try:
             return handler(args)
-        except (ToolError, MarketError, CompanyError, NewsError) as exc:
+        except (ToolError, MarketError, CompanyError, NewsError, PublicDataError) as exc:
             return unavailable(now_iso(self.now()), str(exc))
         except UpstreamTimeout:
             return unavailable(now_iso(self.now()), "这次要取的数据量较大，正在准备，请约 1 分钟后再试")
@@ -190,6 +193,7 @@ class GatewayService:
                 "company_profile",
                 "news",
                 "company_announcements",
+                "public_market_data",
                 "convertible_bonds",
             ],
         }
@@ -261,6 +265,28 @@ class GatewayService:
             raise ToolError(f"{field} 必须是 {low} 到 {high} 的整数")
         return value
 
+    def _company_search(self, args):
+        query = args.get("query")
+        try:
+            parsed = normalize_code(query)
+        except InvalidCode:
+            return self.company.company_search(args)
+        if parsed.is_legacy_bj:
+            resolved = self.public.resolve_bse(parsed.digits)
+            if resolved:
+                return self.company.company_search({**args, "query": resolved})
+        return self.company.company_search(args)
+
+    def _company_announcements(self, args):
+        if hk_code(args.get("code")) and not args.get("url"):
+            return self.public.hk_announcements(args)
+        return self.news.company_announcements(args)
+
+    def _company_financials(self, args):
+        if hk_code(args.get("code")):
+            return self.public.hk_financials(args)
+        return self.company.company_financials(args)
+
     # ------------------------------------------------------------------ quote
     def _market_quote(self, args: dict[str, Any]) -> dict[str, Any]:
         raw = args.get("codes")
@@ -270,16 +296,39 @@ class GatewayService:
             raise ToolError("codes 必须包含 1 到 20 个代码")
         codes: list[Code] = []
         seen: set[str] = set()
+        aliases: dict[str, str] = {}
+        rejected: list[dict[str, Any]] = []
         for item in raw:
             try:
                 code = normalize_code(item)
             except InvalidCode as exc:
                 raise ToolError(str(exc)) from None
+            if code.is_legacy_bj:
+                try:
+                    resolved = self.public.resolve_bse(code.digits)
+                except UpstreamError:
+                    resolved = None
+                if not resolved:
+                    rejected.append(missing("quote", "旧代码暂无已核验的新代码，请查询现用代码", item=code.canonical))
+                    continue
+                aliases[code.canonical] = resolved
+                code = normalize_code(resolved)
             if code.canonical not in seen:
                 seen.add(code.canonical)
                 codes.append(code)
         key = "market_quote|" + ",".join(code.canonical for code in codes)
-        return self._cached(key, config.QUOTE_TTL, config.QUOTE_FALLBACK, lambda: self._quote_compute(codes))
+        if not codes:
+            return unavailable(now_iso(self.now()), "旧代码无法确认现用证券", missing_items=rejected)
+        payload = self._cached(key, config.QUOTE_TTL, config.QUOTE_FALLBACK, lambda: self._quote_compute(codes))
+        if aliases or rejected:
+            return envelope(
+                "partial" if rejected and payload["status"] == "ok" else payload["status"],
+                as_of=payload["as_of"], stale=payload["stale"],
+                data={**payload["data"], "code_aliases": aliases},
+                missing_items=[*payload.get("missing", []), *rejected],
+                basis_items=payload.get("basis"), message=payload.get("message"),
+            )
+        return payload
 
     def _quote_compute(self, codes: list[Code]) -> dict[str, Any]:
         found: dict[str, tuple[str, dict[str, Any]]] = {}

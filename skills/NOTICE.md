@@ -65,3 +65,9 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+### CC Switch 模型接口目录
+
+模型接口数据参考 [CC Switch 源码快照](https://github.com/farion1231/cc-switch/tree/6e02dfff0a4772196b0be39364c48967f9dd7cdc/src/config)。Chives 按地址与协议去重，映射到自己的模型设置。随附 [MIT 许可](../apps/web/src/components/CC-SWITCH-LICENSE)。
+
+模型设置的本地品牌标志来源包括 [CC Switch 标志资源](https://github.com/farion1231/cc-switch/tree/6e02dfff0a4772196b0be39364c48967f9dd7cdc/src/icons/extracted)、[Lobe Icons](https://github.com/lobehub/lobe-icons)及厂商官网。品牌商标归各权利人。

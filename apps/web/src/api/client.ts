@@ -476,6 +476,12 @@ export function clearModelProvider(): Promise<ModelProviderDto> {
   return request<ModelProviderDto>('/api/settings/model-provider', { method: 'DELETE' });
 }
 
+export function restartWorkbench(): Promise<{ ok: true }> {
+  return request('/api/settings/runtime/restart', {
+    method: 'POST', headers: { 'x-chives-kernel-manager': 'local' }
+  });
+}
+
 export function fetchRuntimeSettings(signal?: AbortSignal): Promise<RuntimeSettingsDto> {
   return request<RuntimeSettingsDto>('/api/settings/runtime', {
     ...(signal === undefined ? {} : { signal })

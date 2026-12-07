@@ -22,6 +22,8 @@ build_release.py、check_release.py、channel 和手动 Actions 工作流属于�
 
 主服务由 Node.js 直接加载 TypeScript 入口，避免安装目录较长时触发 macOS 的 Unix 套接字路径限制。源码安装验收用同一启动命令实测长临时路径。
 
+macOS、Windows 和 Linux 安装版可通过本机工作台「内核设置 → 强制重启」重启。服务端在安装根目录登记请求，安装守护程序停止并重新启动各组件，再检测就绪状态。Mac 源码工作台用 launchd 重新拉起。公网入口不提供重启操作。
+
 本机源码工作台由 `local.chives.workbench-watchdog` 每 30 秒检查。五个引擎连续三次健康检查失败时，巡检调用 `scripts/chives.sh recover-engine <组件>` 按组件恢复。主服务或网页连续三次失败时，由 launchd 重启工作台。巡检日志在 `runtime/local.chives.workbench-watchdog.log`。
 
 ### 运行环境和系统服务

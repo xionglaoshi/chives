@@ -3,7 +3,7 @@ import {desk} from './deskApi';
 
 const steps = [
   ['model','添加模型'],
-  ['portrait','完成用户画像评测问卷'],
+  ['portrait','填写用户画像'],
   ['profile','填写用户基本信息'],
   ['holdings','添加持仓股票'],
   ['watchlist','添加关注股票'],
@@ -33,6 +33,9 @@ export function useInitialization() {
   return {
     steps:status?steps.filter(([id])=>!status[id]):[],
     briefingPending:status?.briefingPending??false,
+    portraitSaved() {
+      setStatus(current=>current?{...current,portrait:true}:current);
+    },
     setBriefingPending(pending:boolean) {
       setStatus(current=>current?{...current,briefingPending:pending}:current);
     },

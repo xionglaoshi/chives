@@ -5,6 +5,7 @@ import type {Store} from '../store/index.js';
 import {AppError} from '../errors.js';
 import type {BotRegistry} from './registry.js';
 import type {BotManifest} from './types.js';
+import {canonicalPortraitId} from './portrait-ids.js';
 
 const ids=z.array(z.string().min(1).max(128)).max(500).optional();
 export const profileSchema=z.object({
@@ -16,10 +17,13 @@ export const profileSchema=z.object({
   if(!/^data:image\/webp;base64,[A-Za-z0-9+/]+=*$/.test(value))return false;
   const image=Buffer.from(value.slice(23),'base64');
   return image.toString('ascii',0,4)==='RIFF'&&image.toString('ascii',8,12)==='WEBP'&&image.readUInt32LE(4)+8===image.length;
- }).optional(),
+ }).transform(canonicalPortraitId).optional(),
  skills:ids,tools:ids,mcp:ids,permissions:ids,strategies:ids,
 }).strict();
 export type CustomProfile=z.infer<typeof profileSchema>;
+function canonicalProfile(profile:CustomProfile):CustomProfile {
+ return profile.portrait ? {...profile,portrait:canonicalPortraitId(profile.portrait)} : profile;
+}
 type RecordEntry={uuid:string,version:number,profile:CustomProfile,history:CustomProfile[],deletedAt?:number};
 type State={entries:RecordEntry[],retired:Record<string,string>};
 export const customStateSchema=z.object({
@@ -35,7 +39,11 @@ export class CustomBots {
  constructor(private store:Store,private registry:BotRegistry){this.refresh()}
  profile(id:string){return this.state().entries.find(e=>!e.deletedAt&&e.profile.id===id)?.profile}
  permits(id:string,permission:string){return this.profile(id)?.permissions?.includes(permission)??true}
- state():State{return this.store.settings.get<State>(key)??{entries:[],retired:{}}}
+ state():State{
+  const state=this.store.settings.get<State>(key)??{entries:[],retired:{}};
+  return {...state,entries:state.entries.map(entry=>({...entry,profile:canonicalProfile(entry.profile),
+   history:entry.history.map(canonicalProfile)}))};
+ }
  refresh(){
   const state=this.state();
   // The factory economist keeps the original ID. Workspaces, tasks and messages

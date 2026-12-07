@@ -3,6 +3,7 @@ import {randomUUID} from 'node:crypto';
 import {mkdirSync,existsSync,readFileSync,writeFileSync,renameSync,rmSync} from 'node:fs';
 import {join} from 'node:path';
 import type {Store} from '../store/index.js';
+import {isAliyunBillingEndpoint,requireAliyunBillingCredential,writeAliyunBillingCredential} from './aliyun-billing.js';
 import {AppError} from '../errors.js';
 import {ModelProviderStore, parseModelProvider, type ModelProviderConfig} from './model-provider.js';
 
@@ -128,15 +129,20 @@ export class ModelLibrary {
       }else{
         this.store.settings.set(catalogKey,records.filter(r=>r.id!==id));
         if(id===this.activeId()){this.provider.clear();this.store.settings.set(selectedKey,'');}
+        if(isAliyunBillingEndpoint(old.baseURL))writeAliyunBillingCredential(this.data,id);
         rmSync(this.file(id),{force:true});
       }
       return this.list();
+    }
+    if(action==='verify-save'){
+      await this.perform('probe',body);
+      return this.perform('save',body);
     }
     if(action==='initialize-save'){
       const input=body.config as Record<string,unknown>|undefined;
       if(!input||!['openai-completions','openai-responses','anthropic-messages'].includes(String(input.api)))
         throw new AppError(400,'model_protocol','请选择可用的 API 协议。');
-      const config={baseURL:input.baseURL,api:input.api};
+      const config={...input};
       const manualModel=typeof body.manualModel==='string'?body.manualModel.trim():'';
       const discovered=manualModel
         ? {models:[manualModel]}
@@ -155,7 +161,7 @@ export class ModelLibrary {
         }
       }
       if(!selected)throw new AppError(400,'model_unavailable','自动选择的模型未通过验证。请核对 API 协议，或手动填写供应商提供的模型 ID。');
-      const entries=await this.perform('save',{config:selected,key:body.key}) as ReturnType<ModelLibrary['list']>;
+      const entries=await this.perform('save',{config:selected,key:body.key,aliyunBilling:body.aliyunBilling}) as ReturnType<ModelLibrary['list']>;
       const entry=entries.at(-1);
       if(entry&&!entry.active)return this.perform('activate',{id:entry.id});
       return entries;
@@ -193,6 +199,12 @@ export class ModelLibrary {
     if(!key||/[\r\n]/.test(key))throw new AppError(400,'missing_key','请为这个服务地址填写 API Key');
     if(action==='save'||tuning){
       const target=old?.id??randomUUID();
+      if(body.aliyunBilling!==undefined){
+        const credential=requireAliyunBillingCredential(body.aliyunBilling,cfg.baseURL);
+        writeAliyunBillingCredential(this.data,target,credential);
+      }else if(old&&isAliyunBillingEndpoint(old.baseURL)&&URL.parse(old.baseURL)?.origin!==URL.parse(cfg.baseURL)?.origin){
+        writeAliyunBillingCredential(this.data,target);
+      }
       this.putKey(target,key);
       this.store.settings.set(catalogKey,[...this.records().filter(x=>x.id!==target),{...cfg,id:target}]);
       if(target===this.activeId()||!this.provider.read()){

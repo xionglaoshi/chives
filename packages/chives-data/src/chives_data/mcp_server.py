@@ -103,7 +103,7 @@ def build_server(
 ) -> Server:
     server: Server = Server(SERVER_NAME, version=__version__)
     desk = os.environ.get('CHIVES_MARKET_DESK', '')
-    common = {'market_quote', 'market_bars', 'company_search'}
+    common = {'market_quote', 'market_bars', 'company_search', 'public_market_data'}
     by_desk = {
         'hqr': common | {'market_overview', 'market_limit_pool', 'market_trading_activity'},
         'mmo': common | {'market_intraday', 'market_trading_activity'},

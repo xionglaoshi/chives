@@ -1,3 +1,4 @@
+import { portraitQuestionOrder } from './portrait-copy.js';
 import { execFile,execFileSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createHash } from 'node:crypto';
@@ -5,6 +6,8 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { isDeepStrictEqual } from 'node:util';
+import { randomUUID } from 'node:crypto';
+import { legacyExperienceIndex, portraitChoices, portraitValue, type PortraitField, type PortraitValue, type PortraitComment } from './portrait-selection.js';
 import { AppError } from '../errors.js';
 
 export type CustomerContextFiles = Record<string,string>;
@@ -42,6 +45,12 @@ export function attributeGapMarkdown(gaps:readonly AttributeGap[]): string {
   return lines.join('\n')+'\n';
 }
 
+function execFileWithPacket(python:string,args:string[],packet:string,done:(err:Error|null)=>void) {
+  const child=execFile(python,args,{timeout:15000},done);
+  child.stdin?.on('error',()=>{});
+  child.stdin?.end(packet);
+}
+
 export class UserArchive {
   private readonly root: string;
   constructor(private readonly dataDir: string, private readonly repoRoot: string) { this.root = join(dataDir, 'user'); }
@@ -49,7 +58,7 @@ export class UserArchive {
   private catalog() {
     const dir = join(this.repoRoot,'presets/user-attributes');
     return readdirSync(dir).filter(name => /^A[0-9]+-[a-z0-9_]+\.json$/.test(name)).map(name => {
-      const field = JSON.parse(readFileSync(join(dir,name),'utf8')) as {id:string;key:string;label:string;scale:string;review_when:string};
+      const field = JSON.parse(readFileSync(join(dir,name),'utf8')) as PortraitField & {review_when:string};
       return field;
     });
   }
@@ -79,7 +88,7 @@ export class UserArchive {
       const published=new Map(rows.map(r=>[String(r.attribute),r]));
       const attributes=Object.fromEntries(this.catalog().map(f=>{
         const r=published.get(f.key),v=values[f.key]??null;
-        return [f.id+' '+f.label,r&&r.origin!=='provisional'&&JSON.stringify(JSON.parse(String(r.new_value)))===JSON.stringify(v)?{值:v,来源:r.origin==='observed'?'P0 言行核实':r.origin==='questionnaire'?'P2 问卷':'P1 已记录事实',日期:r.effective_at,依据:r.reason}:null];
+        return [f.id+' '+f.label,r&&r.origin!=='provisional'&&JSON.stringify(JSON.parse(String(r.new_value)))===JSON.stringify(v)?{值:v,来源:r.origin==='observed'?'P0 言行核实':r.origin==='questionnaire'?'P2 问卷':r.origin==='portrait'?'P1 本人直接选择':'P1 已记录事实',日期:r.effective_at,依据:r.reason}:null];
       }));
       return {'attributes/values.json':JSON.stringify(attributes),'user-index.md':index||'暂无资料','recent-memory.md':recent||'暂无近期事项'};
     } finally{db.close();}
@@ -187,13 +196,76 @@ export class UserArchive {
     const packet={source_id:source,origin:'dialogue',effective_at:startedAt,evidence:{session:{bot:actor,task:taskId,text:input.evidence}},
       decisions:{[field.key]:{base_revision:input.revision,old:input.previous,value:input.value,decision:'applied',refs:['session'],reason:'P1 对话自述，经本人二次确认。'+input.reason}}};
     const python=process.env.CALENDAR_PYTHON ?? join(this.repoRoot,'.venv/bin/python');
-    await new Promise<void>((ok,fail)=>{
-      const child=execFile(python,[join(this.repoRoot,'scripts/user_archive.py'),'--data',this.dataDir,'apply'],{timeout:15000},(err)=>{
-        if(err)fail(new AppError(409,'attribute_not_saved','写入未确认，请重新读取属性并核对原值、类型及允许范围。'));else ok();
-      });
-      child.stdin?.on('error',()=>{});child.stdin?.end(JSON.stringify(packet));
-    });
+    try {
+      await promisify(execFileWithPacket)(python,[join(this.repoRoot,'scripts/user_archive.py'),'--data',this.dataDir,'apply'],JSON.stringify(packet));
+    } catch {
+      throw new AppError(409,'attribute_not_saved','写入未确认，请重新读取属性并核对原值、类型及允许范围。');
+    }
     return {source,attribute:this.attributes([field.key])[0]};
+  }
+
+  private portraitSnapshot() {
+    const db=new DatabaseSync(join(this.root,'reviews/attribute-proposals.sqlite'),{readOnly:true});
+    try {
+      db.exec('BEGIN');
+      const latest=db.prepare(`SELECT d.seq,d.new_value,b.origin FROM decisions d JOIN batches b USING(source_id)
+        WHERE d.attribute=? AND d.decision='applied' ORDER BY d.seq DESC LIMIT 1`);
+      const fields=this.catalog().sort((a,b)=>portraitQuestionOrder(a.id)-portraitQuestionOrder(b.id)).map(field=>{
+        const row=latest.get(field.key);
+        return {field,revision:Number(row?.seq??0),value:row?JSON.parse(String(row.new_value)) as PortraitValue:null,origin:row?.origin};
+      });
+      const source=db.prepare("SELECT source_path FROM batches WHERE origin='portrait' ORDER BY rowid DESC LIMIT 1").get();
+      const review=db.prepare("SELECT source_path FROM batches WHERE origin='portrait' AND source_id NOT LIKE 'portrait-options-%' ORDER BY rowid DESC LIMIT 1").get();
+      const saved=review?JSON.parse(readFileSync(join(this.root,String(review.source_path)),'utf8')).evidence.selection:null;
+      return {fields, saved:saved as {comment:PortraitComment;updated:string}|null,
+        revision:createHash('sha256').update(JSON.stringify([fields.map(({revision})=>revision),source?.source_path??null])).digest('hex'),
+        source:source?.source_path??null};
+    } finally {db.close();}
+  }
+
+  portrait() {
+    const {fields,saved,revision}=this.portraitSnapshot();
+    return {revision,saved,fields:fields.map(({field,origin,value})=>({...portraitChoices(field),value:origin==='provisional'?null:value,verified:origin==='observed'&&value!==null,legacyScale:field.domain.kind==='year'?legacyExperienceIndex(value):undefined,
+      answered:origin!==undefined&&origin!=='provisional'&&(value!==null||origin==='portrait')}))};
+  }
+
+  async savePortrait(revision:string, values:Record<string,PortraitValue>, comment?:(input:unknown)=>Promise<PortraitComment>) {
+    const snapshot=this.portraitSnapshot();
+    if(snapshot.revision!==revision)throw new AppError(409,'portrait_conflict','画像已更新，请刷新后核对选项。');
+    const changes=snapshot.fields.filter(({field})=>Object.hasOwn(values,field.key));
+    if(Object.keys(values).length!==changes.length)throw new AppError(400,'portrait_value','画像含有未知属性。');
+    for(const {field,origin,value} of changes){
+      const selected=values[field.key];
+      if(selected===undefined||!portraitValue(field,selected))throw new AppError(400,'portrait_value','请核对「'+field.label+'」的选项。');
+      if(origin==='observed'&&selected!==null&&!isDeepStrictEqual(value,selected))
+        throw new AppError(409,'portrait_verified','「'+field.label+'」已有核实记录，请沿用该值，或通过总经理更正。');
+    }
+    const selectedValue=(key:string,origin:unknown,current:PortraitValue)=>
+      Object.hasOwn(values,key)?(origin==='observed'&&values[key]===null?current:values[key]!):origin==='provisional'?null:current;
+    const input=snapshot.fields.map(({field,origin,value})=>{
+      const selected=selectedValue(field.key,origin,value);
+      return {label:field.label,value:field.domain.kind==='year'&&typeof selected==='number'
+        ?portraitChoices(field).scale?.[legacyExperienceIndex(selected)??0]?.label:selected,
+      source:origin==='observed'?'已有核实记录':'本人选择'};
+    }).filter(item=>item.value!==null);
+    const review=comment&&input.length?await comment(input):undefined;
+    if(!changes.length&&!review)return this.portrait();
+    const updated=new Date().toISOString();
+    const packet={source_id:(review?'portrait-':'portrait-options-')+randomUUID(),origin:'portrait',
+      effective_at:updated,previous_portrait:snapshot.source,
+      ...(review?{portrait_base_revisions:Object.fromEntries(snapshot.fields.map(({field,revision})=>[field.key,revision]))}:{}),
+      evidence:{selection:{comment:review,updated}},
+      decisions:Object.fromEntries(changes.map(({field,revision,origin,value})=>[field.key,{
+        base_revision:revision,old:value,value:selectedValue(field.key,origin,value),
+        decision:'applied',refs:['selection'],reason:'P1 本人在用户画像页面选择并保存。',
+      }]))};
+    try{
+      await promisify(execFileWithPacket)(process.env.CALENDAR_PYTHON??join(this.repoRoot,'.venv/bin/python'),
+        [join(this.repoRoot,'scripts/user_archive.py'),'--data',this.dataDir,'apply'],JSON.stringify(packet));
+    }catch{
+      throw new AppError(409,'portrait_not_saved','画像未确认保存，请刷新核对当前属性后重试。');
+    }
+    return this.portrait();
   }
 
   confirmNote(note:Record<string,unknown>){
