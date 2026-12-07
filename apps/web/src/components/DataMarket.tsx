@@ -116,7 +116,7 @@ export function DataMarket(){
   const connectionFor=(p:Provider)=>catalog.connections.find(c=>c.provider===p.id||(p.id==='alpha-vantage'&&c.source==='alphavantage'));
   const otherConnections=catalog.connections.filter(c=>!list.some(p=>connectionFor(p)?.id===c.id));
   return <section className="data-market" aria-labelledby="market-title"><div className="data-market__body">
-    <header className="data-market__header"><div><h1 id="market-title">数据市场</h1><p>为 Bot 接入研究所需的数据。</p></div>
+    <header className="data-market__header"><h1 id="market-title">数据市场</h1>
       <button className="data-market__primary" disabled={!connected||catalog.approvedOnly} title={catalog?.approvedOnly?'当前部署仅允许目录内供应商':undefined}
         onClick={()=>{setLoginError('');setEditConnection(undefined);setManual(true);}}>＋ 手动接入</button></header>
     {loginError&&<p className="data-market__notice" role="alert">{loginError}</p>}

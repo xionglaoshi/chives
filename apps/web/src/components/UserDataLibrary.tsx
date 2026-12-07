@@ -100,7 +100,7 @@ export function UserDataLibrary(){
     {receipt.source&&<button onClick={()=>open(receipt.source!)}>查看本次依据</button>}{receipt.diff&&<pre>{receipt.diff}</pre>}</details>:null;
   return <div className="ud" ref={container}>
     <header className="desk-header ud-head">
-      <div><p>用户信息</p><h2>用户数据</h2>
+      <div><h2>用户数据</h2>
         <p>{data?'本机用户库 · '+data.files.length+' 个文件 · '+data.directories.filter(d=>!d.includes('/')).length+' 个一级目录':'正在读取本机用户库…'}</p>
       </div>
       <button className="desk-primary ud-with-icon" disabled={!data} onClick={()=>setExporting(true)}>

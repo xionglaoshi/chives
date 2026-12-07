@@ -32,18 +32,17 @@ function stockQuoteUrl(code:string){
   const exchange=code.startsWith('6')?'sh':/^[489]/.test(code)?'bj':'sz';
   return 'https://quote.eastmoney.com/'+exchange+code+'.html';
 }
-function Ranking({id,b,missing,onAsk}:{id:string;b:Board;missing:boolean;onAsk:()=>void}){
+function Ranking({id,b,onAsk}:{id:string;b:Board;onAsk:()=>void}){
   const world=id==='global';
   const primaryColor=id==='out'?'mb-down':id==='in'||id==='private'?'mb-up':'';
   return <section className="mb-panel hs-panel"><header><h2>{b.title}</h2><button className="hs-ask" disabled={!b.rows.length||!Object.hasOwn(boardPrompts, id)} onClick={onAsk}>问AI</button></header>
     <details className="hs-rule"><summary>入榜依据</summary><p>{b.rule??b.note}</p></details>
-    {missing&&b.rows.length>0&&<small>本次未更新，沿用 {b.asOf} 的本地结果。</small>}
     <table><thead><tr><th scope="col">{world?'板块':'股票'}</th>{b.columns?.map(label=><th key={label} scope="col">{label}</th>)}</tr></thead>
     <tbody>{b.rows.map(r=>{
       const change=changeValue(r);
       return <tr key={r.code}><td>{world?<strong>{r.name}</strong>:<a href={stockQuoteUrl(r.code)} target="_blank" rel="noreferrer">{r.name}</a>}<small>{r.code}</small></td>
         <td className={primaryColor}>{r.metric}</td><td className={(change??0)>0?'mb-up':(change??0)<0?'mb-down':''}>{percent(change)}</td></tr>;
-    })}{!b.rows.length&&<tr><td colSpan={3} className="hs-empty">{missing?'本次未取得有效数据':'尚无本地数据'}</td></tr>}</tbody></table></section>;
+    })}{!b.rows.length&&<tr><td colSpan={3} className="hs-empty">尚无本地数据</td></tr>}</tbody></table></section>;
 }
 export function Hotspots({onAskExpert}:{onAskExpert:AskExpert}){
   function ask(id:string,b:Board){
@@ -73,16 +72,15 @@ export function Hotspots({onAskExpert}:{onAskExpert:AskExpert}){
     posting.current=true;revision.current++;setPending(true);setError('');
     try{const r=await fetch(api,{method:'POST',headers});if(!r.ok)throw Error();
       setData(await r.json());}
-    catch{setError('未能确认刷新请求，请查看榜单状态后重试。');}
+    catch{setError('请求失败，请稍后重试。');}
     finally{revision.current++;posting.current=false;setPending(false);}
   }
   const running=pending||data?.status.state==='running';
   return <article className="market-board hotspots"><header className="mb-title"><div><h1 style={{display:'flex',alignItems:'center',gap:8,margin:0}}><BoardIcon board="trends" size={28} />{workbenchTools.trends}</h1></div>
     <div className="hs-actions"><button className={running?'hs-refreshing':undefined} aria-busy={running}
       disabled={running||!data} onClick={update}>{running?'榜单刷新中':'刷新榜单'}</button></div></header>
-    <div role="status">{error||(running?'正在从公开来源采集并更新本地榜单。':data?.status.state==='error'?(data.status.reason??'本次未能更新。'):
-      data?.status.state==='partial'?'部分榜单未取得有效数据，已有本地结果保留。':'')}</div>
+    {error&&<div role="status">{error}</div>}
     {data?.snapshot?<div className="mb-grid">{Object.entries(data.snapshot.boards).map(([id,b])=>
-      <Ranking key={id} id={id} b={b} missing={data.status.missing?.includes(id)??false} onAsk={()=>void ask(id,b)}/>)}</div>:
-      <p>正在读取本机榜单…</p>}</article>;
+      <Ranking key={id} id={id} b={b} onAsk={()=>void ask(id,b)}/>)}</div>:
+      !error&&<p>{data&&!running?'尚无本地数据':'正在读取本机榜单…'}</p>}</article>;
 }

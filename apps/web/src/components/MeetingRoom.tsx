@@ -1,6 +1,6 @@
 import {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react';
-import type {CSSProperties} from 'react';
 import type {Meeting,MeetingEntry,BotSummary,Seat,MessageAttachmentDto} from '@chives/server/protocol';
+import {useFollowupSuggestion} from '../hooks/useFollowupSuggestion';
 import {useBrowserOnline} from '../hooks/useBrowserOnline';
 import {appPath} from '../appPath';
 import {uploadBotFile} from '../api/client';
@@ -22,15 +22,18 @@ async function api<T=Snapshot>(path:string,body?:object,signal?:AbortSignal):Pro
  const res=await fetch(appPath('/api/meetings'+path),{method:body?'POST':'GET',headers:{'X-Chives-Meeting':'1','Content-Type':'application/json'},cache:'no-store',...(body?{body:JSON.stringify(body)}:{}),...(signal?{signal}:{})});
  const data=await res.json();if(!res.ok)throw new MeetingRequestError(data.error?.message||'无法读取会议',data.error?.code||'');return data;
 }
+function suggestMeeting(id:string,signal:AbortSignal){
+ return api<{draft:string|null}>('/'+encodeURIComponent(id)+'/suggest',{},signal);
+}
 const initialId=()=>new URLSearchParams(location.hash.split('?')[1]).get('id');
 const errText=(e:unknown)=>e instanceof Error?e.message:'操作失败，请重试';
 export function MeetingRoom({bots}:{bots:BotSummary[]}){
  const [snap,setSnap]=useState<Snapshot|null>(null),[selected,select]=useState<Seat>('ceo'),[text,setText]=useState(''),[notice,note]=useState('');
  const [voting,setVoting]=useState(false),[vote,setVote]=useState(''),[tools,setTools]=useState(false),[desk,setDesk]=useState(false);
  const [files,setFiles]=useState<MessageAttachmentDto[]>([]),[uploading,setUploading]=useState(false),[sending,sendState]=useState(false);
- const [hint,setHint]=useState(''),[hintBusy,setHintBusy]=useState(false),[speaking,speak]=useState<Seat|null>(null);
- const [pointer,point]=useState<number|null>(null), strip=useRef<HTMLDivElement>(null),dialog=useRef<HTMLDialogElement>(null);
- const current=useRef(''),alive=useRef(false),navigation=useRef(0),idle=useRef(Date.now()),resetHint=useRef(Date.now()),lastHint=useRef({key:'',at:0}),speechTimer=useRef(0),closeTools=useRef<HTMLDivElement>(null);
+ const [speaking,speak]=useState<Seat|null>(null);
+ const strip=useRef<HTMLDivElement>(null),dialog=useRef<HTMLDialogElement>(null);
+ const current=useRef(''),alive=useRef(false),navigation=useRef(0),idle=useRef(Date.now()),speechTimer=useRef(0),closeTools=useRef<HTMLDivElement>(null);
  const [play,playText]=useState<{bot:Seat;id:string;part:'speech'|'summary';text:string}|null>(null),chosen=useRef<Seat>('ceo');
  const display=useRef<HTMLDivElement>(null),nearEnd=useRef(true),posting=useRef(false);
  const preview=useRef(''),[continuing,setContinuing]=useState(false);
@@ -63,11 +66,11 @@ export function MeetingRoom({bots}:{bots:BotSummary[]}){
    if(!alive.current||generation!==navigation.current){if(!d.meeting.rounds.length)discardPreview(d.meeting.id);return;}
    if(preview.current&&preview.current!==d.meeting.id)leavePreview();
    preview.current=d.meeting.rounds.length?'':d.meeting.id;setContinuing(false);
-   current.current=d.meeting.id;setSnap(d);chosen.current='ceo';select('ceo');stopPlayback();nearEnd.current=true;setDesk(false);setHint('');setTools(false);note('');
+   current.current=d.meeting.id;setSnap(d);chosen.current='ceo';select('ceo');stopPlayback();nearEnd.current=true;setDesk(false);setTools(false);note('');
    if(draftRoom.current==='@current'&&!draft.current.text&&!draft.current.files.length){
     const saved=drafts.current.get(d.meeting.id);if(saved){draft.current=saved;setText(saved.text);setFiles(saved.files);}
    }
-   draftRoom.current=d.meeting.id;drafts.current.delete('@current');setEntering(false);lastHint.current={key:'',at:0};idle.current=Date.now();
+   draftRoom.current=d.meeting.id;drafts.current.delete('@current');setEntering(false);idle.current=Date.now();
    useAddress(d.meeting);
   }catch(e){if(alive.current&&generation===navigation.current){setEntering(false);setEnterError(true);note(errText(e));}}
  },[]);
@@ -77,7 +80,7 @@ export function MeetingRoom({bots}:{bots:BotSummary[]}){
   let busy=false;async function load(){if(document.hidden||busy)return;busy=true;try{const d=await api('/'+id,undefined,abort.signal);if(!stopped)accept(d);}catch(e){if(!stopped&&!(preview.current===id&&e instanceof MeetingRequestError&&e.code==='meeting_missing'))note(errText(e));}finally{busy=false;}}
   const timer=window.setInterval(()=>void load(),1000);document.addEventListener('visibilitychange',load);return()=>{stopped=true;abort.abort();clearInterval(timer);document.removeEventListener('visibilitychange',load);};
  },[m?.id,archive,accept]);
- function touch(){idle.current=Date.now();resetHint.current=Date.now();}
+ function touch(){idle.current=Date.now();}
  function stopPlayback(){window.clearInterval(speechTimer.current);speak(null);playText(null);}
  function present(bot:Seat,id:string,part:'speech'|'summary',full:string){
   stopPlayback();if(!full||window.matchMedia('(prefers-reduced-motion: reduce)').matches)return;
@@ -93,30 +96,21 @@ export function MeetingRoom({bots}:{bots:BotSummary[]}){
  useEffect(()=>{if(selected==='ceo'||!m)return;const tick=window.setInterval(()=>{if(!document.hidden&&!voting&&!tools&&Date.now()-idle.current>=30000){chosen.current='ceo';select('ceo');stopPlayback();nearEnd.current=true;}},400);return()=>clearInterval(tick);},[selected,m?.id,archive,voting,tools]);
  useLayoutEffect(()=>{
   const el=strip.current;
-  if(!el)return;
-  const measure=()=>{
-   const seat=el.querySelector<HTMLElement>('button[data-selected="true"]');
-   const bounds=el.getBoundingClientRect();
-   const rect=seat?.getBoundingClientRect();
-   point(rect?.width&&Math.abs(rect.bottom-bounds.bottom)<1?rect.left+rect.width/2-bounds.left:null);
-  };
-  measure();
-  const observer=new ResizeObserver(measure);
-  observer.observe(el);
-  return()=>observer.disconnect();
+  const button=el?.querySelector<HTMLElement>('button[data-selected="true"]');
+  if(el&&button&&el.scrollWidth>el.clientWidth) button.scrollIntoView?.({block:'nearest',inline:'nearest'});
  },[selected,m?.id,seats.length,desk]);
  useEffect(()=>{if(nearEnd.current&&display.current)display.current.scrollTop=display.current.scrollHeight;},[m?.revision,snap?.live,selected]);
  useEffect(()=>{if(!tools)return;const close=(e:PointerEvent)=>{if(!closeTools.current?.contains(e.target as Node))setTools(false);};const esc=(e:KeyboardEvent)=>{if(e.key==='Escape')setTools(false);};document.addEventListener('pointerdown',close);document.addEventListener('keydown',esc);return()=>{document.removeEventListener('pointerdown',close);document.removeEventListener('keydown',esc);};},[tools]);
  useEffect(()=>{if(voting)dialog.current?.showModal();else dialog.current?.close();},[voting]);
- useEffect(()=>{setHint('');setHintBusy(false);resetHint.current=Date.now();if(archive||!open||!round?.summary||text||voting||tools||activeRound)return;
-  const abort=new AbortController(),turn=m!.id+'/'+round.id;let busy=false;
-  const timer=window.setInterval(async()=>{if(busy||document.hidden||Date.now()-resetHint.current<30000||(lastHint.current.key===turn&&Date.now()-lastHint.current.at<120000))return;busy=true;setHintBusy(true);
-   try{const result=await api<{draft:string}>('/'+m!.id+'/suggest',{},abort.signal);if(!abort.signal.aborted){setHint(result.draft);lastHint.current={key:turn,at:Date.now()};}}catch{}finally{if(!abort.signal.aborted)setHintBusy(false);busy=false;}
-  },900);return()=>{clearInterval(timer);abort.abort();};},[m?.id,round?.id,round?.summary,archive,open,Boolean(text),voting,tools,Boolean(activeRound)]);
+ const followup=useFollowupSuggestion(
+  m?.phase==='open' && online && !entering && !enterError && !activeRound && round?.summary &&
+  !text && !files.length && !uploading && !sending && !voting && !tools ? m.id : null,
+  round?.id??null, suggestMeeting
+ );
  async function send(kind:'question'|'vote',question:string){if(posting.current||!m||entering||enterError||!online||!(open||archive)||(!question.trim()&&!files.length))return;
   posting.current=true;sendState(true);note('');const id=current.current,generation=navigation.current;
   const sameRoom=()=>alive.current&&current.current===id&&navigation.current===generation;try{await act(kind,{text:question.trim()||'请讨论所附资料。',key:crypto.randomUUID(),attachments:kind==='question'?files:[],resume:continuing||archive});if(!sameRoom())return;setContinuing(false);
-   if(kind==='question'){setText(prev=>prev.trim()===question.trim()?'':prev);setFiles(prev=>prev.filter(f=>!files.some(sent=>sent.path===f.path)));}else{setVote('');setVoting(false);}chosen.current='ceo';select('ceo');stopPlayback();setHint('');nearEnd.current=true;touch();
+   if(kind==='question'){setMention(null);setText(prev=>prev.trim()===question.trim()?'':prev);setFiles(prev=>prev.filter(f=>!files.some(sent=>sent.path===f.path)));}else{setVote('');setVoting(false);}chosen.current='ceo';select('ceo');stopPlayback();nearEnd.current=true;touch();
   }catch(e){
    if(!sameRoom())return;
    if(preview.current===id&&e instanceof MeetingRequestError&&e.code==='meeting_missing'){
@@ -139,18 +133,56 @@ export function MeetingRoom({bots}:{bots:BotSummary[]}){
  const blocked=!online||entering||enterError||!m||!(open||archive);
  const canTool=online&&!entering&&!enterError&&(open||m?.phase==='close-failed');
  const reason=!online?'网络已断开，草稿可以继续编辑。':enterError?'会议尚未连接，重试后可以发送。':!m||entering?'正在打开会议，可以先写草稿。':m.phase==='close-failed'?'请先重试结束会议，草稿会保留。':'总经理正在整理纪要，完成后可继续发送。';
+ const portrait=(b:Seat)=>botPortraitUrl(bots.find(x=>x.id===b)?.portraitId??'man-01');
+ const [collapsed,setCollapsed]=useState(false);
+ const compose=useRef<HTMLDivElement>(null);
+ const [mention,setMention]=useState<{start:number;end:number;query:string}|null>(null);
+ const [cursor,setCursor]=useState(0);
+ const choices=mention?seats.filter(b=>names[b].includes(mention.query)):[];
+ useEffect(()=>{setMention(null);},[m?.id,desk]);
+ useEffect(()=>{
+  if(!mention)return;
+  const dismiss=(e:PointerEvent)=>{if(!(e.target as Element).closest('.meeting-at'))setMention(null);};
+  document.addEventListener('pointerdown',dismiss);
+  return()=>document.removeEventListener('pointerdown',dismiss);
+ },[mention]);
+ function openPicker(){
+  const input=compose.current?.querySelector('textarea');
+  if(!input)return;
+  input.focus();setCursor(0);setMention({start:input.selectionStart,end:input.selectionEnd,query:''});
+ }
+ function changeDraft(value:string){
+  touch();setText(value);setCursor(0);
+  const end=compose.current?.querySelector('textarea')?.selectionStart??value.length;
+  const token=value.slice(0,end).match(/(?:^|[，。、；：！？\s])[@＠]([^@＠\s]*)$/u);
+  setMention(token?{start:end-token[1]!.length-1,end,query:token[1]!}:null);
+ }
+ function address(bot:Seat){
+  if(!mention)return;
+  const before=text.slice(0,mention.start);
+  const prefix=before+(/\S$/.test(before)?' ':'')+'@'+names[bot]+' ';
+  setText(prefix+text.slice(mention.end));setMention(null);
+  requestAnimationFrame(()=>{const input=compose.current?.querySelector('textarea');input?.focus();input?.setSelectionRange(prefix.length,prefix.length);});
+ }
  return <section className="meeting-room" onPointerMove={touch} onPointerDown={touch} onKeyDown={touch} onWheel={touch} onTouchMove={touch}>
- <header className="meeting-top"><a href="#/workspace/trends">‹　返回工作台</a><div><span className="meeting-light" data-ended={archive}/>{!m?'会议室':waiting?'尚未开会':continuing?'准备继续会议':archive?'历史会议':m?.phase==='closing'?'正在收尾':'会议室'}</div>
- <button className="meeting-desk-toggle" disabled={!m||!snap} aria-expanded={desk} onClick={()=>setDesk(!desk)}>{desk?'返回发言区':'会议工作台'}</button></header>
- <div className="meeting-layout" data-desk={desk}><div className="meeting-floor">
+ <header className="meeting-top">
+  <a href="#/workspace/trends"><span aria-hidden="true">‹</span> 返回工作台</a>
+  <h1 aria-label="Chives会议室">Chives 会议室</h1>
+  <div className="meeting-actions">
+   <span className="meeting-status"><i data-live={open&&!waiting}/>{!m?'连接中':continuing?'准备继续':archive?'历史会议':m.phase==='closing'?'正在收尾':m.phase==='close-failed'?'收尾失败':waiting?'尚未开会':'会议中'}</span>
+   <div className="meeting-tools" ref={closeTools}><button type="button" className="meeting-tools-trigger" disabled={!canTool} aria-expanded={tools} onClick={()=>setTools(!tools)}><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M2 6h4m4 0h8M2 14h9m4 0h3"/><circle cx="8" cy="6" r="2"/><circle cx="13" cy="14" r="2"/></svg>会议工具</button>{tools&&<div className="meeting-menu"><button type="button" disabled={!open} onClick={()=>{setTools(false);setVoting(true);}}>发起投票</button><button type="button" onClick={()=>void close()}>{waiting?'离开会议室':continuing?'取消继续':'结束会议'}</button></div>}</div>
+   <button className="meeting-desk-toggle" disabled={!m||!snap} aria-label="会议工作台" aria-expanded={desk} onClick={()=>setDesk(!desk)}>{desk?'返回':'纪要'}</button>
+   <button className="meeting-collapse" aria-label={collapsed?'展开会议侧栏':'收起会议侧栏'} aria-expanded={!collapsed} onClick={()=>setCollapsed(!collapsed)}><svg width="19" height="19" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true"><rect x="2" y="3" width="16" height="14" rx="3"/><path d="M12 3v14"/></svg></button>
+  </div></header>
+ <div className="meeting-layout" data-desk={desk} data-collapsed={collapsed}><div className="meeting-floor">
  {!m||!snap?loadingPanel:<>
  {open&&available.length>0&&<><button type="button" aria-expanded={inviting} onClick={()=>setInviting(v=>!v)}>添加 Bot</button>{inviting&&<select aria-label="添加 Bot" value="" onChange={e=>{if(e.target.value)void act('invite',{bot:e.target.value}).catch(err=>note(errText(err)))}}><option value="">选择参会同事</option>{available.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select>}</>}
  <div ref={strip} className="meeting-seats" aria-label="选择发言岗位">{seats.map(b=>{const s=state(b);return <button key={b} data-seat={b} data-selected={selected===b} aria-pressed={selected===b} onClick={()=>void pick(b)} aria-label={names[b]+'，'+s}>
- <img src={botPortraitUrl(bots.find(x=>x.id===b)?.portraitId??'man-01')} alt=""/><strong>{names[b]}</strong><span className="meeting-badge" data-state={s}>{s}</span></button>;})}</div>
+ <img src={portrait(b)} alt=""/><strong>{names[b]}</strong><span className="meeting-badge" data-state={s}>{s}</span></button>;})}</div>
  <section className="meeting-panel">
- {pointer!==null&&<div className="meeting-pointer" style={{'--pointer-x':pointer+'px'} as CSSProperties} aria-hidden="true"/>}<header><span>{names[selected]}</span><small>{selected==='ceo'?'会议主持':'岗位发言'}</small></header>
+ <header><img src={portrait(selected)} alt=""/><span>{names[selected]}</span>{selected==='ceo'&&<small>主持人</small>}{round&&<time>{new Date(round.at).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Shanghai'})}</time>}</header>
  <div ref={display} className="meeting-feed" onScroll={e=>{const el=e.currentTarget;nearEnd.current=el.scrollHeight-el.scrollTop-el.clientHeight<55;}}>
- {selected==='ceo'&&m.opening&&<article className="meeting-welcome" aria-label="总经理开场致辞"><small>开场致辞 · 总经理</small>
+ {selected==='ceo'&&m.opening&&<article className="meeting-welcome" aria-label="总经理开场致辞">
  <p>{m.opening.greeting}</p>{snap.openingPending?<p className="meeting-muted" role="status">我正在翻阅短期记忆和各岗位最近的工作，给今天挑一个值得讨论的问题…</p>:<><p>{m.opening.proposal}</p>{m.opening.sources.length>0&&<details><summary>议题依据</summary><ul>{m.opening.sources.map(source=><li key={source}>{source}</li>)}</ul></details>}</>}</article>}
  {!m.rounds.length&&(selected!=='ceo'||!m.opening)&&<div className="meeting-empty"><strong>{selected==='ceo'?'今天想和大家讨论什么？':'还没有本岗的发言'}</strong><p>{selected==='ceo'?'把问题交给总经理。各岗位准备好后会举手，点击头像即可听取意见。':'总经理派工后，这里会保留该岗位的历轮意见。'}</p></div>}
  {m.rounds.map((r,i)=>{const own=r.speeches.find(s=>s.bot===selected);
@@ -175,19 +207,33 @@ export function MeetingRoom({bots}:{bots:BotSummary[]}){
  {m.error&&<p role="alert">{m.error} <button onClick={()=>void close()}>重试结束会议</button></p>}
  {enterError&&<button type="button" onClick={()=>void enter(requested.current)}>重试打开会议</button>}
  </>}
- </div>{m&&snap&&(<aside className="meeting-desk"><h1>Chives会议室</h1><dl><dt>会议时间</dt><dd>{waiting?'首次发言后记录':when(m.at)+'（北京）'}</dd><dt>会议主题</dt><dd>{m.topic}</dd></dl><h2>会议纪要</h2><div className="meeting-minutes">{!m.rounds.length&&<p>发送第一个议题或投票后才会建档。直接离开不会留下会议记录。</p>}{m.rounds.map((r,i)=><details key={r.id}>
+ </div>{m&&snap&&(<aside className="meeting-desk"><div className="meeting-overview"><small>会议主题</small><h2>{waiting?'等待第一个议题':m.topic}</h2><div>{seats.length} 人参会　·　{waiting?'尚未开始':when(m.at)}</div></div><h2>会议纪要</h2><div className="meeting-minutes">{!m.rounds.length&&<p>发起讨论或投票后，纪要会显示在这里。</p>}{m.rounds.map((r,i)=><details key={r.id}>
   <summary>{i+1}. {r.questionNote||r.question}</summary>
   {r.speeches.map(s=>s.note?<p key={s.bot}><b>{names[s.bot]}</b>　{s.note}</p>:null)}
   {r.error&&<p>{r.error}</p>}
   {r.summary&&<div><strong>主持归纳</strong><Markdown>{r.summary}</Markdown></div>}
   {!r.error&&!r.summary&&!r.speeches.some(s=>s.note)&&<p>本轮纪要尚未生成。</p>}
  </details>)}</div>
- {m.closeReason&&<p>{m.closeReason}</p>} {m.memoryNotice&&<p>{m.memoryNotice}</p>}<section className="meeting-history"><h2>历史会议</h2>{!snap.history.length&&<p>结束后可在这里回看。</p>}{snap.history.map(h=><button key={h.id} onClick={()=>void enter(h.id)}>{when(h.at)} · {h.topic}</button>)}</section></aside>)}
- <div className="meeting-compose">
+ {m.closeReason&&<p>{m.closeReason}</p>} {m.memoryNotice&&<p>{m.memoryNotice}</p>}<section className="meeting-history"><h2>历史会议</h2>{!snap.history.length&&<p>结束后可在这里回看。</p>}{snap.history.map(h=><button key={h.id} onClick={()=>void enter(h.id)}>{h.topic}<time>{when(h.at)}</time></button>)}</section></aside>)}
+ <div className="meeting-compose" ref={compose} onKeyDownCapture={e=>{
+  if(!choices.length||e.nativeEvent.isComposing||!(e.target instanceof HTMLTextAreaElement))return;
+  if(!['ArrowUp','ArrowDown','Enter','Escape'].includes(e.key)||e.shiftKey)return;
+  e.preventDefault();e.stopPropagation();
+  if(e.key==='Escape')setMention(null);
+  else if(e.key==='Enter')address(choices[cursor]!);
+  else {const next=(cursor+(e.key==='ArrowDown'?1:-1)+choices.length)%choices.length;
+   setCursor(next);compose.current?.querySelectorAll('.meeting-picker button')[next]?.scrollIntoView?.({block:'nearest'});}
+ }}>
  {archive&&!continuing&&<div className="meeting-closed"><button onClick={()=>void resume()}>继续会议</button><button onClick={()=>void enter()}>打开当前会议或新建</button></div>}
- <Composer notice={null} value={text} onChange={v=>{touch();setText(v);}} onSend={v=>void send('question',v)} disabled={blocked} disabledReason={reason} onStop={()=>{}} running={false} sending={sending} showHint={false} placeholder={archive?'输入新议题，发送后继续本场会议…':'向总经理提出会议问题…'} botId="ceo" attachments={files} uploading={uploading} onAddFiles={f=>void upload(f)} onRemoveAttachment={p=>setFiles(files.filter(f=>f.path!==p))} suggestion={hint} suggesting={hintBusy}
- composerTools={<div className="meeting-tools" ref={closeTools}><button type="button" className="meeting-tools-trigger" disabled={!canTool} aria-expanded={tools} onClick={()=>setTools(!tools)}>会议工具</button>{tools&&<div className="meeting-menu"><button type="button" disabled={!open} onClick={()=>{setTools(false);setVoting(true);}}>发起投票</button><button type="button" onClick={()=>void close()}>{waiting?'离开会议室':continuing?'取消继续':'结束会议'}</button></div>}</div>}/>
+ <Composer notice={null} value={text} onChange={changeDraft} onSend={v=>void send('question',v)} disabled={blocked} disabledReason={reason} onStop={()=>{}} running={false} sending={sending} showHint={false} placeholder={archive?'输入新议题，发送后继续本场会议…':'输入议题，或 @ 指定参会人员…'} botId="ceo" attachments={files} uploading={uploading} onAddFiles={f=>void upload(f)} onRemoveAttachment={p=>setFiles(files.filter(f=>f.path!==p))} suggestion={followup.text} suggesting={followup.loading}
+ composerTools={<div className="meeting-at">
+  <button type="button" aria-label="指定参会人员" aria-expanded={!!choices.length} onClick={()=>choices.length?setMention(null):openPicker()}>@</button>
+  {!!choices.length&&<div className="meeting-picker" aria-label="参会人员">{choices.map((b,i)=>
+   <button type="button" key={b} data-current={i===cursor} onMouseDown={e=>e.preventDefault()} onClick={()=>address(b)}>
+    <img src={portrait(b)} alt=""/>{names[b]}
+   </button>)}</div>}
+ </div>}/>
  </div></div>
- <dialog ref={dialog} className="meeting-dialog" onCancel={()=>setVoting(false)}><form onSubmit={e=>{e.preventDefault();if(!blocked)void send('vote',vote);}}><h2>发起投票</h2><label>投票问题<textarea autoFocus value={vote} onChange={e=>setVote(e.target.value)} placeholder="输入希望五个岗位表态的问题" required maxLength={20000}/></label><p>每人一票，可选赞同、反对或弃权。</p>{notice&&<p role="alert">{notice}</p>}<div><button type="button" onClick={()=>setVoting(false)}>取消</button><button disabled={blocked||sending||!vote.trim()}>提交投票</button></div></form></dialog>
+ <dialog ref={dialog} className="meeting-dialog" onCancel={()=>setVoting(false)}><form onSubmit={e=>{e.preventDefault();if(!blocked)void send('vote',vote);}}><h2>发起投票</h2><label>投票问题<textarea autoFocus value={vote} onChange={e=>setVote(e.target.value)} placeholder="输入希望全体参会人员表态的问题" required maxLength={20000}/></label><p>每人一票，可选赞同、反对或弃权。</p>{notice&&<p role="alert">{notice}</p>}<div><button type="button" onClick={()=>setVoting(false)}>取消</button><button disabled={blocked||sending||!vote.trim()}>提交投票</button></div></form></dialog>
  </section>;
 }

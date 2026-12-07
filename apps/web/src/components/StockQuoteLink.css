@@ -1,0 +1,9 @@
+.stock-quote-link {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+  text-underline-offset: 3px;
+}
+.stock-quote-link:is(:hover, :focus-visible) :is(strong, small) {
+  text-decoration: underline;
+}

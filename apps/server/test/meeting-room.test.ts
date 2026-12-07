@@ -187,3 +187,12 @@ it('starts at the first submission, prevents a second preview from mixing topics
   expect(readFileSync(join(data,'meeting-state',a.id+'.json'))).toEqual(before);expect(closes).toHaveLength(2);
  }finally{rooms.shutdown();vi.useRealTimers();}
 });
+
+it('restricts explicit mentions even on the opening round and preserves all ballots',async()=>{
+ const rooms=new MeetingRooms(data,engine()),m=rooms.open();
+ for(const [i,q] of ['@量化总监 看数据','@总经理 请归纳','@风控总监 @投研总监 请讨论','@风控总监 投票'].entries()){
+  rooms.submit(m.id,i===3?'vote':'question',q,'target-'+i);
+  await until(()=>m.rounds[i]!.state==='done');
+ }
+ expect(m.rounds.map(r=>r.speeches.map(s=>s.bot))).toEqual([['hqr'],[],['cio','cro'],meetingSeats]);
+});

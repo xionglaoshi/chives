@@ -36,7 +36,7 @@ function atomic(file:string,text:string){const tmp=file+'.'+randomUUID()+'.tmp';
 const work=(bot:Seat,task:string):MeetingSpeech=>({bot,task,state:'waiting',text:'',note:''});
 export class MeetingRooms {
  private chairCalls=new Map<string,Set<symbol>>();
- private rooms=new Map<string,Meeting>();private runners=new Map<string,AbortController>();private hints=new Map<string,{key:string;at:number;controller:AbortController;value:Promise<string>}>();private drafts=new Map<string,string>();
+ private rooms=new Map<string,Meeting>();private runners=new Map<string,AbortController>();private hints=new Map<string,{key:string;controller:AbortController;value:Promise<string>}>();private drafts=new Map<string,string>();
  private idleTimers=new Map<string,ReturnType<typeof setTimeout>>();
  private openings=new Map<string,AbortController>();
  private report?: (m:Meeting,archive:string)=>void;
@@ -206,12 +206,16 @@ export class MeetingRooms {
   if(!r.questionNote){
    const openingDiscussion = r.kind === 'question' && m.rounds[0] === r;
    const narrowOpening = /(?:^|[，。；\s])(?:只|仅)(?:请|让|派|听|由)/.test(r.question);
-   const callAll = openingDiscussion && !narrowOpening;
-   const specialists = meetingSeats.filter(b => b !== 'ceo');
-   const instruction='你是主持人。依据会议规范及用户本轮的具体要求重新判断分工，结合历轮更新主题和本轮问题摘要。'+(r.kind==='vote'?'本轮为正式投票，全体参会岗位的选票由程序统一派发，assignments 返回空数组。':('本轮为普通讨论。'+(callAll?'这是首轮，召集所有参会专岗，各岗须给出独立视角。':'按用户要求确定参与岗位，无需新研究时 assignments 返回空数组。')+'每岗只列一次，task 写明该岗子问题、要用的证据和适用口径。'))+'只输出 JSON {"topic":"会议主题","question":"本轮问题摘要","assignments":[{"bot":"岗位编号","task":"具体命令"}]}。可派岗位：'+specialists.map(b=>b+' '+jobs[b]).join('、')+'。';
+   // Match complete display names from this meeting only. Ballots always go to everyone.
+   const addressed = r.kind === 'question' ? meetingSeats.filter(b =>
+    r.question.split(/(?:^|[，。、；：！？\s])[@＠]/u).slice(1).some(part =>
+     part.startsWith(jobs[b]) && /^(?:$|[，。、；：！？,.!?\s])/u.test(part.slice(jobs[b].length)))) : [];
+   const callAll = openingDiscussion && !narrowOpening && !addressed.length;
+   const specialists = (addressed.length ? addressed : meetingSeats).filter(b => b !== 'ceo');
+   const instruction='你是主持人。依据会议规范及用户本轮的具体要求重新判断分工，结合历轮更新主题和本轮问题摘要。'+(r.kind==='vote'?'本轮为正式投票，全体参会岗位的选票由程序统一派发，assignments 返回空数组。':('本轮为普通讨论。'+(addressed.length?'只向点名的专岗派工，只有总经理时直接答复。':callAll?'这是首轮，召集所有参会专岗，各岗须给出独立视角。':'按用户要求确定参与岗位，无需新研究时 assignments 返回空数组。')+'每岗只列一次，task 写明该岗子问题、要用的证据和适用口径。'))+'只输出 JSON {"topic":"会议主题","question":"本轮问题摘要","assignments":[{"bot":"岗位编号","task":"具体命令"}]}。可派岗位：'+specialists.map(b=>b+' '+jobs[b]).join('、')+'。';
    let ok=false;for(let i=0;i<2&&!ok;i++){const raw=await ask('ceo','plan',instruction+'\n'+base());try{const p=json(raw);if(!short(p.topic,80)||!short(p.question,500)||!Array.isArray(p.assignments))throw Error();
-    const tasks=new Map<Seat,string>();for(const a of p.assignments){if(!meetingSeats.includes(a.bot)||a.bot==='ceo'||!short(a.task,1000))throw Error();tasks.set(a.bot,short(a.task,1000));}
-    if (callAll) for (const bot of specialists) {
+    const tasks=new Map<Seat,string>();for(const a of p.assignments){if(addressed.length&&!specialists.includes(a.bot))continue;if(!meetingSeats.includes(a.bot)||a.bot==='ceo'||!short(a.task,1000))throw Error();tasks.set(a.bot,short(a.task,1000));}
+    if (callAll || addressed.length) for (const bot of specialists) {
      if (!tasks.has(bot)) tasks.set(bot, '从'+jobs[bot]+'职责出发回答本轮问题，给出独立依据及局限。');
     }
     m.topic=short(p.topic,80);r.questionNote=short(p.question,500);r.speeches=r.kind==='vote'?meetingSeats.map(b=>work(b,r.question)):[...tasks].map(([b,t])=>work(b,t));ok=true;this.save(m);
@@ -261,7 +265,12 @@ export class MeetingRooms {
   }catch(e){if(!ctrl.signal.aborted){m.phase='close-failed';m.error='收尾未完成，请重试结束会议。'+(e instanceof Error?e.message:'');this.save(m);}}
   finally{if(this.runners.get(id)===ctrl){this.runners.delete(id);this.drafts.delete(id);}}})();return m;
  }
- async suggest(id:string){const m=this.get(id),last=m.rounds.at(-1);if(m.phase!=='open'||!last?.summary||this.runners.has(id))return '';const cached=this.hints.get(id);if(cached?.key===last.id&&Date.now()-cached.at<120000)return cached.value;
-  const controller=new AbortController(),value=this.call('ceo','suggest','根据会议背景推测用户最想接着问的一句话。只给可直接发送的问题，勿代替决策。\n'+context(m),controller.signal).then(t=>short(t,280)).catch(()=>'');this.hints.set(id,{key:last.id,at:Date.now(),controller,value});return value;}
+ async suggest(id:string){const m=this.get(id),last=m.rounds.at(-1);if(m.phase!=='open'||!last?.summary||this.runners.has(id))return '';const cached=this.hints.get(id);if(cached?.key===last.id)return cached.value;
+  const controller=new AbortController(),value=this.call('ceo','suggest',JSON.stringify({
+   topic:m.topic,recent:m.rounds.slice(-6).flatMap(r=>[
+    {role:'user',text:r.question.slice(0,1200)},
+    {role:'bot',text:(r.summary||minutes(r,m.participants??meetingSeatNames)).slice(0,1200)}
+   ])
+  }),controller.signal).then(t=>short(t,100)).catch(()=>'');this.hints.set(id,{key:last.id,controller,value});return value;}
  shutdown(){for(const timer of this.reportTimers.values())clearTimeout(timer);this.reportTimers.clear();for(const m of this.rooms.values()){this.clearIdleTimer(m.id);this.stopWork(m);}}
 }

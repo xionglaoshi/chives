@@ -3,7 +3,7 @@
 .data-market__header,.data-market__heading,.data-market__actions{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
 .data-market__header{margin-bottom:32px}.data-market h1,.data-market h2,.data-market h3,.data-market dl,.data-market dd{margin:0}
 .data-market h1{font-size:clamp(26px,3vw,34px);line-height:1.25}.data-market h2{font-size:19px}.data-market h3,.data-market dt{font-size:15px;font-weight:650}
-.data-market p,.data-market dd{color:var(--color-text-secondary);line-height:1.6}.data-market__header p, .data-market__free>p{margin:5px 0 0}
+.data-market p,.data-market dd{color:var(--color-text-secondary);line-height:1.6}.data-market__free>p{margin:5px 0 0}
 .data-market button,.data-market input,.data-market select,.data-market textarea{font:inherit;border:1px solid var(--market-line);border-radius:8px;padding:7px 12px;background:var(--color-bg);color:inherit}
 .data-market button{cursor:pointer}.data-market button:disabled{opacity:.55;cursor:default}
 .data-market button:hover:not(:disabled){border-color:var(--color-text-muted)}

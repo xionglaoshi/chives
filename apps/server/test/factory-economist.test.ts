@@ -36,7 +36,13 @@ it.each(['fresh','upgraded'])('ships one protected economist on a %s installatio
    const bots=await (await fetch(base+'/api/bots')).json();
    expect(bots.slice(0,2).map((b:{id:string})=>b.id)).toEqual(['ceo','cef']);
    expect(bots.find((b:{id:string})=>b.id==='cef').portraitId).toBe('portrait-rosewell');
-   expect(bots.find((b:{id:string})=>b.id==='mmo').portraitId).toBe(mode==='upgraded'?'portrait-langley':'portrait-white');
+   expect(bots.find((b:{id:string})=>b.id==='mmo').portraitId).toBe(mode==='upgraded'?'portrait-langley':'portrait-foster');
+   if(mode==='fresh'&&boot===0){
+    expect(Object.fromEntries(bots.map((bot:{id:string;portraitId:string})=>[bot.id,bot.portraitId]))).toEqual({
+      ceo:'portrait-langley',cef:'portrait-rosewell',cio:'portrait-hawthorn',hqr:'portrait-bennett',
+      cro:'woman-20',analyst:'portrait-barclay',mmo:'portrait-foster',
+    });
+   }
    const portraits=await (await fetch(base+'/api/bot-portraits')).json();
    expect(portraits).toContainEqual({id:'portrait-white',name:'怀特',group:'man'});
    expect(portraits.every((p:{id:string})=>!p.id.startsWith('investor-'))).toBe(true);

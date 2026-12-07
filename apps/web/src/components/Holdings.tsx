@@ -1,3 +1,4 @@
+import {StockQuoteLink} from './StockQuoteLink';
 import {useEffect,useState,type FormEvent} from 'react';
 import {useExpertSidebarData} from './ExpertSidebarData';
 import {formatPercent,formatPrice,priceDirection} from './ExpertSidebarFormat';
@@ -90,7 +91,7 @@ export function Holdings({onAskExpert}:{onAskExpert:AskExpert}){
   onAskExpert(askAiPrompts['行情看板']['我的持仓'][snapshot.empty?'空仓':hidden?'隐藏金额':'显示金额'],
    new File([lines.join('\n\n')],'用户持仓.md',{type:'text/markdown'}));
  }
- return <section className="holdings"><header><div><h1>用户持仓</h1><small>按您登记的真实持仓统计</small></div><div>
+ return <section className="holdings"><header><h1>用户持仓</h1><div>
  <button disabled={busy||!!editor} onClick={()=>{void refresh();setQuoteRevision(value=>value+1);}}>刷新</button>
  <button data-init-target="holdings" disabled={!book||busy||!!editor} className="holdings-primary" onClick={()=>{setError('');setEditor('new');}}>添加持仓</button></div></header>
  {error&&<p role="alert">{error}</p>}
@@ -144,7 +145,7 @@ export function Holdings({onAskExpert}:{onAskExpert:AskExpert}){
          ] as const;
          return <tr role="row" key={position.code}>
            <td role="cell">
-             <b>{position.name}</b><small>{position.code}</small>
+             <StockQuoteLink code={position.code} name={position.name}/>
            </td>
            {metrics.map(([label, value, direction]) =>
              <td role="cell" key={label} className={direction?'holding-'+direction:undefined}>

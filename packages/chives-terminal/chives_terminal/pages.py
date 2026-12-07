@@ -54,8 +54,6 @@ def board_page(snapshot, key):
         paper.text("当前版本没有这个榜单。返回后可重新选择。")
         return "机会榜单", paper
     title = one(board["title"])
-    if key in (snapshot.get("retained") or []):
-        paper.text("沿用上期", "dim")
     paper.text(board.get("note"))
     paper.heading("榜单明细")
     config = CONTENT["hotspots"]
@@ -198,7 +196,6 @@ def valuation_outlook(estimate):
 def holdings(book, quotes=None, valuations=None):
     paper = Paper()
     rows = book.get("positions") or []
-    paper.text("按您登记的真实持仓统计")
     paper.text(f"证券数量  {len(rows)} 只", "accent")
     paper.text("持仓成本合计  " + number(sum(r["qty"]*r["cost_price"] for r in rows), " 元"))
     paper.text("账本现金  " + number(book.get("cash"), " 元"))

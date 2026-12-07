@@ -49,3 +49,56 @@ it.each(['closing','close-failed'])('keeps the meeting draft editable during %s 
   expect(input.disabled).toBe(false);expect(input.value).toBe('下一个议题');
   expect(fetch).toHaveBeenCalledTimes(1);
 });
+
+it('selects a participant without submitting and keeps the tools outside the form',async()=>{
+ const meeting={id:'room',phase:'open',rounds:[],revision:1};
+ const fetch=vi.fn(async()=>Response.json({meeting,history:[],live:''}));vi.stubGlobal('fetch',fetch);
+ history.replaceState(null,'','#/workspace/meeting');
+ const view=render(<MeetingRoom bots={[]}/>);
+ await view.findByRole('button',{name:/风控总监/});
+ const input=view.getByRole('textbox',{name:'给 Bot 发消息'}) as HTMLTextAreaElement;
+ fireEvent.change(input,{target:{value:'@风控'}});
+ fireEvent.keyDown(input,{key:'Enter'});
+ expect(input.value).toBe('@风控总监 ');
+ expect(fetch).toHaveBeenCalledTimes(1);
+ const tools=view.getByRole('button',{name:'会议工具'});
+ expect(tools.closest('form')).toBeNull();
+ fireEvent.click(tools);expect(view.getByRole('button',{name:'发起投票'})).toBeTruthy();
+});
+
+it.each([false,true])('shares chat follow-up timing and acceptance after the first meeting turn (touch=%s)',async touch=>{
+ vi.stubGlobal('matchMedia',()=>({matches:touch,addEventListener(){},removeEventListener(){}}));
+ vi.useFakeTimers();
+ try {
+  const at='2026-12-07T00:00:00Z',draft='还需要核对哪些数据？';
+  const first={id:'r1',at,question:'先核对口径',files:[],speeches:[],summary:'先核实数据来源',state:'done'};
+  let sent=false;
+  const suggest=vi.fn(()=>Response.json({draft}));
+  vi.stubGlobal('fetch',vi.fn(async(url:string)=>{
+   if(url.endsWith('/suggest'))return suggest();
+   if(url.endsWith('/question'))sent=true;
+   return Response.json({meeting:{id:'room',at,phase:'open',rounds:sent?[first]:[],revision:sent?2:1},history:[],live:''});
+  }));
+  history.replaceState(null,'','#/workspace/meeting');
+  const view=render(<MeetingRoom bots={[]}/>);
+  const tick=async(ms:number)=>{await act(async()=>{await vi.advanceTimersByTimeAsync(ms);});};
+  await tick(0);await tick(31000);expect(suggest).not.toHaveBeenCalled();
+  const input=view.getByRole('textbox',{name:'给 Bot 发消息'}) as HTMLTextAreaElement;
+  fireEvent.change(input,{target:{value:first.question}});
+  fireEvent.keyDown(input,{key:'Enter'});await tick(0);
+  await tick(29000);fireEvent.pointerMove(input);await tick(999);
+  expect(suggest).not.toHaveBeenCalled();
+  await tick(1);expect(suggest).toHaveBeenCalledTimes(1);
+  expect(input.value).toBe('');
+  if(touch){
+   expect(input.placeholder).toBe(draft);
+   fireEvent.click(view.getByRole('button',{name:'使用建议'}));
+  }else{
+   expect(view.getByText('【按Tab键 编辑该提示词】')).toBeTruthy();
+   fireEvent.keyDown(input,{key:'Tab'});
+  }
+  expect(input.value).toBe(draft);
+  fireEvent.change(input,{target:{value:''}});await tick(151000);
+  expect(suggest).toHaveBeenCalledTimes(1);
+ }finally{vi.useRealTimers();}
+});

@@ -9,13 +9,13 @@ interface Attempt {
 
 const empty = {text: null, loading: false};
 
-export function useFollowupSuggestion(botId: string | null, messageId: string | null) {
+export function useFollowupSuggestion(scopeId: string | null, messageId: string | null, request = suggestFollowup) {
   const [attempts, setAttempts] = useState<ReadonlyMap<string, Attempt>>(() => new Map());
   const started = useRef(new Map<string, string>());
 
   useEffect(() => {
-    if (botId === null || messageId === null) return;
-    const id = botId;
+    if (scopeId === null || messageId === null) return;
+    const id = scopeId;
     const turn = messageId;
     let timer: number | undefined;
 
@@ -32,7 +32,7 @@ export function useFollowupSuggestion(botId: string | null, messageId: string | 
         const signal = AbortSignal.timeout(12000);
         let text: string | null = null;
         try {
-          const {draft} = await suggestFollowup(id, signal);
+          const {draft} = await request(id, signal);
           if (!signal.aborted) text = draft;
         } catch { /* This turn has already used its single attempt. */ }
         if (started.current.get(id) === turn) {
@@ -47,8 +47,8 @@ export function useFollowupSuggestion(botId: string | null, messageId: string | 
       window.clearTimeout(timer);
       document.removeEventListener('visibilitychange', schedule);
     };
-  }, [botId, messageId]);
+  }, [scopeId, messageId, request]);
 
-  const attempt = botId === null ? undefined : attempts.get(botId);
+  const attempt = scopeId === null ? undefined : attempts.get(scopeId);
   return attempt?.messageId === messageId ? attempt : empty;
 }

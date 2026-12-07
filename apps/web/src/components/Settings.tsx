@@ -4,7 +4,7 @@ import { ResponsiveNavigation } from './ResponsiveNavigation';
 import {CapabilitiesDesk} from './CapabilitiesDesk';
 import {TaskManagement} from './TaskManagement';
 import {UserPortrait} from './UserPortrait';
-import {settingsEnglish,groupNames} from './deskLanguage';
+import {settingsEnglish} from './deskLanguage';
 import { appPath } from '../appPath';
 import { useEffect, useState } from 'react';
 import type { ReactElement } from 'react';
@@ -227,7 +227,7 @@ export function Settings({ ceoPortraitId='man-01',onPortraitSaved,initializeMode
     <ResponsiveNavigation label={english ? 'Settings navigation' : '设置目录'} shortLabel={english ? 'Menu' : '目录'} closeLabel={english ? 'Close menu' : '关闭目录'}>
       {close => <SettingsNav page={page} english={english} go={id => { close(); go(id); }}/>}
     </ResponsiveNavigation>
-    <section className="desk-content" key={page}><div className="desk-page">{page!=='history'&&<header className="desk-header">{page!=='models'&&<p>{english?groupNames[group.label]:group.label}</p>}{page === 'kernels' ? <div className="desk-kernel-heading">
+    <section className="desk-content" key={page}><div className="desk-page">{page!=='history'&&<header className="desk-header">{page === 'kernels' ? <div className="desk-kernel-heading">
       <h2>{english?settingsEnglish[item[0]!]![0]:item[1]}</h2>
       {runtime?.canRestartWorkbench && <button type="button" className="desk-restart" disabled={restarting}
         onClick={() => void forceRestart()}>

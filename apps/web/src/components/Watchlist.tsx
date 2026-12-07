@@ -1,8 +1,9 @@
+import {StockQuoteLink} from './StockQuoteLink';
 import {useEffect,useState} from 'react';
 import {useSecuritySearch} from './useSecuritySearch';
 import {securityLabel} from './securityLabel';
 import {EstimateHeading,estimateLabels} from './EstimateHeading';
-import {ValuationNotice,EstimateCell,estimatePending,type EstimateRange,type EstimateKind} from './ValuationRange';
+import {EstimateCell,estimatePending,type EstimateRange,type EstimateKind} from './ValuationRange';
 import {desk} from './deskApi';
 import './Watchlist.css';
 
@@ -73,7 +74,6 @@ export function Watchlist({onConversation}:{onConversation:()=>void}) {
       <button disabled={busy} onClick={()=>void act('screen')}>股票筛选器</button>
       <button data-init-target="watchlist" disabled={busy} onClick={()=>setAdding(!adding)}>{adding?'收起添加':'添加关注'}</button>
     </div></header>
-    <ValuationNotice/>
     {adding&&<div className="watchlist-search"><label>股票代码、拼音首字母或名称
       <input autoFocus value={search} onChange={event=>setSearch(event.target.value)} placeholder="例如 002183、YYT 或 怡亚通"/>
     </label>{matches.map(stock=><button key={stock.code} disabled={busy} onClick={()=>void act('add',stock.code)}>{securityLabel(stock)}</button>)}
@@ -86,7 +86,7 @@ export function Watchlist({onConversation}:{onConversation:()=>void}) {
       {entries.map(entry=>{
         const latest=entry.estimate;
         return <article className="watchlist-row" key={entry.code}>
-          <div><strong>{entry.name}</strong><small>{entry.code}</small></div>
+          <div><StockQuoteLink code={entry.code} name={entry.name}/></div>
           <WatchPrices code={entry.code} latest={latest}/>
           <div><small className="watchlist-mobile-label">{estimateLabels.outlook}</small>
             <EstimateCell kind="outlook" estimate={latest}/></div>

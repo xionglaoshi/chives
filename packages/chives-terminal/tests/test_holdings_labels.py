@@ -29,10 +29,11 @@ class WorkbenchLabels(unittest.TestCase):
         assert asyncio.run(browse(api, view, "watchlist", replace_page=None)) == "自选股"
 
 
-    def test_holdings_summary_describes_user_registered_positions(self):
+    def test_holdings_summary_starts_with_security_count(self):
         for width in [26, 100]:
             lines = holdings({"positions": []}).lines(width)
-            assert "按您登记的真实持仓统计" in "".join(span for line in lines for _, span in line)
+            text = "".join(span for line in lines for _, span in line).strip()
+            assert text.startswith("证券数量") and "按您登记的真实持仓统计" not in text
 
     def test_estimates_are_independent_and_local(self):
         rows = [{"code":"600001.SH", "name":"样本", "publicEstimate":{"low":999,"high":1001,"score":5}}]
@@ -49,7 +50,8 @@ class WorkbenchLabels(unittest.TestCase):
         for key in ['emerging','private','in','out','rating','popular','authors','global']:
             board={'title':'样本榜单','columns':['指标','五日涨跌'],'rows':[
                 dict(code='测试',name='样本',metric='20',r5=-2.35,r30=86.90,shareChange=78.34)]}
-            _,paper=board_page({'boards':{key:board}},key)
+            _,paper=board_page({'boards':{key:board},'retained':[key]},key)
             text=''.join(s for row in paper.lines(100) for _,s in row)
+            assert '沿用上期' not in text
             assert '五日涨跌' in text and '-2.35%' in text
             assert '86.90%' not in text and '78.34%' not in text
