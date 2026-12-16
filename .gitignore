@@ -11,6 +11,10 @@ __pycache__/
 /user/
 /data/
 /user-data/
+# 基金 Bot 实例位于安装根。现有 Git 跟踪的旧模板随专项迁出。
+/bots/*/
+!/bots/_shared/
+!/bots/advisor/
 /public-data/
 /workspace/
 /cache/
@@ -79,3 +83,6 @@ coverage/
 # Per-installation estimates and incomplete public update transactions
 **/ai-estimates.json
 /.featured-update-*/
+
+# Legacy shared paper accounts stay local.
+/featured-data/funds/

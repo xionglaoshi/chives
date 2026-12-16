@@ -29,7 +29,7 @@ function ProviderCard({brand,name,detail,onClick,disabled}:{brand:string;name:st
   <ModelLogo id={brand}/><span><strong>{name}</strong>{detail&&<small>{detail}</small>}</span>
  </button>;
 }
-export function ModelsDesk({initialize=false,onInitialized}:{initialize?:boolean;onInitialized?:(()=>void)|undefined}={}){
+export function ModelsDesk({initialize=false,onInitialized,onSaved}:{initialize?:boolean;onInitialized?:(()=>void)|undefined;onSaved?:()=>void}={}){
  const [entries,set]=useState<Entry[]>([]),[mode,show]=useState(''),[id,sel]=useState(''),[config,edit]=useState<Config>(blank),[key,setKey]=useState(''),[msg,note]=useState(''),[busy,wait]=useState(false),[models,list]=useState<string[]>([]);
  const [ram,setRam]=useState(blankRam);
  const [ramOpen,setRamOpen]=useState(false);
@@ -67,12 +67,33 @@ export function ModelsDesk({initialize=false,onInitialized}:{initialize?:boolean
    ? capabilities[config.model]??{efforts:[],fast:false}
    : {efforts:config.deepseekThinking && config.api==='openai-completions'?['high','max']:[],fast:false};
  const presetChoices=models.length?models:preset?.models??(preset?[preset.model]:[]);
+ async function saveModelPreference(next:Config, kind:'tune'|'model'|'thinking'){
+  const existing=entries.find(entry=>entry.id===id);
+  if(!existing || config.api!==existing.api || config.baseURL!==existing.baseURL || config.model!==existing.model){
+    edit(next);
+    return;
+  }
+  wait(true);note('');
+  try {
+    const {id:entryId,active:_,keyConfigured:__,reasoningEffort,fastMode,...saved}=existing;
+    const body=kind==='tune'
+      ? {action:'tune',id:entryId,reasoningEffort:next.reasoningEffort,fastMode:next.fastMode}
+      : {action:'save',id:entryId,config:kind==='model'?{...saved,model:next.model}:{
+          ...saved,deepseekThinking:next.deepseekThinking,...tuningOf(next)
+        }};
+    const updated=await desk<Entry[]>('models','POST',body);
+    set(updated);
+    edit(next);
+    onSaved?.();
+  } catch(error){note(error instanceof Error?error.message:String(error));}
+  finally{wait(false);}
+ }
  const controls=<div className="desk-fields model-tuning">
   {caps.efforts.length>0&&<label>思考强度<select aria-label="思考强度" disabled={busy} value={config.reasoningEffort??''} onChange={e=>{
     const {reasoningEffort,...rest}=config;
-    edit(e.target.value?{...rest,reasoningEffort:e.target.value as ReasoningEffort}:rest);
+    void saveModelPreference(e.target.value?{...rest,reasoningEffort:e.target.value as ReasoningEffort}:rest,'tune');
   }}><option value="">跟随模型</option>{caps.efforts.map(level=><option key={level} value={level}>{effortNames[level]}（{level}）</option>)}</select></label>}
-  {caps.fast&&<label>处理速度<select aria-label="处理速度" aria-describedby="fast-mode-usage" value={config.fastMode?'fast':'standard'} onChange={e=>edit({...config,fastMode:e.target.value==='fast'})}>
+  {caps.fast&&<label>处理速度<select aria-label="处理速度" disabled={busy} aria-describedby="fast-mode-usage" value={config.fastMode?'fast':'standard'} onChange={e=>void saveModelPreference({...config,fastMode:e.target.value==='fast'},'tune')}>
    <option value="standard">标准</option><option value="fast">快速（优先处理）</option></select><small id="fast-mode-usage">快速模式可能消耗更多订阅额度。</small></label>}
  </div>;
  const [loaded,setLoaded]=useState(false);
@@ -112,7 +133,7 @@ export function ModelsDesk({initialize=false,onInitialized}:{initialize?:boolean
   if(mode==='preset'&&available.length&&!available.includes(config.model))changeModel({model:'',displayName:preset?.name??''});
   note(available.length?'已拉取 '+available.length+' 个模型':'供应商未返回模型，可使用预设或手动填写模型 ID。');
  }
- else if(action==='probe')note(r.message||'连接成功');else{await load();show('');setKey('');clearRam();if(initialize&&(action==='initialize-save'||action==='save'))onInitialized?.();note(action==='delete'?'模型已删除':'模型配置已更新');}}catch(e){note(String(e));}finally{wait(false);}}
+ else if(action==='probe')note(r.message||'连接成功');else{if(action!=='delete')onSaved?.();await load();show('');setKey('');clearRam();if(initialize&&(action==='initialize-save'||action==='save'))onInitialized?.();note(action==='delete'?'模型已删除':'模型配置已更新');}}catch(e){note(String(e));}finally{wait(false);}}
  function choosePreset(p:ModelPreset){
   clearRam();setPreset(p);sel('');setKey('');note('');list([]);
   edit({...blank,displayName:p.name+' · '+p.label,model:p.model,api:p.api,baseURL:p.baseURL,deepseekThinking:p.deepseekThinking});
@@ -293,7 +314,10 @@ export function ModelsDesk({initialize=false,onInitialized}:{initialize?:boolean
  </form>}
  {mode==='import'&&<><button disabled={busy} onClick={()=>start(undefined,initialize?'initialize':'manual')}>返回自定义模型</button><p>请选择自己的模型配置 JSON、.env 或 Claude 的 settings.json。支持 OpenAI、Anthropic、DeepSeek 的 API Key，以及含 baseURL、apiKey 的兼容配置。</p><input aria-label="模型配置文件" type="file" onChange={e=>void importJson(e.target.files?.[0])}/>{imports.map(i=><button key={i.displayName} onClick={()=>useImport(i)}>导入 {i.displayName}</button>)}</>}
  {mode==='auth'&&<><div className="model-identity"><ModelLogo id="openai"/><h3>OpenAI · Codex 订阅</h3></div>
- {authorized?<><p>已获得 ChatGPT 账户授权。</p><div className="model-picker"><label>GPT 模型<select aria-label="GPT 模型" value={config.model} onChange={e=>changeModel({model:e.target.value})}>{models.map(m=><option key={m}>{m}</option>)}</select></label></div>{controls}
+ {authorized?<><p>已获得 ChatGPT 账户授权。</p><div className="model-picker"><label>GPT 模型<select aria-label="GPT 模型" disabled={busy} value={config.model} onChange={e=>{
+   const {reasoningEffort,fastMode,...rest}=config;
+   void saveModelPreference({...rest,model:e.target.value},'model');
+ }}>{models.map(m=><option key={m}>{m}</option>)}</select></label></div>{controls}
  <div className="desk-end"><button disabled={busy} onClick={()=>void act('probe')}>验证订阅连接</button><button className="desk-primary" disabled={busy} onClick={()=>void act('save')}>保存模型</button></div></>:
  <><p>用购买套餐的 ChatGPT 账户登录，授权后即可为 Chives 选择 GPT 模型。</p>
  {grant?<p><a href={grant.url} target="_blank" rel="noreferrer">前往 OpenAI 完成授权 ↗</a>{grant.code&&<>　一次性设备码 <strong>{grant.code}</strong></>}</p>:<button className="desk-primary" disabled={busy} onClick={()=>void login()}>使用 ChatGPT 登录</button>}
@@ -319,7 +343,10 @@ export function ModelsDesk({initialize=false,onInitialized}:{initialize?:boolean
    {countField('contextWindow','上下文窗口（Token）','1000000')}
    {countField('maxTokens','最大输出（Token）','8192')}
   </div>
-  {config.api==='openai-completions'&&<label className="model-checkbox"><input type="checkbox" checked={config.deepseekThinking} onChange={e=>changeModel({deepseekThinking:e.target.checked})}/> 启用 DeepSeek 思考参数</label>}
+  {config.api==='openai-completions'&&<label className="model-checkbox"><input type="checkbox" role="switch" disabled={busy} checked={config.deepseekThinking} onChange={e=>{
+   const {reasoningEffort,fastMode,...rest}=config;
+   void saveModelPreference({...rest,deepseekThinking:e.target.checked},'thinking');
+ }}/> 启用 DeepSeek 思考参数</label>}
   {controls}</details>
   {optionalRam}
   <div className="desk-end">

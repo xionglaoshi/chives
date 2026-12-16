@@ -54,7 +54,7 @@ it('notifies once per revision when manual, retries failures and applies in the 
 
 import {listAdvice,confirmAdvice} from '../src/notifications/advice.js';
 it('routes assignments for all seats and keeps MMO price conditions exclusively in Watch, including legacy rows',()=>{
- for(const botId of ['ceo','cef','cio','cro','hqr','analyst','mmo']){
+ for(const botId of ['advisor','wave_fund']){
   for(const origin of ['routine','alert','one-off','watch','technical']){
    const id=botId+'-'+origin;
    store.tasks.create({id,botId,startedAt:stamp,title:id,origin:origin==='watch'?'alert':origin});
@@ -65,12 +65,12 @@ it('routes assignments for all seats and keeps MMO price conditions exclusively 
    for(let i=0;i<2;i++)bus.publish({type:'task.updated',task,botId,taskId:id});
   }
   const ids=listAdvice(store,botId,10,at).entries.map(r=>r.messageId);
-  expect(ids).toHaveLength(botId==='mmo'?3:4);
+  expect(ids).toHaveLength(botId==='advisor'?3:4);
   for(const suffix of ['routine','alert','one-off'])expect(ids).toContain(botId+'-'+suffix+'m');
-  expect(ids.includes(botId+'-watchm')).toBe(botId!=='mmo');
+  expect(ids.includes(botId+'-watchm')).toBe(botId!=='advisor');
   expect(listAdvice(store,botId,10,at).today).toHaveLength(0);
  }
- expect(confirmAdvice(store,'mmo','mmo-watchm',stamp)).toBe(false);
- expect(store.db.prepare("SELECT 1 FROM watch_inbox WHERE botId='mmo' AND messageId='mmo-watchm'").get()).toBeTruthy();
+ expect(confirmAdvice(store,'advisor','advisor-watchm',stamp)).toBe(false);
+ expect(store.db.prepare("SELECT 1 FROM watch_inbox WHERE botId='advisor' AND messageId='advisor-watchm'").get()).toBeTruthy();
  expect(store.db.prepare("SELECT count(*) n FROM watch_inbox_reads").get()?.n).toBe(0);
 });

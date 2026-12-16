@@ -1,3 +1,4 @@
+import {legacyServiceRegistry} from './support.js';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,7 +13,7 @@ import { FakeDriver } from '../src/harness/fake.js';
 it('forwards the selected historical turn verbatim and executes a queued review as the recipient', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'chives-forward-'));
   const dataDir = join(dir, 'user-data');
-  const config = {...loadConfig({CHIVES_DATA_DIR:dataDir}), dataDir, repoRoot:repo, botsDir:join(repo, 'bots'),
+  const config = {...loadConfig({CHIVES_DATA_DIR:dataDir}), dataDir, repoRoot:repo, botsDir:join(repo,'apps/server/test/fixtures/bots'),
     dshHome:join(dir, 'dsh'), port:0, harness:'fake' as const};
   const driver = new FakeDriver();
   const seen: {bot:string; prompt:string}[] = [];
@@ -24,7 +25,7 @@ it('forwards the selected historical turn verbatim and executes a queued review 
     sink({type:'message',text:'岗位评议完成'});
     return {stopReason:'end_turn'};
   };
-  const app = createApp({config, driver, startSchedulers:false});
+  const app = createApp({config,registry:legacyServiceRegistry(), driver, startSchedulers:false});
   try {
     await new Promise<void>(resolve => app.server.listen(0, '127.0.0.1', resolve));
     const url = 'http://127.0.0.1:' + (app.server.address() as AddressInfo).port;

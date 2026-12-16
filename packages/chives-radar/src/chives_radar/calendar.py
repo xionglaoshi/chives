@@ -53,7 +53,7 @@ def load_akshare_dates() -> list[date]:
     """
     import akshare as ak
 
-    frame = ak.tool_trade_date_hist_sina()
+    frame = (getattr(ak, "calendar_trade_date_hist_sina", None) or ak.tool_trade_date_hist_sina)()
     column = "trade_date" if "trade_date" in frame.columns else frame.columns[0]
     return [value for value in (_as_date(item) for item in frame[column].tolist()) if value]
 

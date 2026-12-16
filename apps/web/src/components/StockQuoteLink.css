@@ -7,3 +7,5 @@
 .stock-quote-link:is(:hover, :focus-visible) :is(strong, small) {
   text-decoration: underline;
 }
+.stock-quote-link--inline {display:inline}
+.stock-quote-link--inline small {display:inline;margin-inline-start:0.4em}

@@ -54,7 +54,7 @@ async function json<T>(response: Response): Promise<T> {
   return (await response.json()) as T;
 }
 
-function token(app: ChivesApp, botId = 'mmo'): string {
+function token(app: ChivesApp, botId = 'advisor'): string {
   const existing = app.store.tasks.latestForBot(botId);
   const task =
     existing ??
@@ -70,7 +70,7 @@ async function internal(
   harness: Harness,
   path: string,
   body: Record<string, unknown>,
-  botId = 'mmo',
+  botId = 'advisor',
 ): Promise<Response> {
   return fetch(`${harness.baseUrl}${path}`, {
     method: 'POST',
@@ -102,7 +102,7 @@ describe('watch and notification HTTP API', () => {
     expect(body.description).toContain('跌破 7.71');
 
     const list = await json<WatchDto[]>(
-      await fetch(`${harness.baseUrl}/api/watches?botId=mmo&status=active`),
+      await fetch(`${harness.baseUrl}/api/watches?botId=advisor&status=active`),
     );
     expect(list).toHaveLength(1);
     expect(list[0]?.id).toBe(body.id);
@@ -114,7 +114,7 @@ describe('watch and notification HTTP API', () => {
     expect(detail.history.map((event) => event.kind)).toContain('created');
 
     const summary = (await json<BotSummary[]>(await fetch(`${harness.baseUrl}/api/bots`))).find(
-      (bot) => bot.id === 'mmo',
+      (bot) => bot.id === 'advisor',
     );
     expect(summary?.watchCount).toBe(2);
 
@@ -124,7 +124,7 @@ describe('watch and notification HTTP API', () => {
     expect(cancelled.status).toBe(200);
     expect((await json<{ watch: WatchDto }>(cancelled)).watch.cancelledBy).toBe('user');
     const after = await json<BotSummary[]>(await fetch(`${harness.baseUrl}/api/bots`));
-    expect(after.find((bot) => bot.id === 'mmo')?.watchCount).toBe(1);
+    expect(after.find((bot) => bot.id === 'advisor')?.watchCount).toBe(1);
   });
 
   it('returns 403 for every watch-plan route when the bot has no watches panel', async () => {
@@ -144,7 +144,7 @@ describe('watch and notification HTTP API', () => {
       );
       expect(response.status).toBe(403);
       expect(await json<{ error: { code: string; message: string } }>(response)).toMatchObject({
-        error: { code: 'watch_owner_required', message: expect.stringContaining('盯盘分析员') },
+        error: { code: 'watch_owner_required', message: expect.stringContaining('总顾问') },
       });
     }
     expect(harness.app.watches.list(undefined, 'all')).toHaveLength(0);
@@ -158,7 +158,7 @@ describe('watch and notification HTTP API', () => {
       when: [{ type: 'price_cross', direction: 'up', level: 1600 }],
     });
     const all = await json<WatchDto[]>(
-      await fetch(`${harness.baseUrl}/api/watches?botId=mmo&status=all`),
+      await fetch(`${harness.baseUrl}/api/watches?botId=advisor&status=all`),
     );
     expect(all).toHaveLength(1);
     const missing = await fetch(`${harness.baseUrl}/api/watches/nope`);
@@ -191,7 +191,7 @@ describe('watch and notification HTTP API', () => {
     );
     expect(foreign.status).toBe(403);
     expect(await json<{ error: { code: string; message: string } }>(foreign)).toMatchObject({
-      error: { code: 'watch_owner_required', message: expect.stringContaining('盯盘分析员') },
+      error: { code: 'watch_owner_required', message: expect.stringContaining('总顾问') },
     });
 
     const listed = await internal(harness, '/api/internal/watch-plans/list', {});

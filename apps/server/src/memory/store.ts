@@ -1,3 +1,4 @@
+import { fundLocalDirectory } from '../bots/fund-paths.js';
 /** One markdown file per memory under `<dataDir>/bots/<id>/memory/`. */
 
 import {
@@ -82,7 +83,7 @@ export class MemoryFileStore {
 
   constructor(dataDir: string, botId: string) {
     this.botId = botId;
-    this.dir = join(dataDir, 'bots', botId, 'memory');
+    this.dir = fundLocalDirectory(dataDir,botId,'memory') ?? join(dataDir, 'bots', botId, 'memory');
     this.scan();
   }
 

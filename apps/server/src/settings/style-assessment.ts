@@ -3,6 +3,7 @@ import { buildStyleReport, questionBank, styleAnswersSchema, type StyleAnswers, 
 import { AppError } from '../errors.js';
 import type { Store } from '../store/index.js';
 import type { ModelProviderConfig, ModelProviderStore } from './model-provider.js';
+import type { ModelCallOptions } from './billing.js';
 
 export const assessmentKey = 'workbench.style-assessment.v1';
 export const questions = [
@@ -65,10 +66,10 @@ export class AssessmentFormatError extends AppError {
     super(502,'assessment_format','模型未返回完整格式的解读。上次画像已保留，请重试。');
   }
 }
-export async function summarize<T>(provider:ModelProviderStore, model:string, input:unknown, prompt:string, schema:z.ZodType<T>,bot='unassigned',connection?:{config:ModelProviderConfig;key:string}):Promise<T>{
+export async function summarize<T>(provider:ModelProviderStore, model:string, input:unknown, prompt:string, schema:z.ZodType<T>,bot='unassigned',connection?:{config:ModelProviderConfig;key:string},options?:ModelCallOptions):Promise<T>{
   const config=connection?.config??provider.read(), key=connection?.key??provider.currentKey();
   if(config?.api==='openai-codex-subscription'){
-    const response=await provider.subscription.complete(model,prompt,JSON.stringify(input),config.model===model?config:{},bot);
+    const response=await provider.subscription.complete(model,prompt,JSON.stringify(input),config.model===model?config:{},bot,options);
     try{return schema.parse(JSON.parse(response.text.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'')));}
     catch{throw new AssessmentFormatError('请返回符合字段规范的完整 JSON 对象');}
   }
@@ -92,7 +93,9 @@ export async function summarize<T>(provider:ModelProviderStore, model:string, in
     body=responses?{model,instructions:prompt,input:content}:{model,messages,max_tokens:8192,...jsonMode};
   }
   try{
-    const response=await provider.meteredFetch(bot,model,()=>fetch(url,{method:'POST',headers,body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(110000)}));
+    const timeout=AbortSignal.timeout(110000);
+    const signal=options?.signal?AbortSignal.any([timeout,options.signal]):timeout;
+    const response=await provider.meteredFetch(bot,model,()=>fetch(url,{method:'POST',headers,body:JSON.stringify(body),redirect:'error',signal}),options);
     if(!response.ok)throw new AppError(502,'model_failed','模型服务返回 HTTP '+response.status+'。上次画像已保留。');
     const data=await response.json() as {choices?:{message:{content:string}}[],content?:{text?:string}[],output?:{content?:{text?:string}[]}[]};
     const text=data.choices?.[0]?.message.content??data.content?.map(c=>c.text).join('')??data.output?.flatMap(o=>o.content??[]).map(c=>c.text).join('');

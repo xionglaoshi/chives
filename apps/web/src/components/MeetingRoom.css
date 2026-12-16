@@ -43,6 +43,8 @@
 .meeting-seats strong { font-size:13px; font-weight:550; max-width:100px; overflow-wrap:anywhere }
 .meeting-seats button[data-selected=true] { color:var(--accent); background:linear-gradient(transparent 10%,var(--wash)) }
 .meeting-seats button[data-selected=true]::after { content:''; position:absolute; bottom:0; width:38px; height:3px; border-radius:3px; background:currentColor }
+.meeting-room .meeting-seats button[data-seat=advisor] { position:sticky; inset-inline-start:0; z-index:1; background:var(--color-bg) }
+.meeting-room .meeting-seats button[data-seat=advisor][data-selected=true] { background:linear-gradient(transparent 10%,var(--wash)),var(--color-bg) }
 .meeting-badge { position:absolute; top:1px; right:1px; background:var(--accent); color:white; font-size:10px; padding:2px 6px; border:2px solid var(--color-bg); border-radius:12px }
 .meeting-badge[data-state=空闲] { display:none }
 .meeting-badge[data-state=已举手] { background:#9a6116 }
@@ -128,3 +130,13 @@
   .meeting-badge[data-state=发言中]::before { animation:none }
 }
 .meeting-compose .composer__accept-suggestion { grid-area:2 / 3; justify-self:start }
+
+.meeting-seats button.meeting-add-bot { flex:0 0 auto; display:grid; place-items:center; align-self:center; width:58px; height:58px; margin-inline:8px; padding:0; border-radius:50%; background:#18181b; color:#fff; box-shadow:0 2px 5px #0003 }
+.meeting-seats button.meeting-add-bot:hover { background:#303034 }
+.meeting-add-bot span { font-size:16px; font-weight:650; line-height:1 }
+.meeting-seats button[data-seat] { flex-grow:0 }
+.meeting-members header { display:flex; align-items:center; justify-content:space-between; gap:12px }
+.meeting-members h2 { margin:0 }
+.meeting-members__list { max-height:min(55vh,420px); overflow:auto }
+.meeting-members__list>div { display:grid; grid-template-columns:32px 1fr auto; gap:10px; align-items:center; padding:8px 0; border-bottom:var(--rule) }
+.meeting-members__list img { width:32px; height:32px; object-fit:contain }

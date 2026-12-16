@@ -9,7 +9,7 @@ description = "Local A-share daily bar store: backfill, daily update, limit-up r
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
-dependencies = []
+dependencies = ["baostock==0.9.4", "openpyxl>=3.1,<4"]
 
 [project.optional-dependencies]
 test = ["pytest>=8.0"]

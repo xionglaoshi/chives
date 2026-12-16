@@ -128,7 +128,7 @@ describe('bot profile API', () => {
 
     const idea = profile.skills.find((skill) => skill.name === 'idea-generation');
     expect(idea?.description.startsWith('A 股选股漏斗')).toBe(true);
-    expect(profile.mcp).toContain('paper_broker');
+    expect(profile.mcp).toContain('portfolio');
     expect(profile.tools).toEqual({ code: 'sandboxed', write: 'workspace-only' });
     expect(profile.canDelegateTo).toEqual(
       expect.arrayContaining([{ id: 'equity-analyst', name: '个股分析师' }]),

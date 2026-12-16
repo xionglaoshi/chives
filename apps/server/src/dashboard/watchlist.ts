@@ -13,7 +13,7 @@ export const screeningPrompt = '接下来我会通过对话筛选股票。请先
 export class Watchlist {
   private readonly file: string;
   private directory?: Record<string,string>;
-  constructor(private root:string, data:string) {
+  constructor(private root:string, data:string, private log?:(action:'add'|'remove',code:string,at:Date)=>void) {
     this.file = join(data,'user','portfolio','watchlist.json');
   }
   read(): Entry[] {
@@ -48,10 +48,19 @@ export class Watchlist {
       entries.push({...item,addedAt:now.toISOString(),source,note:'',estimates:[]});
       added.push(item.code);
     }
-    if (added.length) this.write(entries);
+    if (added.length) {
+      this.write(entries);
+      for (const code of added) this.log?.('add',code,now);
+    }
     return {added,existing};
   }
-  remove(code: string) {this.write(this.read().filter(item=>item.code!==code));}
+  remove(code: string, at = new Date()) {
+    const current=this.read();
+    const next=current.filter(item=>item.code!==code);
+    if (next.length===current.length) return;
+    this.write(next);
+    this.log?.('remove',code,at);
+  }
   get(code: string) {
     const entry=this.read().find(item=>item.code===code);
     if (!entry) throw new AppError(404,'watchlist_missing','该证券不在自选股中。');

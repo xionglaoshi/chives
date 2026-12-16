@@ -134,7 +134,7 @@ portfolio_import_commit(confirm_token) ← 仅此处写盘；token 不匹配/过
 - 组合日收益：以基准交易日为日历，按当前权重**固定回放**；持仓在自身无 K 线的交易日按前值填充（当日收益 0）；`annualized_vol_ratio` = 日收益样本标准差 × √252，`beta` = cov(组合, 基准)/var(基准)，`max_drawdown_ratio` = 回放净值的最大峰谷回撤（正数）。
 - 基准同口径：`benchmark_annualized_vol_ratio`、`benchmark_max_drawdown_ratio`；`observations` 为实际收益日数。
 - 集中度：`top1_weight_ratio`、`top5_weight_ratio`、`hhi`、`effective_n`（只计持仓）；宽基 ETF 另在 `broad_index_etfs` 列出并标 `broad_index_etf: true`。
-- 暴露：`exposure_by_board`（主板 / 创业板 300、301 / 科创板 688、689 / 北交所 4、8、92 / ETF 基金 5 开头沪与 159、16 开头深）、`exposure_by_industry`（持仓 `industry`，缺省 `未标注`）、`asset_class`（`etf`/`stock`）。
+- 暴露：`exposure_by_board`（主板 / 创业板 300、301、302 / 科创板 688、689 / 北交所 4、8、92 / ETF 基金 5 开头沪与 159、16 开头深）、`exposure_by_industry`（持仓 `industry`，缺省 `未标注`）、`asset_class`（`etf`/`stock`）。
 - 每只持仓：`weight_ratio`、`bars`（窗口内有效 K 线根数）、`annualized_vol_ratio`、`max_drawdown_ratio`、`beta`、`corr_to_portfolio`（与组合日收益的相关系数）。
 - `largest_pair_correlations`：两两收益相关系数最高的 ≤3 对（持仓 ≥2 只才有）。
 - 另返回 `cash_share_ratio`（现金 / 含现金总资产，分母用参与风险计算的持仓市值 + 现金）、`as_of_bar_date`（最后一根共同 K 线的日期）、`window_days_requested`、`fetched_at`、`methodology`。所有比例字段为**小数**（0.2 = 20%）；输出浮点统一四舍五入到 8 位小数，避免出现长数字串。

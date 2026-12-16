@@ -13,6 +13,7 @@ export interface ProactiveSettings {
   systemNotify: boolean;
   /** `info` only enters the bell list; `important` and above may pop up. */
   importantOnly: boolean;
+  channelAdvice: boolean;
 }
 
 export const DEFAULT_PROACTIVE_SETTINGS: ProactiveSettings = {
@@ -22,6 +23,7 @@ export const DEFAULT_PROACTIVE_SETTINGS: ProactiveSettings = {
   browserNotify: true,
   systemNotify: true,
   importantOnly: true,
+  channelAdvice: false,
 };
 
 /** Merges the stored JSON with defaults; malformed fields fall back one by one. */
@@ -43,6 +45,7 @@ export function readProactiveSettings(store: Store): ProactiveSettings {
       typeof raw['systemNotify'] === 'boolean'
         ? raw['systemNotify']
         : DEFAULT_PROACTIVE_SETTINGS.systemNotify,
+    channelAdvice: raw['channelAdvice'] === true,
     importantOnly:
       typeof raw['importantOnly'] === 'boolean'
         ? raw['importantOnly']

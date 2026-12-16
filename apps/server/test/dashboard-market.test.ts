@@ -203,3 +203,26 @@ describe('DashboardService.market', () => {
     });
   });
 });
+
+it('uses the decline ranking when the limit-down breadth is unavailable', async () => {
+  const { fetchImpl, tools } = fakeGateway(tool => {
+    if (tool === 'market_overview') return { ...OVERVIEW, data: { ...OVERVIEW.data, limit: {} } };
+    if (tool === 'market_movers') return { ...OVERVIEW, data: { rows: [
+      { code: '000001.SZ', name: '平安银行', change_pct: -2 },
+    ] } };
+    if (tool === 'market_quote') return { ...OVERVIEW, data: { quotes: [
+      { code: '000001.SZ', volume_shares: 100 },
+    ] } };
+  });
+  const dashboard = new DashboardService({
+    gateway: { baseUrl: 'http://127.0.0.1', fetchImpl },
+    now: () => new Date('2026-11-17T15:00:00+08:00'),
+    snapshot: async () => { throw Error('unused'); },
+  });
+  const board = await dashboard.board('limit-down');
+  expect(board.status).toBe(200);
+  expect(board.body).toMatchObject({
+    breadthUnavailable: true, order: 'change', rows: [{ code: '000001.SZ', volume_shares: 100 }],
+  });
+  expect(tools).toContain('market_movers');
+});

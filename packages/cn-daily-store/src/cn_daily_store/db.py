@@ -9,10 +9,12 @@ from __future__ import annotations
 
 import os
 import sqlite3
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 SCHEMA_VERSION = "1"
+EXCHANGE_SNAPSHOT_SOURCE = "sse; szse (current abbreviation only)"
+SHANGHAI = timezone(timedelta(hours=8))
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS calendar (
     date TEXT PRIMARY KEY
@@ -31,6 +33,102 @@ CREATE TABLE IF NOT EXISTS names (
     name TEXT NOT NULL,
     PRIMARY KEY (code, start_date)
 );
+CREATE TABLE IF NOT EXISTS security_name_observations (
+    session TEXT NOT NULL,
+    observed_at TEXT NOT NULL,
+    code TEXT NOT NULL,
+    name TEXT NOT NULL,
+    source TEXT NOT NULL,
+    PRIMARY KEY (session, code, observed_at, source)
+);
+CREATE TABLE IF NOT EXISTS name_change_archive (
+    sha256 TEXT PRIMARY KEY,
+    observed_at TEXT NOT NULL,
+    raw_rows INTEGER NOT NULL,
+    usable_rows INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS name_change_observation (
+    observed_at TEXT PRIMARY KEY,
+    archive_sha256 TEXT NOT NULL REFERENCES name_change_archive(sha256)
+);
+CREATE TABLE IF NOT EXISTS name_change_row (
+    archive_sha256 TEXT NOT NULL REFERENCES name_change_archive(sha256),
+    code TEXT NOT NULL,
+    effective_on TEXT NOT NULL,
+    prior_name TEXT NOT NULL,
+    next_name TEXT NOT NULL,
+    PRIMARY KEY (archive_sha256,code,effective_on)
+);
+CREATE TABLE IF NOT EXISTS sse_disclosed_name_archive (
+    sha256 TEXT PRIMARY KEY,
+    session TEXT NOT NULL,
+    observed_at TEXT NOT NULL,
+    source_rows INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sse_name_session ON sse_disclosed_name_archive(session,observed_at);
+CREATE TABLE IF NOT EXISTS sse_disclosed_name (
+    archive_sha256 TEXT NOT NULL REFERENCES sse_disclosed_name_archive(sha256),
+    code TEXT NOT NULL,
+    name TEXT NOT NULL,
+    PRIMARY KEY (archive_sha256,code)
+);
+CREATE TABLE IF NOT EXISTS published_name_archive (
+    sha256 TEXT PRIMARY KEY,
+    session TEXT NOT NULL,
+    observed_at TEXT NOT NULL,
+    source_url TEXT NOT NULL,
+    status_sha256 TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_published_name_session ON published_name_archive(session,observed_at);
+CREATE TABLE IF NOT EXISTS published_name (
+    archive_sha256 TEXT NOT NULL REFERENCES published_name_archive(sha256),
+    code TEXT NOT NULL,
+    name TEXT NOT NULL,
+    close TEXT NOT NULL,
+    PRIMARY KEY (archive_sha256,code)
+);
+CREATE TABLE IF NOT EXISTS security_status_archives (
+    session TEXT NOT NULL,
+    observed_at TEXT NOT NULL,
+    source TEXT NOT NULL,
+    sha256 TEXT NOT NULL UNIQUE,
+    rows INTEGER NOT NULL,
+    PRIMARY KEY (session, observed_at, source)
+);
+CREATE TABLE IF NOT EXISTS security_status_rows (
+    archive_sha256 TEXT NOT NULL REFERENCES security_status_archives(sha256),
+    code TEXT NOT NULL,
+    trading INTEGER NOT NULL CHECK (trading IN (0, 1)),
+    st INTEGER NOT NULL CHECK (st IN (0, 1)),
+    close TEXT NOT NULL,
+    reference_close TEXT NOT NULL,
+    PRIMARY KEY (archive_sha256, code)
+);
+CREATE TABLE IF NOT EXISTS listing_archive (
+    sha256 TEXT PRIMARY KEY,
+    observed_at TEXT NOT NULL,
+    raw_rows INTEGER NOT NULL,
+    raw_file TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ended_listing (
+    archive_sha256 TEXT NOT NULL REFERENCES listing_archive(sha256),
+    code TEXT NOT NULL,
+    board TEXT NOT NULL,
+    listed_on TEXT NOT NULL,
+    removed_on TEXT NOT NULL,
+    PRIMARY KEY (archive_sha256, code, listed_on)
+);
+CREATE TABLE IF NOT EXISTS delisting_notice (
+    sha256 TEXT NOT NULL,
+    code TEXT NOT NULL,
+    decision_on TEXT NOT NULL,
+    published_on TEXT NOT NULL,
+    observed_at TEXT NOT NULL,
+    starts_on TEXT,
+    removed_on TEXT,
+    url TEXT NOT NULL,
+    PRIMARY KEY (code, decision_on, sha256)
+);
 CREATE TABLE IF NOT EXISTS bars (
     code TEXT NOT NULL,
     date TEXT NOT NULL,
@@ -44,6 +142,27 @@ CREATE TABLE IF NOT EXISTS bars (
     PRIMARY KEY (code, date)
 );
 CREATE INDEX IF NOT EXISTS idx_bars_date ON bars(date);
+CREATE TABLE IF NOT EXISTS ended_history_archive (
+    sha256 TEXT PRIMARY KEY,
+    code TEXT NOT NULL,
+    listed_on TEXT NOT NULL,
+    removed_on TEXT NOT NULL,
+    observed_at TEXT NOT NULL,
+    listing_sha256 TEXT NOT NULL REFERENCES listing_archive(sha256)
+);
+CREATE TABLE IF NOT EXISTS ended_history_bar (
+    archive_sha256 TEXT NOT NULL REFERENCES ended_history_archive(sha256),
+    date TEXT NOT NULL,
+    open REAL NOT NULL,
+    high REAL NOT NULL,
+    low REAL NOT NULL,
+    close REAL NOT NULL,
+    volume INTEGER NOT NULL,
+    amount REAL,
+    adj_factor REAL NOT NULL,
+    PRIMARY KEY (archive_sha256,date)
+);
+CREATE INDEX IF NOT EXISTS idx_ended_history_date ON ended_history_bar(date);
 CREATE TABLE IF NOT EXISTS meta (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -120,3 +239,51 @@ def meta_set(conn: sqlite3.Connection, key: str, value: str) -> None:
         "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
         (key, value),
     )
+
+
+def exchange_observation_time(value: str) -> datetime | None:
+    try:
+        observed = datetime.fromisoformat(value)
+    except (TypeError, ValueError):
+        return None
+    return observed.astimezone(SHANGHAI) if observed.utcoffset() is not None else None
+
+
+def names_on(conn: sqlite3.Connection, day: str, *, as_of: datetime | None = None) -> dict[str, str]:
+    """Read observed abbreviations from the requested session, never a later list."""
+    session = date.fromisoformat(day).isoformat()
+    tables = {row[0] for row in conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' "
+        "AND name IN ('meta', 'names', 'security_name_observations')"
+    )}
+    row = conn.execute("SELECT value FROM meta WHERE key='securities_source'").fetchone() if "meta" in tables else None
+    provider = row[0] if row else None
+    names: dict[str, str] = {}
+    if provider != EXCHANGE_SNAPSHOT_SOURCE and "names" in tables:
+        names.update((code, name) for code, name in conn.execute(
+            "SELECT code, name FROM names WHERE start_date<=? ORDER BY start_date", (session,)
+        ) if name)
+
+    cutoff = as_of or datetime.now(SHANGHAI)
+    if cutoff.utcoffset() is None:
+        raise ValueError("name observation cutoff requires a time zone")
+    cutoff = cutoff.astimezone(SHANGHAI)
+    observed: dict[str, tuple[str, str]] = {}
+    if provider == EXCHANGE_SNAPSHOT_SOURCE:
+        # Old caches carry the observation time on the security master, even
+        # though their rows in the names table were backdated to listing.
+        for code, name, timestamp in conn.execute("SELECT code, name, updated_at FROM securities WHERE name<>''"):
+            stamp = exchange_observation_time(timestamp)
+            if stamp and stamp.date().isoformat() == session and stamp <= cutoff:
+                observed[code] = (stamp.isoformat(timespec="seconds"), name)
+    if "security_name_observations" in tables:
+        # Keep an older observation available when a refresh changes the same
+        # security later in the session. The newest value known at cutoff wins.
+        for code, name, stamp in conn.execute(
+            "SELECT code, name, observed_at FROM security_name_observations WHERE session=? AND observed_at<=? "
+            "ORDER BY observed_at, source", (session, cutoff.isoformat(timespec="seconds"))
+        ):
+            if code not in observed or stamp >= observed[code][0]:
+                observed[code] = (stamp, name)
+    names.update({code: name for code, (_, name) in observed.items()})
+    return names

@@ -98,3 +98,60 @@ html[data-font-size=large] #root{zoom:1.1;height:90.91vh}html[data-font-size=sma
 .desk-settings .desk-restart{background:#191919;color:#fff;border-color:#191919;min-height:36px;white-space:nowrap}
 .desk-settings .desk-restart:hover{background:#333}
 .desk-settings .desk-restart:disabled{opacity:.65}
+
+.desk-settings {
+  --settings-action: #18181a;
+  --settings-action-hover: #303034;
+  --settings-green: #235d49;
+}
+.desk-settings input[type="checkbox"][role="switch"] {
+  --switch-on: var(--settings-green);
+  --switch-off: #858589;
+  width: 44px;
+}
+.desk-settings .desk-content :is(button:not(.runtime-card__face, .bill-bars button), .desk-download-link, .desk-upload) {
+  background: var(--settings-action);
+  color: #fff;
+  border-color: var(--settings-action);
+  border-radius: 7px;
+}
+.desk-settings .desk-content :is(button:not(.runtime-card__face, .bill-bars button), .desk-download-link, .desk-upload):hover:not(:disabled) {
+  background: var(--settings-action-hover);
+}
+.desk-settings .desk-content button:not(.runtime-card__face, .bill-bars button) :is(small, code, strong) { color: inherit; }
+.desk-settings .desk-content button:disabled:not(.runtime-card__face, .bill-bars button) { opacity: .55; }
+.desk-settings .desk-content select { font: inherit; }
+.desk-save-status {
+  position: fixed;
+  inset: auto 0 max(22px, env(safe-area-inset-bottom));
+  z-index: 80;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+.desk-save-status span {
+  background: #ebebed;
+  color: var(--settings-green);
+  border: 1px solid #dedee1;
+  border-radius: 7px;
+  padding: 10px 16px;
+  font-weight: 600;
+}
+@media (max-width: 650px) {
+  .desk-settings .desk-row:has(> :is(select, input[role="switch"])) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, max-content);
+    column-gap: 12px;
+  }
+  .desk-settings .desk-row > select {
+    max-inline-size: min(45vw, 11rem);
+    min-inline-size: 0;
+    text-overflow: ellipsis;
+  }
+}
+@media (forced-colors: active) {
+  .desk-settings input[type="checkbox"][role="switch"] {
+    --switch-on: Highlight;
+    --switch-off: GrayText;
+  }
+}

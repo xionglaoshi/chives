@@ -1,3 +1,4 @@
+import { fundLocalDirectory } from '../bots/fund-paths.js';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -16,20 +17,20 @@ export interface AssetProfile {
   instructions: string; preset: string;
 }
 export function assetPaths(data: string, id: string) {
-  const dir = join(data,'bots',id,'profile');
+  const dir = fundLocalDirectory(data,id,'profile') ?? join(data,'bots',id,'profile');
   mkdirSync(dir,{recursive:true,mode:0o700});
   return {dir, agents:join(dir,'AGENTS.md'), config:join(dir,'resources.json')};
 }
 const deskDescriptions:Record<string,string>={employee_roster:'在岗名册',handoff_request:'转交客户委托',technical_watch:'持仓与点名技术盯盘',briefing_inputs:'简报数据与时间覆盖',customer_behavior:'客户交易行为摘要',portfolio_snapshot:'持仓证券',preview_holdings_additions:'批量添加持仓预览',user_watchlist:'自选股',published_valuation:'本机个股测算'};
 function deskTools(id:string){
   const names=['employee_roster','handoff_request'];
-  if(['ceo','cio','cro','mmo','analyst'].includes(id))names.push('preview_holdings_additions');
-  if(id==='ceo')names.push('customer_behavior','read_user_attributes','find_user_memory','propose_user_attribute','propose_customer_note');
+  if(['advisor','cio','cro','mmo','analyst'].includes(id))names.push('preview_holdings_additions');
+  if(id==='advisor')names.push('customer_behavior','read_user_attributes','find_user_memory','propose_user_attribute','propose_customer_note');
   if(['cio','cro','mmo','analyst'].includes(id))names.push('portfolio_snapshot');
-  if(['ceo','cio','cro','analyst'].includes(id))names.push('user_watchlist');
+  if(['advisor','cio','cro','analyst'].includes(id))names.push('user_watchlist');
   if(['cio','cro'].includes(id))names.push('briefing_inputs');
   if(['cio','analyst'].includes(id))names.push('published_valuation');
-  if(id==='mmo')names.push('technical_watch');
+  if(id==='advisor')names.push('technical_watch','portfolio_snapshot','published_valuation','briefing_inputs');
   return names;
 }
 export function assetOptions(data: string, bot: BotManifest, catalog: BotCatalog) {
@@ -39,13 +40,15 @@ export function assetOptions(data: string, bot: BotManifest, catalog: BotCatalog
   const installed = ['data','user-data'].some(name=>resolve(data) === resolve(import.meta.dirname,'../../../../'+name));
   const bundled = installed ? ['strategy-results','market-monitor'].filter(id => existsSync(join(data,'../runtime',
     id==='strategy-results'?'strategy-hub/strategy.sqlite':'market/market.db'))) : [];
-  const selectable = bot.id === 'ceo' || bot.persona === 'bots/_shared/specialist.md'
-    ? catalog.mcp.filter(name => name !== 'paper_broker' || bot.trading_guard)
+  const selectable = bot.id === 'advisor'
+    ? catalog.mcp.filter(name=>name!=='paper_broker'&&name!=='portfolio')
+    : bot.persona === 'bots/_shared/specialist.md'
+    ? catalog.mcp.filter(name=>name!=='paper_broker'||bot.trading_guard)
     : [...new Set([...bot.mcp,...researchServers.filter(s=>catalog.mcp.includes(s))])];
   const builtin=builtinAssets(bot.id);
   const external=connections(data);
   return {skills:catalog.skills, mcp:[...new Set([...selectable,...builtin.mcp,...external.map(e=>e.id)])],
-    tools:[...deskTools(bot.id),...localTools,...builtin.tools,...(bot.id==='ceo'?['read_local_document']:[]),...(bot.id==='research'?['publish_research']:[]),'browser_research',...Object.keys(equityTools)], toolNames:{...deskDescriptions,read_local_document:'读取本机文档',write_local_document:'写入本机文档',read_user_attributes:'读取客户属性',find_user_memory:'查找长期记忆',propose_user_attribute:'拟定属性变更',propose_customer_note:'拟定客户记忆变更','chives-databases':'全部 Chives 数据库（只读）',...Object.fromEntries(external.map(e=>[e.id,e.name+(e.enabled?'':'（已停用）')])),find_research:'查询团队的市场研究',publish_research:'发布共享市场研究',browser_research:'浏览器自动化（Playwright · Chromium）',...Object.fromEntries(Object.entries(equityTools).map(([k,v])=>[k,v.label]))}, databases:['bot-library',...(bot.id==='ceo'?['chives-databases']:[]),...bundled,...files]};
+    tools:[...deskTools(bot.id),...localTools,...builtin.tools,...(bot.id==='advisor'?['read_local_document']:[]),...(bot.id==='research'?['publish_research']:[]),'browser_research',...Object.keys(equityTools)], toolNames:{...deskDescriptions,read_local_document:'读取本机文档',write_local_document:'写入本机文档',read_user_attributes:'读取客户属性',find_user_memory:'查找长期记忆',propose_user_attribute:'拟定属性变更',propose_customer_note:'拟定客户记忆变更','chives-databases':'全部 Chives 数据库（只读）',...Object.fromEntries(external.map(e=>[e.id,e.name+(e.enabled?'':'（已停用）')])),find_research:'查询团队的市场研究',publish_research:'发布共享市场研究',browser_research:'浏览器自动化（Playwright · Chromium）',...Object.fromEntries(Object.entries(equityTools).map(([k,v])=>[k,v.label]))}, databases:['bot-library',...(bot.id==='advisor'?['chives-databases']:[]),...bundled,...files]};
 }
 export function assets(data: string, bot: BotManifest): AssetProfile {
   const p=assetPaths(data,bot.id);
@@ -72,7 +75,7 @@ export function assets(data: string, bot: BotManifest): AssetProfile {
   const mcp=[...new Set([...bot.mcp,...builtin.mcp])];
   const marketIds=external.filter(e=>e.marketAccess&&e.enabled).map(e=>e.id);
   if(Array.isArray(saved.mcp))saved.mcp=saved.mcp.filter((id:string)=>!id.startsWith('ext_')||available.has(id));
-  if (bot.id === 'ceo') {
+  if (bot.id === 'advisor') {
     const full = assetOptions(data,bot,{skills:[],mcp:bot.mcp});
     const allowedTools = [...deskTools(bot.id),...localTools.filter(tool => !['inspect_database', 'save_report'].includes(tool)), 'read_local_document',
       'browser_research'];

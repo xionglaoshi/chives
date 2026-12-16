@@ -113,6 +113,10 @@ describe('alert config', () => {
     expect(() => parseAlertsConfig('sources:\n  cn-watch:\n    url: http://10.0.0.1:1\n')).toThrow(/loopback/);
     expect(parseAlertsConfig('limits:\n  batch_size: 2\n').limits.batchSize).toBe(2);
     expect(loadAlertsConfig(repoRoot).routes.length).toBeGreaterThan(0);
+    const legacy = ['trader','mmo','cio','custom-watch'].map(bot =>
+      '  - { source: market-watch, rule_id: "*", bot: '+bot+' }').join('\n');
+    expect(parseAlertsConfig('routes:\n'+legacy).routes.map(route=>route.bot))
+      .toEqual(['advisor','advisor','advisor','custom-watch']);
   });
 });
 

@@ -17,8 +17,9 @@ import { normalizeSymbolCode } from '../symbols.js';
 import type { Store } from '../store/index.js';
 import { readProactiveSettings } from '../proactive-settings.js';
 import type { Orchestrator } from '../orchestrator.js';
+import { waveOrderSignal } from './fund.js';
 
-import type { WavePool, WaveStock, WaveDay } from '../api/protocol.js';
+import type { WavePool, WaveStock, WaveDay, WaveDiagnosis } from '../api/protocol.js';
 interface Pools {
   date: string;
   latest_date: string | null;
@@ -155,7 +156,7 @@ export function wavePrompt(board: WaveDay) {
 export class SurgeBoard {
   private local: string;
   private shared: string;
-  private daily: string;
+  readonly daily: string;
   private engine: string;
   private loading = new Map<string, Promise<WaveDay | Pools>>();
   constructor(
@@ -199,7 +200,7 @@ export class SurgeBoard {
     const sub = this.subscriptions();
     if (sub.daily && board.picks.length) {
       const names = board.picks.map((code) => board.stocks.find((s) => s.code === code)?.name || code);
-      notifications.notifySystem('surge.daily', day, '主升浪精选 · ' + day, names.join('、'), 'cio');
+      notifications.notifySystem('surge.daily', day, '主升浪精选 · ' + day, names.join('、'), 'advisor');
     }
     if (this.store.settings.get('surge.signals') === day) return;
     const relevant = board.stocks.filter((s) =>
@@ -220,7 +221,7 @@ export class SurgeBoard {
           .map((s) => s.name + ' ' + s.events.join('、'))
           .join('。')
           .slice(0, 300),
-        'cio',
+        'advisor',
       );
     else this.store.settings.set('surge.signals', day);
   }
@@ -250,10 +251,18 @@ export class SurgeBoard {
     }
     return undefined;
   }
+  async diagnose(code: string, day: string): Promise<WaveDiagnosis | null> {
+    const response = await this.service.diagnosis(code, day);
+    if (response.status === 404) return null;
+    const report = response.body as Omit<WaveDiagnosis, 'orderSignal'>;
+    if (response.status !== 200 || report.date !== day || report.code !== code || !Array.isArray(report.signals))
+      throw Error('主升浪诊断暂不可用');
+    return {...report, orderSignal: report.verified ? waveOrderSignal(report.signals) : null};
+  }
   published(day: string) {
     return this.read(day);
   }
-  private load(day: string) {
+  load(day: string) {
     const cached = this.read(day);
     if (cached) return Promise.resolve(cached);
     const running = this.loading.get(day);
@@ -267,7 +276,7 @@ export class SurgeBoard {
     if (result.status !== 200) throw Error('主升浪服务暂不可用');
     const data = result.body as Pools;
     if (data.date !== day) throw Error('策略交易日不符');
-    if (data.status !== '已计算' || data.latest_date !== day || data.coverage.status !== 'complete')
+    if ((data.status !== '历史' && (data.status !== '已计算' || data.latest_date !== day)) || data.coverage.status !== 'complete')
       return data;
     const engine = new DatabaseSync(this.engine, { readOnly: true });
     let daily: DatabaseSync | undefined;
@@ -363,7 +372,7 @@ export class SurgeBoard {
     let daily: DatabaseSync | undefined;
     try {
       const round = engine
-        .prepare('SELECT F,G,L_F FROM rounds WHERE code=? AND round_id=? AND F<=?')
+        .prepare('SELECT F,C_F,G,L_F FROM rounds WHERE code=? AND round_id=? AND F<=?')
         .get(code, stock.round, day);
       if (!round) return null;
       const events = engine
@@ -371,15 +380,19 @@ export class SurgeBoard {
         .all(code, stock.round, day);
       daily = new DatabaseSync(this.daily, { readOnly: true });
       const bars = daily
-        .prepare('SELECT * FROM bars WHERE code=? AND date<=? AND volume>0 ORDER BY date DESC LIMIT 120')
+        .prepare('SELECT * FROM bars WHERE code=? AND date<=? AND volume>0 AND adj_factor>0 ORDER BY date DESC LIMIT 120')
         .all(code, day)
         .reverse() as unknown as Bar[];
-      const scale = bars.at(-1)?.adj_factor ?? 1;
+      const scale = Number(daily.prepare('SELECT adj_factor FROM bars WHERE code=? ORDER BY date DESC LIMIT 1').get(code)?.adj_factor) || 1;
       const candles = bars.map((b) => {
-        const adj = (price: number) => Math.round(((price * b.adj_factor) / scale) * 100) / 100;
+        const adj = (price: number) => b.adj_factor === scale ? price : Math.round(price * b.adj_factor / scale * 1000) / 1000;
         return { date: b.date, open: adj(b.open), close: adj(b.close), high: adj(b.high), low: adj(b.low) };
       });
-      return { round, events, candles };
+      const snapshotClose = stock.first?.close ?? stock.main?.close;
+      const chartClose = snapshotClose == null ? candles.find(c => c.date === round.F)?.close : candles.find(c => c.date === day)?.close;
+      const engineClose = snapshotClose ?? round.C_F;
+      const comparableLevels = chartClose != null && typeof engineClose === 'number' && Math.abs(chartClose - engineClose) < 0.0005;
+      return { round, events, candles, comparableLevels };
     } finally {
       daily?.close();
       engine.close();

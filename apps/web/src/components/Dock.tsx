@@ -76,7 +76,7 @@ function NotificationList({bots, notifications, onOpenNotification, close}: Pick
             >
               <span className="chat-header__notification-labels">
                 <span className={`chat-header__notification-level chat-header__notification-level--${notification.level}`}>
-                  {notification.inboxKind==='system'?'系统通知':notification.inboxKind==='inspiration'?'主动提醒':'任务完成'}
+                  {notification.inboxKind==='system'?'系统通知':notification.inboxKind==='inspiration'?'请示及建议':'任务完成'}
                 </span>
                 {notification.readAt === null && <span className="chat-header__notification-unread">未读</span>}
               </span>
@@ -134,16 +134,6 @@ export function Dock(props: DockProps): ReactElement {
   const [addedTools, setAddedTools] = useState(readAddedTools);
   const [open, setOpen] = useState<string | null>(null);
   const root = useRef<HTMLElement>(null);
-  // The phone workbench button shares this edge with the dock, which can wrap.
-  useEffect(() => {
-    const header = root.current, app = header?.closest<HTMLElement>('.app');
-    if (!header || !app || typeof ResizeObserver === 'undefined') return;
-    const sync = () => app.style.setProperty('--dock-occupied-height', header.offsetHeight + 'px');
-    sync();
-    const observer = new ResizeObserver(sync);
-    observer.observe(header);
-    return () => { observer.disconnect(); app.style.removeProperty('--dock-occupied-height'); };
-  }, []);
   const initializedPanel = open === 'initialize' && initialization.length > 0;
   const expanded = props.searchOpen || (open === 'initialize' && !initializedPanel) ? null : open;
   const pinned = dockTools.filter(tool => tool.defaultPinned || addedTools.includes(tool.id));
@@ -183,7 +173,7 @@ export function Dock(props: DockProps): ReactElement {
 
   return <header ref={root} aria-label="启动台" className="chat-header">
     <div className="chat-header__dock">
-      {initialization.length > 0 && <button type="button" className="chat-header__icon dock-initialization"
+      {initialization.length > 0 && <button type="button" className="chat-header__icon dock-initialization" aria-label="请先完成初始化" title="请先完成初始化"
         aria-expanded={expanded === 'initialize'} onClick={() => toggle('initialize')}>
         <svg width="17" height="17" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5">
           <circle cx="8" cy="8" r="6"/><path d="M8 4v5m0 2v1"/>

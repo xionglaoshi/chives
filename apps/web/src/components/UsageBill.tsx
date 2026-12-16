@@ -7,7 +7,7 @@ type Bucket=Amount&{models:Record<string,Amount>};
 type View=Amount&{bots:Record<string,Amount>;buckets:Record<string,Bucket>};
 type Period={all:View;models:Record<string,View>};
 type Bill={botNames?:Record<string,string>;schemaVersion:number;rate:number;updatedAt:string;models:string[];bots:string[];issues:number;firstDay:string|null;periods:Record<Scope,Record<string,Period>>};
-const names:Record<string,string>={ceo:'总经理',cef:'首席经济学家',cio:'投研总监',cro:'风控总监',mmo:'盯盘交易员',analyst:'个股研究员',hqr:'量化总监',unassigned:'其他'};
+const names:Record<string,string>={ceo:'总顾问',cef:'首席经济学家',cio:'总顾问',cro:'风控总监',mmo:'总顾问',analyst:'总顾问',hqr:'量化总监',unassigned:'其他'};
 const num=(n:number)=>n.toLocaleString('zh-CN'),coins=(n:number)=>n>0&&n<.01?'不足 0.01':n.toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2});
 const empty:View={tokens:0,coins:0,calls:0,unknown:0,pending:0,bots:{},buckets:{}};
 const iso=(t:Date)=>t.toISOString().slice(0,10);
@@ -50,13 +50,15 @@ export function UsageBill(){
  return <div className="usage-bill">
  {error&&<p role="alert">{error}以下保留上次读取的数字。 <button onClick={reload}>重试</button></p>}
  {doc.issues>0&&<p role="status">部分回执暂未读完，以下为已取得的用量。系统会自动重试。</p>}
- <div className="bill-tools"><div className="bill-segment" aria-label="时间尺度">{(['day','week','month'] as const).map((s,i)=><button key={s} aria-pressed={s===scope} onClick={()=>change(s)}>{['日','周','月'][i]}</button>)}</div>
+ <div className="bill-tools"><select aria-label="时间尺度" value={scope} onChange={e=>change(e.currentTarget.value as typeof scope)}>
+ <option value="day">日</option><option value="week">周</option><option value="month">月</option></select>
  <div className="bill-period"><button aria-label="上一期" disabled={!doc.firstDay||key<=start(scope,doc.firstDay)} onClick={()=>move(-1)}>‹</button><strong>{label}</strong><button aria-label="下一期" disabled={key>=start(scope,current)} onClick={()=>move(1)}>›</button></div>
  <select aria-label="筛选模型" value={model} onChange={e=>{setModel(e.target.value);setPoint('');}}><option value="">全部模型</option>{doc.models.map(m=><option key={m}>{m}</option>)}</select></div>
  <div className="bill-stats">{[['总 Tokens',display(v,'tokens')],['消耗韭菜币',display(v,'coins')],['模型调用',num(v.calls)]].map(([k,n])=><div key={k}><span>{k}</span><strong>{n}</strong></div>)}</div>
  {!!(v.unknown||v.pending)&&<p className="bill-note">其中 {v.unknown} 次未回报用量，{v.pending} 次尚待回执。以上 Tokens 和韭菜币仅合计已计量部分。</p>}
  {!v.calls&&<p className="bill-note">所选范围暂无已记录的模型调用。</p>}
- <section className="bill-chart"><div className="bill-heading"><h3>模型用量趋势</h3><div className="bill-segment">{(['tokens','coins'] as const).map(u=><button key={u} aria-pressed={unit===u} onClick={()=>setUnit(u)}>{u==='coins'?'韭菜币':'Tokens'}</button>)}</div></div>
+ <section className="bill-chart"><div className="bill-heading"><h3>模型用量趋势</h3><select aria-label="用量单位" value={unit} onChange={e=>setUnit(e.currentTarget.value==='coins'?'coins':'tokens')}>
+ <option value="tokens">Tokens</option><option value="coins">韭菜币</option></select></div>
  <div className="bill-legend">{ms.map(m=><span key={m}><i style={{background:c[m]}}/>{m}</span>)}</div>
  <div className="bill-plot"><div className="bill-scale">{[max,max/2,0].map(n=><span key={n}>{tick(n)}</span>)}</div><div className="bill-bars">{keys.map((k,i)=>{
  const future=scope==='day'?(key===current&&Number(k)>new Date(Date.now()+8*3600000).getUTCHours()):k>current;

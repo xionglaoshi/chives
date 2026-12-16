@@ -27,6 +27,10 @@ export interface ChivesModelRoute {
 export interface ChivesConfig {
   repoRoot: string;
   botsDir: string;
+  /** Explicit source-development access to uninstalled legacy templates. */
+  legacyFundTemplates?: boolean;
+  developerFundDrafts?: string;
+  developerFundAuthor?: 'chives';
   dataDir: string;
   port: number;
   harness: HarnessKind;
@@ -143,6 +147,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ChivesConfig {
         : env.CHIVES_BOTS_DIR,
     ),
     dataDir,
+    ...(env.CHIVES_LEGACY_FUND_TEMPLATES==='1'?{legacyFundTemplates:true}:{}),
+    ...(env.CHIVES_DEVELOPMENT_FUND_DRAFTS?.trim()?{developerFundDrafts:env.CHIVES_DEVELOPMENT_FUND_DRAFTS.trim()}:{}),
+    ...(env.CHIVES_DEVELOPMENT_FUND_AUTHOR==='chives'?{developerFundAuthor:'chives' as const}:{}),
     port: readPort(env.CHIVES_PORT),
     harness: readHarness(env.CHIVES_HARNESS),
     dshHome,

@@ -16,6 +16,8 @@ from typing import Any, Protocol
 from zoneinfo import ZoneInfo
 
 from cn_daily_store import DailyStore
+from surge_engine.spec import DRAWDOWN_MAX, DRAWDOWN_MIN, MIN_WINDOW_BARS, WINDOW_DAYS, WindowBar, check_first_board
+from surge_engine.state import FIRST_BOARD, MA10_BREAK, MA10_REPAIR, MAIN_EXIT, START
 
 from .coverage import coverage_for
 
@@ -34,6 +36,8 @@ class Strategy(Protocol):
     def pools(self, day: str | None = None) -> dict[str, Any]: ...
 
     def round(self, code: str, day: str | None = None) -> dict[str, Any] | None: ...
+
+    def diagnosis(self, code: str, day: str) -> dict[str, Any] | None: ...
 
     def events(
         self,
@@ -65,6 +69,49 @@ def _int_or_none(value: Any) -> int | None:
 
 def _float_or_none(value: Any) -> float | None:
     return None if value is None else float(value)
+
+
+def _condition(label: str, actual: Any, rule: str, passed: bool | None) -> dict[str, Any]:
+    return {"label": label, "actual": actual, "rule": rule, "passed": passed}
+
+
+def _formation(store: DailyStore, code: str, sessions: list[date]) -> list[dict[str, Any]]:
+    target = sessions[-1]
+    bars = store.bars(code, sessions[0], target)
+    index = {session: i for i, session in enumerate(sessions)}
+    window: list[WindowBar] = []
+    limit_days = []
+    for bar in bars:
+        if bar.date >= target or bar.date not in index:
+            continue
+        hit = store.is_limit_up(code, bar.date)
+        window.append(WindowBar(index[bar.date], bar.close, bar.low, hit))
+        if hit:
+            limit_days.append(bar.date.isoformat())
+    raw = store.bars(code, target, target, adjust="none")
+    ceiling = store.limit_up_price(code, target)
+    ready = len(sessions) > WINDOW_DAYS
+    formation = check_first_board(f_day_index=len(sessions) - 1, today_limit_up=True, window=window)
+    reason = formation.reason
+    peak = max(window, key=lambda bar: (bar.close, bar.day_index), default=None)
+    peak_date = sessions[peak.day_index].isoformat() if peak else None
+    usable_peak = ready and len(window) >= MIN_WINDOW_BARS and not limit_days
+    drawdown = None if formation.drawdown is None else f"{formation.drawdown:.2%}"
+    return [
+        _condition("当日收盘涨停", raw[-1].close if raw else None,
+                   f"不复权涨停价 {ceiling:.2f}" if ceiling is not None else "收盘等于当日涨停价",
+                   store.is_limit_up(code, target) if raw and ceiling is not None else None),
+        _condition("前十个交易日涨停", "、".join(limit_days) if limit_days else len(limit_days),
+                   "无涨停", not limit_days if ready or limit_days else None),
+        _condition("前十个交易日有效日线", len(window), f"至少 {MIN_WINDOW_BARS} 根",
+                   len(window) >= MIN_WINDOW_BARS if ready else None),
+        _condition("前十日最高收盘所在日", peak_date, "早于前一交易日",
+                   reason != "max_on_last_day" if usable_peak else None),
+        _condition("最高收盘后的回撤", drawdown, f"{DRAWDOWN_MIN:.0%} 至 {DRAWDOWN_MAX:.0%}",
+                   reason != "drawdown_out_of_range" if ready and drawdown is not None else None),
+        _condition("黄金坑收复", formation.G, "最低收盘之后有更高收盘",
+                   formation.ok if ready and reason in {"ok", "low_on_last_day"} else None),
+    ]
 
 
 class ZhushenglangStrategy:
@@ -162,6 +209,106 @@ class ZhushenglangStrategy:
             "counts": {"first": len(first), "main": len(main)},
             "pools": {"first": first, "main": main},
         }
+
+    def diagnosis(self, code: str, day: str) -> dict[str, Any] | None:
+        with closing(_readonly(self.surge_db)) as conn, DailyStore(self.daily_db) as store:
+            security = store.security(code)
+            if security is None:
+                return None
+            sessions = store.calendar(end=day)[-WINDOW_DAYS - 1:]
+            if not sessions or sessions[-1].isoformat() != day:
+                raise ValueError("请选择可核实的交易日")
+            coverage = conn.execute("SELECT value FROM meta WHERE key=?", (f"coverage:{day}",)).fetchone()
+            verified = coverage is not None and json.loads(coverage["value"]).get("status") == "complete"
+            events = [
+                {"date": row["date"], "event": row["event"], "values": json.loads(row["values"])}
+                for row in conn.execute(
+                    'SELECT e.date,e.event,e."values" FROM events e JOIN meta m ON m.key=\'coverage:\'||e.date '
+                    "WHERE e.code=? AND e.date<=? AND json_extract(m.value,'$.status')='complete' "
+                    "ORDER BY e.date DESC,e.id DESC LIMIT 10",
+                    (code, day),
+                )
+            ]
+            signals = [
+                {"event": row["event"], "values": json.loads(row["values"])}
+                for row in conn.execute('SELECT event,"values" FROM events WHERE code=? AND date=? ORDER BY id', (code, day))
+            ] if verified else []
+            same_day = {item["event"]: item["values"] for item in signals}
+            pools = {
+                row["pool"]: dict(row) for row in conn.execute(
+                    "SELECT * FROM pool_snapshots WHERE code=? AND date=?", (code, day)
+                )
+            } if verified else {}
+            prior = conn.execute(
+                "SELECT * FROM rounds WHERE code=? AND F<? ORDER BY F DESC,round_id DESC LIMIT 1", (code, day)
+            ).fetchone()
+            entered = prior is not None and prior["E"] is not None and prior["E"] < day
+            in_main = entered and (not prior["main_out_date"] or prior["main_out_date"] >= day)
+            in_first = prior is not None and prior["branch"] != "second" and (
+                not prior["first_out_date"] or prior["first_out_date"] >= day
+            )
+            pending_branch = prior is not None and len(sessions) >= 2 and prior["F"] == sessions[-2].isoformat()
+            active = bool(in_main or in_first or pending_branch) if verified else None
+            stage = "双池快照待核实"
+            if verified:
+                if "main" in pools or (in_main and MAIN_EXIT not in same_day):
+                    stage = "主升浪阶段池"
+                elif "first" in pools:
+                    stage = "首板观察池"
+                elif FIRST_BOARD in same_day:
+                    stage = "当日首板成立"
+                else:
+                    stage = "双池外"
+            eligible = code in store.universe(day)
+            formation = [
+                _condition("股票范围", "已纳入" if eligible else "未纳入", "当日符合策略股票池资格", eligible),
+                _condition("已有轮次", "进行中" if active else "无" if active is not None else None,
+                           "无进行中的轮次才建立新轮次", None if active is None else not active),
+                *_formation(store, code, sessions),
+            ]
+            checks: list[dict[str, Any]] = []
+            observation = pools.get("first")
+            breakout = same_day.get(START) if verified else None
+            if breakout is not None and breakout.get("Hb") is not None:
+                checks.append(_condition("当日突破", breakout.get("P_star"),
+                                         f"收盘严格高于 {breakout['Hb']:.3f}", True))
+            elif observation and not observation["t_star"]:
+                prior_observation = conn.execute(
+                    "SELECT hb FROM pool_snapshots WHERE pool='first' AND code=? AND round_id=? AND date=?",
+                    (code, observation["round_id"], sessions[-2].isoformat()),
+                ).fetchone() if len(sessions) >= 2 else None
+                threshold = prior_observation["hb"] if prior_observation else prior["C_F"] if pending_branch else None
+                close = observation["close"]
+                if threshold is not None:
+                    checks.append(_condition("当日突破", close, f"收盘严格高于 {threshold:.3f}",
+                                             close > threshold if close is not None else None))
+                checks.append(_condition("下一观察日突破线", observation["hb"],
+                                         "后续收盘须严格高于当日收盘后更新的突破线", None))
+                support = {"normal": "正常", "observing": "观察修复", "broken": "破位", "stopped": "结束观察"}
+                for label, key in (("黄金坑 S1", "s1_status"), ("首板最低价 S2", "s2_status")):
+                    status = observation[key]
+                    checks.append(_condition(label, support.get(status), "按当轮支撑状态观察",
+                                             status == "normal" if status else None))
+            elif observation:
+                checks.append(_condition("突破后确认", observation["status"], "以当轮确认状态及当日事件为准", None))
+            main = pools.get("main")
+            if main:
+                checks.append(_condition("MA10 已跌破次数", main["ma10_count"], "第三次跌破移出", None))
+                if main["ma10_obs_left"]:
+                    checks.append(_condition("MA10 修复剩余交易日", main["ma10_obs_left"],
+                                             "修复期内收盘严格站上 MA10，否则移出", None))
+            for event, relation in ((MA10_BREAK, "低于"), (MA10_REPAIR, "高于")):
+                actual = same_day.get(event)
+                if actual and actual.get("ma10") is not None:
+                    checks.append(_condition(event, actual.get("close"), f"收盘{relation} MA10 {actual['ma10']:.3f}", True))
+            if verified and MAIN_EXIT in same_day:
+                reason = same_day[MAIN_EXIT].get("reason")
+                checks.append(_condition("主升浪移出", {"ma10_third": "第三次跌破", "ma10_unrepaired": "修复期届满未站回"}.get(reason, reason),
+                                         "引擎当日记录", True))
+            return {"code": code, "name": store.name_on(code, day) if str(security["list_date"] or "9999") <= day else code,
+                    "date": day, "verified": verified, "stage": stage, "checks": checks, "formation": formation,
+                    "signals": list(same_day),
+                    "recentEvents": events}
 
     def _round_row(self, code: str, day: str | None) -> dict[str, Any] | None:
         with closing(_readonly(self.surge_db)) as conn:

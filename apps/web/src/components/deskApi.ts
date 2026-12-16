@@ -3,7 +3,7 @@ import {appPath} from '../appPath';
 export type Preferences = {
  name:string;avatar:string;email:string;phone:string;locale:string;timezone:string;density:string;fontSize:string;
  showProcess:boolean;showTools:boolean;busyMode:string;attachmentsRead:boolean;workspaceWrite:boolean;databaseRead:boolean;memoryWrite:boolean;portfolioAccess:boolean;autoUpdateOnCheck:boolean;
- localFileWrite:boolean;browserResearch:boolean;thirdPartyMcp:boolean;
+ localFileWrite:boolean;browserResearch:boolean;thirdPartyMcp:boolean;unifiedBotLayout:boolean;
 };
 export async function desk<T>(section:string,method='GET',body?:unknown,keepalive=false):Promise<T>{
  const res=await fetch(appPath('/api/settings/desk/'+section),{method,...(keepalive?{keepalive}:{}),headers:{'Content-Type':'application/json','X-Chives-Kernel-Manager':'local'},...(body===undefined?{}:{body:JSON.stringify(body)})});

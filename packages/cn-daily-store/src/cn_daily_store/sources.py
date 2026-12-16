@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any, Iterable
 
-from .db import meta_set, now_iso
+from .db import EXCHANGE_SNAPSHOT_SOURCE, exchange_observation_time, meta_get, meta_set, now_iso
 from .http import FetchError, HttpClient
 
 TENCENT_HOST = "https://web.ifzq.gtimg.cn"
@@ -65,7 +65,7 @@ def tencent_symbol(code: str) -> str:
 def board_for_digits(digits: str) -> str | None:
     if digits.startswith(("688", "689")):
         return "star"
-    if digits.startswith(("300", "301")):
+    if digits.startswith(("300", "301", "302")):
         return "chinext"
     if digits.startswith("6"):
         return "sh_main"
@@ -321,26 +321,33 @@ class ExchangeListSource:
     def refresh(self, conn: sqlite3.Connection) -> dict[str, int]:
         rows = self.fetch_sse() + self.fetch_szse()
         stamp = now_iso()
-        conn.executemany(
-            "INSERT INTO securities(code, name, board, list_date, delist_date, updated_at) "
-            "VALUES(?, ?, ?, ?, ?, ?) "
-            "ON CONFLICT(code) DO UPDATE SET name=excluded.name, board=excluded.board, "
-            "list_date=excluded.list_date, delist_date=excluded.delist_date, "
-            "updated_at=excluded.updated_at",
-            [(row.code, row.name, row.board, row.list_date, row.delist_date, stamp) for row in rows],
-        )
-        conn.executemany(
-            "INSERT INTO names(code, start_date, name) VALUES(?, ?, ?) "
-            "ON CONFLICT(code, start_date) DO UPDATE SET name=excluded.name",
-            [
-                (row.code, row.list_date or "1990-01-01", row.name)
-                for row in rows
-                if row.name
-            ],
-        )
-        meta_set(conn, "securities_source", "sse; szse (current abbreviation only)")
-        meta_set(conn, "securities_refreshed_at", stamp)
-        conn.commit()
+        observed = exchange_observation_time(stamp)
+        if observed is None:
+            raise ValueError("exchange observation time requires a time zone")
+        observed_rows = [
+            (observed.date().isoformat(), observed.isoformat(timespec="seconds"), row.code, row.name, EXCHANGE_SNAPSHOT_SOURCE)
+            for row in rows if row.name
+        ]
+        with conn:
+            if meta_get(conn, "securities_source") == EXCHANGE_SNAPSHOT_SOURCE:
+                for code, name, updated_at in conn.execute("SELECT code,name,updated_at FROM securities WHERE name<>''"):
+                    prior = exchange_observation_time(updated_at)
+                    if prior and prior <= observed:
+                        observed_rows.append((prior.date().isoformat(), prior.isoformat(timespec="seconds"), code, name, EXCHANGE_SNAPSHOT_SOURCE))
+            conn.executemany(
+                "INSERT INTO security_name_observations(session, observed_at, code, name, source) "
+                "VALUES(?, ?, ?, ?, ?) ON CONFLICT DO NOTHING", observed_rows,
+            )
+            conn.executemany(
+                "INSERT INTO securities(code, name, board, list_date, delist_date, updated_at) "
+                "VALUES(?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(code) DO UPDATE SET name=excluded.name, board=excluded.board, "
+                "list_date=excluded.list_date, delist_date=excluded.delist_date, "
+                "updated_at=excluded.updated_at",
+                [(row.code, row.name, row.board, row.list_date, row.delist_date, stamp) for row in rows],
+            )
+            meta_set(conn, "securities_source", EXCHANGE_SNAPSHOT_SOURCE)
+            meta_set(conn, "securities_refreshed_at", stamp)
         counts: dict[str, int] = {}
         for row in rows:
             counts[row.board] = counts.get(row.board, 0) + 1

@@ -155,7 +155,7 @@ market_watch_url: http://127.0.0.1:8766   # 可选；只允许回环 http(s)，�
 
 - `source: weekdays`：周一至周五为交易日，周末休市；**不处理法定节假日与调休补班**。
 - `source: file` + `file: <路径>`：文件是 JSON 数组，列出**所有交易日**（如 `["2026-11-02", "2026-11-04"]`），数组之外一律休市。路径相对**配置文件所在目录**解析。文件缺失、不是数组、含非法日期（必须为 `YYYY-MM-DD`）或为空数组都算配置错误，`--check-config` 以退出码 2 退出。
-- `source: akshare`：调用 `ak.tool_trade_date_hist_sina()` 取交易日历，缓存到 `cache_path`（可选，缺省 `<out-dir>/trade_calendar.json`；相对路径相对配置文件所在目录）。每个进程每天最多刷新一次；取不到时回退到磁盘缓存，缓存也没有则回退 `weekdays`，并把 `calendar_status` 标为 `degraded`。AKShare 的调用可注入，测试不联网。
+- `source: akshare`：优先调用 `ak.calendar_trade_date_hist_sina()`，旧版兼容 `ak.tool_trade_date_hist_sina()` 取交易日历，缓存到 `cache_path`（可选，缺省 `<out-dir>/trade_calendar.json`；相对路径相对配置文件所在目录）。每个进程每天最多刷新一次；取不到时回退到磁盘缓存，缓存也没有则回退 `weekdays`，并把 `calendar_status` 标为 `degraded`。AKShare 的调用可注入，测试不联网。
 
 `polls.jsonl` 每行、`GET /health`、`GET /state` 都带 `trading_day`（bool）、`calendar_status`（`ok|degraded`）、`session` 与 `last_rule_eval_ts`。
 

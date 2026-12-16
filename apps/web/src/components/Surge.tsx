@@ -1,26 +1,24 @@
-import {BoardIcon} from './BoardIcon';
+import {StockQuoteLink} from './StockQuoteLink';
 import { useEffect, useState } from 'react';
-import type { WaveStock, WaveDay } from '@chives/server/protocol';
-import { askAiPrompts, fillAskPrompt } from '../utils/askAiPrompts';
+import type { WaveStock, WaveDay, WaveDiagnosis } from '@chives/server/protocol';
 import { desk } from './deskApi';
 import './market-board.css';
 import './surge.css';
 
-type Subscription = { daily: boolean; watchlist: boolean };
-type Payload = {
-  subscriptions?: Subscription;
+export type WaveBoardPayload = {
   board: WaveDay | { date: string; status: string; coverage?: WaveDay['coverage'] };
   dates: string[];
   latest: string;
   comment: string | null;
   publicationNotice?: string;
+  orderSignals?: {buy: string[];exit: string[]};
 };
-type Open = (target: { botId: string; draft: string; askFile?: File }) => void;
 type Candle = { date: string; open: number; close: number; high: number; low: number };
 type Detail = {
   round: { F: string; G: number; L_F: number };
   events: { date: string; event: string }[];
   candles: Candle[];
+  comparableLevels: boolean;
 };
 type RecordRow = {
   date: string;
@@ -34,12 +32,11 @@ type RecordRow = {
   returns: (number | null)[];
   drawdown: number | null;
 };
-const tabs = ['今日关注', '蓄势待发', '突破启动', '主升浪中', '风险变化', '推荐回顾'];
 const pct = (n?: number | null) => (n == null ? '—' : (n * 100).toFixed(2) + '%');
 const price = (n?: number | null) => (n == null ? '—' : n.toFixed(2));
 const risk = (s: WaveStock) => s.events.some((e) => /跌破|移出|破位|收复|修复/.test(e));
 const start = (s: WaveStock) => s.events.some((e) => /^(启动|二板|优先级[一二]确定)$/.test(e));
-const phase = (s: WaveStock) =>
+export const wavePhase = (s: WaveStock) =>
   s.first?.t_star ? s.first.status : s.main ? '主升浪中' : s.first ? '首板整理' : '已移出';
 function plan(s: WaveStock) {
   if (s.main?.ma10_obs_left)
@@ -53,13 +50,50 @@ function plan(s: WaveStock) {
   return '本轮已结束，等待新的首板信号。';
 }
 
+function DiagnosisChecks({ checks }: { checks: WaveDiagnosis['checks'] }) {
+  return (
+    <dl>
+      {checks.map(({label, actual, rule, passed}) => (
+        <div key={label}>
+          <dt>{label}{passed !== null && <small>{passed ? '满足' : '未满足'}</small>}</dt>
+          <dd>{actual ?? '—'}<small>{rule}</small></dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+export function WaveDiagnosisView({ report }: { report: WaveDiagnosis | null | undefined }) {
+  if (report === undefined) return <p role="status">正在读取逐股诊断…</p>;
+  if (report === null) return <p role="status">暂无可用的证券诊断，请核对代码和交易日。</p>;
+  return (
+    <section className="wave-diagnosis" aria-label="逐股条件诊断">
+      <h3>逐股条件诊断</h3>
+      <p>{report.stage}{report.orderSignal ? ' · ' + report.orderSignal : ''}</p>
+      {!report.verified && <p>当日引擎快照待核实，日线条件仅供核对。</p>}
+      {!!report.signals.length && <p>当日策略事件 · {report.signals.join('、')}</p>}
+      {!!report.checks.length && <DiagnosisChecks checks={report.checks} />}
+      <details open={!report.checks.length}>
+        <summary>新首板条件</summary>
+        <DiagnosisChecks checks={report.formation} />
+      </details>
+      {!!report.recentEvents.length && (
+        <details>
+          <summary>近期策略事件</summary>
+          <ul>{report.recentEvents.map(({date, event}, i) => <li key={i}>{date} · {event}</li>)}</ul>
+        </details>
+      )}
+    </section>
+  );
+}
+
 function Candles({ detail, stock }: { detail: Detail; stock: WaveStock }) {
   const all = detail.candles;
   const [focus, setFocus] = useState<number>();
   const [zoom, setZoom] = useState(60);
   const rows = all.slice(-zoom);
   if (!rows.length) return <p>暂无日线</p>;
-  const lines = [detail.round.G, detail.round.L_F, stock.first?.hb, stock.first?.p_star].filter(
+  const lines = (detail.comparableLevels ? [detail.round.G, detail.round.L_F, stock.first?.hb, stock.first?.p_star] : []).filter(
     (x): x is number => x != null,
   );
   const min = Math.min(...rows.map((c) => c.low), ...lines),
@@ -87,6 +121,7 @@ function Candles({ detail, stock }: { detail: Detail; stock: WaveStock }) {
           ))}
         </div>
       </div>
+      {!detail.comparableLevels && <p>当前日线与历史策略价位的复权基准无法核对，图中仅显示日线。</p>}
       <svg
         viewBox="0 0 600 162"
         role="img"
@@ -166,7 +201,7 @@ function Candles({ detail, stock }: { detail: Detail; stock: WaveStock }) {
   );
 }
 
-function Review({ day, go }: { day: string; go: (d: string) => void }) {
+export function WaveReview({ day, go }: { day: string; go: (d: string) => void }) {
   const [span, setSpan] = useState(30);
   const [rows, setRows] = useState<RecordRow[] | null>(null);
   const [error, setError] = useState(false);
@@ -266,10 +301,7 @@ function Review({ day, go }: { day: string; go: (d: string) => void }) {
                   <td>
                     <button onClick={() => go(r.date)}>{r.date}</button>
                   </td>
-                  <td>
-                    {r.name}
-                    <small>{r.code}</small>
-                  </td>
+                  <td><StockQuoteLink name={r.name} code={r.code}/></td>
                   <td>{r.category}</td>
                   <td>{price(r.price)}</td>
                   <td>{price(r.nextOpen)}</td>
@@ -289,420 +321,45 @@ function Review({ day, go }: { day: string; go: (d: string) => void }) {
   );
 }
 
-export function Surge({ open }: { open: Open }) {
-  const [data, setData] = useState<Payload>();
-  const [date, setDate] = useState('');
-  const [revision, setRevision] = useState(0);
-  const [tab, setTab] = useState(0);
-  const [code, setCode] = useState('');
-  const [detail, setDetail] = useState<Detail | null>();
-  const [search, setSearch] = useState('');
-  const [filter, setFilter] = useState('');
-  const [notice, setNotice] = useState('');
-  const [followed, setFollowed] = useState<string[]>([]);
-  const [held, setHeld] = useState<string[]>([]);
-  useEffect(() => {
-    let alive = true;
-    void desk<{ code: string }[]>('watchlist')
-      .then((rows) => {
-        if (alive) setFollowed(rows.map((r) => r.code));
-      })
-      .catch(() => {});
-    void desk<{ positions: { code: string }[] }>('holdings')
-      .then((r) => {
-        if (alive) setHeld(r.positions.map((s) => s.code));
-      })
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, []);
-  useEffect(() => {
-    let live = true;
-    const refresh = () =>
-      void desk<Payload>('surge' + (date ? '?date=' + date : ''))
-        .then((r) => {
-          if (live) {
-            setData(r);
-            setNotice('');
-          }
-        })
-        .catch(() => {
-          if (live) {
-            setData(undefined);
-            setNotice('暂时无法取得策略数据');
-          }
-        });
-    refresh();
-    const timer = window.setInterval(refresh, 60000);
-    return () => {
-      live = false;
-      window.clearInterval(timer);
-    };
-  }, [date, revision]);
-  const day = data?.board.date;
-  useEffect(() => {
-    let live = true;
-    setDetail(undefined);
-    if (code && day)
-      void desk<Detail | null>('surge?date=' + day + '&code=' + encodeURIComponent(code))
-        .then((r) => {
-          if (live) setDetail(r);
-        })
-        .catch(() => {
-          if (live) setDetail(null);
-        });
-    return () => {
-      live = false;
-    };
-  }, [code, day]);
-  function switchTab(i: number) {
-    setTab(i);
-    setCode('');
-    setFilter('');
-    setSearch('');
-  }
-  function go(d: string) {
-    setData(undefined);
-    setDate(d === data?.latest ? '' : d);
-    switchTab(0);
-    setRevision((v) => v + 1);
-  }
-  const board = data && 'stocks' in data.board ? data.board : undefined;
-  const stocks = board?.stocks ?? [];
-  const selected = stocks.find((s) => s.code === code);
-  const picks = board?.picks.flatMap((c) => stocks.filter((s) => s.code === c)) ?? [];
-  const mine = (s: WaveStock) => (held.includes(s.code) ? '持仓' : followed.includes(s.code) ? '自选' : '');
-  const groups = [
-    picks,
-    stocks.filter((s) => s.first && !s.first.t_star),
-    stocks.filter((s) => start(s) || s.first?.t_star).sort((a, b) => Number(start(b)) - Number(start(a))),
-    stocks.filter((s) => s.main).sort((a, b) => a.main!.rank - b.main!.rank),
-    stocks.filter(risk).sort((a, b) => Number(!!mine(b)) - Number(!!mine(a))),
-  ];
-  const filters: Record<string, (s: WaveStock) => boolean> = {
-    持仓与自选: (s) => !!mine(s),
-    '距突破≤3%': (s) => s.gap != null && s.gap <= 0.03,
-    均线曾收拢: (s) => s.first?.ma_score === 100,
-    今日缩量: (s) => s.volumeRatio != null && s.volumeRatio < 1,
-    支撑正常: (s) => s.first?.s1_status === 'normal' && s.first.s2_status === 'normal',
-    '整理20～30日': (s) => !!s.first && s.first.k >= 20 && s.first.k <= 30,
-    今日新增: start,
+
+export function waveStageRows(payload:WaveBoardPayload) {
+  const board=payload.board;
+  const stocks='stocks' in board?board.stocks:[];
+  const byCode=new Map(stocks.map(stock=>[stock.code,stock]));
+  const lookup=(codes:readonly string[]|undefined)=>codes?.flatMap(code=>byCode.get(code)??[])??[];
+  return {
+    watch:lookup('picks' in board?board.picks:[]),
+    tracking:stocks.filter(stock=>stock.first&&!stock.first.t_star),
+    qualified:stocks.filter(stock=>start(stock)||stock.first?.t_star).sort((a,b)=>Number(start(b))-Number(start(a))),
+    holding:stocks.filter(stock=>stock.main).sort((a,b)=>a.main!.rank-b.main!.rank),
+    risk:stocks.filter(risk),
+    planned:lookup(payload.orderSignals?.buy),
+    exited:lookup(payload.orderSignals?.exit),
   };
-  const rows = (groups[tab] ?? []).filter(
-    (s) => (!filter || filters[filter]?.(s)) && (s.name + s.code).includes(search.trim().toUpperCase()),
-  );
-  function ask(list: WaveStock[]) {
-    const draft = fillAskPrompt(askAiPrompts['主升浪'], { 交易日: day!, 数量: list.length });
-    open({
-      botId: 'ceo',
-      draft,
-      askFile: new File(
-        [JSON.stringify({ date: day, version: board?.version, stocks: list }, null, 2)],
-        '主升浪-' + day + '.json',
-        { type: 'application/json' },
-      ),
-    });
-  }
-  async function subscribe(key: keyof Subscription) {
-    if (!data?.subscriptions) return;
-    const next = { ...data.subscriptions, [key]: !data.subscriptions[key] };
-    try {
-      const subscriptions = await desk<Subscription>('surge-subscriptions', 'PUT', next);
-      setData((current) => (current ? { ...current, subscriptions } : current));
-      setNotice('提醒偏好已保存');
-    } catch {
-      setNotice('未能保存提醒偏好');
-    }
-  }
-  async function add(s: WaveStock) {
-    try {
-      await desk('watchlist', 'POST', { action: 'add', code: s.code });
-      setFollowed((items) => [...items, s.code]);
-      setNotice(s.name + '已加入自选股');
-    } catch (e) {
-      setNotice(String(e));
-    }
-  }
-  return (
-    <article className="market-board wave">
-      <header className="mb-title">
-        <div>
-          <h1 style={{display:'flex',alignItems:'center',gap:8,margin:0}}><BoardIcon board="surge" size={28} />主升浪</h1>
-        </div>
-        <div className="wave-actions">
-          {data && (
-            <select aria-label="交易日" value={date} onChange={(e) => go(e.target.value)}>
-              <option value="">{data.latest} · 最新收盘</option>
-              {data.dates
-                .filter((d) => d !== data.latest)
-                .map((d) => (
-                  <option key={d}>{d}</option>
-                ))}
-            </select>
-          )}
-          <button onClick={() => setRevision((v) => v + 1)}>刷新</button>
-          {!!picks.length && (
-            <button className="wave-primary" onClick={() => ask(picks)}>
-              问AI
-            </button>
-          )}
-        </div>
-      </header>
-      {notice && <p role="status">{notice}</p>}
-      {data?.publicationNotice && <p role="status">{data.publicationNotice}</p>}
-      {!data && !notice && <p>正在读取主升浪…</p>}
-      {data && (
-        <div className="wave-meta">
-          {day}　{board ? (date ? '历史精选' : '已计算') : 'status' in data.board ? data.board.status : ''}　
-          {data.board.coverage && (
-            <>
-              {' '}
-              · 日线覆盖 {data.board.coverage.valid.toLocaleString()} /{' '}
-              {data.board.coverage.expected.toLocaleString()}
-            </>
-          )}
-          {board && (
-            <>
-               {' · '}精选 {board.version} ·{' '}
-              {new Date(board.generated).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })} 生成
-            </>
-          )}
-        </div>
-      )}
-      {data?.subscriptions && (
-        <div className="wave-actions wave-options">
-          <span>投研总监提醒</span>
-          <label>
-            <input
-              type="checkbox"
-              checked={data.subscriptions.daily}
-              onChange={() => void subscribe('daily')}
-            />{' '}
-            每日精选提醒
-          </label>
-          <label>
-            <input
-              type="checkbox"
-              checked={data.subscriptions.watchlist}
-              onChange={() => void subscribe('watchlist')}
-            />{' '}
-            自选股变化提醒
-          </label>
-        </div>
-      )}
-      {data && !board && (
-        <section className="mb-panel">
-          <h2>本期精选尚未发布</h2>
-          <p>日线覆盖达到95%并通过历史校验后生成。</p>
-          {data.dates[0] && data.dates[0] !== day && (
-            <button onClick={() => go(data.dates[0]!)}>查看 {data.dates[0]} 存档 →</button>
-          )}
-        </section>
-      )}
-      {board && (
-        <>
-          <div className="wave-summary">
-            {[1, 2, 3, 4].map((i) => (
-              <button key={i} onClick={() => switchTab(i)}>
-                <small>{i === 2 ? '当日启动或确认' : tabs[i]}</small>
-                <strong>{i === 2 ? stocks.filter(start).length : groups[i]!.length}</strong>
-              </button>
-            ))}
-          </div>
-          <nav aria-label="主升浪分类">
-            {tabs.map((name, i) => (
-              <button key={name} aria-pressed={i === tab} onClick={() => switchTab(i)}>
-                {name}
-              </button>
-            ))}
-          </nav>
-          {tab === 5 ? (
-            <Review day={board.date} go={go} />
-          ) : (
-            <>
-              <div className="wave-tools">
-                <input
-                  aria-label="股票代码或名称"
-                  placeholder="股票代码或名称"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                />
-                <select aria-label="筛选条件" value={filter} onChange={(e) => setFilter(e.target.value)}>
-                  <option value="">全部股票</option>
-                  {Object.keys(filters)
-                    .filter(
-                      (k) =>
-                        k === '持仓与自选' ||
-                        (tab === 1 && k !== '今日新增') ||
-                        (tab === 2 && k === '今日新增'),
-                    )
-                    .map((k) => (
-                      <option key={k}>{k}</option>
-                    ))}
-                </select>
-                <small>{tab===0?'精选 ':''}{rows.length} 只</small>
-              </div>
-              <section className="wave-list">
-                <div className="wave-labels">
-                  <span>股票</span>
-                  <span>收盘 / 涨跌</span>
-                  <span>阶段及依据</span>
-                  <span>池内评分</span>
-                  <span>操作</span>
-                </div>
-                {!rows.length && <p>{filter || search ? '没有匹配的股票' : '本交易日没有符合条件的股票'}</p>}
-                {rows.map((s) => (
-                  <div className="wave-row" key={s.code}>
-                    <button className="wave-stock" onClick={() => setCode(s.code)}>
-                      <span>
-                        <b>{s.name || s.code}</b> <small>{mine(s)}</small>
-                        <small>{s.code}</small>
-                        {tab === 0 && s.streak && s.streak > 1 && <small>连续 {s.streak} 日</small>}
-                      </span>
-                      <span>
-                        {price(s.price)}
-                        <small
-                          className={(s.change ?? 0) > 0 ? 'mb-up' : (s.change ?? 0) < 0 ? 'mb-down' : ''}
-                        >
-                          {pct(s.change)}
-                        </small>
-                      </span>
-                      <span>
-                        <b>
-                          {tab === 0
-                            ? s.category
-                            : tab === 4
-                              ? s.events.join('、')
-                              : tab === 3
-                                ? '主升浪中'
-                                : phase(s)}
-                        </b>
-                        <small>
-                          {tab === 0
-                            ? s.reason
-                            : tab === 1
-                              ? '整理 ' + s.first?.k + ' 日 · 距突破 ' + pct(s.gap)
-                              : tab === 3
-                                ? '最高涨幅 ' + pct(s.main?.gain) + ' · 回撤 ' + pct(s.main?.drawdown)
-                                : s.events.join('、') || plan(s)}
-                        </small>
-                      </span>
-                      <span>
-                        {(tab === 1 || tab === 2 ? (s.first ?? s.main) : (s.main ?? s.first))?.score ?? '—'}
-                        <small>
-                          {(tab === 1 || tab === 2) && s.first ? '观察分' : s.main ? '趋势分' : '观察分'}
-                        </small>
-                      </span>
-                    </button>
-                    <button onClick={() => (followed.includes(s.code) ? setCode(s.code) : void add(s))}>
-                      {followed.includes(s.code) ? '已自选' : '＋自选'}
-                    </button>
-                  </div>
-                ))}
-              </section>
-            </>
-          )}
-          {selected && (
-            <dialog
-              className="wave-detail"
-              ref={(el) => {
-                if (el && !el.open) el.showModal();
-              }}
-              onCancel={() => setCode('')}
-            >
-              <header>
-                <div>
-                  <small>
-                    {board.date} · {selected.code}
-                  </small>
-                  <h2>
-                    {selected.name}　{phase(selected)}
-                  </h2>
-                </div>
-                <button onClick={() => setCode('')}>关闭</button>
-              </header>
-              <p>{selected.events.join(' · ') || selected.reason || phase(selected)}</p>
-              {selected.main && selected.first && <p>首板观察池第 {selected.first.rank} 名 · 主升浪池第 {selected.main.rank} 名</p>}
-              {selected.main?.basis && selected.main.close && <p>相对基准价 {pct(selected.main.close/selected.main.basis-1)}　入池后最高收盘 {price(selected.main.hmax)}</p>}
-              <p>{plan(selected)}</p>
-              {selected.since && (
-                <p>
-                  本轮连续入选始于 {selected.since}，已连续 {selected.streak} 个交易日。
-                </p>
-              )}
-              {selected.first && !selected.first.t_star && (
-                <p>
-                  距突破 {pct(selected.gap)}　剩余 {45 - selected.first.k} 个交易日　当日成交量为前5日均量的{' '}
-                  {price(selected.volumeRatio)} 倍
-                </p>
-              )}
-              <div className="wave-actions">
-                <button className="wave-primary" onClick={() => ask([selected])}>
-                  问AI
-                </button>
-                <button disabled={followed.includes(selected.code)} onClick={() => void add(selected)}>
-                  {followed.includes(selected.code) ? '已自选' : '加入自选'}
-                </button>
-                <button
-                  onClick={() =>
-                    open({
-                      botId: 'cio',
-                      draft: '请结合' + day + '的主升浪信号，分析' + selected.name + selected.code + '的投资机会、风险与失效条件。',
-                    })
-                  }
-                >
-                  分析机会
-                </button>
-                <button
-                  onClick={() =>
-                    open({
-                      botId: 'analyst',
-                      draft:
-                        '请研究' +
-                        selected.name +
-                        selected.code +
-                        '的盈利、估值和主要风险。' +
-                        day +
-                        '主升浪观察依据为' +
-                        (selected.reason || phase(selected)) +
-                        '。',
-                    })
-                  }
-                >
-                  深度研究
-                </button>
-              </div>
-              {selected.first && (
-                <p>
-                  首板观察第 {selected.first.k} 日　突破线 {price(selected.first.hb)}　标记价{' '}
-                  {price(selected.first.p_star)}　启动量比 {price(selected.first.vr)}
-                  <br />
-                  观察分 {selected.first.score} · 支撑 {selected.first.support_score} / 均线{' '}
-                  {selected.first.ma_score} / 时效 {price(selected.first.time_score)} / 量能{' '}
-                  {selected.first.volume_score}
-                </p>
-              )}
-              {selected.main && (
-                <p>
-                  {selected.main.entry_date} 入池　基准价 {price(selected.main.basis)}　最高涨幅{' '}
-                  {pct(selected.main.gain)}　回撤 {pct(selected.main.drawdown)}
-                  <br />
-                  趋势分 {selected.main.score} · 基础 {selected.main.base_score} 分，回撤扣{' '}
-                  {selected.main.deduction} 分，已跌破10日线 {selected.main.ma10_count} 次
-                </p>
-              )}
-              {detail === undefined ? (
-                <p>读取日线中…</p>
-              ) : detail ? (
-                <Candles detail={detail} stock={selected} />
-              ) : (
-                <p>本地暂无对应轮次的日线记录</p>
-              )}
-            </dialog>
-          )}
-        </>
-      )}
-    </article>
-  );
+}
+
+export const waveFilters:Record<string,(s:WaveStock)=>boolean>={
+  '距突破≤3%':stock=>stock.gap!=null&&stock.gap<=.03,
+  均线曾收拢:stock=>stock.first?.ma_score===100,
+  今日缩量:stock=>stock.volumeRatio!=null&&stock.volumeRatio<1,
+  支撑正常:stock=>stock.first?.s1_status==='normal'&&stock.first.s2_status==='normal',
+  '整理20～30日':stock=>!!stock.first&&stock.first.k>=20&&stock.first.k<=30,
+  今日新增:start,
+};
+
+export function WaveStockDetail({stock,day}:{stock:WaveStock;day:string}){
+  const [detail,setDetail]=useState<Detail|null>();
+  useEffect(()=>{
+    let active=true;
+    void desk<Detail|null>('surge?'+new URLSearchParams({date:day,code:stock.code})).then(value=>{
+      if(active)setDetail(value);
+    }).catch(()=>{if(active)setDetail(null);});
+    return ()=>{active=false;};
+  },[day,stock.code]);
+  return <>
+    <p>{plan(stock)}</p>
+    {stock.first&&<p>首板观察第 {stock.first.k} 日 · 突破线 {price(stock.first.hb)} · 标记价 {price(stock.first.p_star)}</p>}
+    {stock.main&&<p>{stock.main.entry_date} 入池 · 基准价 {price(stock.main.basis)} · 最高涨幅 {pct(stock.main.gain)} · 回撤 {pct(stock.main.drawdown)}</p>}
+    {detail===undefined?<p role="status">正在读取日线…</p>:detail?<Candles detail={detail} stock={stock}/>:<p>本地暂无对应轮次的日线记录。</p>}
+  </>;
 }

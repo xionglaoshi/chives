@@ -16,7 +16,7 @@ from .metrics import is_new_stock, is_st_stock
 
 MOVER_KINDS: tuple[str, ...] = ("gainers", "losers", "active")
 #: Boards whose daily price limit is 20% or 30% (ChiNext, STAR, Beijing).
-WIDE_LIMIT_PREFIXES: tuple[str, ...] = ("300", "301", "688", "689")
+WIDE_LIMIT_PREFIXES: tuple[str, ...] = ("300", "301", "302", "688", "689")
 #: A main-board first-day listing can gain at most 44%; anything at or above
 #: that on a 10%-limit board cannot be an ordinary trading day.
 IPO_FIRST_DAY_GAIN_PCT = 44.0

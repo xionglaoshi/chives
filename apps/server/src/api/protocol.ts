@@ -6,6 +6,23 @@
 
 export type BotStatus = 'idle' | 'starting' | 'working' | 'awaiting_approval' | 'error';
 
+export const fundCreationLimits = {
+  packageFormat: 2,
+  introductionMin: 80,
+  introductionMax: 100,
+  guideHan: { single: 2000, composite: 3000 },
+  introVideoBytes: 8*1024*1024,
+  packageRequestBytes: 12*1024*1024,
+} as const;
+export const fundProfileTabs = ['memory','identity','capabilities','files'] as const;
+export const fundPerformancePeriods = ['历史以来','近1年','近3月','近1月','今年以来'] as const;
+export const fundBoardStages = ['watch','tracking','qualified','planned','holding','risk','exited'] as const;
+export type FundCardDefaults = {
+  profileTab:(typeof fundProfileTabs)[number];
+  performancePeriod:(typeof fundPerformancePeriods)[number];
+  boardStage:(typeof fundBoardStages)[number];
+};
+
 /** Right-hand panels a bot may opt into, in display order. */
 export type BotPanel = 'market' | 'portfolio' | 'watches' | `strategy:${string}`;
 
@@ -50,7 +67,18 @@ export interface BotWorkbenchSection {
   title?: string | undefined;
 }
 
-export interface BotSummary {
+export interface FundPerformanceSummary {
+  /** Latest verified equity divided by initial simulated capital. */
+  fundNetAssetValue: number | null;
+  /** Compounded annual return as a ratio, available after one year of verified valuations. */
+  fundAnnualizedReturn: number | null;
+}
+
+export interface BotSummary extends Partial<FundPerformanceSummary> {
+  fundCards?: FundCardDefaults;
+  fundBoard?: 'official-wave' | 'strategy';
+  /** The registered operating role. Legacy clients may receive summaries without it. */
+  type?: 'advisor' | 'fund' | 'assistant';
   workbench?: BotWorkbenchSection[];
   /** Older workbenches have no employment preference. */
   hired?: boolean;
@@ -86,6 +114,7 @@ export interface BotSummary {
   proactiveCount?: number;
   /** Active watches owned by this bot. */
   watchCount?: number;
+  watchedSecurityCount?: number;
   /** Unread notifications for this bot, shown as a dot in the bot list. */
   unreadNotifications?: number;
   /** Running report-back delegations initiated by this bot while it is idle. */
@@ -94,6 +123,23 @@ export interface BotSummary {
   incomingDelegations?: number;
   /** Right-hand panels this bot shows in the conversation view, in order. */
   panels: BotPanel[];
+}
+
+export function isFundBot(bot: Pick<BotSummary, 'type' | 'panels'> | null | undefined): boolean {
+  if (!bot) return false;
+  return bot.type !== undefined
+    ? bot.type === 'fund'
+    : bot.panels.some(panel => panel.startsWith('strategy:'));
+}
+
+export function compareBotNetAssetValues(
+  left: Pick<BotSummary,'id'|'fundNetAssetValue'>,
+  right: Pick<BotSummary,'id'|'fundNetAssetValue'>,
+): number {
+  if (left.id === 'advisor' || right.id === 'advisor') return Number(right.id === 'advisor') - Number(left.id === 'advisor');
+  const a = left.fundNetAssetValue, b = right.fundNetAssetValue;
+  if (a == null || b == null) return Number(a == null) - Number(b == null);
+  return b - a || left.id.localeCompare(right.id);
 }
 
 export interface StrategyPoolRow {
@@ -195,6 +241,8 @@ export interface BotProfile {
   /** Active first, then triggered/expired/cancelled. */
   watches?: WatchDto[];
   memoryPolicy: { user: 'read' | 'none'; bot: 'read-write' | 'read' | 'none' };
+  userAccess?: {read: boolean; portfolio: boolean; canManage: boolean};
+  fundIdentity?: {fullId:string|null;origin:string|null;parent:string|null;release:string;strategyVersion:string};
   tradingGuard: boolean;
   /** Display name: the manifest model, or the server's default route model. */
   model: string;
@@ -253,6 +301,7 @@ export interface ProactiveSettingsDto {
   browserNotify: boolean;
   systemNotify: boolean;
   importantOnly: boolean;
+  channelAdvice?: boolean;
 }
 
 export type WatchStatus = 'active' | 'triggered' | 'expired' | 'cancelled';
@@ -450,6 +499,41 @@ export interface EngineHealthDto {
   port: number;
   healthy: boolean;
   process?: ProcessHealth;
+  readiness?: 'ready'|'standby'|'degraded';
+  detail?: string;
+}
+
+export interface RadarQuoteStatus {
+  at:string;
+  tracked:number;
+  fresh:number|null;
+  scopes:Record<'condition'|'followed'|'held'|'fund-holding'|'candidate'|'order',number>;
+}
+
+export interface CompassInputStatus {
+  state:'ready'|'stale'|'missing'|'fallback';
+  source:string;
+  asOf:string|null;
+  reason?:string;
+}
+
+export interface CompassStatus {
+  session:MarketSession;
+  checkedAt:string;
+  day:string|null;
+  inputs: Record<'indexes'|'breadth'|'sentiment'|'activity'|'style'|'industry'|'benchmark',CompassInputStatus>;
+}
+
+export type FundTaskCheck = {outcome:'checked'|'failed';at:string};
+
+export interface FundRuntimeStatus {
+  id:string;
+  status:string;
+  note:string;
+  date:string|null;
+  pending:number;
+  task:FundTaskCheck|null;
+  hasIssue:boolean;
 }
 
 export interface RuntimeSettingsDto {
@@ -461,6 +545,10 @@ export interface RuntimeSettingsDto {
   };
   systems: SystemProcessDto[];
   bots: RuntimeBotDto[];
+  radarQuotes?: RadarQuoteStatus|null;
+  compass?: CompassStatus|null;
+  fundOperations?: {process:ProcessHealth;description:string};
+  fundRuntime?: FundRuntimeStatus[];
   collaboration?: {process:ProcessHealth;description:string};
   reasoning?: {process:ProcessHealth;description:string};
   engines: EngineHealthDto[];
@@ -497,6 +585,8 @@ export interface ActiveRoutineDto extends RoutineDto {
 }
 
 export type ManagedTaskDto =
+  | {kind:'advisor-service';id:string;botId:string;botName:string;botAvatar:BotAvatar;title:string;enabled:boolean;
+      canEnable:boolean;conditionText:string;state?:string;lastRunAt?:string;createdAt:string}
   | {kind:'archive';id:string;botId:string;botName:string;botAvatar:BotAvatar;title:string;enabled:boolean;canEnable:boolean;conditionText:string;state:string;through:string|null;createdAt:string}
   | {kind:'technical';id:string;code:string;botId:string;botName:string;botAvatar:BotAvatar;title:string;enabled:boolean;
       canEnable:boolean;conditionText:string;state:string;checkedAt:string|null;sources:string[];pending:string;createdAt:string}
@@ -933,6 +1023,7 @@ export type ServerEvent =
   | UsageEvent
   | BotStatusEvent
   | (EventBase & {type:'roster.changed'})
+  | (EventBase & {type:'fund.net-values';values:Record<string,number|null>;annualizedReturns?:Record<string,number|null>})
   | BotUpdatedEvent
   | ApprovalRequestedEvent
   | ApprovalDecidedEvent
@@ -1034,10 +1125,100 @@ export interface WaveStock {
   code:string; name:string; round:number; first?:WavePool; main?:WavePool;
   events:string[]; price:number|null; change:number|null; gap:number|null; volumeRatio:number|null;
   category?:string; reason?:string; since?:string; streak?:number;
+  waveEntryAllowed?:boolean;
+  entryChecks?: {
+    stage: '股票池'|'观察'|'买入'; label: string; operator?: 'gt'|'gte'|'lt'|'lte'|'eq';
+    passed: boolean | null; actual: number | null; threshold: number | null;
+  }[];
+  evidence?: {score?:number|null; adjusted?:number|null; factor?:number|null; anchor?:number|null; target?:number|null; atr?:number|null; signalHigh?:number|null; recentHigh5?:number|null; knownAt?:string; source?:string; sector?:string; sectorPct?:number; stockPct?:number; breadth?:number; industryCount?:number; cashYield?:number|null; dividendYears?:number; dividendPerShare12m?:number|null; cashFlowCoverage?:number; fcfYield?:number; conversion?:number|null; cashflowPeriod?:string; roeMean?:number; debtPct?:number; pePct?:number; cashConversion?:number|null; fscore?:number|null; previousFscore?:number|null; fscoreChecks?:Record<string,boolean|null>; netAssets?:number|null; pbSectorPct?:number; scope?:string;
+    sue?:number|null; quarterEps?:number; lastYearQuarterEps?:number; reportPeriod?:string; filingDay?:string;
+    publishedAt?:string; firstKnownAt?:string; newFiling?:boolean; industryKnownAt?:string; announcementId?:string; announcementRank?:number; announcementSample?:number;
+    revision?:string; membershipResearchOnly?:boolean; membershipSourceUpdateThrough?:string;
+    profitKnownAt?:string; operatingCashFlowKnownAt?:string; dividendsKnownAt?:string; balanceKnownAt?:string;
+    financingKnownAt?:string; peKnownAt?:string; valuationKnownAt?:string; previousMonthKnownAt?:string;
+    correctionPeriod?:string; correctionId?:string; correctionPublishedAt?:string;
+    earningsCorrections?:Record<string,{id:string;publishedAt:string;sue:number}>;
+    valuePeriod?:string; valueAnnualPeriod?:string; valueProfitableYears?:number|null; valueAnnualProfit?:number|null;
+    valueAnnualFlow?:number|null; valueBook?:number|null; valueTtmProfit?:number|null; valuePriorTtmProfit?:number|null;
+    valueProfitChange?:number|null; peTtm?:number; pbMrq?:number; pbPct?:number; valueHasFiveYears?:boolean;
+    valueTrendConfirmed?:boolean; valueThresholdMet?:boolean; valueRepaired?:boolean; valueRisk?:boolean;
+    valuationExpectedDays?:number; valuationVerifiedDays?:number;
+    signalVolume?:number|null; recentVolumeMax3?:number|null; recentHigh3?:number|null;
+    mechanicalMetrics?:Record<string,number|null>};
 }
+export interface FundOrderBasis {
+  source: 'decision' | 'settlement';
+  events: string[];
+  checks: NonNullable<WaveStock['entryChecks']>;
+  snapshot: string;
+  modelReason?: string;
+  modelReasonSource?: 'model-selection';
+}
+
 export interface WaveDay {
-  date:string; version:string; generated:string; coverage:{valid:number;expected:number;status:string};
+  date:string; version:string; generated:string;
+  coverage:{valid:number;expected:number;status:string;researchOnly?:boolean;researchAsOf?:string;componentIssues?:string[];
+    membershipObservedAt?:string;membershipSourceUpdateThrough?:string;membershipRevision?:string};
   stocks:WaveStock[]; picks:string[];
+}
+
+export type StrategyBoardStage=(typeof fundBoardStages)[number];
+export interface StrategyBoardRow extends WaveStock {
+  stage:StrategyBoardStage;
+  status?:string;
+  shares?:number;
+}
+export interface StrategyWorkbenchBoard {
+  date:string;
+  dates:string[];
+  version:string;
+  coverage:WaveDay['coverage'];
+  total:number;
+  stocks:StrategyBoardRow[];
+  stageCounts:Record<StrategyBoardStage,number|null>;
+  priorDate:string|null;
+  accountDate:string|null;
+}
+
+export interface WaveDiagnosis {
+  code: string;
+  name: string | null;
+  date: string;
+  verified: boolean;
+  stage: string;
+  checks: {label: string; actual: string | number | null; rule: string; passed: boolean | null}[];
+  formation: WaveDiagnosis['checks'];
+  signals: string[];
+  orderSignal: '买入候选' | '持仓退出' | null;
+  recentEvents: {date: string; event: string; values: Record<string, unknown>}[];
+}
+
+export interface StrategyDiagnosis {
+  date:string;
+  version:string;
+  coverage?:WaveDay['coverage'];
+  dataGaps?:{code:string;name:string;reason:'missing-daily-bar'|'conflicting-daily-bar'}[];
+  statementInputs?:{
+    cutoff:string;
+    reports:{kind:string;period:string;status:'available'|'no_eligible_rows'|'expired'|'captured_later'|'missing';
+      rowsAtCutoff:number;lastCaptureByCutoff:string|null;firstCaptureAfterCutoff:string|null;
+      firstResearchCaptureAfterCutoff?:string}[];
+    hasDistributionRecords:boolean|null;
+    industryObservedAt:string|null;
+  };
+  criteria:{
+    stage:'股票池'|'观察'|'买入'|'退出'; label:string; operator?:'gt'|'gte'|'lt'|'lte'|'eq';
+  }[];
+  stocks:(WaveStock&{conditionValues:[boolean|null,number|null,number|null][]})[];
+}
+
+export interface FundReview {
+  strategy:string; version:string; date:string; snapshot:string;
+  checks:{label:string;state:'已核对'|'待核'|'触发';detail:string}[];
+  focus?:{title:string;observations:{code:string;name:string;events:string[];
+    metrics:Record<string,string|number|boolean>;source:string}[]};
+  thinking?:{id:string;title:string;detail:string;codes:string[];snapshot:string}[];
+  proposals:{id:string;title:string;days:string[];test:string;status:'待独立回测'}[];
 }
 
 export type ModelAccount =

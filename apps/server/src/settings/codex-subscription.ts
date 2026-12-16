@@ -1,5 +1,5 @@
 import type {ModelAccount} from '../api/protocol.js';
-import {CallReceipt} from './billing.js';
+import {CallReceipt,type ModelCallOptions} from './billing.js';
 import {execFile,spawn} from 'node:child_process';
 import {createInterface} from 'node:readline';
 import {join} from 'node:path';
@@ -18,9 +18,9 @@ export class CodexSubscription {
  cancel(){this.stop?.();this.stop=undefined;this.flow=undefined;}
  constructor(private data:string,private home=join(data,'dsh')){}
  private args(action:string,model=''){return [script,this.home,selectedVersion(this.data),action,model];}
- private call<T>(action:string,model='',input?:object){
+ private call<T>(action:string,model='',input?:object,signal?:AbortSignal){
   return new Promise<T>((resolve,reject)=>{
-   const child=execFile(process.execPath,this.args(action,model),{timeout:115000,maxBuffer:2**20},(err,out)=>{
+   const child=execFile(process.execPath,this.args(action,model),{timeout:115000,maxBuffer:2**20,...(signal?{signal}:{})},(err,out)=>{
     if(err)return reject(failure());
     try{resolve(JSON.parse(out) as T);}catch{reject(failure());}
    });
@@ -29,13 +29,17 @@ export class CodexSubscription {
  }
  async usage(){return this.call<ModelAccount>('usage');}
  async status(){return {...await this.call<{authorized:boolean;models:string[];capabilities:Record<string,ModelCapabilities>}>('status'),failed:this.loginError};}
- async complete(model:string,instructions:string,text:string,tuning:ModelTuning={},bot='unassigned'){
+ async complete(model:string,instructions:string,text:string,tuning:ModelTuning={},bot='unassigned',options?:ModelCallOptions){
+  options?.beforeCall?.();
   const receipt=new CallReceipt(this.data,bot,model);let usage:unknown,servedModel:unknown;
   try{
   const result=await this.call<{text:string;failed?:boolean;usage?:unknown;sent:{model:string;effort:string|null;tier:string|null};served:{model:string|null;effort:string|null;tier:string|null}|null}>('complete',model,
-    {instructions,text,reasoningEffort:tuning.reasoningEffort,fastMode:tuning.fastMode});
+    {instructions,text,reasoningEffort:tuning.reasoningEffort,fastMode:tuning.fastMode},options?.signal);
     usage=result.usage;servedModel=result.served?.model;if(result.failed)throw failure();return result;
-  }finally{receipt.finish(usage,servedModel);}
+  }finally{
+    const finished=receipt.finish(usage,servedModel);
+    options?.onReceipt?.(finished);
+  }
  }
  login(device=false){
   if(this.flow)return this.flow;

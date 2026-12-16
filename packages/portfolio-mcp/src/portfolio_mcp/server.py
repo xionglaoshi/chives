@@ -371,7 +371,7 @@ def create_server(service: PortfolioService) -> Server:
         args = request.params.arguments or {}
         try:
             if pr_only and name not in safe:
-                raise ValueError('请向总经理提交持仓变更申请')
+                raise ValueError('请向总顾问提交持仓变更申请')
             payload = dispatch(service, name, args)
         except Exception as exc:  # defensive boundary: stdout carries protocol frames only
             logger.error("unexpected tool error in %s: %s", name, type(exc).__name__)

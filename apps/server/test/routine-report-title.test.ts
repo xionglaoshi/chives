@@ -6,7 +6,7 @@ import {Store} from '../src/store/index.js';
 import {EventBus} from '../src/events/index.js';
 import {listAdvice} from '../src/notifications/advice.js';
 import {NotificationService} from '../src/notifications/service.js';
-import {MIGRATIONS,migrate} from '../src/store/db.js';
+import {migrate} from '../src/store/db.js';
 
 let dir:string,store:Store,bus:EventBus,notices:NotificationService;
 const nextDay='2026-12-04T16:02:00.000Z',start='2026-12-03T16:00:00Z';
@@ -38,7 +38,8 @@ it('migrates earlier receipts without touching read state, re-delivering or chan
     const m=seed(origin,origin,start,'不加日期');notices.completed(origin,'cio',origin,'不加日期','完成',m);
   }
   // Exercise the actual upgrade entry point against a pre-upgrade receipt.
-  store.db.prepare('DELETE FROM schema_version WHERE version>=?').run(MIGRATIONS.length - 1);
+  const titleBackfillVersion=18;
+  store.db.prepare('DELETE FROM schema_version WHERE version>=?').run(titleBackfillVersion);
   migrate(store.db);migrate(store.db);
   expect(store.notifications.get(receipt.id)).toMatchObject({title:'2026年11月27日盘前简报',messageId:msg,readAt:nextDay,body:'正文摘要'});
   expect(store.notifications.get('completed:'+userKey)?.title).toBe('用户另行交办');

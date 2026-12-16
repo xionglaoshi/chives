@@ -1,3 +1,4 @@
+import hashlib
 import json
 from pathlib import Path
 import runpy
@@ -89,6 +90,62 @@ class WorkbenchBackupTest(unittest.TestCase):
             self.backup.prepare("assets", archive)
         self.assertFalse(self.backup.pending.exists())
         self.assertFalse((self.root / "private.txt").exists())
+
+    def test_user_zip_restores_suffixed_fund_and_removes_post_backup_revision_files(self):
+        self.database("with fund").close()
+        root = "bots/value_fund2/"
+        instance = "instance-2"
+        package_digest = "a" * 64
+        files = {
+            "identity.json": json.dumps({"id": "value_fund2", "accountId": "account-1", "ownerId": "registered",
+                                         "instanceId": instance, "packageDigest": package_digest}),
+            "fund/account.json": json.dumps({"state": {"id": "account-1", "status": "archived", "cash": 4000}}),
+            "bot.yaml": "id: value_fund2",
+            "strategy/strategy.json": "{}",
+            "versions/initial-package.json": "{}",
+            "memory/notes.md": "旧策略的模拟经营依据",
+            "cards/board.json": json.dumps({"format": 1, "defaultStage": "risk"}),
+        }
+        files["manifest.json"] = json.dumps({
+            "format": 1, "instanceId": instance, "packageDigest": package_digest,
+            "files": {"versions/initial-package.json": hashlib.sha256(b"{}").hexdigest()},
+            "cards": ["cards/profile.json", "cards/performance.json", "cards/board.json"],
+        })
+        for member, content in files.items():
+            self.write(root + member, content)
+        self.write("bots/_fund-install-temporary/reservation.json", "未提交")
+        self.write(root + ".owner-binding-transaction.tmp", "未提交")
+        self.write("bots/advisor/persona.md", "总顾问源码")
+        archive = self.root / "with-fund.zip"
+        self.backup.export("user", archive)
+        with ZipFile(archive) as zipped:
+            expected = {f"fund-bots/value_fund2/{member}" for member in files}
+            self.assertEqual({name for name in zipped.namelist() if name.startswith("fund-bots/")}, expected)
+        self.write(root + "versions/history.json", "newer revision")
+        self.write(root + "fund/account.json", json.dumps({"state": {"id": "account-1", "status": "running"}}))
+        self.backup.prepare("user", archive)
+        self.assertEqual(self.backup.apply()["status"], "restored")
+        for member, original in files.items():
+            self.assertEqual((self.root / root / member).read_text(), original)
+        self.assertFalse((self.root / root / "versions/history.json").exists())
+        self.assertTrue((self.root / "bots/_fund-install-temporary/reservation.json").is_file())
+        self.assertEqual((self.root / "bots/advisor/persona.md").read_text(), "总顾问源码")
+        self.write(root + "versions/initial-package.json", '{"modified": true}')
+        with self.assertRaisesRegex(ValueError, "文件清单与原始资料不一致"):
+            self.backup.export("user", self.root / "damaged-fund.zip")
+
+    def test_rejects_an_incomplete_or_mismatched_fund_snapshot(self):
+        self.database("with fund").close()
+        root = "bots/value_fund2/"
+        self.write(root + "identity.json", json.dumps({"id": "value_fund2", "accountId": "account-1"}))
+        target = self.root / "bad-fund.zip"
+        with self.assertRaisesRegex(ValueError, "缺少已提交"):
+            self.backup.export("user", target)
+        for member in ["bot.yaml", "strategy/strategy.json", "versions/initial-package.json"]:
+            self.write(root + member, "{}")
+        self.write(root + "fund/account.json", json.dumps({"state": {"id": "different-account"}}))
+        with self.assertRaisesRegex(ValueError, "身份不匹配"):
+            self.backup.export("user", target)
 
     def test_failed_apply_rolls_back_files(self):
         files = ["public-data/a.txt", "public-data/b.txt"]

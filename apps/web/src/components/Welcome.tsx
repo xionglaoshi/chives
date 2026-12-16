@@ -7,7 +7,7 @@ export const STARTERS = [
   { title: '点评一份财报', description: '读原文，对比预告和一致预期，给出估值位置' },
   { title: '今天盘面怎么样', description: '指数、行业强弱、涨停梯队和资金流' },
   { title: '帮我找几只候选', description: '按估值、预期修正、资金和板块强度筛选' },
-  { title: '每天早上给我发晨报', description: '隔夜外盘、公告和当天日历，开盘前送达' }
+  { title: '帮我设置盯盘提醒', description: '选择自选股或持仓，指定条件和有效期' }
 ] as const;
 
 interface WelcomeCopy {
@@ -18,13 +18,18 @@ interface WelcomeCopy {
 
 const EXPERT_COPY: WelcomeCopy = {
   title: '今天想研究什么？',
-  subtitle: '总经理。啥事都可以找他',
+  subtitle: '我是您的总顾问，可以查行情、筛选股票、管理持仓和盯盘。',
   starters: STARTERS
 };
 
 /** Bots with their own first-run copy; others fall back to their name and role. */
 const COPY_BY_BOT: Record<string, WelcomeCopy> = {
-  ceo: EXPERT_COPY
+  advisor: EXPERT_COPY,
+  wave_fund: {
+    title: '和主升浪聊交易',
+    subtitle: '问我为什么买卖，也可以给我一只池外股票，看看它离启动还差什么。',
+    starters: []
+  }
 };
 
 function welcomeCopy(botId: string | undefined, botName?: string, botRole?: string): WelcomeCopy {

@@ -34,6 +34,7 @@ export function EstimateHeading({kind,stocks,measure}:{kind:EstimateKind;stocks:
     {createPortal(<dialog ref={dialog} className="estimate-picker" aria-labelledby={titleId}>
       <form onSubmit={e=>{e.preventDefault();void submit();}}>
         <h2 id={titleId}>{label}</h2>
+        <p>提交后由总顾问在后台测算。</p>
         <label>选择测算范围
           <select value={selection} disabled={sending} onChange={e=>{setSelection(e.target.value);setErrors({});}}>
             {stocks.map(s=><option key={s.code} value={s.code} disabled={s.pending}>{s.name} · {s.code}{s.pending?'（已在队列）':''}</option>)}

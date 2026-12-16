@@ -6,9 +6,10 @@ import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { BotLoadError, type BotLoadIssue } from './errors.js';
 import { parseBotManifest } from './manifest.js';
 import { botHasWatches, type BotCatalog, type BotManifest } from './types.js';
+import { fundCatalog, type FundStrategy } from '../strategies/catalog.js';
 
 /** The bot users land on first. */
-export const DEFAULT_ENTRY_BOT_ID = 'ceo';
+export const DEFAULT_ENTRY_BOT_ID = 'advisor';
 
 export class BotRegistry {
   private ordered: readonly BotManifest[];
@@ -48,7 +49,7 @@ export class BotRegistry {
     const current = this.get(id);
     if (current) return current.name;
     switch (id) {
-      case 'operator': return '总经理';
+      case 'operator': return '总顾问';
       case 'expert': return '投资专家';
       case 'zhushenglang': return '主升浪研究员';
       default: return this.archived.get(id) ?? '历史 Bot';
@@ -84,13 +85,40 @@ export class BotRegistry {
     // Display order: the default entry (`ceo`) first, then other conversational bots, background colleagues last.
     const rank = (manifest: BotManifest): number =>
       manifest.id === DEFAULT_ENTRY_BOT_ID ? 0 : manifest.background ? 2 : 1;
-    this.ordered = [...manifests].sort((left, right) => rank(left) - rank(right));
-    this.byId = new Map(manifests.map((manifest) => [manifest.id, manifest]));
+    const managers=manifests.filter(manifest=>manifest.id!==DEFAULT_ENTRY_BOT_ID&&manifest.strategies?.length);
+    this.ordered = manifests.map(manifest=>manifest.id===DEFAULT_ENTRY_BOT_ID
+      ? {...manifest,strategies:[...new Set(managers.flatMap(bot=>bot.strategies??[]))],
+        can_delegate_to:[...new Set([...manifest.can_delegate_to,...managers.map(bot=>bot.id)])]}
+      : manifest).sort((left, right) => rank(left) - rank(right));
+    this.byId = new Map(this.ordered.map((manifest) => [manifest.id, manifest]));
     this.personas = personas;
     this.sharedRules = sharedRules;
   }
 
+  registerFund(manifest: BotManifest, persona: string): void {
+    if (this.byId.has(manifest.id) || this.ordered.some(bot=>bot.name===manifest.name)) {
+      throw Error('基金 Bot 的 ID 或名称已被占用');
+    }
+    const advisor=this.byId.get(DEFAULT_ENTRY_BOT_ID);
+    const next=advisor ? {...advisor,
+      strategies:[...new Set([...(advisor.strategies??[]),...(manifest.strategies??[])])],
+      can_delegate_to:[...new Set([...advisor.can_delegate_to,manifest.id])],
+    } : undefined;
+    if (next) this.originalTargets.set(next.id, next.can_delegate_to.filter(id=>!this.customIds.has(id)));
+    this.ordered=[...this.ordered.map(bot=>next&&bot.id===next.id?next:bot),manifest];
+    this.byId=new Map(this.ordered.map(bot=>[bot.id,bot]));
+    this.personas=new Map([...this.personas,[manifest.id,persona]]);
+  }
+
+  updateFundPersona(id:string,persona:string):void {
+    if(!this.byId.get(id)?.strategies?.length||id===DEFAULT_ENTRY_BOT_ID)throw Error('未登记基金 Bot');
+    const next=new Map(this.personas);
+    next.set(id,persona);
+    this.personas=next;
+  }
+
   replaceWith(next: BotRegistry): void {
+    this.originalTargets = new Map(next.originalTargets);
     this.customIds = next.customIds;
     this.archived = next.archived;
     this.ordered = next.ordered;
@@ -178,7 +206,7 @@ function readPersona(
   return readFileSync(path, 'utf8');
 }
 
-export function loadBots(botsDir: string, catalog: BotCatalog): BotRegistry {
+export function loadBots(botsDir: string, catalog: BotCatalog, fundStrategies?: readonly FundStrategy[], instanceIds:ReadonlySet<string>=new Set()): BotRegistry {
   const root = resolve(botsDir);
   const repoRoot = dirname(root);
   const issues: BotLoadIssue[] = [];
@@ -194,7 +222,7 @@ export function loadBots(botsDir: string, catalog: BotCatalog): BotRegistry {
   let directoryNames: string[];
   try {
     directoryNames = readdirSync(root, { withFileTypes: true })
-      .filter((entry) => entry.isDirectory() && !entry.name.startsWith('_'))
+      .filter((entry) => entry.isDirectory() && !entry.name.startsWith('_') && !instanceIds.has(entry.name))
       .map((entry) => entry.name)
       .sort((left, right) => left.localeCompare(right));
   } catch (error) {
@@ -260,6 +288,22 @@ export function loadBots(botsDir: string, catalog: BotCatalog): BotRegistry {
     manifests.push(manifest);
   }
 
+  if(parsedIds.has('advisor')){
+    const registered=fundStrategies??fundCatalog(repoRoot);
+    const strategies=new Map(registered.map(spec=>[spec.botId,spec]));
+    const managers=manifests.filter(b=>b.id!=='advisor');
+    for(const bot of managers){
+      const spec=strategies.get(bot.id),file=filesById.get(bot.id)!;
+      if(bot.permanent||bot.strategies?.length!==1||bot.strategies[0]!==spec?.id||
+        (bot.id==='wave_fund'&&bot.strategies[0]!=='zhushenglang'))
+        issues.push({file,message:'基金经理必须按需克隆并绑定已登记的专属策略'});
+      if(spec&&(bot.name!==spec.name||!bot.panels?.includes(`strategy:${spec.id}`)))
+        issues.push({file,message:'基金经理中文名及策略工作台必须与策略目录一致'});
+      if(!personas.get(bot.id)?.trim())issues.push({file,message:'基金经理需要独立的人格设定'});
+    }
+    for(const {id,botId} of registered)if(!managers.some(bot=>bot.id===botId))
+      issues.push({file:join(repoRoot,'config','fund-strategies.json'),message:'策略缺少基金经理模板 '+id});
+  }
   const owners = new Map<string, string>();
   for (const manifest of manifests) {
     for (const intent of manifest.accepts_handoffs ?? []) {

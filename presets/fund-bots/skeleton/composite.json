@@ -1,0 +1,278 @@
+{
+  "format": 2,
+  "release": "1.0.0",
+  "portrait": "woman-20",
+  "introduction": "填写第一人称简介，说明关注对象、收益逻辑和买卖条件。",
+  "persona": "填写投资哲学、风险边界、表达习惯、名单外分析、反证案例和拒绝干预的情形。",
+  "duties": "填写研究、模拟经营、交易解释、会议和权限边界。",
+  "review": "填写对照信号、预算、实际成交、未成交、盈亏、纪律和次日重点的复盘要求。",
+  "guide": "填写完整的 Markdown 策略详解。说明覆盖范围、指标、数据时点、买卖和持有纪律、正反案例及复盘依据。",
+  "id": "composite_example_fund",
+  "name": "待命名",
+  "strategy": {
+    "id": "composite_example",
+    "botId": "composite_example_fund",
+    "name": "待命名",
+    "title": "填写策略名称",
+    "summary": "填写选股和交易逻辑摘要。",
+    "persona": "填写策略的研究重点。",
+    "rules": "以下条件仅用于展示字段，创建前替换为实际规则。",
+    "history": "填写策略沿革。",
+    "example": "填写含数值的触发和失败样例。",
+    "principle": "填写收益逻辑和适用范围。",
+    "sources": [
+      {
+        "title": "替换为真实依据",
+        "url": "https://example.com/"
+      }
+    ],
+    "cadence": "daily",
+    "reviewFocus": {
+      "title": "日线复盘",
+      "metrics": {
+        "close": "收盘价"
+      }
+    },
+    "composite": {
+      "version": "v1",
+      "components": [
+        {
+          "id": "price",
+          "label": "收盘趋势",
+          "cadence": "daily",
+          "weight": 60,
+          "rule": {
+            "version": "v1",
+            "metrics": {
+              "close": {
+                "kind": "close"
+              },
+              "previous": {
+                "kind": "close",
+                "lag": 1
+              }
+            },
+            "observe": [
+              {
+                "left": "close",
+                "op": "gte",
+                "right": 10
+              }
+            ],
+            "buy": [
+              {
+                "left": "close",
+                "op": "gte",
+                "right": 10
+              },
+              {
+                "left": "close",
+                "op": "gt",
+                "right": "previous"
+              }
+            ],
+            "sell": [
+              {
+                "left": "close",
+                "op": "lt",
+                "right": "previous"
+              }
+            ],
+            "rank": {
+              "metric": "close",
+              "order": "descending"
+            }
+          }
+        },
+        {
+          "id": "volume",
+          "label": "周末量比确认",
+          "cadence": "weekly",
+          "weight": 40,
+          "rule": {
+            "version": "v1",
+            "metrics": {
+              "close": {
+                "kind": "close"
+              },
+              "liquidity": {
+                "kind": "volume_ratio",
+                "sessions": 5
+              }
+            },
+            "observe": [
+              {
+                "left": "close",
+                "op": "gte",
+                "right": 10
+              }
+            ],
+            "buy": [
+              {
+                "left": "close",
+                "op": "gte",
+                "right": 10
+              },
+              {
+                "left": "liquidity",
+                "op": "gte",
+                "right": 1.5
+              }
+            ],
+            "sell": [
+              {
+                "left": "close",
+                "op": "lt",
+                "right": 10
+              }
+            ],
+            "rank": {
+              "metric": "close",
+              "order": "descending"
+            }
+          },
+          "validSessions": 2
+        }
+      ],
+      "buy": {
+        "mode": "weighted",
+        "points": 80,
+        "matches": 2
+      },
+      "sell": {
+        "mode": "any"
+      },
+      "veto": [
+        "price"
+      ]
+    }
+  },
+  "ruleCases": {
+    "format": 1,
+    "scenarios": [
+      {
+        "kind": "entry",
+        "tail": [
+          [
+            12,
+            12.5,
+            11.5,
+            200
+          ],
+          [
+            13,
+            13.5,
+            12.5,
+            100
+          ]
+        ],
+        "calendar": [
+          "2026-12-04",
+          "2026-12-07",
+          "2026-12-08"
+        ],
+        "base": [
+          10,
+          10,
+          10,
+          100
+        ]
+      },
+      {
+        "kind": "skip",
+        "tail": [
+          [
+            12,
+            12.5,
+            11.5,
+            200
+          ],
+          [
+            13,
+            13.5,
+            12.5,
+            100
+          ],
+          [
+            14,
+            14.5,
+            13.5,
+            100
+          ]
+        ],
+        "calendar": [
+          "2026-12-04",
+          "2026-12-07",
+          "2026-12-08",
+          "2026-12-09"
+        ],
+        "base": [
+          10,
+          10,
+          10,
+          100
+        ]
+      },
+      {
+        "kind": "exit",
+        "tail": [
+          [
+            12,
+            12.5,
+            11.5,
+            200
+          ],
+          [
+            8,
+            8.5,
+            7.5,
+            100
+          ]
+        ],
+        "calendar": [
+          "2026-12-04",
+          "2026-12-07",
+          "2026-12-08"
+        ],
+        "base": [
+          10,
+          10,
+          10,
+          100
+        ]
+      },
+      {
+        "kind": "missing",
+        "tail": [
+          [
+            12,
+            12.5,
+            11.5,
+            200
+          ],
+          [
+            13,
+            13.5,
+            12.5,
+            100
+          ]
+        ],
+        "calendar": [
+          "2026-12-04",
+          "2026-12-07",
+          "2026-12-08"
+        ],
+        "referenceEligibility": [
+          null,
+          true
+        ],
+        "base": [
+          10,
+          10,
+          10,
+          100
+        ]
+      }
+    ]
+  }
+}

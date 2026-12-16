@@ -548,6 +548,25 @@ export const MIGRATIONS: readonly Migration[] = [
         WHERE instr(task_link,'#/bot/trader')>0;
     `);
   },
+  db => {
+    if (!db.prepare("SELECT 1 FROM pragma_table_info('technical_watches') WHERE name='followed'").get())
+      db.exec('ALTER TABLE technical_watches ADD COLUMN followed INTEGER NOT NULL DEFAULT 0');
+  },
+  db => db.exec(`
+    CREATE TABLE IF NOT EXISTS signal_events (
+      seq INTEGER PRIMARY KEY AUTOINCREMENT,
+      kind TEXT NOT NULL, subject TEXT NOT NULL, source TEXT NOT NULL, event_key TEXT NOT NULL,
+      occurred_at TEXT NOT NULL, recorded_at TEXT NOT NULL, expires_at TEXT,
+      payload TEXT NOT NULL CHECK(json_valid(payload)),
+      UNIQUE(kind,subject,source,event_key)
+    );
+    CREATE INDEX IF NOT EXISTS signal_events_topic ON signal_events(kind,seq);
+    CREATE INDEX IF NOT EXISTS signal_events_subject ON signal_events(subject,seq);
+    CREATE TABLE IF NOT EXISTS signal_cursors (
+      consumer TEXT PRIMARY KEY, topics TEXT NOT NULL CHECK(json_valid(topics)),
+      through_seq INTEGER NOT NULL DEFAULT 0 CHECK(through_seq>=0), updated_at TEXT NOT NULL
+    );
+  `),
 ];
 
 function ensureVersionTable(db: DatabaseSync): void {

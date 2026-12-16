@@ -147,6 +147,7 @@ def test_analyses_parse(tmp_path: Path) -> None:
     result = sources.analyses()
     assert result[1].status == "done"
     assert result[1].markdown == "**结论：偏多。**"
+    assert sources.health(NOW)["analyses"]["state"] == "error"
 
 
 def test_analyses_path_traversal_blocked(tmp_path: Path) -> None:
@@ -182,11 +183,22 @@ def test_analyses_default_filename(tmp_path: Path) -> None:
 
 
 def test_health_shape(tmp_path: Path) -> None:
-    sources, client, _ = make_sources(tmp_path)
+    sources, client, config = make_sources(tmp_path)
     client.health_payload = {"cn_watch": {"ok": True, "age_s": 1.0}}
     health = sources.health(NOW)
     assert health["cn_watch"]["ok"] is True
-    assert health["analyses"]["ok"] is False
+    assert health["analyses"] == {"ok": False, "required": False, "state": "idle", "age_s": None}
+    config.analyses_dir.mkdir()
+    index = config.analyses_dir / "analyses.jsonl"
+    index.write_text('{"alert_id": 9, "status": "skipped"}\n{"alert_id":', encoding="utf-8")
+    assert list(sources.analyses()) == [9]
+    assert sources.health(NOW)["analyses"]["state"] == "ready"
+    index.unlink()
+    assert sources.analyses() == {}
+    assert sources.health(NOW)["analyses"]["state"] == "error"
+    index.write_text("", encoding="utf-8")
+    assert sources.analyses() == {}
+    assert sources.health(NOW)["analyses"]["state"] == "ready"
 
 
 class _Server:

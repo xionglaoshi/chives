@@ -615,14 +615,16 @@ class Engine:
             down=breadth.down,
             flat=breadth.flat,
             up_ratio=breadth.up_ratio,
-            amount_yuan=breadth.amount_yuan,
+            amount_yuan=breadth.amount_yuan if breadth.amount_yuan is not None else self._market_amount(),
             as_of=breadth.as_of,
             fetched_at=now,
             source=breadth.source,
         )
         with self._lock:
+            listed_quotes = breadth.source == "gateway.market_overview.listed_quotes"
             self._breadth_block = Block(
-                value=breadth, as_of=breadth.as_of, fetched_at=now, source=breadth.source
+                value=breadth, as_of=breadth.as_of, fetched_at=now, source=breadth.source,
+                fallback=listed_quotes, fallback_reason="沪深在市 A 股逐股行情" if listed_quotes else None,
             )
             if breadth.up_ratio is not None:
                 self._breadth_history.append((now, breadth.up_ratio, breadth.source))

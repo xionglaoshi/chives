@@ -437,6 +437,9 @@ class FakeCompanySources:
             raise self.report_error
         return copy.deepcopy(self.report_rows)
 
+    def beijing_earnings_express(self, canonical_code, period):
+        return []
+
     def earnings(self, kind, date_yyyymmdd):
         self._call("earnings")
         if self.earnings_error is not None:

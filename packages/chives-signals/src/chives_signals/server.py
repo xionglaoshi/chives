@@ -48,6 +48,8 @@ class BadRequest(ValueError):
 class HubHTTPServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
+    # Allow short bursts of local clients while the listener accepts connections.
+    request_queue_size = 64
 
     def __init__(self, address: tuple[str, int], engine: Any) -> None:
         self.engine = engine

@@ -106,7 +106,7 @@ function RoutineFields({ task }: { task: RoutineTask }) {
     </>}
     {mode === 'interval' && <label>间隔分钟<input name="interval" type="number" min={5} required defaultValue={task.schedule.every_minutes ?? 60}/></label>}
     {mode === 'once' && <label>执行时间（北京时间）<input type="datetime-local" step={1} required name="once" defaultValue={onceShanghai}/></label>}
-    <label className="task-editor__check"><input type="checkbox" defaultChecked={task.tradingDaysOnly} name="trading"/>仅交易日执行</label>
+    <label className="task-editor__check"><input type="checkbox" role="switch" defaultChecked={task.tradingDaysOnly} name="trading"/>仅交易日执行</label>
     <label>任务指令<textarea name="prompt" rows={5} maxLength={4000} required defaultValue={task.prompt}/></label>
   </>;
 }
@@ -128,7 +128,7 @@ function WatchFields({ task, rules, setRules }: { task: WatchTask; rules: WatchT
     <ConditionGroup name="大盘前置条件" items={rules.market} change={market => setRules({...rules, market})} market/>
     <ConditionGroup name="放弃条件" items={rules.giveUp} change={giveUp => setRules({...rules, giveUp})}/>
     <label>重新设置有效期（天）<input name="expires" type="number" min={1} max={30} placeholder="留空保留原到期时间"/></label>
-    <label className="task-editor__check"><input type="checkbox" name="repeat" defaultChecked={task.repeat}/>允许重复触发</label>
+    <label className="task-editor__check"><input type="checkbox" role="switch" name="repeat" defaultChecked={task.repeat}/>允许重复触发</label>
     <label>备注<textarea name="note" rows={2} maxLength={200} defaultValue={task.note}/></label>
   </>;
 }
@@ -141,6 +141,12 @@ function TaskEditor({ task, close, save, busy, error }: {
   const [rules, setRules] = useState<WatchTask['rules']>(task.kind === 'watch'
     ? task.rules : { when: [], giveUp: [], market: [], match: 'any' });
   useEffect(() => { const element = dialog.current; element?.showModal(); return () => element?.close(); }, []);
+  if(task.kind==='advisor-service')return <dialog ref={dialog} className="task-editor" aria-label={task.title} onCancel={close}>
+    <h3>{task.botName} · {task.title}</h3><p>{task.conditionText}</p>
+    {task.state&&<p>{task.state}</p>}
+    {task.lastRunAt&&<p>最近完成于 {new Date(task.lastRunAt).toLocaleString('zh-CN')}</p>}
+    <button onClick={close}>完成</button>
+  </dialog>;
   if(task.kind==='archive')return <dialog ref={dialog} className="task-editor" aria-labelledby="archive-title" onCancel={close}>
     <h3 id="archive-title">{task.botName} · {task.title}</h3><p>{task.conditionText}</p>
     <p>检查持仓、关注和各岗位对话，更新用户属性、近期事项、长期档案与岗位记忆。</p>
@@ -162,7 +168,7 @@ function TaskEditor({ task, close, save, busy, error }: {
         <label>任务名称<input name="title" required defaultValue={task.title} maxLength={task.kind === 'routine' ? 60 : 40}/></label>
         {task.kind === 'routine' ? <RoutineFields task={task}/> : task.kind==='technical' ? <section>
           <p>{task.code} · {task.sources.join('、')}</p><p>{task.conditionText} · {task.state}</p>
-          <p>比较均线、成交量、动量与趋势指标，有新信号时在盯盘分析员会话汇报。</p><p>{task.pending}</p>
+          <p>比较均线、成交量、动量与趋势指标，有新信号时在总顾问会话汇报。</p><p>{task.pending}</p>
         </section> : <WatchFields task={task} rules={rules} setRules={setRules}/>}
         {error && <p role="alert">{error}</p>}
         {confirmDelete && <p role="alert">确定删除「{task.title}」？</p>}
@@ -178,7 +184,7 @@ function TaskEditor({ task, close, save, busy, error }: {
   </dialog>;
 }
 
-export function TaskManagement() {
+export function TaskManagement({onSaved}: {onSaved?: () => void} = {}) {
   const focusedBot = new URLSearchParams(window.location.hash.split('?')[1]).get('bot');
   const firstHighlighted = useRef<HTMLLIElement>(null);
   const [rows, setRows] = useState<ManagedTaskDto[] | null>(null);
@@ -213,6 +219,7 @@ export function TaskManagement() {
     setPending(true); setError('');
     try {
       await changeManagedTask(task, patch);
+      if (patch) onSaved?.();
       setEditing(null);
       setRows(await fetchManagedTasks());
     } catch (error) { setError(error instanceof Error ? error.message : '任务保存失败。'); }
@@ -231,7 +238,7 @@ export function TaskManagement() {
     {rows && (rows.length ? <ul aria-label="所有任务" className="routine-manager__list">{rows.map(task => {
       const title = `${task.botName}：${task.title}`;
       const condition = task.kind === 'routine' ? task.scheduleText + (task.tradingDaysOnly ? ' · 仅交易日' : '')
-        : task.kind==='archive' ? task.conditionText : task.kind==='technical' ? [task.code,task.sources.join('、'),task.conditionText,task.enabled?task.state:'已暂停'].join(' · ')
+        : task.kind==='archive' || task.kind==='advisor-service' ? task.conditionText : task.kind==='technical' ? [task.code,task.sources.join('、'),task.conditionText,task.enabled?task.state:'已暂停'].join(' · ')
         : [task.conditionText, task.giveUpText, task.repeat ? '可重复触发' : '仅触发一次'].filter(Boolean).join(' · ');
       return <li key={`${task.kind}:${task.id}`}
         className={task.botId === focusedBot ? 'routine-manager__highlighted' : undefined}
@@ -241,8 +248,8 @@ export function TaskManagement() {
           <div className="routine-manager__meta">{condition}{!task.canEnable && ' · Bot 未在岗'}</div></div>
         <div className="routine-manager__controls">
           <input type="checkbox" role="switch" aria-label={`启用 ${title}`} checked={task.enabled}
-            title={task.kind==='archive' ? '出厂任务，始终启用' : !task.canEnable && !task.enabled ? '请先聘用对应 Bot' : undefined}
-            disabled={pending || task.kind==='archive' || (!task.canEnable && !task.enabled)} onChange={event => void change(task, {enabled:event.currentTarget.checked})}/>
+            title={task.kind==='advisor-service' ? '由主动服务设置控制' : task.kind==='archive' ? '出厂任务，始终启用' : !task.canEnable && !task.enabled ? '请先聘用对应 Bot' : undefined}
+            disabled={pending || task.kind==='advisor-service' || task.kind==='archive' || (!task.canEnable && !task.enabled)} onChange={event => void change(task, {enabled:event.currentTarget.checked})}/>
           <button type="button" className="routine-manager__edit" aria-label={`编辑 ${title}`} title="编辑任务"
             disabled={pending} onClick={() => {setError('');setEditing(task);}}>
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="m5 15-1 5 5-1L20 8l-4-4L5 15Zm9-9 4 4"/></svg>

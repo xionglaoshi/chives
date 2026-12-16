@@ -12,17 +12,44 @@ export const ENGINE_PORTS: readonly number[] = [8865, 8866, 8867, 8868, 8869];
 const HEALTH_TIMEOUT_MS = 1_000;
 
 export type EngineHealthCheck = (port: number) => Promise<boolean>;
+type SignalJournalHealth = {
+  events: number | null;
+  bridge: 'waiting' | 'ready' | 'error';
+  delivery: 'not_started' | 'pending' | 'caught_up' | 'unavailable';
+};
 
-export async function engineProcess(port: number): Promise<ProcessHealth> {
+async function engineHealthDetails(port:number):Promise<EngineHealthDto> {
   try {
     const response = await fetch(`http://127.0.0.1:${port}/health`, {
       signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS),
     });
-    return response.ok ? 'running' : 'error';
+    if(!response.ok)return {port,healthy:false,process:'error'};
+    const data = await response.json().catch(()=>null) as {
+      ok?:boolean; status?:string; session?:string; trading_state?:string; stale?:boolean;
+      last_rule_eval_ts?:string|null; config_reload_error?:string|null;
+      scheduler?:{status?:string;last_success?:string;last_error?:string|null};
+      sources?:Record<string,{ok?:boolean;required?:boolean;state?:string;last_error?:string;fallback_reason?:string}>;
+    }|null;
+    const partial=Object.entries(data?.sources??{}).flatMap(([name,source])=>
+      source.ok===false&&!(source.required===false&&source.state==='idle')
+        ?[name+' '+(source.last_error??'待更新')]:source.fallback_reason?[name+' '+source.fallback_reason]:[]);
+    if(data?.scheduler?.last_error)partial.push(data.scheduler.last_error);
+    if(data?.config_reload_error)partial.push(data.config_reload_error);
+    if(data?.stale&&data.session==='open')partial.push('盘中行情已过期');
+    if(data?.ok===false||data?.status==='error')partial.push('引擎健康检查报告异常');
+    const closed=Boolean(data?.session&&data.session!=='open'||data?.trading_state==='closed');
+    const readiness=partial.length?'degraded':closed?'standby':'ready';
+    const detail=[data?.scheduler?.last_success?'上次策略计算 '+data.scheduler.last_success:'',
+      data?.last_rule_eval_ts?'上次规则评估 '+data.last_rule_eval_ts:'',...partial].filter(Boolean).join(' · ');
+    return {port,healthy:true,process:'running',readiness,...(detail?{detail}:{})};
   } catch (error) {
     const cause = error instanceof Error ? error.cause as NodeJS.ErrnoException | undefined : undefined;
-    return cause?.code === 'ECONNREFUSED' ? 'not_started' : 'error';
+    return {port,healthy:false,process:cause?.code==='ECONNREFUSED'?'not_started':'error'};
   }
+}
+
+export async function engineProcess(port: number): Promise<ProcessHealth> {
+  return (await engineHealthDetails(port)).process ?? 'error';
 }
 
 function processState(
@@ -44,15 +71,24 @@ export interface RuntimeInput {
   settings: SettingsService;
   engineHealth?: EngineHealthCheck;
   systems?: SystemProcessDto[];
+  signalJournal?: SignalJournalHealth;
 }
 
 export async function readRuntime(input: RuntimeInput): Promise<RuntimeSettingsDto> {
   const engines: EngineHealthDto[] = await Promise.all(ENGINE_PORTS.map(async port => {
-    const process = input.engineHealth
-      ? (await input.engineHealth(port) ? 'running' : 'not_started')
-      : await engineProcess(port);
-    return { port, healthy: process === 'running', process };
+    if(!input.engineHealth)return engineHealthDetails(port);
+    const process=await input.engineHealth(port)?'running':'not_started';
+    return {port,healthy:process==='running',process};
   }));
+  const signalEngine=engines.find(engine=>engine.port===8867);
+  const journal=input.signalJournal;
+  if(signalEngine&&journal){
+    const bridge={waiting:'条件桥接待检查',ready:'条件桥接可读',error:'条件桥接读取失败'}[journal.bridge];
+    const delivery={not_started:'成交订阅待检查',pending:'成交订阅待推进',caught_up:'成交订阅已追平',unavailable:'成交订阅读取失败'}[journal.delivery];
+    signalEngine.detail=[signalEngine.detail,journal.events===null?'共享事件档案读取失败':`共享事件 ${journal.events} 条`,
+      bridge,delivery].filter(Boolean).join(' · ');
+    if(signalEngine.healthy&&(journal.events===null||journal.bridge==='error'))signalEngine.readiness='degraded';
+  }
   const bots = input.registry.list().map((bot) => ({
     id: bot.id,
     name: bot.name,

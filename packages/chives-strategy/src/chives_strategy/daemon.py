@@ -14,7 +14,7 @@ from .service import HubService, StrategyNotFound
 
 logger = logging.getLogger(__name__)
 MAX_LIMIT = 1000
-ROUTE = re.compile(r"^/v1/([^/]+)/(pools|round|events|levels|annotate)$")
+ROUTE = re.compile(r"^/v1/([^/]+)/(pools|round|diagnosis|events|levels|annotate)$")
 BACKTEST = re.compile(r"^/v1/([^/]+)/backtest$")
 BACKTEST_ONE = re.compile(r"^/v1/([^/]+)/backtest/([^/]+)$")
 BACKTESTS = re.compile(r"^/v1/([^/]+)/backtests$")
@@ -87,7 +87,7 @@ class _Handler(BaseHTTPRequestHandler):
             if match is None:
                 self._error(
                     404,
-                    "接口不存在；可用 /v1/strategies、/v1/<id>/pools|round|events|levels|annotate、"
+                    "接口不存在；可用 /v1/strategies、/v1/<id>/pools|round|diagnosis|events|levels|annotate、"
                     "/v1/<id>/backtest、/v1/<id>/backtests、/alerts、/health",
                 )
                 return
@@ -152,6 +152,17 @@ class _Handler(BaseHTTPRequestHandler):
         return payload
 
     def _dispatch(self, strategy_id: str, action: str, params: dict[str, list[str]]) -> None:
+        if action == "diagnosis":
+            code = (params.get("code") or [""])[-1].strip().upper()
+            day = self.service.valid_date((params.get("date") or [""])[-1])
+            if not re.fullmatch(r"\d{6}\.(?:SH|SZ|BJ)", code) or day is None:
+                raise ValueError("请输入证券代码和已收盘交易日")
+            payload = self.service.diagnosis(strategy_id, code, day)
+            if payload is None:
+                self._error(404, f"没有找到 {code} 的证券资料")
+                return
+            self._send(200, payload)
+            return
         if action == "pools":
             day = self.service.valid_date((params.get("date") or [""])[-1])
             try:

@@ -27,9 +27,13 @@ class LocalBoards(TestCase):
 
     def test_short_primary_history_uses_verified_secondary_prices(self):
         import analytics
-        from datetime import timedelta
+        from datetime import date, datetime, timedelta
+        from functools import partial
+        from returns import mainland_closed
         code='920045'
-        days=[(analytics.TODAY-timedelta(days=i)).isoformat() for i in reversed(range(40))]
+        today=date(2026,12,8)
+        weekdays=[today-timedelta(days=i) for i in reversed(range(60))]
+        days=[day.isoformat() for day in weekdays if day.weekday()<5][-40:]
         def fetch(url,params):
             if 'gtimg' in url:
                 data={'bj'+code:{'day':[[days[-1],'1','1']]}}
@@ -38,11 +42,18 @@ class LocalBoards(TestCase):
             else:
                 raise AssertionError(url)
             return mock.Mock(json=lambda:{'data':data})
-        board={'rows':[{'code':code}]}
-        with mock.patch.object(analytics,'get',side_effect=fetch), mock.patch.dict(analytics.NAMES,{code:'样本'}):
-            analytics.enrich([board])
-        self.assertEqual(board['rows'][0]['r30'],300)
-        self.assertEqual(board['rows'][0]['priceSource'],'东方财富前复权日线')
+        for hour, expected_day, expected_return in (('14:59','2026-12-07',333.33),('15:00','2026-12-08',300)):
+            with self.subTest(clock=hour):
+                board={'rows':[{'code':code}]}
+                now=datetime.fromisoformat(f'2026-12-08T{hour}:00+08:00')
+                with mock.patch.object(analytics,'get',side_effect=fetch), \
+                     mock.patch.object(analytics,'TODAY',today), \
+                     mock.patch.object(analytics,'mainland_closed',partial(mainland_closed,at=now)), \
+                     mock.patch.dict(analytics.NAMES,{code:'样本'}):
+                    analytics.enrich([board])
+                self.assertEqual(board['rows'][0]['priceDate'],expected_day)
+                self.assertEqual(board['rows'][0]['r30'],expected_return)
+                self.assertEqual(board['rows'][0]['priceSource'],'东方财富前复权日线')
 
     def test_five_session_return_crosses_weekends_and_filters_intraday_bars(self):
         from datetime import date, datetime

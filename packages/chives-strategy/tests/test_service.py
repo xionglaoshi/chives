@@ -26,6 +26,28 @@ def test_pools_and_round_use_engine_rows_and_daily_names(databases: dict[str, Pa
     assert detail["events"][0]["values"]["P_star"] == 13.5
 
 
+def test_diagnosis_uses_engine_breakout_and_exact_as_of_date(databases: dict[str, Path]) -> None:
+    service = build_service(databases)
+    report = service.diagnosis("zhushenglang", "600519.SH", "2026-11-17")
+    assert report is not None and report["verified"]
+    assert report["stage"] == "主升浪阶段池"
+    assert report["signals"] == ["启动", "优先级一确定", "MA10跌破"]
+    checks = {check["label"]: check for check in report["checks"] + report["formation"]}
+    assert checks["当日突破"] == {"label": "当日突破", "actual": 13.5,
+                                 "rule": "收盘严格高于 13.200", "passed": True}
+    assert checks["当日收盘涨停"]["actual"] == 22.0
+    assert not checks["当日收盘涨停"]["passed"]
+    assert checks["前十个交易日有效日线"]["actual"] == 10
+    assert checks["已有轮次"]["passed"] is False
+
+    earlier = service.diagnosis("zhushenglang", "600519.SH", "2026-11-16")
+    assert earlier is not None and not earlier["verified"]
+    assert earlier["stage"] == "双池快照待核实"
+    assert earlier["recentEvents"] == earlier["signals"] == []
+
+    assert service.diagnosis("zhushenglang", "999999.SH", "2026-11-17") is None
+
+
 def test_events_filter_and_levels(databases: dict[str, Path]) -> None:
     service = build_service(databases)
     events = service.events("zhushenglang", start="2026-11-05", kinds=["优先级一确定"])

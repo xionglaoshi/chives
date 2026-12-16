@@ -620,3 +620,24 @@
   display: flex;
   gap: var(--space-3);
 }
+
+.bot-profile__fund-identity {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.bot-profile__fund-identity > div {
+  display: grid;
+  grid-template-columns: 5em minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+.bot-profile__fund-identity dt {
+  color: var(--color-text-secondary);
+}
+
+.bot-profile__fund-identity dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}

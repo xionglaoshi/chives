@@ -1,3 +1,4 @@
+import {legacyServiceRegistry} from './support.js';
 import {mkdtempSync,mkdirSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -7,7 +8,7 @@ import {Store} from '../src/store/index.js';
 import {buildCatalog,loadBots,BotRegistry} from '../src/bots/index.js';
 import {EventBus} from '../src/events/index.js';
 import type {Orchestrator,ProactiveTaskInput} from '../src/orchestrator.js';
-import type {NotificationService} from '../src/notifications/service.js';
+import {NotificationService} from '../src/notifications/service.js';
 import {Handoffs,authorizedThresholds} from '../src/delegations/handoffs.js';
 import {briefingOverview,DeskInputs} from '../src/dashboard/desk-inputs.js';
 import {macHasFullWake,RoutineService} from '../src/routines/service.js';
@@ -21,10 +22,7 @@ import type {AddressInfo} from 'node:net';
 const root=fileURLToPath(new URL('../../../',import.meta.url));
 let data:string, store:Store;
 const bus=new EventBus();
-const installed=loadBots(join(root,'bots'),buildCatalog(root));
-// Exercise optional official roles without weakening the installed resident policy.
-const registry=new BotRegistry(installed.list().map(b=>({...b,permanent:b.id==='ceo'})),
-  new Map(installed.list().map(b=>[b.id,installed.personaText(b.id)])),'');
+const registry=legacyServiceRegistry();
 const now=()=>new Date('2026-11-27T10:30:00+08:00');
 beforeEach(()=>{
   data=mkdtempSync(join(process.env.CHIVES_TEST_DIR||tmpdir(),'team-'));
@@ -175,6 +173,7 @@ it('uses all three weekend news windows, sources security mentions and excludes 
   expect(news.filter(i=>i.type==='财经热榜')).toHaveLength(3);
   expect(news.filter(i=>i.type==='新闻覆盖'&&i.scope==='global').every(i=>i.snapshots===0)).toBe(true);
   expect(input.closedDates(mon)).toEqual(['2026-11-18','2026-11-19','2026-11-20']);
+  expect(input.closedDates(mon,input.dates.length).slice(-4)).toEqual(['2026-11-17','2026-11-18','2026-11-19','2026-11-20']);
   mkdirSync(join(data,'user'),{recursive:true});
   writeFileSync(join(data,'user/recent-memory.md'),'2026-11-21 宁德时代，观察分红。\n600519 查看估值，不应披露私密补充。');
   const securities=input.securities([{code:'300750.SZ'}],[{code:'300750.SZ'}],true);
@@ -206,7 +205,7 @@ it('merges holdings and explicit monitors; remembers pauses and deletion across 
   const reopened=new TechnicalWatches(options);expect(reopened.list()[0]).toMatchObject({enabled:false,sources:['客户点名']});
   states.holdings=[{code:'300750.SZ'},{code:'600519.SH'}];await reopened.tick();expect(reopened.list()).toHaveLength(2);
   states.read=false;expect(reopened.list().map(x=>x.code)).toEqual(['300750.SZ']);states.read=true;
-  reopened.edit('300750','delete');await reopened.tick();expect(reopened.list().map(x=>x.code)).toEqual(['600519.SH']);
+  reopened.edit('300750','delete');await reopened.tick();expect(reopened.list()).toMatchObject([{code:'300750.SZ',enabled:false},{code:'600519.SH'}]);
   states.holdings=[];await reopened.tick();expect(reopened.list()).toHaveLength(0);
 });
 
@@ -235,7 +234,7 @@ it('writes readable mmo notices when model analysis is unavailable',async()=>{
   expect(summary).toContain('最近12根 K 线中上涨的比例从 75% 变为 66.67%，跌破 75%');
   expect(summary).toContain('跌破前5根 K 线平均成交量的2倍');
   expect(summary).not.toContain('T02:');
-  const message=store.messages.listByKind('text').find(m=>m.botId==='mmo');
+  const message=store.messages.listByKind('text').find(m=>m.botId==='advisor');
   expect(message?.content).toContain('留意下一根5分钟 K 线收盘时，信号是否仍然成立。');
 });
 
@@ -258,27 +257,27 @@ it('evaluates the last completed bar at market close and waits for a new signal 
   expect(notify).toHaveBeenCalledTimes(1);
 });
 
-it('enforces each real API token and exposes a mmo task in settings with the same ID',async()=>{
+it('enforces each real API token and exposes an advisor task in settings with the same ID',async()=>{
   const appData=join(data,'http'),config={...loadConfig({CHIVES_REPO_ROOT:root,CHIVES_DATA_DIR:appData}),repoRoot:root,botsDir:join(root,'bots'),
     dataDir:appData,dshHome:join(data,'test-dsh'),port:0,harness:'fake' as const,gatewayUrl:'http://127.0.0.1:1'};
   const app=createApp({config,startSchedulers:false});
   new (await import('../src/dashboard/watchlist.js')).Watchlist(root,appData).add(['300750.SZ'],'manual',now());
-  app.registry.setHired(['cio','mmo','cro','analyst']);
+  app.registry.setHired(['cio','mmo','cro','analyst','wave_fund']);
   await new Promise<void>(r=>app.server.listen(0,'127.0.0.1',r));
   const base='http://127.0.0.1:'+(app.server.address() as AddressInfo).port;
   const post=(path:string,body:object,token:string)=>fetch(base+'/api/internal/'+path,{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+token},body:JSON.stringify(body)});
   try{
-    for(const botId of ['ceo','cio','mmo','analyst','cro']){
+    for(const botId of ['advisor','wave_fund']){
       const t=app.store.tasks.create({botId,startedAt:now().toISOString()});
       const token=app.sessions.issue({botId,taskId:t.id,depth:0});
       const roster=await post('desk/roster',{},token);
-      expect(roster.status).toBe(200);
-      expect((await roster.json()).find((r:{id:string})=>r.id==='mmo')).toMatchObject({hired:true,accepts:['watch']});
-      expect((await post('desk/technical',{action:'start',code:'300750'},token)).status).toBe(botId==='mmo'?200:403);
-      expect((await post('desk/behavior',{},token)).status).toBe(200);
+      expect(roster.status).toBe(botId==='advisor'?200:403);
+      if(botId==='advisor')expect((await roster.json()).find((r:{id:string})=>r.id==='advisor')).toMatchObject({hired:true,accepts:expect.arrayContaining(['watch'])});
+      expect((await post('desk/technical',{action:'start',code:'300750'},token)).status).toBe(botId==='advisor'?200:403);
+      expect((await post('desk/behavior',{},token)).status).toBe(botId==='advisor'?200:403);
     }
     const rows=await fetch(base+'/api/settings/tasks').then(r=>r.json());
-    expect(rows.find((r:{kind:string})=>r.kind==='technical')).toMatchObject({id:'300750.SZ',botId:'mmo',botName:'盯盘交易员',enabled:true});
+    expect(rows.find((r:{kind:string})=>r.kind==='technical')).toMatchObject({id:'300750.SZ',botId:'advisor',botName:'总顾问',enabled:true});
   }finally{await new Promise<void>(r=>app.server.close(()=>r()));await app.close();}
 });
 
@@ -420,4 +419,43 @@ it('scans every briefing record while bounding individual news and board preview
   expect(overview.news[0]).toMatchObject({ scope: 'domestic', count: 900, snapshots: 4 });
   expect(overview.news[0]?.top[0]).toMatchObject({ title: '899', offset: 911 });
   expect(overview.news[1]).toMatchObject({ scope: 'global', count: 0, snapshots: 0, top: [] });
+});
+
+it('synchronizes followed and held symbols into one technical watch and preserves explicit pauses',async()=>{
+ const known={'300750.SZ':'宁德时代','600519.SH':'贵州茅台'};
+ let following=[{code:'300750.SZ',name:known['300750.SZ']}];
+ let positions=[...following,{code:'600519.SH',name:known['600519.SH']}];
+ const notifications=new NotificationService({store,bus,now});
+ const monitor=new TechnicalWatches({store,bus,notifications,now,names:known,hired:()=>true,canReadHoldings:()=>true,
+  active:()=>true,tradingDay:()=>false,holdings:async()=>positions,automaticFollowed:()=>following,
+  calculate:async()=>[],bars:async()=>({bars:[],stale:false})});
+ await monitor.tick();
+ expect(monitor.list()).toMatchObject([
+  {code:'300750.SZ',sources:['持仓','自选股']},{code:'600519.SH',sources:['持仓']},
+ ]);
+ monitor.edit('300750.SZ','pause');
+ positions=positions.slice(1);
+ await monitor.tick();
+ expect(monitor.list()[0]).toMatchObject({enabled:false,sources:['自选股']});
+ following=[];
+ await monitor.tick();
+ expect(monitor.list().map(row=>row.code)).toEqual(['600519.SH']);
+ monitor.edit('600519.SH','delete');
+ await monitor.tick();
+ expect(monitor.list()[0]).toMatchObject({enabled:false,sources:['持仓']});
+ monitor.edit('600519.SH','resume');
+ expect(monitor.list()[0]).toMatchObject({enabled:true,sources:['持仓']});
+});
+
+it('refreshes expiring fund sessions in memory without replacing an in-flight calendar',async()=>{
+  const desk=new DeskInputs(store,root,data);
+  const prior=desk.dates;
+  const at=new Date(prior.at(-1)!+'T12:00:00+08:00');
+  mkdirSync(join(data,'config'));
+  const refresh=vi.fn(async()=>writeFileSync(join(data,'config','trade_calendar.json'),JSON.stringify([...prior,'2099-01-05'])));
+  await desk.refreshCalendar(at,data,refresh);
+  await desk.refreshCalendar(at,data,refresh);
+  expect(refresh).toHaveBeenCalledTimes(1);
+  expect(desk.dates.at(-1)).toBe('2099-01-05');
+  expect(prior).not.toContain('2099-01-05');
 });

@@ -303,7 +303,7 @@ def write_report(result: dict[str, Any], run_dir: Path) -> None:
     lines.append("## 8. 限制与未验证")
     lines.append("")
     lines.append(
-        "- 历史 ST 身份按当前简称近似（T154 数据层限制），会影响涨停价判定与股票池。"
+        "- ST 身份按当日已有证据的证券简称识别。旧池记录可能使用当前简称近似，须以当日覆盖记录复核。"
         "\n- 成交按开盘价一次性撮合，未模拟盘中流动性、冲击成本与涨跌停后的排队。"
         "\n- 复权因子用于把持有期收益接到同一口径；现金分红不再单独计息或扣税。"
         "\n- 指数日线经网关 `market_bars` 取，缓存于 `runtime/surge/backtest/benchmarks/`；"

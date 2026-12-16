@@ -50,7 +50,7 @@ export class Channels {
       void this.run('pair',{},[id]).catch(()=>{}).finally(()=>this.pairing.delete(id));
       return {started:true};
     }
-    if(action==='save'||action==='delete')return this.run(action,body);
+    if(action==='save'||action==='delete'||action==='toggle')return this.run(action,body);
     throw new AppError(400,'channel','不支持的操作');
   }
   startInboxes(answer: (id: string, text: string, signal: AbortSignal, downloads: (() => Promise<{name: string; data: string}>)[]) =>
@@ -73,7 +73,7 @@ export class Channels {
                 stage = 'welcome';
                 await welcomeWeixin(this.weixinWelcome, batch.binding, async (text, deliveryId) => {
                   const result = await run('reply', {binding: batch.binding, deliveryId, context: message.context,
-                    message: this.signedMessage('ceo', text)}) as {ok?: boolean};
+                    message: this.signedMessage('advisor', text)}) as {ok?: boolean};
                   if (!result.ok) throw new Error('Weixin welcome did not complete');
                 });
                 signal.throwIfAborted();
@@ -85,7 +85,7 @@ export class Channels {
               const {text, files} = await answer(channel + '-' + id, message.text, signal, downloads);
               signal.throwIfAborted();
               stage = 'reply';
-              await run('reply', {binding: batch.binding, deliveryId: id, context: message.context, message: this.signedMessage('ceo', text)});
+              await run('reply', {binding: batch.binding, deliveryId: id, context: message.context, message: this.signedMessage('advisor', text)});
               stage = 'media reply';
               for (const [index, file] of files.entries()) {
                 const mediaId = id + '-file-' + index;

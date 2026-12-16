@@ -1,0 +1,3 @@
+# Legacy local fund templates are preserved for migration, outside clean archives.
+/bots/*_fund export-ignore
+/scripts/audit-fund-migration.mjs export-ignore

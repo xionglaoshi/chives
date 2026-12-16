@@ -1,24 +1,40 @@
+import { SidebarToggleIcon } from './SidebarToggleIcon';
 import {BoardIcon} from './BoardIcon';
-import { useEffect, useId, useRef, useState, type CSSProperties, type ReactElement } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactElement } from 'react';
 
-import type { BotSummary } from '@chives/server/protocol';
+import type { BotSummary, ModelAccount } from '@chives/server/protocol';
 
-import { defaultWorkbenchTool, routeHash, workbenchTools, type WorkbenchTool } from '../utils/routes';
+import { routeHash, workbenchTools, type WorkbenchTool } from '../utils/routes';
 import { Logo } from '../brand/Logo';
+import { modelAccountText } from './modelAccount';
 import { BotList, BotRail } from './BotList';
 import { desk, type Preferences } from './deskApi';
 import './Sidebar.css';
 
-const accountTools = [
-  {id: 'holdings', icon: 'M3 7h18v13H3z M8 7V4h8v3 M3 12c5 3 13 3 18 0 M11 13h2'},
+const personalTools = [
   {id: 'watchlist', icon: 'M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9z'},
 ] as const;
+
+const recommendation = `推荐你试试老韭菜 Chives，这是个很有意思的A股投研AI工具。它有三大优势：（1）AI大逃杀，AI自创策略模拟建仓PK，用实践检验一切策略，失败者自动被消灭，菜鸟也可以照抄选股及交易策略；（2）数据接入70余个平台，几乎什么财经数据都能查到，按查询量计费，无需再购买昂贵的第三方数据账号；（3）自带ChatGPT、Claude、Gemini等最新大模型，智力水平顶尖，按使用量计费，无需购买模型套餐及魔法上网环境；
+
+官网地址：
+https://github.com/xionglaoshi/chives
+
+一键安装：
+
+（1）Linux、macOS、WSL2（在终端中输入）
+
+curl -fsSL https://raw.githubusercontent.com/xionglaoshi/chives/main/deploy/installer.sh | bash
+
+（2）Windows （在PowerShell中输入）
+
+iex (irm https://raw.githubusercontent.com/xionglaoshi/chives/main/deploy/installer.ps1)`;
 
 const widthKey = 'chives.sidebar.width';
 const defaultWidth = 264;
 const maxWidth = 420;
 
-function minimumSidebarWidth(nav: HTMLElement): number {
+export function minimumSidebarWidth(nav: HTMLElement): number {
   const style = getComputedStyle(nav);
   const pixels = (value: string) => Number.parseFloat(value) || 0;
   const borderAndPadding = pixels(style.borderInlineEndWidth) + pixels(style.borderInlineStartWidth);
@@ -35,7 +51,24 @@ function minimumSidebarWidth(nav: HTMLElement): number {
   const padding = nav.classList.contains('sidebar--compact')
     ? 2 * pixels(style.getPropertyValue('--space-6'))
     : pixels(style.paddingInlineStart) + pixels(style.paddingInlineEnd);
-  return Math.ceil(minimum + padding + borderAndPadding + 1);
+  const shortcutMinimum = minimum + padding + borderAndPadding + 1;
+  const lines = nav.querySelectorAll('.bot-row__line');
+  if (!lines.length) return Math.ceil(Math.max(shortcutMinimum, Number(nav.dataset.botWidthMinimum) || 0));
+
+  let botMinimum = 0;
+  const navWidth = nav.getBoundingClientRect().width;
+  for (const line of lines) {
+    const name = line.querySelector('.bot-row__name');
+    const status = line.querySelector('.bot-row__status');
+    if (!name || !status) continue;
+    const unread = line.querySelector('.bot-row__unread');
+    botMinimum = Math.max(botMinimum, navWidth - line.getBoundingClientRect().width
+      + 3 * pixels(getComputedStyle(name).fontSize)
+      + pixels(getComputedStyle(line).columnGap)
+      + status.getBoundingClientRect().width
+      + (unread?.getBoundingClientRect().width ?? 0));
+  }
+  return Math.ceil(Math.max(shortcutMinimum, botMinimum));
 }
 
 export interface SidebarProps {
@@ -53,9 +86,8 @@ export interface SidebarProps {
   onSelect: (botId: string) => void;
   activeTool: WorkbenchTool | null;
   onTool: (tool:WorkbenchTool)=>void;
-  onMove: (source:string,target:string)=>void;
   onShowAll: () => void;
-  onOpenSettings: () => void;
+  onOpenSettings: (tab?: 'billing' | 'help') => void;
 }
 
 function SidebarSkeleton(): ReactElement {
@@ -79,7 +111,7 @@ export function Sidebar({
   phone = false, onHome,
   allBotsActive = false,
   settingsActive = false,
-  activeTool, onTool, onMove,
+  activeTool, onTool,
   onSelect,
   onShowAll,
   onOpenSettings
@@ -87,6 +119,36 @@ export function Sidebar({
   const accountMenu = useRef<HTMLDivElement>(null);
   const accountButton = useRef<HTMLButtonElement>(null);
   const accountMenuId = useId();
+  const recommendationTitleId = useId();
+  const recommendationDialog = useRef<HTMLDialogElement>(null);
+  const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
+  const [usage, setUsage] = useState('正在查询…');
+  const [usageRequest, setUsageRequest] = useState(false);
+  async function readUsage() {
+    if (usageRequest) return;
+    setUsageRequest(true);
+    try {
+      const { account } = await desk<{model: string; account: ModelAccount | null}>('default-model-account');
+      if (account?.kind === 'weekly') {
+        setUsage(`周额度剩余${account.remaining}%`);
+      } else {
+        const amount = account?.kind === 'balance' && modelAccountText(account);
+        setUsage(amount ? '账户余额 ' + amount : '账户用量暂不可用');
+      }
+    } catch {
+      setUsage('账户用量暂不可用');
+    } finally {
+      setUsageRequest(false);
+    }
+  }
+  async function copyRecommendation() {
+    try {
+      await navigator.clipboard.writeText(recommendation);
+      setCopyStatus('copied');
+    } catch {
+      setCopyStatus('failed');
+    }
+  }
   const [profile, setProfile] = useState<Pick<Preferences, 'name' | 'avatar'> | null>(null);
   const [brokenAvatar, setBrokenAvatar] = useState('');
   useEffect(() => {
@@ -102,7 +164,7 @@ export function Sidebar({
     const panel = accountMenu.current;
     const anchor = accountButton.current?.getBoundingClientRect();
     if (!panel || !anchor) return;
-    const width = Math.min(Math.max(anchor.width, 172), innerWidth - 16);
+    const width = Math.min(Math.max(anchor.width, 232), innerWidth - 16);
     panel.style.setProperty('--account-left', `${Math.max(8, Math.min(anchor.left, innerWidth - width - 8))}px`);
     panel.style.setProperty('--account-bottom', `${innerHeight - anchor.top + 6}px`);
     panel.style.setProperty('--account-width', `${width}px`);
@@ -124,6 +186,23 @@ export function Sidebar({
   const [previewExpanded, setPreviewExpanded] = useState(false);
   useEffect(() => { if (!previewOpen) setPreviewExpanded(false); }, [previewOpen]);
   const compact = !phone && (previewOpen ? !previewExpanded : collapsed);
+  useLayoutEffect(() => {
+    const nav = navRef.current;
+    if (phone || compact || !nav?.offsetWidth || loading && !bots.length) return;
+    const minimum = minimumSidebarWidth(nav);
+    nav.dataset.botWidthMinimum = String(minimum);
+    if (resize.current) resize.current.minimum = minimum;
+    if (nav.getBoundingClientRect().width >= minimum) return;
+    setWidth(minimum);
+    if (previewOpen) setPreviewExpanded(false);
+    else {
+      setCollapsed(true);
+      try {
+        localStorage.setItem(widthKey, String(minimum));
+        localStorage.setItem('chives.sidebar.collapsed', 'true');
+      } catch { /* Session state remains usable. */ }
+    }
+  }, [bots, compact, loading, phone, previewOpen, width]);
   const toggleLabel = compact ? '展开侧边栏' : '收起侧边栏';
   function toggleSidebar() {
     if (previewOpen) { setPreviewExpanded(!previewExpanded); return; }
@@ -148,56 +227,59 @@ export function Sidebar({
     <nav ref={navRef} className={`sidebar${compact ? ' sidebar--compact' : ''}${!compact && width < 175 ? ' sidebar--narrow' : ''}`}
       aria-label="Bot 列表" style={{ '--sidebar-width': `${width}px` } as CSSProperties}>
       <div className="sidebar__brand">
-        <a className="sidebar__home" onClick={onHome} href={routeHash({ name: 'workspace', tool: defaultWorkbenchTool })} aria-label={`Chives，打开${workbenchTools[defaultWorkbenchTool]}`} title={workbenchTools[defaultWorkbenchTool]}>
+        <a className="sidebar__home" onClick={onHome} href={routeHash({ name: 'overview' })} aria-label="Chives，打开AI大逃杀" title="AI大逃杀">
           <Logo size={28} title="Chives" />
           <span className="sidebar__wordmark">Chives</span>
         </a>
         {!phone && <button type="button" className="sidebar__toggle" aria-expanded={!compact}
           aria-label={toggleLabel} title={toggleLabel} onClick={toggleSidebar}>
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <rect x="2.5" y="4" width="19" height="16" rx="3"/><path d="M8.5 4v16"/>
-            <path d={compact ? 'm13 9 3 3-3 3' : 'm16 9-3 3 3 3'}/>
-          </svg>
+          <SidebarToggleIcon collapsed={compact} />
         </button>}
       </div>
-      <section className="desk-shortcuts" aria-label="策略榜单">
-        <h2 className="bot-list__heading">策略榜单</h2>
+      <section className="desk-shortcuts" aria-label="快捷入口区">
         <div className="sidebar-tool-row">
-          <button type="button" aria-label={workbenchTools.trends} title={workbenchTools.trends}
-            aria-current={activeTool === 'trends' ? 'page' : undefined} onClick={() => onTool('trends')}>
-            <BoardIcon board="trends" /><span>{workbenchTools.trends}</span>
+          <button type="button" aria-current={allBotsActive?'page':undefined} onClick={onShowAll} title="AI大逃杀" aria-label="AI大逃杀">
+            <BoardIcon board="surge" /><span>AI大逃杀</span>
           </button>
         </div>
+        {personalTools.map(({id, icon}) => (
+          <button key={id} type="button" aria-label={workbenchTools[id]} title={workbenchTools[id]}
+            aria-current={activeTool === id ? 'page' : undefined}
+            onClick={() => onTool(id)}>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d={icon}/>
+            </svg>
+            <span>{workbenchTools[id]}</span>
+          </button>
+        ))}
         <div className="sidebar-tool-row">
-          <button type="button" aria-current={activeTool==='surge'?'page':undefined} onClick={()=>onTool('surge')}>
-            <BoardIcon board="surge" /><span>{workbenchTools.surge}</span>
+          <button type="button" aria-label="开始会议" title="开始会议" aria-current={activeTool === 'meeting' ? 'page' : undefined} onClick={() => onTool('meeting')}>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12.5" r="4.5" />
+              <circle cx="12" cy="4" r="1.55" />
+              <circle cx="4.6" cy="17" r="1.55" />
+              <circle cx="19.4" cy="17" r="1.55" />
+            </svg>
+            <span>开始会议</span>
           </button>
         </div>
       </section>
+      <hr className="sidebar__divider" />
       {loading && bots.length === 0 ? (
         <SidebarSkeleton />
       ) : compact ? (
         <BotRail bots={bots} selectedId={selectedId} onSelect={onSelect} />
       ) : (
-        <BotList onMove={onMove} bots={bots} selectedId={selectedId} onSelect={onSelect} />
+        <BotList bots={bots} selectedId={selectedId} onSelect={onSelect} />
       )}
-      <div className="meeting-nav">
-        <button type="button" aria-label="开始会议" title="开始会议" onClick={() => onTool('meeting')}>
-          <svg className="meeting-nav__mark" viewBox="0 0 28 28" aria-hidden="true">
-            <g fill="none" stroke="currentColor" strokeWidth="1.25">
-              <circle cx="14" cy="14" r="4.5" />
-              <circle cx="14" cy="6.5" r="1.45" />
-              <circle cx="7.5" cy="18" r="1.45" />
-              <circle cx="20.5" cy="18" r="1.45" />
-            </g>
-          </svg>
-          <span>开始会议</span>
-        </button>
-      </div>
-      <div className="sidebar__footer">
+      <div className="sidebar__footer" role="group" aria-label="设置区">
+        <hr className="sidebar__divider" />
         <button type="button" className="sidebar__account" ref={accountButton}
           aria-label={displayName} title={`更多选项（${displayName}）`} {...{ popovertarget: accountMenuId }}
-          onClick={positionAccountMenu}>
+          onClick={() => {
+            positionAccountMenu();
+            if (!accountMenu.current?.matches(':popover-open')) void readUsage();
+          }}>
           {avatar ? <img className="sidebar__account-avatar" src={avatar} alt=""
             onError={() => setBrokenAvatar(avatar)} /> :
             <svg className="sidebar__account-avatar sidebar__account-avatar--default" viewBox="0 0 32 32" aria-hidden="true">
@@ -215,40 +297,39 @@ export function Sidebar({
         </button>
         <div className="sidebar__account-menu" id={accountMenuId} ref={accountMenu} {...{ popover: "auto" }}
           aria-label="用户菜单">
-          <button type="button" className={`sidebar__all${activeTool==='data'?' sidebar__all--active':''}`}
-            aria-current={activeTool==='data'?'page':undefined} onClick={()=>chooseAccountAction(()=>onTool('data'))}>
+          <button type="button" className="sidebar__all" onClick={() => chooseAccountAction(() => {
+            setCopyStatus('idle');
+            recommendationDialog.current?.showModal();
+          })}>
             <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M12 16V3m-4 4 4-4 4 4M6 10H4v11h16V10h-2" />
+            </svg>
+            <span>向好友推荐 Chives</span>
+          </button>
+          <button type="button" className="sidebar__all" onClick={() => chooseAccountAction(() => onOpenSettings('help'))}>
+            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
+              <circle cx="12" cy="12" r="9" /><path d="M9.5 9a2.5 2.5 0 1 1 4 2c-1 .7-1.5 1.2-1.5 2.5m0 3h.01" />
+            </svg>
+            <span>帮助</span>
+          </button>
+          <button type="button" className="sidebar__all" aria-label={workbenchTools.data} title={workbenchTools.data}
+            aria-current={activeTool==='data'?'page':undefined} onClick={() => chooseAccountAction(() => onTool('data'))}>
+            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7">
               <ellipse cx="12" cy="5" rx="8" ry="3" />
               <path d="M4 5v14a8 3 0 0 0 16 0V5M4 12a8 3 0 0 0 16 0" />
             </svg>
-            <span className="sidebar__all-label">数据市场</span>
+            <span>{workbenchTools.data}</span>
           </button>
-          <button
-            type="button"
-            className={`sidebar__all${allBotsActive ? ' sidebar__all--active' : ''}`}
-            onClick={() => chooseAccountAction(onShowAll)}
-            aria-current={allBotsActive ? 'page' : undefined}
-            title="Bot市场" aria-label="Bot市场"
-          >
+          <button type="button" className="sidebar__all" onClick={() => chooseAccountAction(() => onOpenSettings('billing'))}>
             <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M4 6h7v7H4zM13 6h7v7h-7zM4 15h7v5H4zM13 15h7v5h-7z" />
+              <path d="M5 20V4h14v16l-3-2-4 2-4-2-3 2zM8 9h8M8 13h6" />
             </svg>
-            <span className="sidebar__all-label">Bot市场</span>
+            <span className="sidebar__menu-copy"><span>用量账单</span><small aria-live="polite">{usage}</small></span>
           </button>
-          {accountTools.map(({id, icon}) => (
-            <button key={id} type="button" className={`sidebar__all${activeTool === id ? ' sidebar__all--active' : ''}`}
-              aria-current={activeTool === id ? 'page' : undefined}
-              onClick={() => chooseAccountAction(() => onTool(id))}>
-              <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-                <path d={icon}/>
-              </svg>
-              <span className="sidebar__all-label">{workbenchTools[id]}</span>
-            </button>
-          ))}
           <button
             type="button"
             className={`sidebar__all${settingsActive ? ' sidebar__all--active' : ''}`}
-            onClick={() => chooseAccountAction(onOpenSettings)}
+            onClick={() => chooseAccountAction(() => onOpenSettings())}
             aria-current={settingsActive ? 'page' : undefined}
             title="设置"
           >
@@ -260,6 +341,23 @@ export function Sidebar({
           </button>
         </div>
       </div>
+      <dialog className="sidebar__recommendation" ref={recommendationDialog} aria-labelledby={recommendationTitleId}>
+        <button type="button" className="sidebar__recommendation-close" aria-label="关闭推荐信"
+          onClick={() => recommendationDialog.current?.close()}>×</button>
+        <header>
+          <Logo size={44} title="" />
+          <h2 id={recommendationTitleId}>老韭菜 <span>Chives</span></h2>
+        </header>
+        <p>谢谢你愿意把 Chives 推荐给朋友。</p>
+        <p>Chives 还在持续开发。我们想用 AI 帮老韭菜把查行情、读财报、跟踪自选股这些事做得更扎实。也希望有更多人用起来，告诉我们哪里顺手、哪里还需要改。你的分享和他们的反馈，都会帮我们把 Chives 做得更好。</p>
+        <button type="button" className="sidebar__recommendation-copy" onClick={() => void copyRecommendation()}>
+          {copyStatus === 'copied' ? '已复制推荐信息' : '一键复制推荐信息'}
+        </button>
+        {copyStatus === 'copied' && <span role="status" className="sidebar__copy-status">推荐信息已复制，可以发给朋友。</span>}
+        {copyStatus === 'failed' && <label className="sidebar__copy-status">请选中下方文字手动复制
+          <textarea readOnly value={recommendation} onFocus={event => event.currentTarget.select()} />
+        </label>}
+      </dialog>
       {!phone && <div className="sidebar__resize" role="separator" tabIndex={0}
         aria-label="调整左侧栏宽度" aria-orientation="vertical"
         aria-valuemin={72} aria-valuemax={maxWidth} aria-valuenow={compact ? 72 : width}
@@ -279,7 +377,7 @@ export function Sidebar({
           if (!navRef.current || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
           event.preventDefault();
           const minimum = minimumSidebarWidth(navRef.current);
-          resizeSidebar(compact ? (event.key === 'ArrowRight' ? minimum : 72)
+          resizeSidebar(compact ? (event.key === 'ArrowRight' ? (navRef.current.dataset.botWidthMinimum ? minimum : Math.max(width, minimum)) : 72)
             : width + (event.key === 'ArrowRight' ? 16 : -16), minimum);
         }} />}
     </nav>

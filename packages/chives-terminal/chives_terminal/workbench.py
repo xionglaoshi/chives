@@ -13,7 +13,7 @@ from prompt_toolkit.document import Document
 from prompt_toolkit.completion import Completer, Completion
 from prompt_toolkit.layout.menus import CompletionsMenu
 from prompt_toolkit.layout.containers import Float, FloatContainer
-from .actions import Actions, COMMANDS, PAGES
+from .actions import Actions, COMMANDS, PAGES, fund_performance
 from .panels import Panels
 from .pages import DESK
 from prompt_toolkit.filters import Condition
@@ -32,6 +32,13 @@ from .screen import STYLE, TerminalTheme, TranscriptLexer, body_lines, clean, cl
 
 def panel(content, height=1, style="", **kwargs):
     return Window(FormattedTextControl(content), height=height, style=style, **kwargs)
+
+
+def ordered_bots(roster):
+    def order(bot):
+        nav = bot.get("fundNetAssetValue")
+        return (bot["id"] != "advisor", nav is None, -(nav or 0), bot["id"] if nav is not None else "")
+    return sorted((bot for bot in roster if bot.get("hired", True)), key=order)
 
 
 class TurnView:
@@ -84,7 +91,7 @@ class SlashMenu(Completer):
 class Workbench:
     def __init__(self, api, bots, reply, stop_service=None, **terminal):
         self.api, self.reply = api, reply
-        self.bots = [b for b in bots if b.get("hired", True)]
+        self.bots = ordered_bots(bots)
         self.roster_generation = 0
         self.panels = Panels(self)
         self.actions = Actions(self, stop_service)
@@ -103,7 +110,7 @@ class Workbench:
         self.host = one(socket.gethostname().split(".")[0])
         self.generation = 0
         self.bot = None
-        self.selected = next((i for i, b in enumerate(self.bots) if b.get("permanent", b["id"] == "ceo")), 0)
+        self.selected = next((i for i, b in enumerate(self.bots) if b.get("permanent", b["id"] == "advisor")), 0)
         self.busy = self.loading = False
         self.pending = None
         self.message = ""
@@ -166,7 +173,7 @@ class Workbench:
 
     def picker_layout(self):
         bot_column = HSplit([self.menu_list, Window(height=1, char="─", style="class:line"),
-                             panel(self.employment_row)], width=D(min=1, preferred=1, weight=1))
+                             panel(self.fund_market_row)], width=D(min=1, preferred=1, weight=1))
         self.launch_windows = [bot_column] + [
             Window(FormattedTextControl(lambda c=c: self.section_items(c), focusable=True),
                    width=D(min=1, preferred=1, weight=1), always_hide_cursor=True)
@@ -206,10 +213,10 @@ class Workbench:
                 self.open_selected()
         return select
 
-    def employment_row(self):
+    def fund_market_row(self):
         row = len(self.matches())
         active = self.column == 0 and self.selected == row
-        return [(*ink("selected" if active else "accent", ("  ▸ " if active else "    ") + "聘用管理"),
+        return [(*ink("selected" if active else "accent", ("  ▸ " if active else "    ") + "Bot市场"),
                  self.launch_click(0, row))]
 
     async def reload_bots(self):
@@ -219,7 +226,7 @@ class Workbench:
         if generation != self.roster_generation:
             return
         current = self.current()
-        self.bots = [b for b in roster if b.get("hired", True)]
+        self.bots = ordered_bots(roster)
         items = self.matches()
         if current is None:
             self.selected = len(items)
@@ -233,9 +240,7 @@ class Workbench:
             if self.in_dialog or self.bot is not None:
                 continue
             try:
-                roster = await self.actions.api("/api/settings/desk/employment")
-                if {b["id"] for b in roster if b["hired"]} != {b["id"] for b in self.bots}:
-                    await self.reload_bots()
+                await self.reload_bots()
             except (OSError, RuntimeError, ValueError):
                 continue
 
@@ -289,7 +294,7 @@ class Workbench:
         elif self.current():
             self.enter(self.current())
         else:
-            self.dialog(self.actions.employment(), "聘用管理")
+            self.dialog(self.actions.fund_market(), "Bot市场")
 
     def section_tabs(self):
         result = []
@@ -376,10 +381,11 @@ class Workbench:
                 spans.append(("[SetCursorPosition]", ""))
             sel = "selected" if active else "ink"
             limit = max(18, (self.width-4)//3) if self.width >= 76 else self.width-1
-            name = clip(f"{i:02}   {b['name']}" + ("  · 默认" if b.get("permanent", b["id"] == "ceo") else ""), limit-7)
+            name = clip(f"{i:02}   {b['name']}" + ("  · 默认" if b.get("permanent", b["id"] == "advisor") else ""), limit-7)
             row = f"  {'▸' if active else ' '}  " + name
+            subtitle = fund_performance(b) if b.get("type") == "fund" else b.get("role") or b["id"]
             spans.extend([(*ink(sel, row + " "*max(0, limit-get_cwidth(row))), self.launch_click(0, j)),
-                          ink("dim", "\n          " + clip(b["id"], limit - 11))])
+                          ink("dim", "\n          " + clip(subtitle, limit - 11))])
         return spans
 
     def details(self):

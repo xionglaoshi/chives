@@ -2,7 +2,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {join} from 'node:path';
 import type {Store} from '../store/index.js';
 import {meetingSeatNames,meetingSeats} from '../api/meeting.js';
-export function collaborationDashboard(store:Store,data:string,now:Date,roster:readonly {id:string,name:string}[]=meetingSeats.map(id=>({id,name:meetingSeatNames[id]}))){
+export function collaborationDashboard(store:Store,data:string,now:Date,roster:readonly {id:string,name:string}[]=meetingSeats.map(id=>({id,name:meetingSeatNames[id] ?? id}))){
  const day=new Date(+now+28800000).toISOString().slice(0,10);
  const since=new Date(day+'T00:00:00+08:00').toISOString();
  const rows=store.db.prepare(`SELECT c.id,c.bot_id helper,p.bot_id owner,p.id parent,p.title,c.brief,c.status,c.started_at started,c.ended_at ended,

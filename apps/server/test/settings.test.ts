@@ -1,3 +1,4 @@
+import {officialFixtureBots} from './support.js';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -13,6 +14,7 @@ import type {
   RuntimeSettingsDto,
   SettingsProfileDto,
 } from '../src/api/protocol.js';
+import { Channels } from '../src/settings/channels.js';
 import { FakeDriver } from '../src/harness/fake.js';
 import { DshDriver } from '../src/harness/dsh-driver.js';
 import { resolveProfileServer, type ProfileServerConfig } from '../src/settings/index.js';
@@ -192,7 +194,7 @@ describe('settings runtime, model and keys', () => {
     expect(runtime.engines).toMatchObject([
       { port: 8865, healthy: true },
       { port: 8866, healthy: false },
-      { port: 8867, healthy: true },
+      { port: 8867, healthy: true, detail: expect.stringContaining('共享事件') },
       { port: 8868, healthy: true },
       { port: 8869, healthy: true },
     ]);
@@ -343,6 +345,16 @@ describe('settings runtime, model and keys', () => {
 });
 
 describe('settings appearance, data and export', () => {
+  it('defaults to a unified Bot layout and persists a switch to independent sizes', async () => {
+    const {baseUrl} = await startApp();
+    const url = baseUrl + '/api/settings/desk/prefs';
+    const headers = {'x-chives-kernel-manager':'local','content-type':'application/json'};
+    expect(await (await fetch(url,{headers})).json()).toMatchObject({unifiedBotLayout:true});
+    const patch = await fetch(url,{method:'PATCH',headers,body:JSON.stringify({unifiedBotLayout:false})});
+    expect(patch.status).toBe(200);
+    expect(await (await fetch(url,{headers})).json()).toMatchObject({unifiedBotLayout:false});
+  });
+
   it('persists appearance and applies defaults', async () => {
     const harness = await startApp();
     const defaults = await json<AppearanceSettingsDto>(
@@ -488,7 +500,7 @@ describe('DshDriver default model', () => {
   });
 });
 
-it('saves the direct portrait through the desk API using the CEO model',async()=>{
+it('saves the direct portrait through the desk API using the advisor model',async()=>{
   const {baseUrl,directory}=await startApp();
   const nativeFetch=globalThis.fetch;
   const provider=vi.spyOn(globalThis,'fetch');
@@ -497,7 +509,7 @@ it('saves the direct portrait through the desk API using the CEO model',async()=
     provider.mockImplementation(async (input,init)=>{
       if(String(input)==='http://127.0.0.1:19999/v1/chat/completions'){
         modelCalls++;
-        expect(String(init?.body)).toContain('Chives 总经理');
+        expect(String(init?.body)).toContain('Chives 总顾问');
         return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({style:'偏好现金回报。',analogy:'投资人物类比。'})}}]}));
       }
       return nativeFetch(input,init);
@@ -525,4 +537,36 @@ it('saves the direct portrait through the desk API using the CEO model',async()=
     expect(await json(saved)).toMatchObject({saved:{comment:{style:'偏好现金回报。'}}});
     expect(JSON.parse(await readFile(join(directory,'user/attributes/values.json'),'utf8'))).toEqual(values);
   }finally{provider.mockRestore();}
+});
+
+
+it('routes a private channel message to the same advisor and reuses its original reply on redelivery',async()=>{
+  const data=await mkdtemp(join(tmpdir(),'chives-advisor-channel-'));
+  let answer:Parameters<Channels['startInboxes']>[0]|undefined;
+  const start=vi.spyOn(Channels.prototype,'startInboxes').mockImplementation(handler=>{answer=handler;});
+  const outgoing=vi.spyOn(Channels.prototype,'broadcastReply').mockImplementation(()=>{});
+  const driver=new FakeDriver();
+  const seen:string[]=[];
+  driver.prompt=async(bot,_session,_prompt,sink)=>{
+    seen.push(bot.id);sink({type:'message',text:'总顾问收到并答复。'});
+    return {stopReason:'end_turn'};
+  };
+  const app=createApp({config:{...testConfig(data),botsDir:officialFixtureBots()},driver,startSchedulers:false});
+  try {
+    await listen(app.server);
+    expect(answer).toBeDefined();
+    const id='weixin-'+'a'.repeat(64),signal=new AbortController().signal;
+    const first=await answer!(id,'核对测试消息',signal,[]);
+    const duplicate=await answer!(id,'核对测试消息',signal,[]);
+    expect(first.text).toContain('总顾问收到并答复。');
+    expect(duplicate).toEqual(first);
+    expect(app.store.messages.get(id)?.botId).toBe('advisor');
+    expect(seen).toEqual(['advisor']);
+    expect(outgoing).not.toHaveBeenCalled();
+  } finally {
+    await closeServer(app.server);
+    await app.close();
+    start.mockRestore();outgoing.mockRestore();
+    await rm(data,{recursive:true,force:true});
+  }
 });

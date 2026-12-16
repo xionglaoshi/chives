@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import react from '@vitejs/plugin-react';
@@ -27,6 +28,10 @@ function currentWorkbenchBuild(): Plugin {
           next();
         } catch (error) {
           server.config.logger.error(String(error));
+          if (existsSync(root + 'runtime/public-dist/index.html')) {
+            response.setHeader('X-Chives-Frontend', 'last-successful-build');
+            return next();
+          }
           response.writeHead(503, {'Cache-Control': 'no-store', 'Content-Type': 'text/plain; charset=utf-8'});
           response.end('当前源码构建失败，工作台暂不可用。');
         }

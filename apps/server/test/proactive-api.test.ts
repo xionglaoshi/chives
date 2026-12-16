@@ -147,6 +147,7 @@ describe('proactive HTTP API', () => {
       browserNotify: true,
       systemNotify: true,
       importantOnly: true,
+      channelAdvice: false,
     });
 
     const invalid = await fetch(`${harness.baseUrl}/api/settings/proactive`, {
@@ -169,6 +170,7 @@ describe('proactive HTTP API', () => {
       browserNotify: true,
       systemNotify: true,
       importantOnly: true,
+      channelAdvice: false,
     });
 
     harness.app.store.alertEvents.add({

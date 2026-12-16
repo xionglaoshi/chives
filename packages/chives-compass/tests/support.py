@@ -109,7 +109,7 @@ class FakeClient:
         args = dict(args or {})
         if tool == "market_quote":
             return {"quotes": self._quotes([str(code) for code in args.get("codes") or []])}
-        if tool == "market_overview":
+        if tool in {"market_overview", "market_breadth"}:
             return self._overview()
         if tool == "market_limit_pool":
             return self._limit_pool(args)
@@ -206,6 +206,7 @@ class FakeClient:
                 "flat_count": flat or None,
                 "suspended_count": None,
                 "up_ratio_pct": None,
+                "as_of": "2026-11-03T10:30:00+08:00",
             },
             "limit": {
                 "limit_up_count": counts.get("zt"),

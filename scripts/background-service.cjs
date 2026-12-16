@@ -13,6 +13,10 @@ function wake() {
 
 process.on('message', message => {
   if (message === 'complete') setTimeout(wake, interval);
+  if (message?.complete === true) {
+    const delay = Number.isSafeInteger(message.delay) && message.delay > 0 ? message.delay : interval;
+    setTimeout(wake, delay);
+  }
 });
 process.on('disconnect', () => process.exit(0));
 process.send('ready');

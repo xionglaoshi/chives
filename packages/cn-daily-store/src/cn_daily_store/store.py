@@ -10,13 +10,16 @@ from __future__ import annotations
 import bisect
 import sqlite3
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime, time
 from decimal import Decimal
 from pathlib import Path
 
-from .db import connect, default_db_path, init_schema
+from .db import SHANGHAI, connect, default_db_path, init_schema, names_on
+from .delisting import consolidation_on
+from .ended_history import attach_ended_history
+from .listing_history import Listing, listings_on
+from .name_history import research_names_on
 from .limits import (
-    ALL_BOARDS,
     is_delisting_name,
     is_st_name,
     limit_price_from,
@@ -44,11 +47,15 @@ def _as_date(value: str | date) -> date:
 
 
 class DailyStore:
-    def __init__(self, db_path: Path | str | None = None, *, readonly: bool = True) -> None:
+    def __init__(self, db_path: Path | str | None = None, *, readonly: bool = True,
+                 research_as_of: datetime | None = None) -> None:
         self.path = Path(db_path).expanduser() if db_path else default_db_path()
         self.conn = connect(self.path, readonly=readonly)
+        self.research_as_of = research_as_of
         if not readonly:
             init_schema(self.conn)
+        if research_as_of is not None:
+            attach_ended_history(self.conn, as_of=research_as_of)
         try:
             self._calendar = [
                 date.fromisoformat(row["date"])
@@ -59,9 +66,12 @@ class DailyStore:
         self._securities: dict[str, sqlite3.Row] = {
             str(row["code"]): row for row in self.conn.execute("SELECT * FROM securities")
         }
-        self._names: dict[str, list[tuple[str, str]]] = {}
-        for row in self.conn.execute("SELECT code, start_date, name FROM names ORDER BY code, start_date"):
-            self._names.setdefault(str(row["code"]), []).append((str(row["start_date"]), str(row["name"])))
+        self._name_session: str | None = None
+        self._names: dict[str, str] = {}
+        self._listing_session: date | None = None
+        self._listings: dict[str, Listing] = {}
+        self._consolidation_session: date | None = None
+        self._consolidations: dict[str, tuple[str, ...]] = {}
         self._latest_factor: dict[str, float] = {}
         self._all_latest_factors: dict[str, float] | None = None
 
@@ -101,43 +111,54 @@ class DailyStore:
         return sorted(self._securities)
 
     def name_on(self, code: str, day: date | str | None = None) -> str | None:
-        target = None if day is None else _as_date(day).isoformat()
-        rows = self._names.get(code) or []
-        chosen: str | None = None
-        for start, name in rows:
-            if target is None or start <= target:
-                chosen = name
-            else:
-                break
-        if chosen:
-            return chosen
-        row = self._securities.get(code)
-        return None if row is None else str(row["name"])
+        if day is None:
+            row = self._securities.get(code)
+            return None if row is None else str(row["name"])
+        target = _as_date(day).isoformat()
+        if self._name_session != target:
+            self._names = names_on(self.conn, target, as_of=self.research_as_of)
+            if self.research_as_of is not None:
+                historical, _ = research_names_on(self.conn, target, as_of=self.research_as_of)
+                self._names = historical | self._names
+            self._name_session = target
+        return self._names.get(code)
 
     def is_st(self, code: str, day: date | str) -> bool:
         return is_st_name(self.name_on(code, day))
 
     def universe(self, day: date | str) -> list[str]:
+        eligible = []
+        consolidations = self.consolidation_on(day)
+        for code in self.listed_universe(day):
+            name = self.name_on(code, day)
+            if name and not is_st_name(name) and not is_delisting_name(name) and code not in consolidations:
+                eligible.append(code)
+        return eligible
+
+    def consolidation_on(self, day: date | str) -> dict[str, tuple[str, ...]]:
         target = _as_date(day)
-        target_iso = target.isoformat()
-        out: list[str] = []
-        for code in sorted(self._securities):
-            row = self._securities[code]
-            if str(row["board"]) not in ALL_BOARDS:
-                continue
-            list_date = row["list_date"]
-            if not list_date or str(list_date) > target_iso:
-                continue
-            delist_date = row["delist_date"]
-            if delist_date and str(delist_date) < target_iso:
-                continue
-            name = self.name_on(code, target)
-            if is_st_name(name) or is_delisting_name(name):
-                continue
-            if self.trading_days_since(str(list_date), target) < 60:
-                continue
-            out.append(code)
-        return out
+        if self._consolidation_session != target:
+            cutoff = self.research_as_of or min(datetime.now(SHANGHAI), datetime.combine(target, time.max, tzinfo=SHANGHAI))
+            self._consolidations = consolidation_on(self.conn, target.isoformat(), as_of=cutoff)
+            self._consolidation_session = target
+        return self._consolidations
+
+    def listed_universe(self, day: date | str, *, as_of: datetime | None = None) -> list[str]:
+        """Age and board eligibility, before checking session-specific names."""
+        target = _as_date(day)
+        return sorted(
+            code for code, listing in self.listed_on(target, as_of=as_of).items()
+            if self.trading_days_since(listing.listed_on, target) >= 60
+        )
+
+    def listed_on(self, day: date, *, as_of: datetime | None = None) -> dict[str, Listing]:
+        if self.research_as_of is None and as_of is not None:
+            return listings_on(self.conn, day.isoformat(), as_of=as_of)[0]
+        if self._listing_session != day:
+            cutoff = self.research_as_of or min(datetime.now(SHANGHAI), datetime.combine(day, time.max, tzinfo=SHANGHAI))
+            self._listings, _ = listings_on(self.conn, day.isoformat(), as_of=cutoff)
+            self._listing_session = day
+        return self._listings
 
     # -- bars --------------------------------------------------------------
     def _latest_factor_for(self, code: str) -> float | None:
@@ -250,13 +271,13 @@ class DailyStore:
     # -- limit-up ----------------------------------------------------------
     def limit_ratio(self, code: str, day: date | str) -> Decimal | None:
         target = _as_date(day)
-        row = self._securities.get(code)
-        if row is None:
+        listing = self.listed_on(target).get(code)
+        if listing is None or self.trading_days_since(listing.listed_on, target) <= 5:
             return None
-        list_date = row["list_date"]
-        if not list_date or self.trading_days_since(str(list_date), target) <= 5:
+        name = self.name_on(code, target)
+        if not name or is_delisting_name(name) or code in self.consolidation_on(target):
             return None
-        return limit_ratio_for(str(row["board"]), target, self.is_st(code, target))
+        return limit_ratio_for(listing.board, target, is_st_name(name))
 
     def limit_up_price(self, code: str, day: date | str) -> float | None:
         ratio = self.limit_ratio(code, day)

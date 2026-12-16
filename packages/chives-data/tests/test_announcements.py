@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from datetime import date
+from hashlib import sha256
 from typing import Any
 
 import pytest
@@ -123,7 +124,7 @@ def test_announcements_failure_and_arguments():
 
 
 def test_read_announcement_from_recorded_pdf():
-    service, _ = _service()
+    service, source = _service()
     payload = service.call("company_announcements", {"url": _detail_url(), "end_page": 1, "max_chars": 5000})
     assert payload["status"] == "ok", payload
     assert payload["data"]["pages_total"] >= 1
@@ -131,6 +132,7 @@ def test_read_announcement_from_recorded_pdf():
     assert payload["data"]["untrusted_text"] is True
     assert payload["data"]["chars"] <= 5000
     assert "独立董事" in payload["data"]["text"]
+    assert payload["data"]["content_sha256"] == sha256(source.pdf_bytes).hexdigest()
     assert "pdf_url" not in payload["data"]
 
 

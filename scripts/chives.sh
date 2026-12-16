@@ -113,7 +113,37 @@ start_engine() {
   esac
 }
 
+start_web() {
+  local web_mode=(preview)
+  if [[ "${CHIVES_SHARED_FRONTEND:-0}" = 1 ]]; then
+    web_mode=(preview --outDir "$ROOT/runtime/public-dist")
+  elif ! alive web; then
+    (cd "$ROOT/apps/web" && "$ROOT/apps/web/node_modules/.bin/vite" build) >>"$RUN/build.log" 2>&1 || {
+      echo "网页构建失败，见 $RUN/build.log" >&2
+      return 2
+    }
+  fi
+  start_one web "$ROOT/apps/web" "$ROOT/apps/web/node_modules/.bin/vite" "${web_mode[@]}" --host 127.0.0.1 --port "$WEB_PORT" --strictPort
+}
+
 case "${1:-status}" in
+  recover-web)
+    if alive web; then
+      web_pid="$(cat "$RUN/web.pid")"
+      web_command="$(ps -p "$web_pid" -o command=)"
+      if [[ "$web_command" != *"$ROOT/apps/web/node_modules/"* || "$web_command" != *" preview "* ]]; then
+        echo "网页 PID 已由其他进程使用：$web_pid" >&2
+        exit 1
+      fi
+      stop_one web
+    fi
+    start_web || exit $?
+    for _ in $(seq 1 20); do
+      if up "http://127.0.0.1:$WEB_PORT/"; then exit 0; fi
+      sleep 0.5
+    done
+    exit 1
+    ;;
   recover-engine)
     service="${2:-}"
     case "$service" in
@@ -155,13 +185,7 @@ case "${1:-status}" in
     start_engine gateway || true
     start_engine strategy || true
     start_one server "$ROOT/apps/server" "$ROOT/apps/server/node_modules/.bin/tsx" src/main.ts
-    web_mode=(preview)
-    if [[ "${CHIVES_SHARED_FRONTEND:-0}" = 1 ]]; then
-      web_mode=(preview --outDir "$ROOT/runtime/public-dist")
-    elif ! alive web; then
-      (cd "$ROOT/apps/web" && "$ROOT/apps/web/node_modules/.bin/vite" build) >>"$RUN/build.log" 2>&1 || { echo "网页构建失败，见 $RUN/build.log"; exit 2; }
-    fi
-    start_one web "$ROOT/apps/web" "$ROOT/apps/web/node_modules/.bin/vite" "${web_mode[@]}" --host 127.0.0.1 --port "$WEB_PORT" --strictPort
+    start_web || exit $?
     for _ in $(seq 1 40); do up "http://127.0.0.1:$SERVER_PORT/api/health" && up "http://127.0.0.1:$WEB_PORT/" && break; sleep 0.5; done
     up "http://127.0.0.1:$SERVER_PORT/api/health" && echo "server 就绪 http://127.0.0.1:$SERVER_PORT" || echo "server 未就绪，见 $RUN/server.log"
     up "http://127.0.0.1:$WEB_PORT/" && echo "web 就绪 http://127.0.0.1:$WEB_PORT" || echo "web 未就绪，见 $RUN/web.log"

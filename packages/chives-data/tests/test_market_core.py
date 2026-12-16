@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import json
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 import pytest
 
 from chives_data import config
+from chives_data.market_breadth import count_quotes
 from chives_data.market_sources import LeguActivity
 from chives_data.transport import UpstreamError
 from fakes import CN, FakeMarketSources, FakeSources, make_service
@@ -28,11 +29,12 @@ def test_overview_direct_uses_market_activity():
     service, market = _offline()
     market.legu = LeguActivity(
         up=3238, down=1748, flat=231, suspended=7, limit_up=41, limit_down=25,
-        active_pct=61.98, as_of=datetime(2026, 11, 17, 11, 30, tzinfo=CN),
+        active_pct=61.98, as_of=datetime(2026, 11, 17, 15, 1, tzinfo=CN),
     )
     payload = service.call("market_overview", {})
     assert payload["status"] == "partial"
     assert payload["data"]["breadth"]["up_count"] == 3238
+    assert payload["data"]["breadth"]["as_of"] == "2026-11-17T15:01:00+08:00"
     assert payload["basis"][0]["field"] == "up_count"
     assert {item["field"] for item in payload["missing"]} >= {"broken_count", "max_streak"}
     _forbidden(payload)
@@ -44,6 +46,46 @@ def test_overview_unavailable_when_both_sources_fail():
     payload = service.call("market_overview", {})
     assert payload["status"] == "unavailable"
     assert payload["message"]
+
+
+def test_overview_does_not_mistake_fresh_indexes_for_old_breadth(monkeypatch):
+    service, market = _offline()
+    market.legu = LeguActivity(32, 18, 2, 0, 3, 1, None, datetime(2026, 11, 16, 15, 1, tzinfo=CN))
+    monkeypatch.setenv("CN_DAILY_STORE_DB", "/synthetic/daily.sqlite")
+
+    def fresh_quotes(path, source, now, clock):
+        return {"up_count": 45, "down_count": 30, "flat_count": 5, "covered": 80, "expected": 80,
+                "method": "listed_quotes", "as_of": "2026-11-17T15:02:00+08:00"}
+
+    monkeypatch.setattr("chives_data.market_service.listed_quote_breadth", fresh_quotes)
+    independent = service.call("market_breadth", {})
+    assert independent["data"]["breadth"]["as_of"] == "2026-11-17T15:02:00+08:00"
+    assert "indexes" not in independent["data"]
+    payload = service.call("market_overview", {})
+    assert payload["data"]["breadth"]["up_count"] == 45
+    assert payload["data"]["breadth"]["as_of"] == "2026-11-17T15:02:00+08:00"
+    assert payload["data"]["limit"]["limit_up_count"] is None
+    _forbidden(payload)
+
+
+def test_breadth_uses_the_oldest_valid_quote_and_excludes_nontrading_shares():
+    now = datetime(2026, 11, 17, 13, 4, tzinfo=CN)
+    stamp = now - timedelta(seconds=20)
+    symbols = [str(index) for index in range(100)]
+    quotes = {symbol: {"quote_time": stamp, "volume_lots": 2, "price": 11, "prev_close": 10}
+              for symbol in symbols}
+    quotes["0"]["volume_lots"] = 0
+    quotes["1"]["price"] = 9
+    quotes["2"]["price"] = 10
+    quotes["3"]["quote_time"] = now - timedelta(minutes=5)
+    quotes["4"]["quote_time"] = now - timedelta(seconds=40)
+    result = count_quotes(symbols, quotes, now, now)
+    assert [result[key] for key in ("up_count", "down_count", "flat_count", "not_traded_count", "covered")] == [96, 1, 1, 1, 99]
+    assert result["as_of"] == "2026-11-17T13:03:20+08:00"
+    for symbol in symbols[5:10]:
+        quotes[symbol]["quote_time"] = now + timedelta(seconds=10)
+    with pytest.raises(UpstreamError, match="breadth_coverage_below_threshold"):
+        count_quotes(symbols, quotes, now, now)
 
 
 def test_movers_direct_assigns_rank():
@@ -141,7 +183,7 @@ def test_overview_has_no_headlines_without_engine():
     service, market = _offline()
     market.legu = LeguActivity(
         up=3238, down=1748, flat=231, suspended=7, limit_up=41, limit_down=25,
-        active_pct=61.98, as_of=datetime(2026, 11, 17, 11, 30, tzinfo=CN),
+        active_pct=61.98, as_of=datetime(2026, 11, 17, 15, 1, tzinfo=CN),
     )
     payload = service.call("market_overview", {})
     assert payload["data"]["headlines"] == []

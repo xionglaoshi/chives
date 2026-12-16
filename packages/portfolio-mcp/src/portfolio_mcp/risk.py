@@ -77,7 +77,7 @@ def board_of(code: str) -> str:
     if is_etf(code):
         return "ETF 基金"
     digits = _digits(code)
-    if digits.startswith(("300", "301")):
+    if digits.startswith(("300", "301", "302")):
         return "创业板"
     if digits.startswith(("688", "689")):
         return "科创板"

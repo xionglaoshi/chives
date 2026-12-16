@@ -110,7 +110,7 @@ export function MarketBoard({onAskExpert, messages}:{onAskExpert:AskExpert; mess
   }
   const {market} = useExpertSidebarData('market', 0);
   const movers = useFeed<Snapshot<RankedRow>>('limit-up');
-  const losers = useFeed<Snapshot<RankedRow> & {order: 'volume' | 'change'}>('limit-down');
+  const losers = useFeed<Snapshot<RankedRow> & {order: 'volume' | 'change'; breadthUnavailable?: boolean}>('limit-down');
   const world = useFeed<WorldDashboardDto>('world');
   const m = market.data;
   const status=(error?:boolean)=>error?'暂时取不到，稍后自动重试':'正在读取行情…';
@@ -143,18 +143,20 @@ export function MarketBoard({onAskExpert, messages}:{onAskExpert:AskExpert; mess
     <IndustryHeatmap market="美股" endpoint="sectors-us" currency="美元" ask={ask}/>
     {([{title:'个股涨停榜', feed:movers, order:'成交量', empty:'暂无涨停股票'},
       {title:'个股跌停榜', feed:losers, order:losers.data?.order === 'volume' ? '成交量' : '跌幅', empty:'暂无下跌股票'}
-    ] as const).map(({title, feed, order, empty}) => <Panel key={title} title={title} ask={ask(title,!!feed.data?.rows.length,
+    ] as const).map(({title, feed, order, empty}) => {
+      const note=title==='个股跌停榜'&&losers.data?.breadthUnavailable?' · 跌停家数待核，显示跌幅榜':'';
+      return <Panel key={title} title={title} ask={ask(title,!!feed.data?.rows.length,
       fillAskPrompt(askAiPrompts['行情看板'][title], {股票数:feed.data?.rows.length??0, 排序:order}),()=>[
-      '按'+order+'排序 · '+feed.data!.asOf+(feed.error||feed.data!.stale?' · 缓存快照':''),
+      '按'+order+'排序'+note+' · '+feed.data!.asOf+(feed.error||feed.data!.stale?' · 缓存快照':''),
       table(['排名','股票','代码','涨跌幅','成交量（股）'],feed.data!.rows.map((x,n)=>[n+1,x.name,x.code,formatPercent(x.change_pct),x.volume_shares]))
     ].join('\n\n'))}>
       {feed.data ? <>
         {feed.data.rows.length ? <table><thead><tr><th>沪深 A 股</th><th>涨跌幅</th><th>成交量（股）</th></tr></thead>
           <tbody>{feed.data.rows.map(r=><tr key={r.code}><td>{r.name}</td><td><Change n={r.change_pct}/></td><td>{r.volume_shares?.toLocaleString('zh-CN')??'—'}</td></tr>)}</tbody>
         </table> : <p>{empty}</p>}
-        <small>按{order}排序{(feed.error||feed.data.stale)&&' · 最近缓存'}</small>
+        <small>按{order}排序{note}{(feed.error||feed.data.stale)&&' · 最近缓存'}</small>
       </> : <small>{status(feed.error)}</small>}
-    </Panel>)}
+    </Panel>})}
     </div>
     </div>
   </article>;

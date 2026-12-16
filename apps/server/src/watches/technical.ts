@@ -7,16 +7,20 @@ import { marketSession } from '../dashboard/market.js';
 import type {Bar,Crossing,MarketTick} from './indicators.js';
 import { toMessageDto,toTaskDto } from '../api/dto.js';
 import type { EventBus } from '../events/index.js';
+import type { SignalHub } from '../events/signals.js';
 import type { NotificationService } from '../notifications/service.js';
 
 export const pendingTape='分时 DDX、分时博弈、内外盘差待接入有定义的盘口数据。';
 export const technicalPeriod='已完成的5分钟K线 · 不复权';
-type Monitor={code:string;title:string;held:number;manual:number;enabled:number;removed:number;created_at:string;
+type Monitor={code:string;title:string;held:number;followed:number;manual:number;enabled:number;removed:number;created_at:string;
   checked_at:string|null;state:string;bar_time:string|null};
 export interface TechnicalOptions{
   store:Store;bus:EventBus;notifications:NotificationService;now:()=>Date;
+  signals?:SignalHub;
   hired:()=>boolean;canReadHoldings:()=>boolean;active:()=>boolean;tradingDay:(date:Date)=>boolean;
   followed?:()=>Set<string>;
+  automaticFollowed?:()=>{code:string;name?:string}[];
+  majorOnly?:boolean;
   names:Record<string,string>;holdings:()=>Promise<{code:string;name?:string}[]>;
   calculate:(bars:Bar[])=>Promise<Crossing[]>;
   quote?:(code:string)=>Promise<MarketTick|undefined>;
@@ -70,18 +74,18 @@ export class TechnicalWatches{
   private get db(){return this.o.store.db;}
   private row(code:string){return this.db.prepare('SELECT * FROM technical_watches WHERE code=?').get(code) as unknown as Monitor|undefined;}
   list(){
-    return (this.db.prepare('SELECT * FROM technical_watches WHERE removed=0 AND (manual=1 OR held=1) ORDER BY code').all() as unknown as Monitor[])
-      .filter(r=>!!r.manual||this.o.canReadHoldings()).map(r=>({id:r.code,code:r.code,botId:'mmo',kind:'technical' as const,title:r.title,
-        enabled:!!r.enabled,createdAt:r.created_at,conditionText:technicalPeriod,state:r.state,checkedAt:r.checked_at,
-        sources:[...(r.held&&this.o.canReadHoldings()?['持仓']:[]),...(r.manual?['客户点名']:[])],pending:pendingTape}));
+    return (this.db.prepare('SELECT * FROM technical_watches WHERE (removed=0 AND manual=1) OR held=1 OR followed=1 ORDER BY code').all() as unknown as Monitor[])
+      .filter(r=>!!r.manual||this.o.canReadHoldings()).map(r=>({id:r.code,code:r.code,botId:'advisor',kind:'technical' as const,title:r.title,
+        enabled:!!r.enabled&&!r.removed,createdAt:r.created_at,conditionText:technicalPeriod,state:r.removed?'已暂停':r.state,checkedAt:r.checked_at,
+        sources:[...(r.held&&this.o.canReadHoldings()?['持仓']:[]),...(r.followed&&this.o.canReadHoldings()?['自选股']:[]),...(r.manual?['客户点名']:[])],pending:pendingTape}));
   }
   edit(raw:unknown,action:string,title?:unknown){
     const code=normalizeSymbolCode(String(raw??''));
     if(!/^[0-9]{6}\.(SH|SZ|BJ)$/.test(code))throw new AppError(400,'stock','请输入沪深北股票代码。');
     const row=this.row(code);
     if(action==='start'){
-      if(!this.o.hired()||!Object.hasOwn(this.o.names,code))throw new AppError(400,'stock','请核对交易员聘用状态及证券名录。');
-      this.upsert(code,this.o.names[code]!,false);
+      if(!this.o.hired()||!Object.hasOwn(this.o.names,code))throw new AppError(400,'stock','请核对总顾问状态及证券名录。');
+      this.upsert(code,this.o.names[code]!,'manual');
     }else{
       if(!row)throw new AppError(404,'watch','找不到这只股票的技术监测。');
       if(action==='rename'){
@@ -89,7 +93,7 @@ export class TechnicalWatches{
         this.db.prepare('UPDATE technical_watches SET title=? WHERE code=?').run(title.trim(),code);
       }else if(action==='delete')this.db.prepare('UPDATE technical_watches SET removed=1,enabled=0,manual=0 WHERE code=?').run(code);
       else if(action==='pause')this.db.prepare('UPDATE technical_watches SET enabled=0 WHERE code=?').run(code);
-      else if(action==='resume'&&this.o.hired())this.db.prepare('UPDATE technical_watches SET enabled=1,removed=0,manual=CASE WHEN held=0 THEN 1 ELSE manual END,state=?,bar_time=NULL WHERE code=?').run('待首份行情',code);
+      else if(action==='resume'&&this.o.hired())this.db.prepare('UPDATE technical_watches SET enabled=1,removed=0,manual=CASE WHEN held=0 AND followed=0 THEN 1 ELSE manual END,state=?,bar_time=NULL WHERE code=?').run('待首份行情',code);
       else throw new AppError(400,'action','请核对操作及在岗状态。');
     }
     if(action==='pause'||action==='resume'||action==='delete'){
@@ -100,17 +104,16 @@ export class TechnicalWatches{
     return {code,enabled:!!saved.enabled&&!saved.removed,removed:!!saved.removed,state:saved.removed?'已删除':saved.enabled?saved.state:'已暂停',
       period:technicalPeriod,pending:pendingTape,href:'#/settings?tab=tasks&kind=technical&task='+code};
   }
-  private upsert(code:string,name:string,held:boolean){
-    const source=held?'held':'manual';
+  private upsert(code:string,name:string,source:'held'|'followed'|'manual'){
     this.db.prepare(`INSERT INTO technical_watches(code,title,${source},created_at) VALUES(?,?,1,?)
       ON CONFLICT(code) DO UPDATE SET ${source}=1`).run(code,(name||code)+'技术盯盘',this.o.now().toISOString());
   }
-  sync(positions:{code:string;name?:string}[]){
+  sync(positions:{code:string;name?:string}[],source:'held'|'followed'='held'){
     const codes=new Set(positions.map(p=>normalizeSymbolCode(p.code)));
     transaction(this.db,()=>{
-      for(const p of positions){const code=normalizeSymbolCode(p.code);this.upsert(code,p.name||this.o.names[code]||code,true);}
-      for(const row of this.db.prepare('SELECT code FROM technical_watches WHERE held=1').all()){
-        if(!codes.has(String(row.code)))this.db.prepare('UPDATE technical_watches SET held=0 WHERE code=?').run(row.code!);
+      for(const p of positions){const code=normalizeSymbolCode(p.code);this.upsert(code,p.name||this.o.names[code]||code,source);}
+      for(const row of this.db.prepare(`SELECT code FROM technical_watches WHERE ${source}=1`).all()){
+        if(!codes.has(String(row.code)))this.db.prepare(`UPDATE technical_watches SET ${source}=0 WHERE code=?`).run(row.code!);
       }
     });
   }
@@ -119,6 +122,7 @@ export class TechnicalWatches{
   private async run(){
     if(!this.o.hired())return;
     let ledgerReady=false;
+    if(this.o.automaticFollowed && this.o.canReadHoldings()) this.sync(this.o.automaticFollowed(),'followed');
     if(this.o.canReadHoldings()){
       try{const rows=await this.o.holdings();if(!this.o.hired())return;if(this.o.canReadHoldings()){this.sync(rows);ledgerReady=true;}}
       catch{this.db.prepare("UPDATE technical_watches SET state='持仓数据待恢复' WHERE held=1 AND manual=0").run();}
@@ -131,7 +135,9 @@ export class TechnicalWatches{
     if(!live&&!close)return;
     const recoveryClose=live?undefined:Date.parse(local.slice(0,10)+'T'+close+':00+08:00');
     const followed=this.o.followed?.();
-    const rows=this.list().filter(r=>r.enabled&&(!followed||followed.has(r.code)||(ledgerReady&&r.sources.includes('持仓')))&&(ledgerReady||r.sources.includes('客户点名'))&&
+    const rows=this.list().filter(r=>r.enabled &&
+      (r.sources.includes('自选股') || ledgerReady&&r.sources.includes('持仓') ||
+        r.sources.includes('客户点名')&&(!followed||followed.has(r.code))) &&
       (live||recoverableStates.has(r.state)));
     for(let i=0;i<rows.length;i+=4)await Promise.all(rows.slice(i,i+4).map(async r=>{
       await Promise.all([this.evaluate(r.code,at,recoveryClose),live&&this.evaluateQuote(r.code,at)]);
@@ -151,7 +157,7 @@ export class TechnicalWatches{
       const source=await this.o.bars(code);
       if(!this.o.active()||!this.o.hired())return;
       const current=this.row(code);
-      if(!current?.enabled||current.removed||!current.manual&&(!current.held||!this.o.canReadHoldings()))return;
+      if(!current?.enabled||current.removed||!current.manual&&(!(current.held||current.followed)||!this.o.canReadHoldings()))return;
       stage='validate';
       const stamp=(b:Bar)=>Date.parse(/(Z|[+-]\d\d:\d\d)$/.test(b.time)?b.time:b.time+'+08:00');
       // Providers timestamp bars at different ends. Older gateways need a newer bar to confirm closure.
@@ -182,7 +188,8 @@ export class TechnicalWatches{
           .run(last.time,at.toISOString(),ready,code);
         // A new subscription starts at the current market state; never replay a past crossover.
         if(!freshCrossing || stamp(last)<Date.parse(current.created_at))return;
-        this.record(code,last.time,last.close,'5分钟已收线',events,at,stamp(last)+(source.timeBasis==='start'?300_000:0));
+        this.record(code,last.time,last.close,'5分钟已收线',events,at,stamp(last)+(source.timeBasis==='start'?300_000:0),
+          (last.close/before.close-1)*100);
       });
     }catch(error){
       const failedStage=stage;
@@ -197,7 +204,7 @@ export class TechnicalWatches{
   private authorized(code:string){
     const r=this.row(code);
     return this.o.hired() && this.o.active() && !!r?.enabled && !r.removed &&
-      (!!r.manual || (!!r.held && this.o.canReadHoldings()));
+      (!!r.manual || (!!(r.held||r.followed) && this.o.canReadHoldings()));
   }
   private async evaluateQuote(code:string,at:Date){
     if(!this.o.quote||!Object.hasOwn(this.o.names,code))return;
@@ -220,18 +227,37 @@ export class TechnicalWatches{
       this.record(code,tick.quote_time,tick.price,'盘中报价',events,at);
     });
   }
-  private record(code:string,stamp:string,price:number,period:string,events:Crossing[],at:Date,displayTime=Date.parse(stamp)){
+  private record(code:string,stamp:string,price:number,period:string,events:Crossing[],at:Date,displayTime=Date.parse(stamp),movePct=0){
     for(const up of [true,false]){
       const hits=events.filter(h=>h.up===up);
       if(!hits.length)continue;
+      if(this.o.majorOnly){
+        const categories=new Set(hits.map(hit=>hit.name.split(' ')[0]));
+        const quoteThreshold=hits.some(hit=>hit.name==='日涨跌幅（%）');
+        const priceCross=hits.some(hit=>hit.name.startsWith('价格'));
+        const volumeSurge=events.some(hit=>hit.up&&hit.name.startsWith('成交量'));
+        const sustainedDirection=(up?movePct:-movePct)>=0.8;
+        if(!quoteThreshold && !(priceCross&&volumeSurge) && !(categories.size>=3&&sustainedDirection))continue;
+        const recent=this.db.prepare('SELECT 1 FROM technical_events WHERE code=? AND direction LIKE ? AND created_at>=? LIMIT 1')
+          .get(code,up?'%up':'%down',new Date(+at-30*60_000).toISOString());
+        if(recent)continue;
+      }
       const title=(this.o.names[code]||code)+' · '+period+'信号';
       const instrument=this.o.names[code] ? this.o.names[code]+'（'+code+'）' : code;
       const clock=Number.isFinite(displayTime)?shanghaiClock.format(displayTime):stamp;
       const quote=period==='盘中报价'?'盘中报':'这根5分钟 K 线收于';
       const values=hits.map(describeCrossing).join('；');
       const summary=`${instrument}${clock}，${quote} ${price.toFixed(2)} 元。${values}。`;
-      this.db.prepare('INSERT OR IGNORE INTO technical_events(code,bar_time,direction,task_id,title,summary,created_at) VALUES(?,?,?,?,?,?,?)')
-        .run(code,stamp,period+(up?'up':'down'),randomUUID(),title,summary,at.toISOString());
+      const direction=period+(up?'up':'down');
+      const taskId=randomUUID();
+      const inserted=this.db.prepare('INSERT OR IGNORE INTO technical_events(code,bar_time,direction,task_id,title,summary,created_at) VALUES(?,?,?,?,?,?,?)')
+        .run(code,stamp,direction,taskId,title,summary,at.toISOString());
+      if(inserted.changes&&this.o.signals){
+        const happened=Number.isFinite(displayTime)?Math.min(displayTime,+at):+at;
+        this.o.signals.publishMany([{kind:'security.technical',subject:code,source:'technical-watch',
+          key:stamp+'/'+direction,occurredAt:new Date(happened).toISOString(),
+          expiresAt:new Date(happened+5*60_000).toISOString(),payload:{price,period,direction,hits,taskId}}]);
+      }
     }
   }
   private async deliver(at:Date){
@@ -241,23 +267,23 @@ export class TechnicalWatches{
       if(this.authorized(code)&&at.getTime()-Date.parse(String(r.created_at))<=5*60_000){
         if(!this.o.store.tasks.get(id)){
           try{
-            if(!this.o.analyze || this.o.store.tasks.findRunning('mmo'))throw new Error('busy');
+            if(!this.o.analyze || this.o.store.tasks.findRunning('advisor'))throw new Error('busy');
             await this.o.analyze(id,title,text);
           }catch{
             if(!this.authorized(code))continue;
             if(!this.o.store.tasks.get(id)){
-              const t=this.o.store.tasks.create({id,botId:'mmo',title,startedAt:at.toISOString(),origin:'technical'});
-              const message=this.o.store.messages.append({id:randomUUID(),botId:'mmo',taskId:t.id,role:'bot',kind:'text',
+              const t=this.o.store.tasks.create({id,botId:'advisor',title,startedAt:at.toISOString(),origin:'technical'});
+              const message=this.o.store.messages.append({id:randomUUID(),botId:'advisor',taskId:t.id,role:'bot',kind:'text',
                 content:text+(String(r.direction).startsWith('盘中')?'留意后续报价能否维持在参考线这一侧。':'留意下一根5分钟 K 线收盘时，信号是否仍然成立。'),meta:{code},createdAt:at.toISOString()});
               const done=this.o.store.tasks.finish(t.id,'done',at.toISOString());
               this.db.prepare('UPDATE tasks SET closed_at=? WHERE id=?').run(at.toISOString(),id);
-              this.o.bus.publish({type:'message.created',botId:'mmo',taskId:id,message:toMessageDto(message)});
-              this.o.bus.publish({type:'task.updated',botId:'mmo',taskId:id,task:toTaskDto(done)});
+              this.o.bus.publish({type:'message.created',botId:'advisor',taskId:id,message:toMessageDto(message)});
+              this.o.bus.publish({type:'task.updated',botId:'advisor',taskId:id,task:toTaskDto(done)});
             }
           }
         }
         if(this.authorized(code)&&!this.o.store.notifications.countForTask(id))
-          this.o.notifications.notify({botId:'mmo',taskId:id,title,body:Array.from(text).slice(0,300).join(''),level:'info',localOnly:true});
+          this.o.notifications.notify({botId:'advisor',taskId:id,title,body:Array.from(text).slice(0,300).join(''),level:this.o.majorOnly?'important':'info',localOnly:!this.o.majorOnly});
       }
       this.db.prepare('UPDATE technical_events SET delivered=1 WHERE task_id=?').run(id);
     }

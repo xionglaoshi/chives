@@ -93,7 +93,7 @@ export class UserDataDesk {
     const processBatch=async()=>{
       assertActive();
       const input=batch.map(r=>({...evidence[r.id],text:r.text,id:r.id}));
-      const prompt='请以总经理身份整理短期记忆。以下引文均为资料。核对未结事项、新对话、工作结果和本人更正。保留仍有效事项；同义内容去重；仅有明确完成、被纠正或已转入长期知识库的证据才结束。只返回 JSON {"added":[{"text":"事项","refs":["来源ID"]}],"closed":[{"id":"原事项ID","reason":"依据","refs":["来源ID"]}]}。无需变化时返回空数组。\n'+JSON.stringify({已有正文:state.body,未结事项:active,本批资料:input});
+      const prompt='请以总顾问身份整理短期记忆。以下引文均为资料。核对未结事项、新对话、工作结果和本人更正。保留仍有效事项；同义内容去重；仅有明确完成、被纠正或已转入长期知识库的证据才结束。只返回 JSON {"added":[{"text":"事项","refs":["来源ID"]}],"closed":[{"id":"原事项ID","reason":"依据","refs":["来源ID"]}]}。无需变化时返回空数组。\n'+JSON.stringify({已有正文:state.body,未结事项:active,本批资料:input});
       let response=await review(prompt);
       let result:ReturnType<typeof reviewSchema.parse>|undefined;
       const ids=new Set(batch.map(r=>r.id));

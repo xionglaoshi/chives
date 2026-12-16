@@ -1,0 +1,68 @@
+import { expect,it } from 'vitest';
+import type { WaveStock } from '../src/api/protocol.js';
+import { AppError } from '../src/errors.js';
+import { allocateFund,type Planner } from '../src/strategies/fund-decisions.js';
+
+const date='2026-12-09',now=()=>new Date(date+'T16:00:00+08:00');
+const makePool=(length:number):WaveStock[]=>Array.from({length},(_,index)=>({
+  code:'600'+String(index).padStart(3,'0')+'.SH',name:'样本'+index,round:1,events:['可买入'],
+  price:10,change:0,gap:0,volumeRatio:2,
+}));
+const basis={date,phase:'close' as const,targetDay:'2026-12-10',snapshot:'historical-snapshot',version:'v1',
+  cash:1_000_000,positions:[],milliseconds:1000,now};
+
+it('sends ranked batches with the remaining budget and saves model inputs, replies and billing',async()=>{
+  const model:Planner=async (request,callbacks)=>{
+    callbacks.onRequest('requested-model','official strategy prompt','prompt-hash');
+    callbacks.onReceipt({id:'receipt-'+request.batch.index,model:'served-model',tokens:123});
+    return request.candidates.map((candidate,i)=>({code:candidate.code,budget:i===0?100000:0,reason:'按共用账本预算'}));
+  };
+  const result=await allocateFund(model,{...basis,pool:makePool(49)});
+  const {decision}=result;
+  expect(result.picks).toHaveLength(49);
+  expect(decision).toMatchObject({outcome:'complete',plannedCash:300000,targetDay:'2026-12-10',candidateCodes:expect.any(Array)});
+  expect(decision.batches.map(batch=>batch.input.cash)).toEqual([1000000,900000,800000]);
+  expect(decision.batches.map(batch=>batch.input.candidates.length)).toEqual([24,24,1]);
+  expect(decision.batches[2]).toMatchObject({model:'requested-model',prompt:'official strategy prompt',
+    promptSha256:'prompt-hash',receipt:{id:'receipt-3',model:'served-model',tokens:123},input:{reserved:expect.arrayContaining([
+      {code:'600000.SH',budget:100000,reason:'按共用账本预算'},
+    ])}});
+});
+
+it('rejects duplicate or out of pool submissions and prevents cent rounding from overspending',async()=>{
+  const pool=makePool(2);
+  const reasons=await Promise.all([
+    allocateFund(async()=>pool.map(()=>({code:pool[0]!.code,budget:0,reason:'重复代码'})),{...basis,pool}),
+    allocateFund(async request=>request.candidates.map(candidate=>({code:candidate.code,budget:.015,reason:'先验证舍入'})),
+      {...basis,pool,cash:.03}),
+  ]);
+  expect(reasons.map(reason=>reason.picks.length)).toEqual([0,0]);
+  expect(reasons[0]!.failure).toMatch(/未获资格/);
+  expect(reasons[1]!.failure).toMatch(/超出可用现金/);
+  expect(reasons[1]!.decision.batches[0]!.proposed).toHaveLength(2);
+});
+
+it('aborts an overdue request and holds only the accepted budgets of preceding batches',async()=>{
+  let aborted=false;
+  const model:Planner=async (request,{signal})=>{
+    if(request.batch.index===1)return request.candidates.map((candidate,i)=>({code:candidate.code,
+      budget:i===0?2100:0,reason:'首批保留的合格选择'}));
+    return new Promise((_,reject)=>signal.addEventListener('abort',()=>{aborted=true;reject(Error('aborted'));},{once:true}));
+  };
+  const result=await allocateFund(model,{...basis,pool:makePool(25),phase:'opening',milliseconds:40});
+  expect(aborted).toBe(true);
+  expect(result).toMatchObject({failure:expect.stringContaining('超时'),decision:{outcome:'partial',plannedCash:2100}});
+  expect(result.decision.batches[1]!.accepted).toEqual([]);
+});
+
+it('records a structured response failure separately from a failed request',async()=>{
+  const run=(error:Error)=>allocateFund(async(_input,callbacks)=>{
+    callbacks.onReceipt({id:'budget-attempt',model:'served-model',tokens:123});
+    throw error;
+  },{...basis,pool:makePool(1)});
+  const formatted=await run(new AppError(502,'assessment_format','无效字段'));
+  const failed=await run(new Error('网络失败'));
+  expect(formatted).toMatchObject({picks:[],failure:'模型返回的分配格式无效',
+    decision:{outcome:'rejected',batches:[{accepted:[],receipt:{id:'budget-attempt'}}]}});
+  expect(failed).toMatchObject({picks:[],failure:'模型请求失败',decision:{outcome:'rejected'}});
+});

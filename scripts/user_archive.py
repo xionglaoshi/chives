@@ -332,7 +332,7 @@ def evidence_rank(origin):
 def apply(user, db, fields, packet):
     # Verify the preview revision under the archive lock, including A → B → A.
     ref=packet["source_id"]
-    if not re.fullmatch(r"[A-Za-z0-9_-]{1,100}",ref) or packet["origin"] not in ("questionnaire","owner","review","provisional","ceo","operator","observed","dialogue","portrait"):
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,100}",ref) or packet["origin"] not in ("questionnaire","owner","review","provisional","ceo","advisor","operator","observed","dialogue","portrait"):
         raise ValueError("来源无效")
     stamp=packet["effective_at"]
     if datetime.fromisoformat(stamp.replace("Z","+00:00")).tzinfo is None:

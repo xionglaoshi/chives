@@ -1,0 +1,342 @@
+{
+  "wave_fund": {
+    "percent": 28.93,
+    "sample": {
+      "wins": 337,
+      "exits": 1165,
+      "percent": 28.93,
+      "version": "zhushenglang-v1/model-v2",
+      "through": "2026-12-15",
+      "proxy": false,
+      "candidate": {
+        "wins": 308,
+        "exits": 982,
+        "percent": 31.36,
+        "label": "收盘不超过20日均线的1.08倍"
+      }
+    }
+  },
+  "turtle_fund": {
+    "percent": 16.59,
+    "sample": {
+      "wins": 151,
+      "exits": 910,
+      "percent": 16.59,
+      "version": "turtle-v1/model-v2",
+      "through": "2026-12-15",
+      "proxy": false,
+      "candidate": {
+        "wins": 136,
+        "exits": 637,
+        "percent": 21.35,
+        "label": "信号日涨跌幅绝对值≤4%"
+      }
+    }
+  },
+  "squeeze_fund": {
+    "percent": 23.65,
+    "sample": {
+      "wins": 429,
+      "exits": 1814,
+      "percent": 23.65,
+      "version": "squeeze-v1/model-v2",
+      "through": "2026-12-15",
+      "proxy": false,
+      "candidate": {
+        "wins": 481,
+        "exits": 1952,
+        "percent": 24.64,
+        "label": "收盘不超过20日均线的1.08倍"
+      }
+    }
+  },
+  "pullback_fund": {
+    "percent": 26.35,
+    "sample": {
+      "wins": 468,
+      "exits": 1776,
+      "percent": 26.35,
+      "version": "pullback-v1/model-v2",
+      "through": "2026-12-15",
+      "proxy": false,
+      "candidate": {
+        "wins": 426,
+        "exits": 1476,
+        "percent": 28.86,
+        "label": "20日波动率≤3%"
+      }
+    }
+  },
+  "bollinger_fund": {
+    "percent": 32.22,
+    "sample": {
+      "wins": 798,
+      "exits": 2477,
+      "percent": 32.22,
+      "version": "bollinger-v1/model-v2",
+      "through": "2026-12-15",
+      "proxy": false,
+      "candidate": {
+        "wins": 786,
+        "exits": 2425,
+        "percent": 32.41,
+        "label": "信号日涨跌幅绝对值≤4%"
+      }
+    }
+  },
+  "spring_fund": {
+    "percent": 38.13,
+    "sample": {
+      "wins": 625,
+      "exits": 1639,
+      "percent": 38.13,
+      "version": "spring-v1/model-v2",
+      "through": "2026-12-15",
+      "proxy": false,
+      "candidate": {
+        "wins": 621,
+        "exits": 1570,
+        "percent": 39.55,
+        "label": "收盘不超过20日均线的1.08倍"
+      }
+    }
+  },
+  "gap_fund": {
+    "percent": 24.84,
+    "sample": {
+      "wins": 539,
+      "exits": 2170,
+      "percent": 24.84,
+      "version": "gap-v1/model-v2",
+      "through": "2026-12-15",
+      "proxy": false,
+      "candidate": {
+        "wins": 542,
+        "exits": 1655,
+        "percent": 32.75,
+        "label": "20日波动率≤3%"
+      }
+    }
+  },
+  "nr7_fund": {
+    "percent": 38.0,
+    "sample": {
+      "wins": 1262,
+      "exits": 3321,
+      "percent": 38.0,
+      "version": "nr7-v1/model-v2",
+      "through": "2026-12-15",
+      "proxy": false,
+      "candidate": {
+        "wins": 1129,
+        "exits": 2592,
+        "percent": 43.56,
+        "label": "20日波动率≤3%"
+      }
+    }
+  },
+  "momentum_fund": {
+    "percent": 23.15,
+    "sample": {
+      "wins": 50,
+      "exits": 216,
+      "percent": 23.15,
+      "version": "momentum-v1/model-v2",
+      "through": "2026-12-15",
+      "proxy": false,
+      "candidate": {
+        "wins": 60,
+        "exits": 232,
+        "percent": 25.86,
+        "label": "收盘不超过20日均线的1.08倍"
+      }
+    }
+  },
+  "lowvol_fund": {
+    "percent": 35.14,
+    "sample": {
+      "wins": 52,
+      "exits": 148,
+      "percent": 35.14,
+      "version": "lowvol-v1/model-v2",
+      "through": "2026-12-15",
+      "proxy": false,
+      "candidate": {
+        "wins": 53,
+        "exits": 141,
+        "percent": 37.59,
+        "label": "信号日涨跌幅绝对值≤4%"
+      }
+    }
+  },
+  "reversal_fund": {
+    "percent": 45.07,
+    "sample": {
+      "wins": 1626,
+      "exits": 3608,
+      "percent": 45.07,
+      "version": "reversal-v1/model-v2",
+      "through": "2026-12-15",
+      "proxy": false,
+      "candidate": {
+        "wins": 1576,
+        "exits": 3419,
+        "percent": 46.1,
+        "label": "连续5日收盘高于60日线"
+      }
+    }
+  },
+  "ma_fund": {
+    "percent": 26.21,
+    "sample": {
+      "wins": 304,
+      "exits": 1160,
+      "percent": 26.21,
+      "version": "ma-v1/model-v2",
+      "through": "2026-12-15",
+      "proxy": false,
+      "candidate": {
+        "wins": 342,
+        "exits": 1238,
+        "percent": 27.63,
+        "label": "收盘不超过20日均线的1.08倍"
+      }
+    }
+  },
+  "volume_fund": {
+    "percent": 25.62,
+    "sample": {
+      "wins": 465,
+      "exits": 1815,
+      "percent": 25.62,
+      "version": "volume-v1/model-v2",
+      "through": "2026-12-15",
+      "proxy": false,
+      "candidate": {
+        "wins": 489,
+        "exits": 1548,
+        "percent": 31.59,
+        "label": "收盘不超过20日均线的1.08倍"
+      }
+    }
+  },
+  "dividend_fund": {
+    "percent": 100.0,
+    "sample": {
+      "wins": 1,
+      "exits": 1,
+      "percent": 100.0,
+      "version": "dividend-v1/model-v2",
+      "through": "2026-12-15",
+      "proxy": true,
+      "candidate": {
+        "wins": 1,
+        "exits": 1,
+        "percent": 100.0,
+        "label": "收盘不超过20日均线的1.08倍"
+      }
+    }
+  },
+  "quality_fund": {
+    "percent": 50.0,
+    "sample": {
+      "wins": 1,
+      "exits": 2,
+      "percent": 50.0,
+      "version": "quality-v1/model-v2",
+      "through": "2026-12-15",
+      "proxy": true,
+      "candidate": {
+        "wins": 1,
+        "exits": 2,
+        "percent": 50.0,
+        "label": "收盘不超过20日均线的1.08倍"
+      }
+    }
+  },
+  "fscore_fund": {
+    "percent": 61.9,
+    "sample": {
+      "wins": 13,
+      "exits": 21,
+      "percent": 61.9,
+      "version": "fscore-v1/model-v2",
+      "through": "2026-12-15",
+      "proxy": true,
+      "candidate": {
+        "wins": 12,
+        "exits": 20,
+        "percent": 60.0,
+        "label": "收盘不超过20日均线的1.08倍"
+      }
+    }
+  },
+  "earnings_fund": {
+    "percent": 47.41,
+    "sample": {
+      "wins": 110,
+      "exits": 232,
+      "percent": 47.41,
+      "version": "earnings-v1/model-v2",
+      "through": "2026-12-15",
+      "proxy": true,
+      "candidate": {
+        "wins": 107,
+        "exits": 232,
+        "percent": 46.12,
+        "label": "收盘不超过20日均线的1.08倍"
+      }
+    }
+  },
+  "sector_fund": {
+    "percent": 33.17,
+    "sample": {
+      "wins": 206,
+      "exits": 621,
+      "percent": 33.17,
+      "version": "sector-v1/model-v2",
+      "through": "2026-12-15",
+      "proxy": false,
+      "candidate": {
+        "wins": 134,
+        "exits": 381,
+        "percent": 35.17,
+        "label": "至少半数合格股站上60日线"
+      }
+    }
+  },
+  "cashflow_fund": {
+    "percent": 33.33,
+    "sample": {
+      "wins": 6,
+      "exits": 18,
+      "percent": 33.33,
+      "version": "cashflow-v1/model-v2",
+      "through": "2026-12-15",
+      "proxy": true,
+      "candidate": {
+        "wins": 7,
+        "exits": 14,
+        "percent": 50.0,
+        "label": "至少半数合格股站上60日线"
+      }
+    }
+  },
+  "value_fund": {
+    "percent": 66.67,
+    "sample": {
+      "wins": 8,
+      "exits": 12,
+      "percent": 66.67,
+      "version": "value-v1/model-v2",
+      "through": "2026-12-15",
+      "proxy": true,
+      "candidate": {
+        "wins": 10,
+        "exits": 11,
+        "percent": 90.91,
+        "label": "连续5日收盘高于60日线"
+      }
+    }
+  }
+}

@@ -49,7 +49,7 @@ function AttributeChoices({field,value,change}:{field:Field;value:Value|undefine
   const selection=selected.length?selected:value===null?['暂不确定或不填写']:Array.isArray(value)?['无']:[];
   return <fieldset className="portrait-field" disabled={field.verified}>
     <legend>{field.question}</legend>
-    {field.verified&&<p>已有核实记录，可以在总经理会话中更正。</p>}
+    {field.verified&&<p>已有核实记录，可以在总顾问会话中更正。</p>}
     {scale&&level&&<div className="portrait-range">
       <input type="range" aria-label={field.question} aria-describedby={field.key+'-level'}
         aria-valuetext={levelLabel} min="1" max={scale.length} step="1" value={index+1}
@@ -158,18 +158,18 @@ export function UserPortrait({ceoPortraitId='man-01',onSaved}:{ceoPortraitId?:st
       await flush();
       const saved=await desk<Portrait>('portrait','POST',{revision:revision.current,values:{}});
       display(saved);
-      setNotice(saved.saved?'用户画像和总经理点评已更新。':'当前进度已保存，选择属性后可生成点评。');
+      setNotice(saved.saved?'用户画像和总顾问点评已更新。':'当前进度已保存，选择属性后可生成点评。');
       if(saved.saved)onSaved?.();
     }catch(err){setError(err instanceof Error?err.message:'保存失败，请重试。');}
     finally{setSaving(false);}
   }
   return <form className="user-portrait" onSubmit={event=>void save(event)}>
     <section className="portrait-comment">
-      <h3>总经理点评</h3>
+      <h3>总顾问点评</h3>
       <div>
         <img src={botPortraitUrl(ceoPortraitId)} alt=""/>
         <div>{snapshot?.saved?<><p>{snapshot.saved.comment.style}</p><p>{snapshot.saved.comment.analogy}</p></>:
-          <p>{snapshot?'改动会自动保存。点击「保存」会一并保存默认档，并更新总经理点评。':'正在读取用户画像…'}</p>}</div>
+          <p>{snapshot?'改动会自动保存。点击「保存」会一并保存默认档，并更新总顾问点评。':'正在读取用户画像…'}</p>}</div>
       </div>
     </section>
     {!snapshot&&error&&<p role="alert">{error}</p>}
@@ -180,7 +180,7 @@ export function UserPortrait({ceoPortraitId='man-01',onSaved}:{ceoPortraitId?:st
         change={value=>change(field.key,value)}/>)}
     </fieldset>
     <div className="portrait-save">
-      <span role="status">{writing?'正在保存选项…':saving?'总经理正在更新点评…':(notice?notice+' ':'')+'已选 '+count+' / '+total+' 项'}</span>
+      <span role="status">{writing?'正在保存选项…':saving?'总顾问正在更新点评…':(notice?notice+' ':'')+'已选 '+count+' / '+total+' 项'}</span>
       {error&&<span role="alert">{error}</span>}
       <button type="submit" disabled={saving}>保存</button>
     </div></>}

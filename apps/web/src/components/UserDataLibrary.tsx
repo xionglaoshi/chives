@@ -24,8 +24,11 @@ function ExportDialog({data,group,onClose}:{data:Library;group:Group|null;onClos
   }
   return <Modal title="导出用户数据" onClose={onClose}><div className="ud-reader ud-export">
     <p>ZIP 保留文件目录，包含中文清单及 SQLite 快照。库外引用仅保留出处。</p>
-    <div className="ud-export-modes"><label><input type="radio" name="export-mode" checked={all} onChange={()=>setAll(true)}/> 整个用户库</label>
-    <label><input type="radio" name="export-mode" checked={!all} onChange={()=>setAll(false)}/> 选择栏目</label></div>
+    <label className="ud-export-modes">导出范围
+      <select value={all?'all':'groups'} onChange={event=>setAll(event.currentTarget.value==='all')}>
+        <option value="all">整个用户库</option><option value="groups">选择栏目</option>
+      </select>
+    </label>
     {!all&&<div className="ud-choices">{(Object.keys(groupNames) as Group[]).filter(g=>data.files.some(f=>f.groups.includes(g))).map(g=><label key={g}><input type="checkbox" checked={selected.includes(g)} onChange={e=>setSelected(ids=>e.target.checked?[...ids,g]:ids.filter(id=>id!==g))}/> {groupNames[g]}</label>)}</div>}
     <h4>将导出 {files.length} 个文件</h4><div className="ud-manifest">{files.map(f=><code key={f.path}>{f.path}</code>)}</div>
     {err&&<p role="alert">{err}</p>}<button className="desk-primary ud-with-icon" disabled={busy||!files.length} onClick={()=>void download()}><DeskIcon id="download"/>{busy?'正在生成 ZIP…':'下载 ZIP'}</button></div></Modal>;
@@ -61,14 +64,14 @@ export function UserDataLibrary(){
     return()=>{active=false;};},[generation]);
   useEffect(()=>{if(task?.status!=='running')return;let active=true;
     const timer=setInterval(()=>{desk<DataTask|null>('user-library/status').then(t=>{
-      if(active&&t?.status!=='running'){setTask(t);reload();setNotice(t?.status==='done'?'短期记忆整理完成。':'整理已中止，请查看总经理任务。');}
+      if(active&&t?.status!=='running'){setTask(t);reload();setNotice(t?.status==='done'?'短期记忆整理完成。':'整理已中止，请查看总顾问任务。');}
     }).catch(e=>{if(active)setError(e.message);});},1800);
     return()=>{active=false;clearInterval(timer);};},[task?.status,reload]);
   useEffect(()=>{const refresh=()=>{if(document.visibilityState==='visible')reload();};document.addEventListener('visibilitychange',refresh);return()=>document.removeEventListener('visibilitychange',refresh);},[reload]);
   async function run(action:'memory'|'reindex'){
     setNotice('');setError('');setWorking(true);
     try{
-      if(action==='memory'){const t=await desk<DataTask>('user-library/memory','POST',{});if(t.status==='unchanged'){setNotice('已核对，暂无新增材料。');reload();}else{setTask(t);setNotice('已交给总经理整理，可在本页查看进度。');}}
+      if(action==='memory'){const t=await desk<DataTask>('user-library/memory','POST',{});if(t.status==='unchanged'){setNotice('已核对，暂无新增材料。');reload();}else{setTask(t);setNotice('已交给总顾问整理，可在本页查看进度。');}}
       else {const receipt=await desk<{changed:string[]}>('user-library/reindex','POST',{});setNotice(receipt.changed.length?'已更新章节 · '+receipt.changed.join('、'):'已核对，索引内容没有变化。');reload();}
     }catch(e){setError(String(e));}finally{setWorking(false);}
   }
@@ -89,7 +92,7 @@ export function UserDataLibrary(){
     meetings:data.files.filter(f=>f.groups.includes('meetings')).length+' 场会议',preferences:data.files.filter(f=>f.groups.includes('preferences')).length+' 个文件',sources:data.sources.length+' 份来源记录',other:data.files.filter(f=>f.groups.includes('other')).length+' 个文件',
   }:null;
   const receipt=data?.memoryReceipt,idx=data?.indexReceipt;
-  const actionButton=(g:'memory'|'index')=><button className="ud-organize" disabled={working||(g==='memory'&&task?.status==='running')} onClick={()=>void run(g==='memory'?'memory':'reindex')}>{g==='index'?'重新生成用户索引':task?.status==='running'?'总经理整理中…':'立即整理短期记忆'}</button>;
+  const actionButton=(g:'memory'|'index')=><button className="ud-organize" disabled={working||(g==='memory'&&task?.status==='running')} onClick={()=>void run(g==='memory'?'memory':'reindex')}>{g==='index'?'重新生成用户索引':task?.status==='running'?'总顾问整理中…':'立即整理短期记忆'}</button>;
   const receiptView=(g:'memory'|'index')=>g==='index'&&idx?<details className="ud-receipt"><summary>索引回执 · {idx.changed.length?'已更新 '+idx.changed.length+' 个章节':'内容无变化'}</summary><small>{time(idx.at)}</small><p>{idx.changed.join('、')}</p>{idx.diff&&<pre>{idx.diff}</pre>}</details>:
     g==='memory'&&receipt?<details className="ud-receipt"><summary>整理回执 · 新增 {receipt.added.length}，保留 {receipt.retained.length}，结束 {receipt.closed.length}</summary><small>{time(receipt.at)}</small>
     {([['新增',receipt.added],['保留',receipt.retained],['结束',receipt.closed]] as const).map(([label,items])=><div key={label}><strong>{label} · {items.length}</strong>{items.map((item,i)=>{
@@ -112,7 +115,7 @@ export function UserDataLibrary(){
     {data&&counts&&<><nav className="ud-tabs" aria-label="浏览方式">{(['content','files'] as const).map(t=><button key={t} aria-current={tab===t?'page':undefined} onClick={()=>{setTab(t);if(t==='content')setSection(null);}}><DeskIcon id={t==='content'?'contents':'folder'}/>{t==='content'?'按内容':'按文件'}</button>)}</nav>
       {tab==='files'?<Files data={data} query={filesQuery} change={setFilesQuery} open={open}/>:section?<><button className="ud-back" onClick={()=>changeSection(null)}><DeskIcon id="chevron"/>返回全部内容</button>
         <div className="ud-row"><h3>{groupNames[section]}</h3>{(section==='index'||section==='memory')&&actionButton(section)}</div>
-        {section==='memory'&&task&&<button onClick={()=>openCeoTask(task.id)}>查看总经理任务</button>}
+        {section==='memory'&&task&&<button onClick={()=>openCeoTask(task.id)}>查看总顾问任务</button>}
         {(section==='memory'||section==='index')&&receiptView(section)}
         <UserDataSection initialView={initialView} group={section} data={data} open={open} filter={wikiFilter} change={setWikiFilter} research={q=>{setWikiFilter({query:q,category:''});changeSection('wiki');}}/>
       </>:<>
@@ -129,7 +132,7 @@ export function UserDataLibrary(){
             <div className="ud-card-actions">{actionButton(g)}
               <button className="ud-forward" onClick={()=>changeSection(g)}>阅读全文<DeskIcon id="chevron"/></button>
             </div>
-            {g==='memory'&&task&&<button className="ud-link" onClick={()=>openCeoTask(task.id)}>查看总经理任务</button>}
+            {g==='memory'&&task&&<button className="ud-link" onClick={()=>openCeoTask(task.id)}>查看总顾问任务</button>}
             {receiptView(g)}
           </article>)}
         </div></section>

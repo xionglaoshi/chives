@@ -10,7 +10,7 @@ type Group=keyof typeof groups;
 type Profile={id:string;name:string;role:string;englishTitle:string;headline:string;persona:string;portrait?:string}&Partial<Record<Group,string[]>>;
 type Entry={profile:Profile;version:number;history:Profile[];deletedAt?:number};
 type Info={entries:Entry[];catalog:Record<Group,string[]>;permissions:string[]};
-const labels:Record<string,string>={userRead:'读取用户资料',memoryWrite:'写入岗位记忆',delegate:'邀请同事协作',proactive:'主动请示及建议',userPR:'向总经理提交数据变更',routines:'管理定时任务'};
+const labels:Record<string,string>={userRead:'读取用户资料',memoryWrite:'写入岗位记忆',delegate:'邀请同事协作',proactive:'主动请示及建议',userPR:'向总顾问提交数据变更',routines:'管理定时任务'};
 const blank:Profile={id:'',name:'',role:'',englishTitle:'',headline:'',persona:''};
 function inheritedProfile(profile: Profile): Profile {
  const next={...profile};

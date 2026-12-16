@@ -205,6 +205,8 @@ export class NotificationService {
   publishCreated(notification: NotificationRecord): void {
     if(!notification.inboxKind)return;
     const settings=readProactiveSettings(this.store);
+    if(notification.inboxKind==='inspiration' && notification.botId==='advisor' && settings.enabled && settings.channelAdvice)
+      this.forward?.('advisor',notification.title,notification.body);
     if(settings.systemNotify && !(settings.browserNotify&&this.browserOpen?.()) && (notification.inboxKind==='system'||settings.enabled)
       && (!settings.importantOnly||notification.level!=='info')){
       void this.sendToSystem(notification.botId,notification.title,notification.body);

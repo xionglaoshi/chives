@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parent.parent
 P = ROOT / "presets/finance"
 # A-share focus (T113, 2026-11-16): `openbb`, `fmp` and `x` are no longer assembled. Their overlays and packages are kept;
 # to restore one, add its name back to this list (original order: ... "cn-watch", "openbb", "fmp", "tavily", "scrape", "x", "profile" ...) and rebuild.
-OVERLAYS = ["cn-market", "cn-data", "cn-extra", "cn-research", "market-watch", "cn-watch", "tavily", "scrape", "profile", "portfolio", "hub", "paper-broker", "trading-guard", "strategy"]
+OVERLAYS = ["cn-market", "cn-data", "cn-extra", "cn-research", "market-watch", "cn-watch", "tavily", "scrape", "profile", "portfolio", "hub", "trading-guard", "strategy"]
 MARK_PERSONA = re.compile(r"      - id: persona\n        name: '@deepseek-ai/dsh-persona'\n        config:\n          prefix: [^\n]*\n")
 
 
@@ -40,7 +40,7 @@ def main() -> int:
         return 2
     preset = MARK_PERSONA.sub(lambda m: persona, std, count=1)
     preset = preset.replace("- id: preset-standard", "- id: preset-finance", 1)
-    preset = preset.replace("    id: standard\n    order: 1\n", "    id: finance\n    name: 金融研究\n    description: 金融投资研究智能体：A 股数据、研究报告、盯盘与模拟盘；数据带时间、可给评级与目标价区间、可分析交易计划。\n    order: 0\n", 1)
+    preset = preset.replace("    id: standard\n    order: 1\n", "    id: finance\n    name: 金融研究\n    description: A 股数据、研究报告、盯盘与交易条件分析。\n    order: 0\n", 1)
     assert "id: finance" in preset
     (P / "preset-finance.cordis.yml").write_text(preset, encoding="utf-8")
 

@@ -9,9 +9,10 @@ WEB = ROOT / "apps/web"
 STAMP = ROOT / "runtime/public-build.inputs"
 INDEX = ROOT / "runtime/public-dist/index.html"
 roots = [ROOT / "scripts/build-public.sh", WEB / "src", WEB / "public", WEB / "index.html", WEB / "vite.config.ts",
-         WEB / "package.json", ROOT / "config/ask-ai-prompts.json", ROOT / "pnpm-lock.yaml", ROOT / "packages/chives-ui/src",
+         WEB / "package.json", ROOT / "config/ask-ai-prompts.json", ROOT / "config/fund-strategies.json",
+         ROOT / "pnpm-lock.yaml", ROOT / "packages/chives-ui/src",
          ROOT / "apps/server/src/bots/pixel-icons.ts", ROOT / "INSTALL.md",
-         ROOT / "docs/设置中心.md", ROOT / "docs/专家内核与配置.md", ROOT / "docs/投研工具.md",
+         ROOT / "docs/设置中心.md", ROOT / "docs/专家内核与配置.md", ROOT / "docs/投研工具.md", ROOT / "docs/strategy/guides",
          ROOT / "packages/chives-terminal/chives_terminal/command-reference.json",
          ROOT / "packages/chives-terminal/chives_terminal/workbench-content.json",
          ROOT / "config/builtin-plugins.json", ROOT / "config/market-public.json"]

@@ -616,23 +616,26 @@ class Sources:
         directory = self.config.analyses_dir
         index_path = directory / "analyses.jsonl"
         records: dict[int, _AnalysisRecord] = {}
-        if not index_path.is_file():
-            return {}
+        invalid_records = False
         try:
             with index_path.open("r", encoding="utf-8") as handle:
                 for line in handle:
+                    complete_line = line.endswith("\n")
                     line = line.strip()
                     if not line:
                         continue
                     try:
                         raw = json.loads(line)
                     except json.JSONDecodeError:
+                        invalid_records |= complete_line
                         continue
                     if not isinstance(raw, dict):
+                        invalid_records = True
                         continue
                     try:
                         alert_id = int(raw.get("alert_id"))
                     except (TypeError, ValueError):
+                        invalid_records = True
                         continue
                     records[alert_id] = _AnalysisRecord(
                         alert_id=alert_id,
@@ -640,9 +643,15 @@ class Sources:
                         reason=(str(raw.get("reason")) if raw.get("reason") else None),
                         file=(str(raw.get("file")) if raw.get("file") else None),
                     )
-        except OSError as exc:
+        except FileNotFoundError:
             with self._analyses_lock:
-                self._analyses_state["last_error"] = type(exc).__name__
+                self._analyses_state["last_error"] = (
+                    "上一版旧分析记录缺失" if self._analyses_state.get("last_success") else None
+                )
+            return {}
+        except (OSError, UnicodeError):
+            with self._analyses_lock:
+                self._analyses_state["last_error"] = "旧分析记录读取失败"
             return {}
         result: dict[int, Analysis] = {}
         for alert_id, record in records.items():
@@ -658,7 +667,7 @@ class Sources:
             )
         with self._analyses_lock:
             self._analyses_state["last_success"] = datetime.now(CN_TZ)
-            self._analyses_state["last_error"] = None
+            self._analyses_state["last_error"] = "旧分析记录存在无效条目" if invalid_records else None
         return result
 
     def _read_analysis_file(self, raw_path: Optional[str], alert_id: int) -> str:
@@ -689,11 +698,19 @@ class Sources:
             if entry.get("last_error"):
                 sources[name]["last_error"] = entry["last_error"]
         analyses_dir = self.config.analyses_dir
-        analyses_ok = analyses_dir.is_dir() and (analyses_dir / "analyses.jsonl").is_file()
+        present = (analyses_dir / "analyses.jsonl").is_file()
         with self._analyses_lock:
             last = self._analyses_state.get("last_success")
+            error = self._analyses_state.get("last_error")
+        if not present and last is not None:
+            error = "上一版旧分析记录缺失"
+        state = "error" if error else "ready" if present and last else "waiting" if present else "idle"
         sources["analyses"] = {
-            "ok": bool(analyses_ok),
+            "ok": state == "ready",
+            "required": False,
+            "state": state,
             "age_s": None if last is None else round(max(0.0, (now - last).total_seconds()), 1),
         }
+        if error:
+            sources["analyses"]["last_error"] = error
         return sources

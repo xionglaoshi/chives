@@ -32,7 +32,7 @@ export class CustomerReviewer {
     return readdirSync(dir).filter(name=>/^A\d\d-.*\.json$/.test(name)).sort().map(name=>readJson<{id:string;key:string;label:string;scale:string;domain:unknown;bot_use:string;review_when:string}>(join(dir,name)));
   }
   preset(kind:'intake'|'daily'){
-    return readFileSync(join(this.repo,'presets/style-assessment',kind==='intake'?'总经理访谈归档.md':'总经理每日整理.md'),'utf8');
+    return readFileSync(join(this.repo,'presets/style-assessment',kind==='intake'?'投资顾问访谈归档.md':'投资顾问每日整理.md'),'utf8');
   }
   async review(kind:'intake'|'daily',document:unknown,evidence:Evidence,turn:ReviewTurn=this.turn,preset=this.preset(kind)):Promise<Review>{
     const dictionary=this.dictionary();
@@ -40,7 +40,7 @@ export class CustomerReviewer {
     const styleCards=(storedCards??initialStyleCards(null)).items.map(card=>({id:card.id,title:card.title,
       previous:('review' in card?card.review:undefined)??card.reading}));
     const markdown=kind==='intake'&&typeof document==='string';
-    const prompt=preset+(kind==='daily'?'\n请按属性、时间和适用范围归并 document.conflicts 中被拦截的过期变更。在 overview 说明已解决或需要本人重新确认的冲突。过期提案不可作为变更授权，不可覆盖已确认值。':'')+(markdown?'\n\n随消息提交的 Markdown 附件全文\n\n'+document:'')+
+    const prompt=preset+(kind==='daily'?'\n不得重建 document.deletedMemories 标记的用户已删除记忆。请按属性、时间和适用范围归并 document.conflicts 中被拦截的过期变更。在 overview 说明已解决或需要本人重新确认的冲突。过期提案不可作为变更授权，不可覆盖已确认值。':'')+(markdown?'\n\n随消息提交的 Markdown 附件全文\n\n'+document:'')+
       '\n资料包（JSON）\n'+JSON.stringify({asOf:new Date().toISOString(),dictionary,styleCards,...(markdown?{}:{document}),evidence});
     let feedback='';
     for(let attempt=0;attempt<(kind==='daily'?3:2);attempt++){
@@ -60,7 +60,7 @@ export class CustomerReviewer {
         return result;
       }catch(e){feedback='\n上次结构未通过：'+(e instanceof z.ZodError ? e.issues.map(issue=>issue.path.join('.')+' '+issue.code).join('、').slice(0,650) : e instanceof Error?e.message.slice(0,650):'字段错误')+'。请从同一份资料重新返回完整 JSON。';}
     }
-    throw new AppError(422,'review_incomplete','总经理的整理结果尚未通过核验，资料已保留，可以重试。');
+    throw new AppError(422,'review_incomplete','总顾问的整理结果尚未通过核验，资料已保留，可以重试。');
   }
   migrateStyleCards(refreshPrevious=false){
     if(!refreshPrevious&&existsSync(join(this.dir,styleCardsPath)))return;

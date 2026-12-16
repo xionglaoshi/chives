@@ -142,7 +142,8 @@ export interface OrchestratorOptions {
   styleReportTurn?: (botId: string, text: string, attachment: MessageAttachmentDto, messageId: string, sink: HarnessSink, profile?:string) => Promise<string>;
   profileCommand?: (botId:string,text:string,taskId:string)=>Promise<string|null>;
   profileNotice?: (botId:string,text:string) => Promise<string>;
-  profileForTurn?: (botId:string,text:string) => string | CustomerContextFiles;
+  profileForTurn?: (botId:string,text:string) => string | CustomerContextFiles | Promise<string | CustomerContextFiles>;
+  profileForDelegatedTurn?: (botId:string,text:string) => string | Promise<string>;
   executionFor?: (id: string) => Record<string,string>;
   registry: BotRegistry;
   store: Store;
@@ -230,6 +231,7 @@ export class Orchestrator {
   private readonly profileNotice: OrchestratorOptions['profileNotice'];
   private readonly customerContext = new Map<string,{sessionId:string; files:CustomerContextFiles; turns:number; used:number; size:number}>();
   private readonly profileForTurn: OrchestratorOptions['profileForTurn'];
+  private readonly profileForDelegatedTurn: OrchestratorOptions['profileForDelegatedTurn'];
   private readonly executionFor: OrchestratorOptions['executionFor'];
 
 
@@ -239,6 +241,7 @@ export class Orchestrator {
     this.profileCommand=options.profileCommand;
     this.profileNotice=options.profileNotice;
     this.profileForTurn=options.profileForTurn;
+    this.profileForDelegatedTurn=options.profileForDelegatedTurn;
     this.executionFor = options.executionFor;
     this.registry = options.registry;
     this.store = options.store;
@@ -358,7 +361,7 @@ export class Orchestrator {
   }
 
   get reviewingInterview():boolean {
-    return this.active.get('ceo')?.reviewingInterview===true;
+    return this.active.get('advisor')?.reviewingInterview===true;
   }
 
   async submitInterview(revision:string,prepare:()=>{preset:string;attachments:MessageAttachmentDto[]},supplement?:SupplementBatch):Promise<SubmitResult>{
@@ -377,17 +380,17 @@ export class Orchestrator {
 
   clarificationTask(botId:string,id:string) {
     const task=this.store.tasks.get(id);
-    if(botId!=='ceo'||task?.botId!==botId||task.contextMeta?.attributeClarification!==true)
+    if(botId!=='advisor'||task?.botId!==botId||task.contextMeta?.attributeClarification!==true)
       throw new AppError(400,'invalid_clarification_task','请从用户画像重新打开待核属性会话。');
     return task;
   }
 
   private async submitArchiveRequest(messageId:string,prepare:()=>{preset:string;attachments:MessageAttachmentDto[]},
     review?:{revision:string;memoryThrough?:number;supplement?:SupplementBatch|undefined}):Promise<SubmitResult>{
-    const bot=this.requireHired('ceo');
+    const bot=this.requireHired('advisor');
     const existing=this.store.messages.get(messageId);
     if(existing?.taskId&&existing.botId===bot.id)return {messageId,taskId:existing.taskId};
-    if(this.submitting.has(bot.id)||this.store.tasks.findRunning(bot.id))throw new AppError(409,'bot_busy','总经理正在处理其他任务，请稍后重试。');
+    if(this.submitting.has(bot.id)||this.store.tasks.findRunning(bot.id))throw new AppError(409,'bot_busy','总顾问正在处理其他任务，请稍后重试。');
     this.submitting.add(bot.id);
     try{
       const {preset,attachments}=prepare();
@@ -818,7 +821,7 @@ export class Orchestrator {
       const recorded = lastUser.meta?.['attachments'];
       const report = !lastUser.meta?.interviewRevision && this.styleReportTurn && Array.isArray(recorded) && styleReportAttachment(recorded);
       const revision=lastUser.meta?.interviewRevision;
-      const interview=typeof revision==='string'&&bot.id==='ceo'&&Array.isArray(recorded)
+      const interview=typeof revision==='string'&&bot.id==='advisor'&&Array.isArray(recorded)
         ? {revision,attachments:recorded as MessageAttachmentDto[],...(typeof lastUser.meta?.memoryThrough==='number'?{memoryThrough:lastUser.meta.memoryThrough}:{}),...(lastUser.meta?.supplement?{supplement:lastUser.meta.supplement as unknown as SupplementBatch}:{})} : undefined;
       const retryText=(task.contextMeta?.attributeClarification || task.contextMeta?.strategyIds) && Array.isArray(recorded)
         ? lastUser.content+'\n'+renderAttachmentPrompt(recorded as MessageAttachmentDto[]) : lastUser.content;
@@ -866,7 +869,7 @@ export class Orchestrator {
     const bot=this.requireHired(id);
     const driver=this.driver as HarnessDriver & Partial<import('./harness/types.js').TemporaryPromptDriver>;
     if(!driver.temporaryPrompt)throw new AppError(503,'meeting_model','岗位模型暂不可用');
-    const profile=scope==='meeting-record'?'':this.profileForTurn?.(id,'')??'';
+    const profile=scope==='meeting-record'?'':(await this.profileForTurn?.(id,''))??'';
     const context=typeof profile==='string'?profile:renderCustomerContext(profile);
     const result=await driver.temporaryPrompt(bot,[context,scope==='meeting-record'?'':this.memory?.renderInjection(id),prompt].filter(Boolean).join('\n\n'),scope==='meeting-record'?{...options,meetingRecordOnly:true,meetingResearch:false}:options);
     if(!result?.trim())throw new AppError(503,'meeting_model','岗位没有返回完整答复，请重试。');
@@ -874,13 +877,13 @@ export class Orchestrator {
   }
 
   async reviewCustomerArchive(prompt:string):Promise<string>{
-    const bot=this.requireHired('ceo');
+    const bot=this.requireHired('advisor');
     const driver=this.driver as HarnessDriver & Partial<import('./harness/types.js').TemporaryPromptDriver>;
-    if(!driver.temporaryPrompt)throw new AppError(503,'archive_harness','总经理的模型会话未就绪。');
-    const profile=this.profileForTurn?.(bot.id,'')??'';
+    if(!driver.temporaryPrompt)throw new AppError(503,'archive_harness','总顾问的模型会话未就绪。');
+    const profile=(await this.profileForTurn?.(bot.id,''))??'';
     const context=typeof profile==='string'?profile:renderCustomerContext(profile);
     const result=await driver.temporaryPrompt(bot,context+'\n\n'+prompt,{timeoutMs:240000});
-    if(!result?.trim())throw new AppError(503,'archive_turn','总经理尚未返回完整结果，档案保留原状，可重试。');
+    if(!result?.trim())throw new AppError(503,'archive_turn','总顾问尚未返回完整结果，档案保留原状，可重试。');
     return result;
   }
 
@@ -1100,10 +1103,21 @@ export class Orchestrator {
       if (!turn.delegated) this.setStatus(bot.id, 'starting');
       const task = this.store.tasks.get(taskId);
       if (task === undefined) throw new AppError(500, 'task_missing', `task "${taskId}" disappeared`);
+      if(!report&&!interview&&userText!==undefined&&this.profileCommand){
+        const receipt=await this.profileCommand(bot.id,userText,taskId);
+        if(receipt!==null){
+          if(!turn.cancelled)this.appendBotMessage(bot.id,taskId,receipt);
+          finish(turn.cancelled?'cancelled':'done');
+          return;
+        }
+      }
       let profile:string|CustomerContextFiles|undefined;
-      try{profile=turn.delegated?'':this.profileForTurn?.(bot.id,text);}
+      try{profile=turn.delegated
+        ?await this.profileForDelegatedTurn?.(bot.id,text)
+        :await this.profileForTurn?.(bot.id,text);}
       catch(error){
-        const notice=error instanceof AppError&&error.code==='customer_context'?error.message:'本轮未能读齐客户档案，请检查用户索引、近期记忆和属性文件后重试。';
+        const notice=turn.delegated?'本轮未能读取承接 Bot 的本地策略记录。':
+          error instanceof AppError&&error.code==='customer_context'?error.message:'本轮未能读齐客户档案，请检查用户索引、近期记忆和属性文件后重试。';
         this.appendSystem(bot.id,taskId,'notice',notice);
         finish('failed');
         return;
@@ -1115,14 +1129,6 @@ export class Orchestrator {
         if (!turn.cancelled) this.appendBotMessage(bot.id, taskId, answer);
         finish(turn.cancelled ? 'cancelled' : 'done');
         return;
-      }
-      if(!interview&&userText!==undefined&&this.profileCommand){
-        const receipt=await this.profileCommand(bot.id,userText,taskId);
-        if(receipt!==null){
-          if(!turn.cancelled)this.appendBotMessage(bot.id,taskId,receipt);
-          finish(turn.cancelled?'cancelled':'done');
-          return;
-        }
       }
       if(!interview&&userText!==undefined&&this.profileNotice){
         const notice=await this.profileNotice(bot.id,userText);
@@ -1188,7 +1194,7 @@ export class Orchestrator {
         const assertActive=()=>{
           if(turn.cancelled||this.active.get(bot.id)!==turn)throw new AppError(409,'cancelled','本次归档已取消。');
         };
-        this.appendSystem(bot.id,taskId,'notice',interview.memoryThrough!==undefined?'总经理正在核对短期记忆与最近的工作记录。':interview.supplement?'总经理正在辨认补充资料，核对与客户档案的关联。':'总经理正在核对答卷和现有档案。');
+        this.appendSystem(bot.id,taskId,'notice',interview.memoryThrough!==undefined?'总顾问正在核对短期记忆与最近的工作记录。':interview.supplement?'总顾问正在辨认补充资料，核对与客户档案的关联。':'总顾问正在核对答卷和现有档案。');
         const receipt=await this.interviewTurn(interview,userText,async prompt=>{
           assertActive();
           const parts:string[]=[];
@@ -1198,7 +1204,7 @@ export class Orchestrator {
             if(event.type==='usage'||event.type==='tool_start'||event.type==='tool_end')sink(event);
           });
           assertActive();
-          if(response.stopReason!=='end_turn')throw new AppError(422,'incomplete','总经理尚未完成归档，请在会话中重试。');
+          if(response.stopReason!=='end_turn')throw new AppError(422,'incomplete','总顾问尚未完成归档，请在会话中重试。');
           return parts.join('');
         },assertActive);
         assertActive();

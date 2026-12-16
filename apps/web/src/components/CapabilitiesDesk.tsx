@@ -41,7 +41,7 @@ function configFromJson(text:string,name:string){
   }
   return {name:name.trim(),spec:value};
 }
-export function CapabilitiesDesk({manual, connection}:{manual?:(saved:boolean)=>void;connection?:McpConnection}){
+export function CapabilitiesDesk({manual, connection, onSaved}:{manual?:(saved:boolean)=>void;connection?:McpConnection;onSaved?:()=>void}){
   const [data,setData]=useState<Directory>(),[editor,edit]=useState<Editor|undefined>(manual?(connection?{source:connection.source,entry:connection}:{source:'custom'}):undefined);
   const [name,setName]=useState(connection?.name??''),[json,setJson]=useState(''),[key,setKey]=useState(''),[url,setUrl]=useState('');
   const [mode,setMode]=useState(connection?.transport==='stdio'||connection?.transport==='SSE'?'json':'http'),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
@@ -67,7 +67,7 @@ export function CapabilitiesDesk({manual, connection}:{manual?:(saved:boolean)=>
         else Object.assign(body,{name,spec:{url,headers:key?{Authorization:'Bearer '+key}:{}}});
       }
       const result=await desk<{tools?:string[]}>('capabilities','POST',body);
-      if(action!=='probe')close(true);
+      if(action!=='probe'){onSaved?.();close(true);}
       if(action==='probe')setMessage('连接成功，发现 '+result.tools!.length+' 个工具。'+result.tools!.slice(0,8).join('、'));
     }catch(e){setMessage(e instanceof Error?e.message:'操作失败');}finally{setBusy(false);}
   }
@@ -79,6 +79,7 @@ export function CapabilitiesDesk({manual, connection}:{manual?:(saved:boolean)=>
       await desk('capabilities', 'POST', connection
         ? {action: 'toggle', id, revision: connection.revision, enabled}
         : {action: 'set-global', group, id, enabled});
+      onSaved?.();
       await reload();
     } catch (error) {
       setMessage(error instanceof Error ? error.message : '保存失败');

@@ -1,3 +1,4 @@
+import {officialFixtureBots} from './support.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -61,7 +62,7 @@ function strategyAlert(
 }
 
 async function setup(engine: Engine, limits: Partial<AlertsConfig['limits']> = {}, desk = false) {
-  const registry = desk ? loadBots(join(repoRoot, 'bots'), buildCatalog(repoRoot)) : makeRegistry();
+  const registry = desk ? loadBots(officialFixtureBots(), buildCatalog(repoRoot)) : makeRegistry();
   const dataDir = await mkdtemp(join(tmpdir(), 'chives-strategy-alert-'));
   const store = Store.open(dataDir);
   const orchestrator = new Orchestrator({
@@ -198,7 +199,7 @@ describe('strategy-hub alerts', () => {
     );
   });
 
-  it('routes opportunities broadly and only followed risks to the cio', async () => {
+  it('keeps strategy engine alerts disabled for the 1.1.1 roster', async () => {
     const engine: Engine = { alerts: [], calls: [] };
     const { store, service } = await setup(engine, {}, true);
     await service.tick();
@@ -212,13 +213,12 @@ describe('strategy-hub alerts', () => {
       const task = store.db.prepare('SELECT id FROM tasks WHERE bot_id=?').get(botId);
       return store.messages.listByTask(String(task?.id)).map(message => message.content).join('\n');
     };
-    await waitFor(() => promptFor('cio').includes('000001.SZ') && promptFor('cio').includes('600519.SH'));
-    expect(promptFor('cio')).not.toContain('600004.SH');
+    expect(promptFor('advisor')).toBe('');
+    expect(promptFor('wave_fund')).toBe('');
     expect(store.db.prepare("SELECT id FROM tasks WHERE bot_id='mmo'").get()).toBeUndefined();
-    await waitFor(() => store.tasks.findRunning('cio') === undefined);
     engine.alerts.push(strategyAlert(4, holder.now, { event: 'MA10跌破', code: '600519.SH' }));
     await service.tick();
-    expect(store.alertEvents.list(20).find(event => event.alertId === 4)?.status).toBe('started');
+    expect(store.alertEvents.list(20).find(event => event.alertId === 4)?.status).not.toBe('started');
 
   });
 

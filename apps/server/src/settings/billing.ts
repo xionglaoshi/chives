@@ -17,10 +17,17 @@ export function providerTokens(raw:unknown):number|null {
   const prompt=count(u.prompt_tokens),completion=count(u.completion_tokens);
   return prompt!==null&&completion!==null?prompt+completion:null;
 }
+export type ModelCallReceipt={id:string;model:string;tokens:number|null};
+export type ModelCallOptions={signal?:AbortSignal;beforeCall?:()=>void;onReceipt?:(receipt:ModelCallReceipt)=>void};
 export class CallReceipt{
   private started=Date.now();private id=randomUUID();
   constructor(private data:string,private bot:string,private model:string){this.write('pending',null);}
-  finish(raw:unknown,served?:unknown){if(typeof served==='string'&&served)this.model=served;const tokens=providerTokens(raw);this.write(tokens===null?'unknown':'known',tokens);}
+  finish(raw:unknown,served?:unknown):ModelCallReceipt{
+    if(typeof served==='string'&&served)this.model=served;
+    const tokens=providerTokens(raw);
+    this.write(tokens===null?'unknown':'known',tokens);
+    return {id:this.id,model:this.model,tokens};
+  }
   private write(state:string,tokens:number|null){
     try{const dir=join(this.data,'billing','receipts');mkdirSync(dir,{recursive:true,mode:0o700});
       appendFileSync(join(dir,localFile),JSON.stringify({id:this.id,started:this.started,at:Date.now(),bot:this.bot,model:this.model,state,tokens})+'\n',{mode:0o600});

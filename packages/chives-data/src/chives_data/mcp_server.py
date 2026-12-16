@@ -105,6 +105,7 @@ def build_server(
     desk = os.environ.get('CHIVES_MARKET_DESK', '')
     common = {'market_quote', 'market_bars', 'company_search', 'public_market_data'}
     by_desk = {
+        'wave_fund': {'market_quote', 'market_bars', 'company_search', 'market_intraday', 'market_overview', 'market_sectors', 'market_fund_flow', 'market_limit_pool', 'news', 'company_financials', 'company_announcements', 'company_profile', 'policy_events'},
         'hqr': common | {'market_overview', 'market_limit_pool', 'market_trading_activity'},
         'mmo': common | {'market_intraday', 'market_trading_activity'},
         'ceo': common | {'market_global', 'market_overview', 'news', 'company_profile', 'company_announcements'},
@@ -115,7 +116,7 @@ def build_server(
     director_tools = {'market_macro', 'policy_events', 'company_risk'}
     for director in ('cio', 'cro'):
         by_desk[director].update(director_tools)
-    allowed = by_desk.get(desk) if desk else None
+    allowed = by_desk.get(desk, by_desk['wave_fund'] if desk.endswith('_fund') else None) if desk else None
     tool_objects = [
         types.Tool(
             name=str(tool["name"]),

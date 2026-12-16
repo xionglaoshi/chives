@@ -189,7 +189,7 @@ export class UserArchive {
   }
 
   async ceoUpdate(input:{key:string;revision?:number;previous?:unknown;value?:unknown;evidence:string;reason:string}, taskId:string, startedAt:string) {
-    const actor='ceo';
+    const actor='advisor';
     const field=this.catalog().find(item=>item.key===input.key || item.id===input.key);
     if (!field) throw new AppError(400,'invalid_attribute','未知属性');
     const source=actor+'-'+createHash('sha256').update(JSON.stringify([taskId,input])).digest('hex');
@@ -238,7 +238,7 @@ export class UserArchive {
       const selected=values[field.key];
       if(selected===undefined||!portraitValue(field,selected))throw new AppError(400,'portrait_value','请核对「'+field.label+'」的选项。');
       if(origin==='observed'&&selected!==null&&!isDeepStrictEqual(value,selected))
-        throw new AppError(409,'portrait_verified','「'+field.label+'」已有核实记录，请沿用该值，或通过总经理更正。');
+        throw new AppError(409,'portrait_verified','「'+field.label+'」已有核实记录，请沿用该值，或通过总顾问更正。');
     }
     const selectedValue=(key:string,origin:unknown,current:PortraitValue)=>
       Object.hasOwn(values,key)?(origin==='observed'&&values[key]===null?current:values[key]!):origin==='provisional'?null:current;

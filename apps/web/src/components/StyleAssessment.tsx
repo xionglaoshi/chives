@@ -47,12 +47,12 @@ export function StyleAssessment({interviewReturn='settings',ceoPortraitId='man-0
   }
   async function submit(){
     if(!baseRevision.current||!files.length||pending)return;
-    busy('正在将原文件提交给总经理…');err('');
+    busy('正在将原文件提交给总顾问…');err('');
     try{
       const attachments=[];
       for(const file of files){
         let saved=uploaded.current.get(file);
-        if(!saved){saved=await uploadBotFile('ceo',file);uploaded.current.set(file,saved);}
+        if(!saved){saved=await uploadBotFile('advisor',file);uploaded.current.set(file,saved);}
         attachments.push({name:file.name,path:saved.path});
       }
       const {taskId}=await desk<{taskId:string}>('supplement-submit','POST',{revision:baseRevision.current,attachments});
@@ -61,7 +61,7 @@ export function StyleAssessment({interviewReturn='settings',ceoPortraitId='man-0
   }
   async function clarify(){
     if(!data?.attributeGaps?.length||pending)return;
-    busy('正在将待核清单提交给总经理…');err('');
+    busy('正在将待核清单提交给总顾问…');err('');
     try{
       const {taskId}=await desk<{taskId:string}>('attribute-gap-chat','POST',{revision:data.gapRevision});
       openCeoTask(taskId,{clarification:true});
@@ -81,7 +81,7 @@ export function StyleAssessment({interviewReturn='settings',ceoPortraitId='man-0
     </li>)}</ul>:<p>当前没有待核实的用户属性。</p>}
   </section>;
   return <div className="style-assessment">
-    <section className="desk-assess"><div><strong>用户画像</strong>{!result && <p>由总经理通过一次访谈了解您的资金安排、投资经历和服务偏好。</p>}</div>
+    <section className="desk-assess"><div><strong>用户画像</strong>{!result && <p>由总顾问通过一次访谈了解您的资金安排、投资经历和服务偏好。</p>}</div>
       <div className="style-actions"><button className="desk-primary" disabled={!!pending} onClick={()=>openQuestionnaire(interviewReturn)}>{result?'重新评测':'开始评测'}</button>
       <button className="desk-primary" disabled={!data||!!pending||mode!==null} onClick={beginSupplement}>补充资料</button>
       <button type="button" className="desk-primary" aria-haspopup="dialog" disabled={result?.version!==4}
@@ -93,15 +93,15 @@ export function StyleAssessment({interviewReturn='settings',ceoPortraitId='man-0
         <p>支持 CSV、Excel（.xlsx）、文本 PDF、Word（.docx）、文本和图片。最多八份，每份最多 4 MB，扫描页可导出为图片识别。</p>
         {files.map(file=><div key={file.name} className="assessment-upload"><span>{file.name}</span>
           <button type="button" aria-label={'移除 '+file.name} onClick={()=>attach(files.filter(f=>f!==file))}>移除</button></div>)}
-        <p>提交后会打开总经理会话。总经理会收到原文件和归档委托，逐份说明资料类型、与您的关联及处理结果。</p>
+        <p>提交后会打开总顾问会话。总顾问会收到原文件和归档委托，逐份说明资料类型、与您的关联及处理结果。</p>
       </>}
-      <div className="style-actions">{!result || result.version!==4?<button type="button" onClick={()=>openQuestionnaire(interviewReturn)}>去填问卷</button>:<button className="desk-primary" disabled={!files.length}>提交给总经理</button>}
+      <div className="style-actions">{!result || result.version!==4?<button type="button" onClick={()=>openQuestionnaire(interviewReturn)}>去填问卷</button>:<button className="desk-primary" disabled={!files.length}>提交给总顾问</button>}
       <button type="button" onClick={()=>open(null)}>取消</button></div></fieldset>
     </form>}
     {!mode&&result?.version===4&&<article className="investor-report">
       <header><h3>Bot对您的了解：</h3></header>
       <div className="ir-manager-overview">
-        <img src={botPortraitUrl(ceoPortraitId)} alt="总经理头像" width="64" height="80"/>
+        <img src={botPortraitUrl(ceoPortraitId)} alt="总顾问头像" width="64" height="80"/>
         <p>{result.overview}</p>
       </div>
       {gaps}

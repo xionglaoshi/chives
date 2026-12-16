@@ -36,7 +36,7 @@ const key='bots.custom.v1';
 // Local administrator policy follows the persistent identity, even when the profile is edited.
 export const permanentCustomBotsKey='bots.custom.permanent.v1';
 export class CustomBots {
- constructor(private store:Store,private registry:BotRegistry){this.refresh()}
+ constructor(private store:Store,private registry:BotRegistry){if (!registry.get('advisor')) this.refresh()}
  profile(id:string){return this.state().entries.find(e=>!e.deletedAt&&e.profile.id===id)?.profile}
  permits(id:string,permission:string){return this.profile(id)?.permissions?.includes(permission)??true}
  state():State{

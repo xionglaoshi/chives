@@ -1,3 +1,4 @@
+import { fundLocalDirectory } from './fund-paths.js';
 /** Materializes each bot's allowed skills as symlinks under its data directory. */
 
 import {
@@ -29,7 +30,7 @@ export interface SkillSyncOptions {
 
 /** Absolute `<dataDir>/bots/<id>/skills` directory. */
 export function botSkillsDir(dataDir: string, botId: string): string {
-  return join(resolve(dataDir), 'bots', botId, 'skills');
+  return fundLocalDirectory(resolve(dataDir),botId,'skills') ?? join(resolve(dataDir), 'bots', botId, 'skills');
 }
 
 /** Discover direct skill packages. Ignore ancillary files and incomplete packages. */

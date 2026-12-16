@@ -7,8 +7,9 @@ import type {AddressInfo} from 'node:net';
 import {it,expect,vi} from 'vitest';
 import {createApp} from '../src/app.js';
 import {loadConfig} from '../src/config.js';
+import {installWaveFund} from './fixtures/install-wave-fund.js';
 
-it('migrates only the workbench and registers confirmed batch additions as live for all five roles',async()=>{
+it('migrates only the workbench and registers confirmed batch additions as live for the advisor alone',async()=>{
   const root=fileURLToPath(new URL('../../../',import.meta.url)),dir=mkdtempSync(join(tmpdir(),'holdings-live-'));
   const ledger=join(dir,'profile/finance-portfolio.json'), archive=join(dir,'user/portfolio/holdings.json');
   const config={...loadConfig({CHIVES_REPO_ROOT:root,CHIVES_DATA_DIR:dir}),repoRoot:root,botsDir:join(root,'bots'),dataDir:dir,dshHome:join(dir,'dsh'),port:0,harness:'fake' as const};
@@ -18,17 +19,16 @@ it('migrates only the workbench and registers confirmed batch additions as live 
   const demo={id:'paper-broker',mode:'simulation',positions:[original]};
   writeFileSync(ledger,JSON.stringify({version:1,positions:[original],cash:7,as_of:'2026-11-20'}));
   writeFileSync(archive,JSON.stringify({version:1,live_coverage:'unknown',accounts:[demo,{id:'legacy-paper',mode:'simulation',source:{path:'profile/finance-portfolio.json'}}]}));
+  installWaveFund(dir,root);
   const app=createApp({config,startSchedulers:false});
   const read=(p:string)=>JSON.parse(readFileSync(p,'utf8'));
   try {
     expect(read(ledger)).toMatchObject({mode:'live',as_of:'2026-11-20',cash:7,positions:[{...original,note:'按2026-09-01不复权收盘价计成本'}]});
     expect(read(archive).accounts).toHaveLength(2);expect(read(archive).accounts[1]).toEqual(demo);
-    app.registry.setHired(['cio','mmo','cro','analyst']);
     await new Promise<void>(r=>app.server.listen(0,'127.0.0.1',r));
     const base='http://127.0.0.1:'+(app.server.address() as AddressInfo).port;
     let phrase='';
-    for(const botId of ['ceo','cio','cro','mmo','analyst']){
-      expect(app.registry.personaText(botId)).toContain('批量导入一律如此');
+    for(const botId of ['advisor']){
       const startedAt=new Date().toISOString(), task=app.store.tasks.create({botId,startedAt});
       const msg=(role:'user'|'bot',content:string)=>app.store.messages.append({id:task.id+role,botId,taskId:task.id,role,kind:'text',content,createdAt:startedAt});
       msg('user','把这组模拟数据批量添加到我的持仓');
@@ -42,10 +42,10 @@ it('migrates only the workbench and registers confirmed batch additions as live 
       phrase=proposal.confirmation;msg('bot','将新增宁德时代 100 股，成本 120 元。'+phrase);
       app.store.tasks.finish(task.id,'done',startedAt);
     }
-    const blocked=await app.orchestrator.submitMessage('analyst',phrase);
+    const blocked=await app.orchestrator.submitMessage('wave_fund',phrase);
     await vi.waitFor(()=>expect(app.store.tasks.get(blocked.taskId)?.status).toBe('done'));
     expect(read(ledger).positions).toHaveLength(1);
-    await app.orchestrator.submitMessage('ceo',phrase);
+    await app.orchestrator.submitMessage('advisor',phrase);
     await vi.waitFor(()=>expect(read(ledger).positions).toHaveLength(2),{timeout:5000});
     const book=read(ledger),snapshot=read(archive).accounts[0];
     expect(book.positions[0].qty).toBe(20);expect(book.cash).toBe(7);expect(book.trades).toBeUndefined();

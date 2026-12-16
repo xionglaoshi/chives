@@ -13,6 +13,7 @@ TOOLS: list[dict[str, Any]] = [
         "description": (
             "读取 1 到 20 只 A 股、ETF 或指数的实时快照：价格、昨收、涨跌幅、开高低、"
             "成交量（股）、成交额（元）、换手率、量比、市盈率、市净率、涨跌停价与行情时间。"
+            "已取得盘口时，order_book 提供买卖五档价格及挂单股数。"
             "返回 status=ok/partial/unavailable；取不到的标的或字段逐项写入 missing。"
         ),
         "inputSchema": {

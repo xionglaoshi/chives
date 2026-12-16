@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { ReactElement } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 
 import type {
   BotMemoryItem,
@@ -36,8 +36,13 @@ import {
 } from '../utils/botProfile';
 import './BotProfile.css';
 
+export type BotManagementPage = 'memory' | 'identity' | 'capabilities' | 'files' | 'tasks';
+
 export interface BotProfileProps {
   view?: 'data' | 'tools' | undefined;
+  managementPage?: BotManagementPage;
+  managementIntro?: ReactNode;
+  managementTasks?: ReactNode;
   bot: BotSummary;
   onOpenConversation: (botId: string) => void;
   onOpenDeliverable: (deliverable: DeliverableDto, trigger: HTMLElement) => void;
@@ -167,7 +172,9 @@ interface PermissionRow {
 
 function permissionsFor(profile: BotProfileDto): PermissionRow[] {
   const hasPaperBroker = profile.mcp.includes('paper_broker');
-  const hasPortfolio = profile.mcp.includes('portfolio');
+  const access = profile.userAccess;
+  const hasPortfolio = access?.portfolio ?? profile.mcp.includes('portfolio');
+  const manager = profile.bot.type === 'fund';
   return [
     {
       label: '可以委派',
@@ -176,7 +183,7 @@ function permissionsFor(profile: BotProfileDto): PermissionRow[] {
           ? '无'
           : profile.canDelegateTo.map((entry) => entry.name).join('、')
     },
-    { label: '写入范围', value: '只能写自己的工作目录' },
+    { label: '写入范围', value: manager ? '用户资料变更由总顾问处理' : access?.canManage ? '工作目录和已授权的用户资料' : '只能写自己的工作目录' },
     {
       label: '代码执行',
       value:
@@ -186,12 +193,15 @@ function permissionsFor(profile: BotProfileDto): PermissionRow[] {
     },
     {
       label: '下单',
-      value: hasPaperBroker ? '只有模拟盘，每次都要你批准' : '不能下单'
+      value: manager ? '专属策略引擎自动执行模拟订单' : hasPaperBroker ? '只有模拟盘，每次都要你批准' : '不能下单'
     },
     {
       label: '你的持仓',
-      value: hasPortfolio ? '只在你问到时读取' : '读不到'
+      value: access ? (hasPortfolio ? (access.canManage?'授权范围内读写':'授权范围内只读') : '持仓读取已关闭')
+        : hasPortfolio ? '只在你问到时读取' : '读不到'
     },
+    { label: '用户档案', value: profile.userAccess?.read
+      ? (profile.userAccess.canManage ? '按授权管理' : '按需只读，可提交变更申请') : '读取权限关闭' },
     { label: '模型', value: `${profile.model} · 运行在 dsh 上` }
   ];
 }
@@ -234,7 +244,8 @@ export function BotProfile({
   onOpenDeliverable,
   onOpenWorkspaceMap,
   activeDeliverableId,
-  memoryRevision = 0
+  memoryRevision = 0,
+  managementPage, managementIntro, managementTasks
 }: BotProfileProps): ReactElement {
   const [profile, setProfile] = useState<BotProfileDto | null>(null);
   const [profileError, setProfileError] = useState<string | null>(null);
@@ -461,7 +472,11 @@ export function BotProfile({
       status === 'active' ? 0 : status === 'triggered' ? 1 : status === 'expired' ? 2 : 3;
     return rank(left.status) - rank(right.status) || right.updatedAt.localeCompare(left.updatedAt);
   });
-  const memoryItems = profile?.memory.items ?? [];
+  const loadedMemories = profile?.memory.items ?? [];
+  const memoryItems = managementPage ? [...loadedMemories].sort((a,b)=>
+    Number(a.expired)-Number(b.expired)||a.kind.localeCompare(b.kind)||b.writtenAt.localeCompare(a.writtenAt)
+  ) : loadedMemories;
+  const memoryGroup = (item: BotMemoryItem) => item.expired ? '已过期记忆' : MEMORY_KIND_LABELS[item.kind];
   const memoryCount = profile?.memory.count ?? 0;
   const memoryLimit = profile?.memory.limit ?? 200;
   const visibleMemories = showAllMemories ? memoryItems : memoryItems.slice(0, 5);
@@ -472,247 +487,14 @@ export function BotProfile({
     setToggledGroups((current) => ({ ...current, [key]: !(current[key] ?? !WORKSPACE_GROUP_COLLAPSED[key]) }));
   };
 
-  return (
-    <div className="bot-profile">
-      {view && <a className="bot-profile__back" href="#/bots">← 返回 Bot 市场</a>}
-      <header className="bot-profile__header">
-        <BotAvatar
-          emblem={bot.avatar.emblem}
-          tone={bot.avatar.tone}
-          size={18}
-          name={headerName}
-        />
-        <div className="bot-profile__identity">
-          <h1 className="bot-profile__name">{headerName}{view === 'data' ? ' · Bot 数据' : view === 'tools' ? ' · 工具管理' : ''}</h1>
-          {bot.englishName && <div className="bot-profile__role">{bot.englishName}{bot.englishTitle ? ` · ${bot.englishTitle}` : null}</div>}
-          {!view && <>
-          <div className="bot-profile__role">{profile?.role ?? bot.role}</div>
-          {profile?.personaSummary !== undefined ? (
-            <p className="bot-profile__persona">{profile.personaSummary}</p>
-          ) : null}
-          </>}
-        </div>
-        {!view && <div className="bot-profile__header-actions">
-          <button
-            type="button"
-            className="bot-profile__button bot-profile__button--primary"
-            onClick={() => onOpenConversation(bot.id)}
-          >
-            {bot.hired === false ? '查看历史对话' : '去对话'}
-          </button>
-        </div>}
-      </header>
-      {view === 'tools' && <p className="bot-profile__model-link">所有岗位共享已启用的能力，统一到设置中的能力管理调整。</p>}
-
-      {profileError !== null ? (
-        <div className="bot-profile__error" role="alert">
-          资料没有加载出来：{profileError}
-          <button
-            type="button"
-            className="bot-profile__button"
-            onClick={() => setReloadToken((value) => value + 1)}
-          >
-            重试
-          </button>
-        </div>
-      ) : null}
-
-      <div className={view ? "bot-profile__columns bot-profile__columns--single" : "bot-profile__columns"}>
-        {view !== 'data' && <div className="bot-profile__column">
-          <section className="bot-profile__section" aria-labelledby="profile-skills">
-            <div className="bot-profile__section-head">
-              <h2 className="bot-profile__section-title" id="profile-skills">
-                技能
-              </h2>
-              <span className="bot-profile__section-meta">
-                {profile === null
-                  ? loading
-                    ? '正在读取…'
-                    : '—'
-                  : `${skills.length} 项 · 由 Chives 预置，不可修改`}
-              </span>
-            </div>
-            {skills.map((skill) => (
-              <div className="bot-profile__row" key={skill.name}>
-                <span className="bot-profile__row-name">{skill.name === 'zhushenglang' ? '主升浪使用规范' : skill.name}</span>
-                <span className="bot-profile__row-body">
-                  {skill.description === '' ? '暂无说明' : skill.description}
-                </span>
-              </div>
-            ))}
-            {profile !== null && skills.length === 0 ? (
-              <div className="bot-profile__placeholder">这个 Bot 没有额外技能。</div>
-            ) : null}
-          </section>
-
-          <section className="bot-profile__section" aria-labelledby="profile-tools">
-            <div className="bot-profile__section-head">
-              <h2 className="bot-profile__section-title" id="profile-tools">
-                数据与工具
-              </h2>
-              <span className="bot-profile__section-meta">
-                {profile === null ? '正在读取…' : `${tools.length} 组`}
-              </span>
-            </div>
-            {tools.map((server) => {
-              const info = mcpInfo(server);
-              return (
-                <div className="bot-profile__row" key={server}>
-                  <span className="bot-profile__row-name">{info.name}</span>
-                  <span className="bot-profile__row-body">{info.description}</span>
-                </div>
-              );
-            })}
-            {profile !== null && tools.length === 0 ? (
-              <div className="bot-profile__placeholder">没有外接数据与工具。</div>
-            ) : null}
-          </section>
-
-          <section className="bot-profile__section" aria-labelledby="profile-permissions">
-            <div className="bot-profile__section-head">
-              <h2 className="bot-profile__section-title" id="profile-permissions">
-                权限与边界
-              </h2>
-            </div>
-            <dl className="bot-profile__permissions">
-              {profile === null
-                ? null
-                : permissionsFor(profile).map((row) => (
-                    <div className="bot-profile__permission" key={row.label}>
-                      <dt>{row.label}</dt>
-                      <dd>{row.value}</dd>
-                    </div>
-                  ))}
-            </dl>
-          </section>
-        </div>}
-
-        {view !== 'tools' && <div className="bot-profile__column">
-          {!view && <><section className="bot-profile__section" aria-labelledby="profile-routines">
-            <div className="bot-profile__section-head">
-              <h2 className="bot-profile__section-title" id="profile-routines">
-                主动任务
-              </h2>
-              <span className="bot-profile__section-meta">
-                {routines.filter((routine) => routine.enabled).length} 个已启用
-              </span>
-            </div>
-            {routineNotice === null ? null : (
-              <div className="bot-profile__notice" role="status">
-                {routineNotice}
-              </div>
-            )}
-            {routines.length === 0 ? (
-              <div className="bot-profile__placeholder">
-                这个 Bot 目前没有主动任务。可以在对话里说“每个交易日 8:30 给我盘前简报”，它会创建并在这里列出，你可以随时关掉。
-              </div>
-            ) : (
-              <ul className="bot-profile__routines">
-                {routines.map((routine) => (
-                  <li className="bot-profile__routine" key={routine.id}>
-                    <div className="bot-profile__routine-head">
-                      <span className="bot-profile__routine-title">{routine.title}</span>
-                      <span className="bot-profile__routine-source">
-                        {routine.source === 'manifest' ? '内置' : '你创建的'}
-                      </span>
-                      <span
-                        className={`bot-profile__routine-state${
-                          routine.enabled ? ' bot-profile__routine-state--on' : ''
-                        }`}
-                      >
-                        {routine.enabled ? '已启用' : '已暂停'}
-                      </span>
-                    </div>
-                    <div className="bot-profile__routine-schedule">{routine.scheduleText}</div>
-                    <div className="bot-profile__routine-meta">
-                      上次运行 {routine.lastRunAt === null ? '—' : formatRoutineTime(routine.lastRunAt)}
-                      {' · '}
-                      下次运行 {routine.nextRunAt === null ? '—' : formatRoutineTime(routine.nextRunAt)}
-                    </div>
-                    <div className="bot-profile__routine-actions">
-                      <label>
-                        启用任务
-                        <input type="checkbox" role="switch" checked={routine.enabled}
-                          aria-label={`启用任务：${routine.title}`} disabled={routineBusy === routine.id}
-                          onChange={() => toggleRoutine(routine)} />
-                      </label>
-                      <button
-                        type="button"
-                        className="bot-profile__button bot-profile__button--primary"
-                        disabled={routineBusy === routine.id}
-                        onClick={() => runRoutineNow(routine)}
-                      >
-                        立即运行
-                      </button>
-                      {routine.source === 'user' ? (
-                        <button
-                          type="button"
-                          className="bot-profile__button bot-profile__button--danger"
-                          disabled={routineBusy === routine.id}
-                          onClick={() => removeRoutine(routine)}
-                        >
-                          删除
-                        </button>
-                      ) : null}
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-
-          <section className="bot-profile__section" aria-labelledby="profile-watches">
-            <div className="bot-profile__section-head">
-              <h2 className="bot-profile__section-title" id="profile-watches">
-                盯盘任务
-              </h2>
-              <span className="bot-profile__section-meta">
-                {(profile?.watches ?? []).filter((watch) => watch.status === 'active' && watch.enabled !== false).length} 条生效中
-              </span>
-            </div>
-            {watchNotice === null ? null : (
-              <div className="bot-profile__notice" role="status">
-                {watchNotice}
-              </div>
-            )}
-            {profileWatches.length === 0 ? (
-              <div className="bot-profile__placeholder">
-                还没有盯盘。直接对 bot 说“跌破 X 叫我”“站上 Y 帮我看看”。
-              </div>
-            ) : (
-              <ul className="bot-profile__watches">
-                {profileWatches.map((watch) => (
-                  <ProfileWatchItem
-                    key={watch.id}
-                    watch={watch}
-                    busy={watchBusy === watch.id}
-                    onCancel={async (id) => {
-                      setWatchBusy(id);
-                      setWatchNotice(null);
-                      try {
-                        await cancelWatch(id);
-                        setWatchNotice('已删除这条盯盘');
-                        setReloadToken((value) => value + 1);
-                      } catch (cause) {
-                        setWatchNotice(cause instanceof Error ? cause.message : '删除失败');
-                      } finally {
-                        setWatchBusy(null);
-                      }
-                    }}
-                  />
-                ))}
-              </ul>
-            )}
-          </section>
-
-          </>}
+  const memorySection = (
           <section className="bot-profile__section" aria-labelledby="profile-memory">
             <div className="bot-profile__section-head">
               <h2 className="bot-profile__section-title" id="profile-memory">
                 它记住了什么
               </h2>
               <span className="bot-profile__section-meta">
-                {memoryCount} 条 · 你可以改或删；带日期的观点到期会标出
+                {memoryCount} 条{!managementPage && ' · 你可以改或删；带日期的观点到期会标出'}
               </span>
             </div>
             {memoryNotice === null ? null : (
@@ -720,22 +502,27 @@ export function BotProfile({
                 {memoryNotice}
               </div>
             )}
-            {memoryItems.length === 0 ? (
+            {managementPage && profile === null ? (
+              <div className="bot-profile__placeholder">{profileError ? '暂时无法读取记忆。' : '正在读取 Bot记忆…'}</div>
+            ) : memoryItems.length === 0 ? (
               <div className="bot-profile__placeholder">
                 还没有记忆。你明确要求它记住、或它从对话里提炼出长期偏好后，会出现在这里。
               </div>
             ) : (
               <>
                 <ul className="bot-profile__memories">
-                  {visibleMemories.map((item) => (
+                  {visibleMemories.map((item,index) => (
+                    <Fragment key={item.slug}>
+                    {managementPage && (index===0 || memoryGroup(visibleMemories[index-1]!)!==memoryGroup(item)) &&
+                      <li className="bot-profile__memory-group"><h3>{memoryGroup(item)}</h3></li>}
                     <li
                       className={`bot-profile__memory${item.expired ? ' bot-profile__memory--expired' : ''}`}
                       key={item.slug}
                     >
                       <div className="bot-profile__memory-head">
-                        <span className="bot-profile__memory-kind">
+                        {(!managementPage || item.expired) && <span className="bot-profile__memory-kind">
                           {MEMORY_KIND_LABELS[item.kind]}
-                        </span>
+                        </span>}
                         <span className="bot-profile__memory-title">{item.title}</span>
                       </div>
                       <div className="bot-profile__memory-meta">
@@ -866,7 +653,7 @@ export function BotProfile({
                                 aria-label={`修改记忆 ${item.title}`}
                                 onClick={() => handleMemoryEdit(item)}
                               >
-                                改
+                                {managementPage ? '编辑' : '改'}
                               </button>
                               <button
                                 type="button"
@@ -878,13 +665,14 @@ export function BotProfile({
                                   setDeletingMemorySlug(item.slug);
                                 }}
                               >
-                                删
+                                {managementPage ? '删除' : '删'}
                               </button>
                             </div>
                           )}
                         </>
                       )}
                     </li>
+                    </Fragment>
                   ))}
                 </ul>
                 <div className="bot-profile__memory-footer">
@@ -897,14 +685,286 @@ export function BotProfile({
                       {showAllMemories ? '收起' : `查看全部 ${memoryCount} 条`}
                     </button>
                   ) : null}
-                  <span className="bot-profile__section-meta">
+                  {!managementPage && <span className="bot-profile__section-meta">
                     共 {memoryCount}/{memoryLimit} 条
-                  </span>
+                  </span>}
                 </div>
               </>
             )}
           </section>
 
+  );
+
+  return (
+    <div className="bot-profile">
+      {view && <a className="bot-profile__back" href="#/bots">← 返回 Bot 市场</a>}
+      {!managementPage && <header className="bot-profile__header">
+        <BotAvatar
+          emblem={bot.avatar.emblem}
+          tone={bot.avatar.tone}
+          size={18}
+          name={headerName}
+        />
+        <div className="bot-profile__identity">
+          <h1 className="bot-profile__name">{headerName}{view === 'data' ? ' · Bot 数据' : view === 'tools' ? ' · 工具管理' : ''}</h1>
+          {bot.englishName && <div className="bot-profile__role">{bot.englishName}{bot.englishTitle ? ` · ${bot.englishTitle}` : null}</div>}
+          {!view && <>
+          <div className="bot-profile__role">{profile?.role ?? bot.role}</div>
+          {profile?.personaSummary !== undefined ? (
+            <p className="bot-profile__persona">{profile.personaSummary}</p>
+          ) : null}
+          </>}
+        </div>
+        {!view && <div className="bot-profile__header-actions">
+          <button
+            type="button"
+            className="bot-profile__button bot-profile__button--primary"
+            onClick={() => onOpenConversation(bot.id)}
+          >
+            {bot.hired === false ? '查看历史对话' : '去对话'}
+          </button>
+        </div>}
+      </header>}
+      {managementPage === 'memory' && memorySection}
+      {managementPage === 'identity' && <>
+        {profile?.fundIdentity && <section className="bot-profile__section" aria-label="实例与版本">
+          <h2 className="bot-profile__section-title">实例与版本</h2>
+          <dl className="bot-profile__fund-identity">
+            <div><dt>Bot 身份</dt><dd>{profile.fundIdentity.fullId ?? `${bot.id} · 待绑定`}</dd></div>
+            {profile.fundIdentity.parent && <div><dt>直接来源</dt><dd>{profile.fundIdentity.parent}</dd></div>}
+            {profile.fundIdentity.origin && profile.fundIdentity.origin !== profile.fundIdentity.parent &&
+              <div><dt>首发来源</dt><dd>{profile.fundIdentity.origin}</dd></div>}
+            <div><dt>作品版本</dt><dd>{profile.fundIdentity.release}</dd></div>
+            <div><dt>策略版本</dt><dd>{profile.fundIdentity.strategyVersion}</dd></div>
+          </dl>
+        </section>}
+        {managementIntro}
+      </>}
+      {managementPage === 'tasks' && <div className="bot-market-tasks">
+        {managementTasks}
+        <section className="bot-profile__section" aria-label="定时与盯盘任务">
+          <h2 className="bot-profile__section-title">定时与盯盘任务</h2>
+          {loading ? <p role="status">正在读取任务…</p> : profile && <>
+            {!routines.length && !profileWatches.length && <p>暂无定时或盯盘任务。</p>}
+            {!!routines.length && <ul>{routines.map(routine=>
+              <li key={routine.id}>{routine.title} · {routine.enabled?'已启用':'已暂停'} · {routine.scheduleText}</li>)}</ul>}
+            {!!profileWatches.length && <ul>{profileWatches.map(watch=>
+              <li key={watch.id}>{watch.name||watch.code} · {watch.status==='active'&&watch.enabled===false?'已暂停':WATCH_STATUS_TEXT[watch.status]}</li>)}</ul>}
+          </>}
+          {bot.runningTaskId && <p>有会话任务正在运行。</p>}
+          <a href={'#/settings?tab=tasks&bot='+encodeURIComponent(bot.id)}
+            onClick={()=>onOpenConversation(bot.id)}>查看任务管理</a>
+        </section>
+      </div>}
+      {view === 'tools' && <p className="bot-profile__model-link">这里显示该 Bot 可用的工具与权限。公共能力可在设置中调整。</p>}
+
+      {profileError !== null ? (
+        <div className="bot-profile__error" role="alert">
+          资料没有加载出来：{profileError}
+          <button
+            type="button"
+            className="bot-profile__button"
+            onClick={() => setReloadToken((value) => value + 1)}
+          >
+            重试
+          </button>
+        </div>
+      ) : null}
+
+      <div className={view ? "bot-profile__columns bot-profile__columns--single" : "bot-profile__columns"}>
+        {(managementPage ? managementPage === 'capabilities' : view !== 'data') && <div className="bot-profile__column">
+          <section className="bot-profile__section" aria-labelledby="profile-skills">
+            <div className="bot-profile__section-head">
+              <h2 className="bot-profile__section-title" id="profile-skills">
+                技能
+              </h2>
+              <span className="bot-profile__section-meta">
+                {profile === null
+                  ? loading
+                    ? '正在读取…'
+                    : '—'
+                  : `${skills.length} 项 · 由 Chives 预置，不可修改`}
+              </span>
+            </div>
+            {skills.map((skill) => (
+              <div className="bot-profile__row" key={skill.name}>
+                <span className="bot-profile__row-name">{skill.name === 'zhushenglang' ? '主升浪使用规范' : skill.name}</span>
+                <span className="bot-profile__row-body">
+                  {skill.description === '' ? '暂无说明' : skill.description}
+                </span>
+              </div>
+            ))}
+            {profile !== null && skills.length === 0 ? (
+              <div className="bot-profile__placeholder">这个 Bot 没有额外技能。</div>
+            ) : null}
+          </section>
+
+          <section className="bot-profile__section" aria-labelledby="profile-tools">
+            <div className="bot-profile__section-head">
+              <h2 className="bot-profile__section-title" id="profile-tools">
+                数据与工具
+              </h2>
+              <span className="bot-profile__section-meta">
+                {profile === null ? '正在读取…' : `${tools.length} 组`}
+              </span>
+            </div>
+            {tools.map((server) => {
+              const info = mcpInfo(server);
+              return (
+                <div className="bot-profile__row" key={server}>
+                  <span className="bot-profile__row-name">{info.name}</span>
+                  <span className="bot-profile__row-body">{info.description}</span>
+                </div>
+              );
+            })}
+            {profile !== null && tools.length === 0 ? (
+              <div className="bot-profile__placeholder">没有外接数据与工具。</div>
+            ) : null}
+          </section>
+
+          <section className="bot-profile__section" aria-labelledby="profile-permissions">
+            <div className="bot-profile__section-head">
+              <h2 className="bot-profile__section-title" id="profile-permissions">
+                权限与边界
+              </h2>
+            </div>
+            <dl className="bot-profile__permissions">
+              {profile === null
+                ? null
+                : permissionsFor(profile).map((row) => (
+                    <div className="bot-profile__permission" key={row.label}>
+                      <dt>{row.label}</dt>
+                      <dd>{row.value}</dd>
+                    </div>
+                  ))}
+            </dl>
+          </section>
+        </div>}
+
+        {(managementPage ? managementPage === 'files' : view !== 'tools') && <div className="bot-profile__column">
+          {managementPage==='files' && bot.id==='advisor' && <section className="bot-profile__section">
+            <h2 className="bot-profile__section-title">服务记录</h2>
+            <a href="#/settings?tab=tasks&bot=advisor" onClick={()=>onOpenConversation(bot.id)}>查看后台任务和整理进度</a>
+          </section>}
+          {!view && !managementPage && <><section className="bot-profile__section" aria-labelledby="profile-routines">
+            <div className="bot-profile__section-head">
+              <h2 className="bot-profile__section-title" id="profile-routines">
+                主动任务
+              </h2>
+              <span className="bot-profile__section-meta">
+                {routines.filter((routine) => routine.enabled).length} 个已启用
+              </span>
+            </div>
+            {routineNotice === null ? null : (
+              <div className="bot-profile__notice" role="status">
+                {routineNotice}
+              </div>
+            )}
+            {routines.length === 0 ? (
+              <div className="bot-profile__placeholder">
+                这个 Bot 目前没有主动任务。可以在对话里说“每个交易日 8:30 给我盘前简报”，它会创建并在这里列出，你可以随时关掉。
+              </div>
+            ) : (
+              <ul className="bot-profile__routines">
+                {routines.map((routine) => (
+                  <li className="bot-profile__routine" key={routine.id}>
+                    <div className="bot-profile__routine-head">
+                      <span className="bot-profile__routine-title">{routine.title}</span>
+                      <span className="bot-profile__routine-source">
+                        {routine.source === 'manifest' ? '内置' : '你创建的'}
+                      </span>
+                      <span
+                        className={`bot-profile__routine-state${
+                          routine.enabled ? ' bot-profile__routine-state--on' : ''
+                        }`}
+                      >
+                        {routine.enabled ? '已启用' : '已暂停'}
+                      </span>
+                    </div>
+                    <div className="bot-profile__routine-schedule">{routine.scheduleText}</div>
+                    <div className="bot-profile__routine-meta">
+                      上次运行 {routine.lastRunAt === null ? '—' : formatRoutineTime(routine.lastRunAt)}
+                      {' · '}
+                      下次运行 {routine.nextRunAt === null ? '—' : formatRoutineTime(routine.nextRunAt)}
+                    </div>
+                    <div className="bot-profile__routine-actions">
+                      <label>
+                        启用任务
+                        <input type="checkbox" role="switch" checked={routine.enabled}
+                          aria-label={`启用任务：${routine.title}`} disabled={routineBusy === routine.id}
+                          onChange={() => toggleRoutine(routine)} />
+                      </label>
+                      <button
+                        type="button"
+                        className="bot-profile__button bot-profile__button--primary"
+                        disabled={routineBusy === routine.id}
+                        onClick={() => runRoutineNow(routine)}
+                      >
+                        立即运行
+                      </button>
+                      {routine.source === 'user' ? (
+                        <button
+                          type="button"
+                          className="bot-profile__button bot-profile__button--danger"
+                          disabled={routineBusy === routine.id}
+                          onClick={() => removeRoutine(routine)}
+                        >
+                          删除
+                        </button>
+                      ) : null}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          <section className="bot-profile__section" aria-labelledby="profile-watches">
+            <div className="bot-profile__section-head">
+              <h2 className="bot-profile__section-title" id="profile-watches">
+                盯盘任务
+              </h2>
+              <span className="bot-profile__section-meta">
+                {(profile?.watches ?? []).filter((watch) => watch.status === 'active' && watch.enabled !== false).length} 条生效中
+              </span>
+            </div>
+            {watchNotice === null ? null : (
+              <div className="bot-profile__notice" role="status">
+                {watchNotice}
+              </div>
+            )}
+            {profileWatches.length === 0 ? (
+              <div className="bot-profile__placeholder">
+                还没有盯盘。直接对 bot 说“跌破 X 叫我”“站上 Y 帮我看看”。
+              </div>
+            ) : (
+              <ul className="bot-profile__watches">
+                {profileWatches.map((watch) => (
+                  <ProfileWatchItem
+                    key={watch.id}
+                    watch={watch}
+                    busy={watchBusy === watch.id}
+                    onCancel={async (id) => {
+                      setWatchBusy(id);
+                      setWatchNotice(null);
+                      try {
+                        await cancelWatch(id);
+                        setWatchNotice('已删除这条盯盘');
+                        setReloadToken((value) => value + 1);
+                      } catch (cause) {
+                        setWatchNotice(cause instanceof Error ? cause.message : '删除失败');
+                      } finally {
+                        setWatchBusy(null);
+                      }
+                    }}
+                  />
+                ))}
+              </ul>
+            )}
+          </section>
+
+          </>}
+          {!managementPage && memorySection}
           <section className="bot-profile__section" aria-labelledby="profile-workspace">
             <div className="bot-profile__section-head">
               <h2 className="bot-profile__section-title" id="profile-workspace">

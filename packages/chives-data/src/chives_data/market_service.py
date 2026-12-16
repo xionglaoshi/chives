@@ -4,14 +4,17 @@ trading activity and northbound (T141)."""
 from __future__ import annotations
 
 import copy
+import os
 import re
 import threading
 from datetime import date, datetime, timedelta
+from pathlib import Path
 from typing import Any, Callable
 
 from . import config
 from .codes import Code, InvalidCode, normalize_code
 from .envelope import basis, envelope, missing, now_iso
+from .market_breadth import listed_quote_breadth, quote_window
 from .market_sources import (
     MarketSources,
     holdings_change,
@@ -145,6 +148,82 @@ class MarketTools:
     def _overview_compute(self) -> dict[str, Any]:
         return self._overview_direct()
 
+    def _quote_breadth(self, now: datetime) -> dict[str, Any]:
+        path = os.environ.get("CN_DAILY_STORE_DB")
+        if not path:
+            return {}
+
+        def compute():
+            data = listed_quote_breadth(Path(path), self.service.sources, now, self.service.now)
+            return envelope("ok", data=data, as_of=data["as_of"])
+
+        payload = self._cached("market_overview.listed_quotes", 50.0, 120.0, compute)
+        data = payload["data"]
+        if payload["stale"] or datetime.fromisoformat(data["as_of"]) < quote_window(now):
+            return {}
+        return data
+
+    def market_breadth(self, args: dict[str, Any]) -> dict[str, Any]:
+        return self._cached(
+            "market_breadth", config.OVERVIEW_TTL, config.OVERVIEW_FALLBACK, self._breadth_direct
+        )
+
+    def _breadth_direct(self) -> dict[str, Any]:
+        missing_items: list[dict[str, Any]] = []
+        bias: list[dict[str, Any]] = []
+        breadth: dict[str, Any] = {}
+        limits: dict[str, Any] = {
+            "limit_up_count": None,
+            "limit_down_count": None,
+            "broken_count": None,
+            "max_streak": None,
+            "seal_ratio_pct": None,
+        }
+        now = self.service.now()
+        try:
+            activity = self.sources.legu_activity()
+            if activity.as_of is None or not quote_window(now) <= activity.as_of <= self.service.now():
+                raise MarketError("当日宽度没有有效行情时间")
+            self._event("market_overview", "legulegu.com", ok=True, switched=True)
+            breadth = {
+                "up_count": activity.up,
+                "down_count": activity.down,
+                "flat_count": activity.flat,
+                "suspended_count": activity.suspended,
+                "as_of": activity.as_of.isoformat(timespec="seconds"),
+                "up_ratio_pct": round(activity.up / (activity.up + activity.down) * 100.0, 2)
+                if activity.up + activity.down > 0
+                else None,
+            }
+            limits["limit_up_count"] = activity.limit_up
+            limits["limit_down_count"] = activity.limit_down
+            bias.append(basis("up_count", "统计范围为沪深两市（不含北交所），涨停/跌停家数含 ST"))
+            for field_name in ("suspended_count", "limit_up_count", "limit_down_count"):
+                if breadth.get(field_name) is None and limits.get(field_name) is None:
+                    missing_items.append(missing(field_name, "该来源不提供此字段"))
+            for field_name in ("broken_count", "max_streak", "seal_ratio_pct"):
+                missing_items.append(missing(field_name, "此时不提供炸板与连板统计"))
+        except Exception as exc:
+            self._event("market_overview", "legulegu.com", ok=False, switched=True, error=type(exc).__name__)
+            try:
+                breadth = self._quote_breadth(now)
+            except Exception as backup_error:
+                self._event("market_overview", "qt.gtimg.cn", ok=False, switched=True,
+                            error=getattr(backup_error, "code", type(backup_error).__name__))
+            if breadth:
+                self._event("market_overview", "qt.gtimg.cn", ok=True, switched=True)
+                bias.append(basis("up_count", "按沪深在市 A 股逐股行情统计，剔除无成交证券"))
+                missing_items.extend(missing(field, "逐股宽度统计未提供该字段") for field in limits)
+            else:
+                missing_items.append(missing("up_count", "涨跌家数暂时取不到"))
+        return envelope(
+            "partial" if missing_items else "ok",
+            data={"breadth": breadth, "limit": limits},
+            as_of=breadth.get("as_of", now_iso(now)),
+            basis_items=bias,
+            missing_items=missing_items,
+        )
+
     def _overview_direct(self) -> dict[str, Any]:
         missing_items: list[dict[str, Any]] = []
         bias: list[dict[str, Any]] = []
@@ -163,40 +242,17 @@ class MarketTools:
                     stamps.append(str(item["quote_time"]))
         else:
             missing_items.append(missing("indexes", "指数行情暂时取不到"))
-        breadth: dict[str, Any] = {}
-        limits: dict[str, Any] = {
-            "limit_up_count": None,
-            "limit_down_count": None,
-            "broken_count": None,
-            "max_streak": None,
-            "seal_ratio_pct": None,
-        }
+        activity = self.market_breadth({})
+        breadth, limits = activity["data"]["breadth"], activity["data"]["limit"]
+        bias.extend(activity.get("basis", []))
+        missing_items.extend(activity.get("missing", []))
+        if activity["stale"]:
+            breadth = {}
+            limits = dict.fromkeys(limits)
+            missing_items.append(missing("up_count", "当日涨跌家数待更新"))
+        elif breadth:
+            stamps.append(breadth["as_of"])
         amount = None
-        try:
-            activity = self.sources.legu_activity()
-            self._event("market_overview", "legulegu.com", ok=True, switched=True)
-            breadth = {
-                "up_count": activity.up,
-                "down_count": activity.down,
-                "flat_count": activity.flat,
-                "suspended_count": activity.suspended,
-                "up_ratio_pct": round(activity.up / (activity.up + activity.down) * 100.0, 2)
-                if activity.up + activity.down > 0
-                else None,
-            }
-            limits["limit_up_count"] = activity.limit_up
-            limits["limit_down_count"] = activity.limit_down
-            if activity.as_of is not None:
-                stamps.append(activity.as_of.isoformat(timespec="seconds"))
-            bias.append(basis("up_count", "统计范围为沪深两市（不含北交所），涨停/跌停家数含 ST"))
-            for field_name in ("suspended_count", "limit_up_count", "limit_down_count"):
-                if breadth.get(field_name) is None and limits.get(field_name) is None:
-                    missing_items.append(missing(field_name, "该来源不提供此字段"))
-            for field_name in ("broken_count", "max_streak", "seal_ratio_pct"):
-                missing_items.append(missing(field_name, "此时不提供炸板与连板统计"))
-        except Exception as exc:
-            self._event("market_overview", "legulegu.com", ok=False, switched=True, error=type(exc).__name__)
-            missing_items.append(missing("up_count", "涨跌家数暂时取不到"))
         by_code = {item.get("code"): item for item in indexes}
         if by_code.get("000001.SH") and by_code.get("399001.SZ"):
             amount = sum(
@@ -564,11 +620,49 @@ class MarketTools:
             if latest == self.service.now().date().isoformat()
             else f"{latest}T15:00:00+08:00"
         )
+        reference = {}
+        final_dates = set()
+        if code.exchange == "BJ":
+            now = self.service.now()
+            today = now.date().isoformat()
+            final_dates = {
+                row["date"] for row in rows
+                if row["date"] < today or (row["date"] == today and now.hour >= 15)
+            }
+            if final_dates:
+                bars = self.service.call("market_bars", {
+                    "code": code.canonical, "interval": "1d", "adjust": "none",
+                    "start": min(final_dates), "end": max(final_dates), "limit": len(rows),
+                })
+                if not bars["stale"]:
+                    reference = {
+                        bar["time"][:10]: bar["close"]
+                        for bar in bars["data"].get("bars", [])
+                    }
+            rows = [dict(row) for row in rows]
+        gaps = []
+        for row in rows:
+            amount = row.get("amount_yuan")
+            if amount is None or amount <= 0:
+                gaps.append(missing("amount_yuan", "成交额缺失或为零，不能与净流入比较", item=row["date"]))
+                if row.get("main_net_yuan") == 0:
+                    gaps.append(missing("main_net_yuan", "成交额不可用，无法确认净流入零值", item=row["date"]))
+            for field in ("close", "main_net_yuan"):
+                if row.get(field) is None:
+                    gaps.append(missing(field, "来源未提供", item=row["date"]))
+            if row["date"] in final_dates:
+                daily_close = reference.get(row["date"])
+                row["reference_close"] = daily_close
+                if daily_close is None:
+                    gaps.append(missing("reference_close", "同日不复权日线不可用", item=row["date"]))
+                elif row.get("close") is not None and abs(row["close"] - daily_close) > 0.00001:
+                    gaps.append(missing("close", "资金流价格与同日不复权日线冲突", item=row["date"]))
         return envelope(
-            "ok",
+            "partial" if gaps else "ok",
             data={"code": code.canonical, "scope": "stock", "days": rows},
             as_of=as_of,
             basis_items=[basis("main_net_yuan", FLOW_NOTE)],
+            missing_items=gaps,
         )
 
     def _flow_rank(self, scope: str, kind: str, limit: int, include_bj: bool) -> dict[str, Any]:

@@ -92,11 +92,6 @@
   white-space: nowrap;
 }
 
-/* Keep touch dragging on the title so the rest of the row can scroll the sidebar. */
-.bot-list__item[draggable="true"] .bot-row__name {
-  touch-action: none;
-}
-
 .bot-row__status {
   display: inline-flex;
   flex: none;

@@ -15,8 +15,8 @@ function fileText(file:string) {return existsSync(file)?readFileSync(file,'utf8'
 export function portfolioFields(raw:unknown,id:string) {
   const p=fields(raw);
   const positions=list(p.positions).map(row=>({code:String(row.code),name:String(row.name??''),
-    ...(id==='cro'?{qty:row.qty,marketValue:row.marketValue,weight:row.weight}: {})}));
-  return {...(Array.isArray(p.positions)?{mode:'live',source:'工作台 · 用户登记的真实持仓'}:{}),positions,asOf:p.as_of??p.asOf??p.updated_at??null,...(id==='cro'?{cash:p.cash??null}: {})};
+    ...(id==='advisor'?{qty:row.qty,marketValue:row.marketValue,weight:row.weight}: {})}));
+  return {...(Array.isArray(p.positions)?{mode:'live',source:'工作台 · 用户登记的真实持仓'}:{}),positions,asOf:p.as_of??p.asOf??p.updated_at??null,...(id==='advisor'?{cash:p.cash??null}: {})};
 }
 
 /** Screen each input group mechanically and keep the original row offsets for follow-up. */
@@ -69,7 +69,23 @@ export function briefingOverview(items: Fields[]) {
 export class DeskInputs {
   readonly directory:Record<string,string>;
   private names:Record<string,string>;
-  readonly dates:string[];
+  dates:string[];
+  private nextCalendarCheck=0;
+  async refreshCalendar(at:Date,root:string,refresh:()=>Promise<void>){
+    if(+at<this.nextCalendarCheck)return;
+    const nearEnd=(days:string[])=>!days.length||Date.parse(days.at(-1)!+'T23:59:59+08:00')<+at+14*day;
+    if(!nearEnd(this.dates))return;
+    this.nextCalendarCheck=+at+60*60_000;
+    const read=()=>{
+      const dates=[...loadTradingDays(root)].sort();
+      if(dates.length&&(!this.dates.length||dates.at(-1)!>=this.dates.at(-1)!))this.dates=dates;
+    };
+    read();
+    if(nearEnd(this.dates)){await refresh();read();}
+    if(!this.dates.length||Date.parse(this.dates.at(-1)!+'T23:59:59+08:00')<+at)
+      throw Error('交易日历未覆盖当前日期');
+    this.nextCalendarCheck=+at+12*60*60_000;
+  }
   constructor(private store:Store,root:string,private data:string) {
     const file=join(root,'apps/web/public/holdings-securities.json');
     this.directory=JSON.parse(fileText(file)||'{}') as Record<string,string>;
@@ -129,9 +145,9 @@ export class DeskInputs {
         basis:r?'在该交易日收盘后采集的排名，时间是采集时点':'该交易日无已采集快照'};
     }));
   }
-  closedDates(at:Date) {
+  closedDates(at:Date,limit=3) {
     const local=new Date(at.getTime()+8*3600_000).toISOString();
-    return this.dates.filter(d=>d<local.slice(0,10)||d===local.slice(0,10)&&local.slice(11,16)>='15:00').slice(-3);
+    return this.dates.filter(d=>d<local.slice(0,10)||d===local.slice(0,10)&&local.slice(11,16)>='15:00').slice(-limit);
   }
   securities(positions:Fields[],followed:Fields[],allowMemory:boolean) {
     const map=new Map<string,{code:string;name:string;sources:string[];contexts:string[]}>();

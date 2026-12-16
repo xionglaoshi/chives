@@ -1,3 +1,4 @@
+import {legacyServiceRegistry} from './support.js';
 import {it,expect} from 'vitest';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -9,7 +10,7 @@ import {CustomBots,permanentCustomBotsKey} from '../src/bots/custom.js';
 it('keeps custom identity across restart, dismissal and restore, reserves retired ids',()=>{
  const dir=mkdtempSync(join(tmpdir(),'roster-')),root=resolve('../..');
  const open=()=>{
-  const store=Store.open(dir),registry=loadBots(join(root,'bots'),buildCatalog(root));
+  const store=Store.open(dir),registry=legacyServiceRegistry();
   const custom=new CustomBots(store,registry),employment=new BotEmployment(store,registry);
   return {store,registry,custom,hire:(value:boolean)=>employment.update({expected:Object.fromEntries(employment.list().map(b=>[b.id,b.hired])),hiredIds:employment.list().filter(b=>b.id==='mra'?value:b.hired).map(b=>b.id)})};
  };
@@ -37,7 +38,7 @@ import {choosePeers} from '../src/delegations/team.js';
 it('scales to 20 and 50 registered roles, with isolated restrictions and a stable resident roster',()=>{
  const dir=mkdtempSync(join(tmpdir(),'scale-')),root=resolve('../..'),store=Store.open(dir);
  try{
- const catalog=buildCatalog(root),registry=loadBots(join(root,'bots'),catalog);
+ const catalog=buildCatalog(root),registry=legacyServiceRegistry();
  const custom=new CustomBots(store,registry),employment=new BotEmployment(store,registry);
  const residents=registry.residents().map(b=>b.id);
  const center=new CapabilityCenter(store,dir,catalog,()=>registry.list(),id=>custom.profile(id));
@@ -67,13 +68,13 @@ it('transfers custom versions and employment together and rejects tampered privi
  const a=mkdtempSync(join(tmpdir(),'export-')),b=mkdtempSync(join(tmpdir(),'import-'));
  const source=Store.open(a),dest=Store.open(b);
  try{
- const reg=loadBots(join(root,'bots'),catalog),custom=new CustomBots(source,reg);
+ const reg=legacyServiceRegistry(),custom=new CustomBots(source,reg);
  const profile={id:'mra',name:'宏观研究员',englishTitle:'Macro Research Analyst',role:'研究货币政策与市场流动性，定期核对宏观数据来源及修订。',headline:'研究宏观变化',persona:'核对宏观数据和原始口径。'.repeat(12)};
  custom.save(profile);custom.save({...profile,headline:'核对宏观变化'},1);
  source.settings.set('bots.hired.v1',['mra','ceo']);
  const backup=backupPersonal(a,source);
  restorePersonal(b,dest,backup);
- const next=loadBots(join(root,'bots'),catalog),restored=new CustomBots(dest,next);
+ const next=legacyServiceRegistry(),restored=new CustomBots(dest,next);
  new BotEmployment(dest,next);
  expect(restored.state()).toEqual(custom.state());
  expect(next.isHired('mra')).toBe(true);
@@ -87,7 +88,7 @@ it('transfers custom versions and employment together and rejects tampered privi
 it('resolves legacy portraits on custom profiles, including saved history',()=>{
  const dir=mkdtempSync(join(tmpdir(),'custom-portrait-')),root=resolve('../..'),store=Store.open(dir);
  try{
-  const registry=loadBots(join(root,'bots'),buildCatalog(root));
+  const registry=legacyServiceRegistry();
   const profile={id:'mra',name:'宏观研究员',englishTitle:'Macro Research Analyst',
     role:'负责从全球宏观经济的变化中研判对中国股市的影响。',headline:'分析宏观',persona:'根据公开数据核对宏观变化。'.repeat(12)};
   const portrait='investor-xu';
@@ -105,7 +106,7 @@ it('resolves legacy portraits on custom profiles, including saved history',()=>{
 it('shares an enabled market connection with a custom role whose built-in MCP list is empty',async()=>{
  const dir=mkdtempSync(join(tmpdir(),'shared-market-')),root=resolve('../..'),store=Store.open(dir);
  try{
-  const catalog=buildCatalog(root),registry=loadBots(join(root,'bots'),catalog),custom=new CustomBots(store,registry);
+  const catalog=buildCatalog(root),registry=legacyServiceRegistry(),custom=new CustomBots(store,registry);
   custom.save({id:'mra',name:'宏观研究员',englishTitle:'Macro Research Analyst',
    role:'研究货币政策与市场流动性，定期核对宏观数据来源及修订。',headline:'研究宏观变化',
    persona:'核对宏观数据和原始口径。'.repeat(12),mcp:[]});
@@ -129,7 +130,7 @@ it('shares an enabled market connection with a custom role whose built-in MCP li
 it('keeps a locally designated custom Bot resident and rejects dismissal',()=>{
  const dir=mkdtempSync(join(tmpdir(),'resident-custom-')),root=resolve('../..'),store=Store.open(dir);
  try{
-  const load=()=>loadBots(join(root,'bots'),buildCatalog(root));
+  const load=()=>legacyServiceRegistry();
   const registry=load(),custom=new CustomBots(store,registry);
   custom.save({id:'econ',name:'宏观研究员',englishTitle:'Macro Research Analyst',
    role:'研究货币政策与市场流动性，定期核对宏观数据来源及修订。',headline:'研究宏观变化',

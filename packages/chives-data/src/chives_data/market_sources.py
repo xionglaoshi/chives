@@ -687,6 +687,7 @@ class MarketSources:
             "/stockdata/market-activity",
             headers={"User-Agent": THS_HEADERS["User-Agent"], "Referer": "https://legulegu.com/"},
             encoding="utf-8",
+            budget=1.0,
         )
         return parse_legu_activity(text)
 

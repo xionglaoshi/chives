@@ -5,7 +5,8 @@
  * Rules:
  *  - read-only paper tools always pass;
  *  - order-like tools whose raw name starts with `paper_` return `ask`, so the
- *    approval service must obtain a one-shot human/answerer approval;
+ *    approval service must obtain a one-shot human/answerer approval unless the configured
+ *    paperOrderPolicy is "never";
  *  - every other order-like tool returns `deny` (the configured `never` policy).
  *
  * No tool input is rewritten; the hook only allows, asks or denies.
@@ -46,6 +47,7 @@ export function apply(ctx, config = {}) {
   const readOnly = Array.isArray(config.readOnlyTools) ? config.readOnlyTools : DEFAULT_READ_ONLY;
   const paperPrefix = typeof config.paperPrefix === "string" && config.paperPrefix.length > 0 ? config.paperPrefix : "paper_";
   const nonPaperPolicy = config.nonPaperPolicy === "ask" ? "ask" : "never";
+  const paperOrderPolicy = config.paperOrderPolicy === "never" ? "never" : "ask";
   const askPatterns = Array.isArray(config.askPatterns) ? config.askPatterns : [];
   const askReason = typeof config.askReason === "string" ? config.askReason : "paper order requires one-shot human approval";
   const denyReason = typeof config.denyReason === "string" ? config.denyReason : "trading-guard: non-paper order tools are never allowed";
@@ -61,6 +63,7 @@ export function apply(ctx, config = {}) {
 
         if (isOrderLike(raw, orderWords) || isOrderLike(full, orderWords)) {
           if (raw.startsWith(paperPrefix)) {
+            if (paperOrderPolicy === "never") return { kind: "deny", reason: denyReason };
             return { kind: "ask", reason: askReason, displayReason: { en: askReason } };
           }
           if (nonPaperPolicy === "never") {

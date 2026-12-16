@@ -9,6 +9,7 @@ import { worldIndices, worldIndustries } from './world.js';
 import { callGateway, type GatewayOptions } from './gateway.js';
 import { loadMarket, marketCacheTtlMs, marketSession } from './market.js';
 import { parseSnapshot, PortfolioError, type SnapshotRunner } from './portfolio.js';
+import type { MarketCompass } from './compass.js';
 
 export interface DashboardResult {
   status: number;
@@ -19,6 +20,7 @@ export interface DashboardOptions {
   gateway: GatewayOptions;
   snapshot: SnapshotRunner;
   now?: () => Date;
+  compass?: () => ReturnType<MarketCompass['snapshot']>;
 }
 
 type RankedStock = { code: string; name: string; change_pct: number | null };
@@ -35,6 +37,7 @@ export class DashboardService {
   private readonly gateway: GatewayOptions;
   private readonly snapshot: SnapshotRunner;
   private readonly now: () => Date;
+  private readonly compass: DashboardOptions['compass'];
   private readonly marketCache: CoalescedTtlCache<MarketDashboardDto>;
   private portfolioCache: CoalescedTtlCache<PortfolioDashboardDto>;
 
@@ -42,6 +45,7 @@ export class DashboardService {
     this.gateway = options.gateway;
     this.snapshot = options.snapshot;
     this.now = options.now ?? (() => new Date());
+    this.compass = options.compass;
     this.marketCache = new CoalescedTtlCache<MarketDashboardDto>(() => this.now().getTime());
     this.portfolioCache = new CoalescedTtlCache<PortfolioDashboardDto>(() => this.now().getTime());
   }
@@ -64,7 +68,8 @@ export class DashboardService {
         return {rows: result.data.rows, asOf: result.as_of, stale: result.stale === true};
       });
       return {status:200,body};
-    } catch {
+    } catch (error) {
+      console.warn('[dashboard-board]',part,error instanceof Error?error.message:String(error));
       return failure('market_unavailable','暂时取不到行情，稍后自动重试');
     }
   }
@@ -116,9 +121,7 @@ export class DashboardService {
     if (overview.status !== 200) throw new Error('Market breadth unavailable');
     const market = overview.body as MarketDashboardDto;
     const count = market.limit.limitDown;
-    if (count == null) throw new Error('Limit-down count unavailable');
-
-    const limitOnly = count >= RANKING_SIZE;
+    const limitOnly = count !== null && count >= RANKING_SIZE;
     const losers = await callGateway<{ rows: RankedStock[] }>(this.gateway, 'market_movers', {
       kind: 'losers', limit: limitOnly ? 200 : RANKING_SIZE, include_bj: false,
     });
@@ -143,12 +146,12 @@ export class DashboardService {
       if (!limitOnly || rows.length >= count) break;
     }
     if (limitOnly && rows.length < count) throw new Error('Incomplete limit-down coverage');
-    const byVolume = count > RANKING_SIZE;
+    const byVolume = count !== null && count > RANKING_SIZE;
     if (byVolume) {
       if (rows.some(row => row.volume_shares == null)) throw new Error('Incomplete trading volumes');
       rows.sort((a, b) => (b.volume_shares ?? 0) - (a.volume_shares ?? 0));
     }
-    return { rows: rows.slice(0, RANKING_SIZE), asOf: losers.as_of, stale, order: byVolume ? 'volume' : 'change' };
+    return { rows: rows.slice(0, RANKING_SIZE), asOf: losers.as_of, stale, order: byVolume ? 'volume' : 'change', ...(count === null ? { breadthUnavailable: true } : {}) };
   }
 
   invalidatePortfolio(): void {
@@ -159,6 +162,14 @@ export class DashboardService {
     const ttl = marketCacheTtlMs(marketSession(this.now()));
     try {
       const body = await this.marketCache.get(ttl, () => loadMarket(this.gateway, this.now()));
+      const compass=this.compass?.();
+      const lastSeen=Date.parse(compass?.status.checkedAt??'');
+      const age=+this.now()-lastSeen;
+      if((body.breadth.up===null||body.breadth.down===null)&&compass?.breadth
+        &&age>=0&&age<=120_000&&compass.status.session===body.session){
+        const {up,down,upRatio}=compass.breadth;
+        return {status:200,body:{...body,breadth:{up,down,upRatioPct:upRatio===null?null:upRatio*100}}};
+      }
       return { status: 200, body };
     } catch {
       return failure('market_unavailable', '行情网关连不上，请确认 cn-market-gateway 正在运行');

@@ -19,16 +19,16 @@ export function publishMeetingMinutes(store:Store,bus:EventBus,notifications:Not
   const content=archive.replace(/\n\n<!-- chives-meeting-v1 [A-Za-z0-9+/=]+ -->\n$/u,'\n');
   const summary=adviceSummary(m.conclusion);
   const {message,task,notice}=transaction(store.db,()=>{
-    store.tasks.create({id,botId:'ceo',origin:'meeting-minutes',title,startedAt:m.resumedAt||m.at});
-    const message=store.messages.append({id:messageId,botId:'ceo',taskId:id,role:'bot',kind:'text',content,createdAt:m.end,
+    store.tasks.create({id,botId:'advisor',origin:'meeting-minutes',title,startedAt:m.resumedAt||m.at});
+    const message=store.messages.append({id:messageId,botId:'advisor',taskId:id,role:'bot',kind:'text',content,createdAt:m.end,
       meta:{source:'meeting-minutes',meetingId:m.id,lastRound:last.id,closedAt:m.end,reportSummary:summary}});
     store.tasks.finish(id,'done',m.end);
     store.tasks.markClosed(id,m.end);
     const task=store.tasks.get(id)!;
-    const notice=store.notifications.add({id:'completed:'+id,botId:'ceo',taskId:id,messageId,title,body:summary,level:'info',inboxKind:'completion',createdAt:m.end});
+    const notice=store.notifications.add({id:'completed:'+id,botId:'advisor',taskId:id,messageId,title,body:summary,level:'info',inboxKind:'completion',createdAt:m.end});
     return {task,message,notice};
   });
-  bus.publish({type:'task.updated',botId:'ceo',taskId:id,task:toTaskDto(task)});
-  bus.publish({type:'message.created',botId:'ceo',taskId:id,message:toMessageDto(message)});
+  bus.publish({type:'task.updated',botId:'advisor',taskId:id,task:toTaskDto(task)});
+  bus.publish({type:'message.created',botId:'advisor',taskId:id,message:toMessageDto(message)});
   notifications.publishCreated(notice);
 }

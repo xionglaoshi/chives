@@ -5,6 +5,7 @@ import type {ModelProviderConfig} from './model-provider.js';
 import type {ModelAccount} from '../api/protocol.js';
 
 const hour=60*60_000;
+const retryDelay=30_000;
 const unavailable=(reason:'ram'|'unsupported'|'request'):ModelAccount=>({kind:'unavailable',reason});
 type Row=Record<string,unknown>;
 function row(input:unknown):Row {
@@ -35,7 +36,11 @@ export class ModelAccountReader {
     if(old&&old.expires>Date.now())return old.result;
     for(const [id,entry] of this.cache)if(entry.expires<=Date.now())this.cache.delete(id);
     const result=this.query(config,key,billing).catch(()=>unavailable('request'));
-    this.cache.set(identity,{expires:Date.now()+hour,result});
+    const entry={expires:Date.now()+hour,result};
+    this.cache.set(identity,entry);
+    void result.then(account=>{
+      if(account.kind==='unavailable'&&account.reason==='request')entry.expires=Date.now()+retryDelay;
+    });
     return result;
   }
 

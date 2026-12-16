@@ -11,7 +11,7 @@ import time
 import unicodedata
 from urllib.parse import quote
 
-DEFAULT_BOT = "ceo"
+DEFAULT_BOT = "advisor"
 # Model and tool output is untrusted terminal text. Preserve normal line breaks.
 CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 NETWORK_ERRORS = (OSError, http.client.HTTPException)

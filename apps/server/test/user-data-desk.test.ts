@@ -63,7 +63,7 @@ with zipfile.ZipFile(sys.argv[1]) as z:
   }finally{db?.close();rmSync(dir,{recursive:true,force:true});}
 });
 
-it('organizes today’s new evidence in a visible CEO task, reads a real receipt, and leaves the daily cursor intact',async()=>{
+it('organizes today’s new evidence in a visible advisor task, reads a real receipt, and leaves the daily cursor intact',async()=>{
   const dir=mkdtempSync(join(tmpdir(),'library-memory-')),dataDir=join(dir,'user-data');
   const config={...loadConfig({CHIVES_REPO_ROOT:repo,CHIVES_DATA_DIR:dataDir}),repoRoot:repo,botsDir:join(repo,'bots'),dataDir,dshHome:join(dataDir,'dsh'),port:0,harness:'fake' as const};
   const driver=new FakeDriver();
@@ -73,7 +73,7 @@ it('organizes today’s new evidence in a visible CEO task, reads a real receipt
       sink({type:'message',text:JSON.stringify({title:'整理短期记忆',conclusion:'已整理',key_numbers:[],deliverables:[],open_questions:[],symbols:[],memories:[]})});
       return {stopReason:'end_turn'};
     }
-    prompts++;expect(bot.id).toBe('ceo');
+    prompts++;expect(bot.id).toBe('advisor');
     if(prompts===2){
       expect(prompt).toContain('周五交付已办结');
       const groups=JSON.parse(readFileSync(join(dataDir,'user-archive-state/ceo-recent.json'),'utf8'));
@@ -95,8 +95,8 @@ it('organizes today’s new evidence in a visible CEO task, reads a real receipt
     const empty=await launch();expect(empty.status).toBe('unchanged');expect(prompts).toBe(0);
     expect((await fetch(url)).status).toBe(403);
     const at=new Date().toISOString();
-    const task=app.store.tasks.create({botId:'analyst',startedAt:at});
-    app.store.messages.append({id:'sample-note',botId:'analyst',taskId:task.id,role:'user',kind:'text',content:'请关注周五的交付',createdAt:at});
+    const task=app.store.tasks.create({botId:'advisor',startedAt:at});
+    app.store.messages.append({id:'sample-note',botId:'advisor',taskId:task.id,role:'user',kind:'text',content:'请关注周五的交付',createdAt:at});
     app.store.tasks.finish(task.id,'done',at);
     const manual=await launch();expect(manual.status).toBe('running');
     await vi.waitFor(()=>expect(app.store.tasks.get(manual.id)?.status).toBe('done'),{timeout:5000});

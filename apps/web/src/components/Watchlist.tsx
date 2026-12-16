@@ -36,12 +36,14 @@ function WatchPrices({code,latest}:{code:string;latest:EstimateRange|null|undefi
   </>;
 }
 
-export function Watchlist({onConversation}:{onConversation:()=>void}) {
+export function Watchlist({onConversation,holdingCodes}:{onConversation:()=>void;holdingCodes:string[]}) {
    const [entries,setEntries]=useState<Entry[]|null>(null);
   const [search,setSearch]=useState('');
   const [adding,setAdding]=useState(false);
   const [busy,setBusy]=useState(false);
   const [notice,setNotice]=useState('');
+  const held = new Set(holdingCodes.map(code=>code.trim().toUpperCase()));
+  const others = entries?.filter(entry=>!held.has(entry.code.trim().toUpperCase()));
   const refresh=async()=>setEntries(await desk<Entry[]>('watchlist'));
   useEffect(()=>{
     void refresh().catch(error=>setNotice(String(error)));
@@ -54,6 +56,10 @@ export function Watchlist({onConversation}:{onConversation:()=>void}) {
     setEntries(current=>current?.map(e=>e.code===code?{...e,estimate}:e)??null);
   }
   async function act(action:string,code?:string) {
+    if(action==='add' && code && held.has(code.trim().toUpperCase())){
+      setAdding(false);setSearch('');setNotice('这只股票已通过持仓纳入自选股。');
+      return;
+    }
     setBusy(true);setNotice('');
     try {
       const result=await desk<{added?:string[]}>('watchlist','POST',{action,code});
@@ -69,21 +75,21 @@ export function Watchlist({onConversation}:{onConversation:()=>void}) {
     }
     finally{setBusy(false);}
   }
-  return <section className="watchlist">
-    <header><h1>自选股</h1><div className="watchlist-actions">
+  return <section className="watchlist" id="other-watchlist" aria-label="其他自选股">
+    <header className="investment-section-header"><h2>其他自选股</h2><div className="watchlist-actions">
       <button disabled={busy} onClick={()=>void act('screen')}>股票筛选器</button>
-      <button data-init-target="watchlist" disabled={busy} onClick={()=>setAdding(!adding)}>{adding?'收起添加':'添加关注'}</button>
+      <button className="investment-primary" data-init-target="watchlist" disabled={busy} onClick={()=>setAdding(!adding)}>{adding?'收起添加':'添加关注'}</button>
     </div></header>
     {adding&&<div className="watchlist-search"><label>股票代码、拼音首字母或名称
       <input autoFocus value={search} onChange={event=>setSearch(event.target.value)} placeholder="例如 002183、YYT 或 怡亚通"/>
     </label>{matches.map(stock=><button key={stock.code} disabled={busy} onClick={()=>void act('add',stock.code)}>{securityLabel(stock)}</button>)}
     {search.trim()&&!matches.length&&<small role="status">{loading?'正在加载证券名录…':failed?'无法加载证券名录，请重新打开添加。':'未找到匹配的沪深北证券。'}</small>}</div>}
     {notice&&<p role="status">{notice}</p>}
-    {entries===null?<p>正在读取关注列表…</p>:entries.length===0?<p>还没有关注的股票。可直接添加，也可请总经理筛选。</p>:
+    {!others?<p>正在读取关注列表…</p>:others.length===0?<p>暂无其他自选股。</p>:
     <div className="watchlist-grid">
       <div className="watchlist-heading"><span>股票</span><span>行情</span>{(['value','outlook'] as const).map(kind=>
-        <EstimateHeading key={kind} kind={kind} stocks={entries.map(e=>({...e,pending:estimatePending(e.estimate?.[kind])}))} measure={measure}/>)}<span>操作</span></div>
-      {entries.map(entry=>{
+        <EstimateHeading key={kind} kind={kind} stocks={others.map(e=>({...e,pending:estimatePending(e.estimate?.[kind])}))} measure={measure}/>)}<span>操作</span></div>
+      {others.map(entry=>{
         const latest=entry.estimate;
         return <article className="watchlist-row" key={entry.code}>
           <div><StockQuoteLink code={entry.code} name={entry.name}/></div>

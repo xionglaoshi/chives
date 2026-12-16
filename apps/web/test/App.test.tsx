@@ -10,16 +10,16 @@ import type {
 import { App } from '../src/App';
 import { emptyTimeline, jsonResponse, makeBot, MockEventSource, resetEventSources } from './testUtils';
 
-const ceoBot = makeBot({id:'ceo'});
+const advisorBot = makeBot({id:'advisor'});
 const bots = [
-  ceoBot,
+  advisorBot,
   makeBot({ id: 'research', name: '研究员', background: true, avatar: { emblem: 'bars', tone: 'ink' } })
 ];
 
-function ceoProfile(): BotProfile {
+function advisorProfile(): BotProfile {
   return {
-    bot: ceoBot,
-    role: ceoBot.role,
+    bot: advisorBot,
+    role: advisorBot.role,
     personaSummary: '你是面向 A 股的个人投资研究助手。',
     skills: [],
     mcp: [],
@@ -29,17 +29,17 @@ function ceoProfile(): BotProfile {
     memoryPolicy: { user: 'read', bot: 'read-write' },
     tradingGuard: false,
     model: 'deepseek-v4.1-flash',
-    workspace: { path: '/Users/me/Chives/bots/ceo/workspace', fileCount: 0, totalBytes: 0 },
+    workspace: { path: '/Users/me/Chives/bots/advisor/workspace', fileCount: 0, totalBytes: 0 },
     recentDeliverables: [],
     memory: { count: 0, limit: 200, items: [], available: true, updatedAt: null },
-    defaults: { name: '投资专家', avatar: ceoBot.avatar }
+    defaults: { name: '投资专家', avatar: advisorBot.avatar }
   };
 }
 
 function pageWithMessages(): TimelinePage {
   const task: TaskDto = {
     id: 't1',
-    botId: 'ceo',
+    botId: 'advisor',
     title: '已有任务',
     status: 'done',
     harnessSessionId: null,
@@ -50,7 +50,7 @@ function pageWithMessages(): TimelinePage {
   const messages: MessageDto[] = [
     {
       id: 'm1',
-      botId: 'ceo',
+      botId: 'advisor',
       taskId: 't1',
       role: 'user',
       kind: 'text',
@@ -61,7 +61,7 @@ function pageWithMessages(): TimelinePage {
     },
     {
       id: 'm2',
-      botId: 'ceo',
+      botId: 'advisor',
       taskId: 't1',
       role: 'bot',
       kind: 'text',
@@ -78,16 +78,17 @@ function createFetch(timeline: TimelinePage = emptyTimeline()) {
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if (url === '/api/bots') return jsonResponse(bots);
-    if (url === '/api/bots/ceo/profile') return jsonResponse(ceoProfile());
-    if (url.startsWith('/api/bots/ceo/files')) {
+    if (url.startsWith('/api/settings/desk/funds/')) return jsonResponse({initial:1000000,days:0,last:null,trades:[],curve:[],drawdown:null,status:'running',reviews:[]});
+    if (url === '/api/bots/advisor/profile') return jsonResponse(advisorProfile());
+    if (url.startsWith('/api/bots/advisor/files')) {
       return jsonResponse({ dir: '', files: [] });
     }
     if (url.startsWith('/api/bots/research/timeline')) return jsonResponse(emptyTimeline());
-    if (url.startsWith('/api/bots/ceo/timeline')) return jsonResponse(timeline);
-    if (url === '/api/bots/ceo/messages' && init?.method === 'POST') {
+    if (url.startsWith('/api/bots/advisor/timeline')) return jsonResponse(timeline);
+    if (url === '/api/bots/advisor/messages' && init?.method === 'POST') {
       return jsonResponse({ messageId: 'm1', taskId: 't1' }, 202);
     }
-    if (url === '/api/bots/ceo/cancel' && init?.method === 'POST') {
+    if (url === '/api/bots/advisor/cancel' && init?.method === 'POST') {
       return jsonResponse({ taskId: 't1' }, 202);
     }
     return jsonResponse({ error: { code: 'not_found', message: 'not found' } }, 404);
@@ -97,16 +98,37 @@ function createFetch(timeline: TimelinePage = emptyTimeline()) {
 beforeEach(() => {
   resetEventSources();
   vi.stubGlobal('EventSource', MockEventSource);
-  window.history.replaceState(null, '', '/#/bot/ceo');
+  window.history.replaceState(null, '', '/#/bot/advisor');
 });
 
 afterEach(() => {
   cleanup();
+  localStorage.clear();
+  delete document.documentElement.dataset.timezone;
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
 describe('App', () => {
+  it.each([true,false])('keeps global folding and applies the selected split mode (%s)',async unifiedBotLayout=>{
+    const base=createFetch();
+    vi.stubGlobal('fetch',(url:RequestInfo|URL,init?:RequestInit)=>String(url)==='/api/settings/desk/prefs'
+      ? Promise.resolve(jsonResponse({name:'',avatar:'',unifiedBotLayout,locale:'zh-CN',timezone:'Asia/Shanghai'})) : base(url,init));
+    render(<App/>);
+    const grip=async()=>screen.findByRole('separator',{name:'调整工作台占比'});
+    const share=async()=>Number((await grip()).getAttribute('aria-valuenow'));
+    const initial=await share();
+    fireEvent.keyDown(await grip(),{key:'ArrowRight'});
+    expect(await share()).toBe(initial+2);
+    fireEvent.click(screen.getByRole('button',{name:/研究员，/}));
+    expect(await share()).toBe(unifiedBotLayout?initial+2:initial);
+    fireEvent.click(screen.getByRole('button',{name:'折叠 Bot资料与会话区'}));
+    fireEvent.click(screen.getByRole('button',{name:new RegExp(advisorBot.name+'，')}));
+    expect(await share()).toBe(100);
+    fireEvent.click(screen.getByRole('button',{name:'展开 Bot资料与会话区'}));
+    expect(await share()).toBe(initial+2);
+  });
+
   it('shows the first-run page for an empty timeline and sends a starter', async () => {
     const fetchMock = createFetch();
     vi.stubGlobal('fetch', fetchMock);
@@ -117,7 +139,7 @@ describe('App', () => {
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
-        '/api/bots/ceo/messages',
+        '/api/bots/advisor/messages',
         expect.objectContaining({
           method: 'POST',
           body: JSON.stringify({ text: '今天盘面怎么样' })
@@ -150,11 +172,11 @@ describe('App', () => {
         type: 'message.created',
         id: 7,
         at: '2026-11-16T10:00:00.000Z',
-        botId: 'ceo',
+        botId: 'advisor',
         taskId: null,
         message: {
           id: 'm9',
-          botId: 'ceo',
+          botId: 'advisor',
           taskId: null,
           role: 'bot',
           kind: 'text',
@@ -178,7 +200,7 @@ describe('App', () => {
   it('keeps the text and explains a 409 instead of adding a failed bubble', async () => {
     const base = createFetch();
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      if (String(input) === '/api/bots/ceo/messages' && init?.method === 'POST') {
+      if (String(input) === '/api/bots/advisor/messages' && init?.method === 'POST') {
         return jsonResponse({ error: { code: 'bot_busy', message: 'bot is busy' } }, 409);
       }
       return base(input, init);
@@ -196,7 +218,7 @@ describe('App', () => {
   it('shows a retry action when posting a message fails', async () => {
     const base = createFetch();
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      if (String(input) === '/api/bots/ceo/messages' && init?.method === 'POST') {
+      if (String(input) === '/api/bots/advisor/messages' && init?.method === 'POST') {
         throw new Error('offline');
       }
       return base(input, init);
@@ -216,24 +238,22 @@ describe('App', () => {
     expect(screen.getByRole('button', { name: '立即重试' })).toBeTruthy();
   });
 
-  it('routes #/bots, #/bot/:id/profile, and the conversation, with a sidebar overview entry', async () => {
+  it('opens the manager market and returns to the advisor from the sidebar', async () => {
     vi.stubGlobal('fetch', createFetch());
     window.history.replaceState(null, '', '#/bots');
     render(<App />);
 
-    expect(await screen.findByRole('heading', { name: /Bot市场/ })).toBeTruthy();
-    fireEvent.click(screen.getAllByRole('button', { name: 'Bot 数据' })[0] as HTMLElement);
-    await waitFor(() => expect(window.location.hash).toBe('#/bot/ceo/profile?view=data'));
-    expect(await screen.findByRole('heading', { name: '投资专家 · Bot 数据' })).toBeTruthy();
-
-    expect(screen.getByRole('link',{name:/返回 Bot 市场/}).getAttribute('href')).toBe('#/bots');
+    expect(await screen.findByRole('heading', { name: /AI大逃杀/ })).toBeTruthy();
+    expect(await screen.findByRole('link', { name: 'Bot市场' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /进入Bot/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Bot 数据' })).toBeNull();
     fireEvent.click(screen.getByRole('button',{name:/^投资专家，/}));
-    await waitFor(() => expect(window.location.hash).toBe('#/bot/ceo'));
+    await waitFor(() => expect(window.location.hash).toBe('#/bot/advisor'));
     expect(await screen.findByRole('heading', { name: '今天想研究什么？' })).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: /Bot市场/,hidden:true }));
+    fireEvent.click(screen.getAllByRole('button', { name: /AI大逃杀/,hidden:true })[0]!);
     await waitFor(() => expect(window.location.hash).toBe('#/bots'));
-    expect(await screen.findByRole('heading', { name: /Bot市场/ })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: /AI大逃杀/ })).toBeTruthy();
   });
 
 
@@ -241,7 +261,7 @@ describe('App', () => {
     const base = createFetch(pageWithMessages());
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
-      if (url.startsWith('/api/bots/ceo/search')) {
+      if (url.startsWith('/api/bots/advisor/search')) {
         return jsonResponse({
           query: '茅台',
           totalGroups: 1,
@@ -249,7 +269,7 @@ describe('App', () => {
           groups: [
             {
               taskId: 't1',
-              botId: 'ceo',
+              botId: 'advisor',
               botName: '投资专家',
               title: '已有任务',
               lastActivityAt: '2026-11-16T10:00:00.000Z',
@@ -269,7 +289,7 @@ describe('App', () => {
       if (url === '/api/tasks/t1/reopen' && init?.method === 'POST') {
         return jsonResponse({
           id: 't1',
-          botId: 'ceo',
+          botId: 'advisor',
           title: '已有任务',
           status: 'done',
           harnessSessionId: null,
@@ -282,7 +302,7 @@ describe('App', () => {
       if (url === '/api/tasks/t1/reopen/cancel' && init?.method === 'POST') {
         return jsonResponse({
           id: 't1',
-          botId: 'ceo',
+          botId: 'advisor',
           title: '已有任务',
           status: 'done',
           harnessSessionId: null,
@@ -338,8 +358,8 @@ describe('App', () => {
         type: 'bot.updated',
         id: 12,
         at: '2026-11-16T10:00:00.000Z',
-        botId: 'ceo',
-        bot: { ...ceoBot, name: '阿金', avatar: { emblem: 'lamp', tone: 'jade' } }
+        botId: 'advisor',
+        bot: { ...advisorBot, name: '阿金', avatar: { emblem: 'lamp', tone: 'jade' } }
       });
     });
 

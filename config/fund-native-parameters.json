@@ -1,0 +1,207 @@
+{
+  "zhushenglang": {
+    "minimumEntryVolumeRatio": {"default": 0, "min": 0, "max": 20, "label": "主升浪入场当日最低五日量比"},
+    "minimumTrendScore": {"default": 0, "min": 0, "max": 100, "integer": true, "label": "主升浪入场最低趋势评分"}
+  },
+  "turtle": {
+    "watchFraction": {
+      "default": 0.97,
+      "min": 0.85,
+      "max": 1,
+      "label": "观察线占突破线比例"
+    }
+  },
+  "squeeze": {
+    "bandwidthQuantile": {
+      "default": 0.2,
+      "min": 0.05,
+      "max": 0.5,
+      "label": "布林带收缩分位"
+    },
+    "volumeRatio": {
+      "default": 1.5,
+      "min": 0.5,
+      "max": 10,
+      "label": "突破量比"
+    }
+  },
+  "pullback": {
+    "maximumVolumeRatio": {
+      "default": 1,
+      "min": 0.2,
+      "max": 3,
+      "label": "回踩最高量比"
+    }
+  },
+  "bollinger": {
+    "deviations": {
+      "default": 2,
+      "min": 1,
+      "max": 4,
+      "label": "下轨距中轨的标准差倍数"
+    }
+  },
+  "spring": {
+    "minimumRecovery": {
+      "default": 0,
+      "min": 0,
+      "max": 0.08,
+      "label": "收盘高于支撑线的最低比例"
+    }
+  },
+  "gap": {
+    "minimumGap": {
+      "default": 0.02,
+      "min": 0.005,
+      "max": 0.1,
+      "label": "跳空最低比例"
+    },
+    "volumeRatio": {
+      "default": 2,
+      "min": 0.5,
+      "max": 10,
+      "label": "跳空量比"
+    }
+  },
+  "nr7": {
+    "volumeRatio": {
+      "default": 1.3,
+      "min": 0.5,
+      "max": 10,
+      "label": "窄幅突破量比"
+    }
+  },
+  "momentum": {
+    "entryPercentile": {
+      "default": 0.1,
+      "min": 0.01,
+      "max": 0.2,
+      "label": "动量买入分位上限"
+    },
+    "exitPercentile": {
+      "default": 0.3,
+      "min": 0.21,
+      "max": 0.8,
+      "label": "动量卖出分位下限"
+    }
+  },
+  "lowvol": {
+    "entryPercentile": {
+      "default": 0.1,
+      "min": 0.01,
+      "max": 0.2,
+      "label": "低波买入分位上限"
+    },
+    "exitPercentile": {
+      "default": 0.4,
+      "min": 0.21,
+      "max": 0.8,
+      "label": "低波卖出分位下限"
+    }
+  },
+  "reversal": {
+    "watchPercentile": {
+      "default": 0.05,
+      "min": 0.01,
+      "max": 0.2,
+      "label": "反转观察的跌幅分位"
+    }
+  },
+  "ma": {
+    "volumeRatio": {
+      "default": 1.5,
+      "min": 0.5,
+      "max": 10,
+      "label": "均线启动量比"
+    }
+  },
+  "volume": {
+    "volumeRatio": {
+      "default": 3,
+      "min": 1,
+      "max": 20,
+      "label": "放量量比"
+    },
+    "closingRange": {
+      "default": 0.9,
+      "min": 0.5,
+      "max": 1,
+      "label": "收盘位于日内区间的最低位置"
+    },
+    "minimumGain": {
+      "default": 0.03,
+      "min": 0,
+      "max": 0.2,
+      "label": "收盘相对昨收的最低涨幅"
+    }
+  },
+  "dividend": {
+    "entryYield": {
+      "default": 0.05,
+      "min": 0.03,
+      "max": 0.2,
+      "label": "买入股息率下限"
+    }
+  },
+  "quality": {
+    "maximumPePercentile": {
+      "default": 0.4,
+      "min": 0.05,
+      "max": 0.9,
+      "label": "历史市盈率买入分位上限"
+    }
+  },
+  "fscore": {
+    "minimumScore": {
+      "default": 8,
+      "min": 6,
+      "max": 9,
+      "label": "买入财务评分下限",
+      "integer": true
+    }
+  },
+  "earnings": {
+    "minimumSue": {
+      "default": 2,
+      "min": 1,
+      "max": 5,
+      "label": "买入标准化盈利变化下限"
+    },
+    "maximumAnnouncementRank": {
+      "default": 0.1,
+      "min": 0.01,
+      "max": 0.5,
+      "label": "公告排名分位上限"
+    }
+  },
+  "sector": {
+    "maximumSectorPercentile": {
+      "default": 0.15,
+      "min": 0.03,
+      "max": 0.3,
+      "label": "行业买入综合强度分位上限"
+    },
+    "minimumBreadth": {
+      "default": 0.6,
+      "min": 0.4,
+      "max": 0.95,
+      "label": "行业站上均线的最低比例"
+    }
+  },
+  "cashflow": {
+    "minimumFcfYield": {
+      "default": 0.07,
+      "min": 0.04,
+      "max": 0.3,
+      "label": "买入自由现金流收益率下限"
+    }
+  },
+  "value": {
+    "maximumValuationPercentile": {
+      "default": 0.1,
+      "min": 0.02,
+      "max": 0.2,
+      "label": "低估买入市盈率和市净率分位上限"
+    }
+  }
+}

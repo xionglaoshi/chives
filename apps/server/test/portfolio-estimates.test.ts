@@ -12,13 +12,13 @@ const make=()=>new PortfolioEstimates({data:dir,now:()=>clock,closedDay:at=>+at>
   autoAllowed:()=>enabled,permitted:()=>allow,members:async()=>members,calculate:calc});
 beforeEach(()=>{dir=mkdtempSync(join(tmpdir(),'chives-role-value-'));clock=new Date(day+'T15:01:00+08:00');allow=enabled=true;members=[stock,stock];calc.mockClear();});
 afterEach(()=>{rmSync(dir,{recursive:true,force:true});vi.unstubAllGlobals();});
-it('starts empty, deduplicates both lists, calculates twice after close and persists the two roles across restarts',async()=>{
+it('starts empty, deduplicates both lists, calculates twice after close and persists both advisor estimates across restarts',async()=>{
  const service=make();expect(service.view(code)).toBeNull();
  clock=new Date(day+'T14:59:00+08:00');await service.tick();await service.idle();expect(calc).not.toHaveBeenCalled();
  clock=new Date(day+'T15:00:00+08:00');await service.tick();await service.idle();
  expect(calc).toHaveBeenCalledTimes(2);expect(service.view(code)).toMatchObject({low:80,high:100,score:0,value:{asOf:day,state:'done'},outlook:{asOf:day,state:'done'}});
  const file=join(dir,'user/portfolio/ai-estimates.json'),r=JSON.parse(readFileSync(file,'utf8')).stocks[code];
- expect(r.value.last.bot).toBe('analyst');expect(r.outlook.last.bot).toBe('mmo');
+ expect(r.value.last.bot).toBe('advisor');expect(r.outlook.last.bot).toBe('advisor');
  const resumed=make();await resumed.tick();await resumed.idle();expect(calc).toHaveBeenCalledTimes(2);expect(resumed.view(code)).toEqual(service.view(code));
  clock=new Date('2026-12-05T16:00:00+08:00');await resumed.tick();await resumed.idle();expect(calc).toHaveBeenCalledTimes(2);
 });

@@ -50,6 +50,59 @@ def test_express_and_report_events_use_yuan_and_percent():
     assert row["revenue_yuan"] == pytest.approx(1_189_688_332.77)
 
 
+def test_beijing_express_queries_security_and_period_without_market_filter(monkeypatch):
+    import json
+
+    from chives_data.company_sources import CompanySources
+
+    service, company = _service()
+    request = CompanySources(service.governor)
+
+    def upstream(host, path, *, params):
+        assert host == "datacenter-web.eastmoney.com" and path == "/api/data/v1/get"
+        assert params["reportName"] == "RPT_FCI_PERFORMANCEE"
+        assert params["filter"] == """(SECURITY_CODE="920427")(REPORT_DATE='2025-12-31')"""
+        row = {"SECUCODE": "920427.BJ", "SECURITY_CODE": "920427",
+               "REPORT_DATE": "2025-12-31 00:00:00", "NOTICE_DATE": "2026-02-27 00:00:00",
+               "TOTAL_OPERATE_INCOME": 94569543.44, "PARENT_NETPROFIT": -11948695.01}
+        return json.dumps({"success": True, "result": {"data": [
+            {**row, "REPORT_DATE": "2024-12-31"}, row,
+        ]}})
+
+    monkeypatch.setattr(service.governor, "request", upstream)
+    monkeypatch.setattr(company, "beijing_earnings_express", request.beijing_earnings_express, raising=False)
+    payload = service.call("company_earnings", {
+        "code": "920427", "kind": "express", "period": "2025-12-31",
+    })
+    assert payload["status"] == "ok"
+    assert payload["data"]["count"] == 1
+    row = payload["data"]["events"][0]
+    assert (row["code"], row["announce_date"]) == ("920427.BJ", "2026-02-27")
+    assert (row["revenue_yuan"], row["net_profit_yuan"]) == (94569543.44, -11948695.01)
+    assert row["unconfirmed_upstream"]["净利润-季度环比增长"] is None
+
+
+def test_market_express_keeps_beijing_rows_and_marks_missing_market(monkeypatch):
+    service, company = _service()
+    beijing = {"股票代码": "920427", "股票简称": "华维设计", "公告日期": "2026-10-29"}
+    monkeypatch.setattr(company, "beijing_earnings_express", lambda code, period: [beijing])
+    arguments = {"kind": "express", "period": "2026-09-30", "limit": 200}
+    payload = service.call("company_earnings", arguments)
+    assert payload["status"] == "ok"
+    assert any(row["code"] == "920427.BJ" for row in payload["data"]["events"])
+
+    service, company = _service()
+
+    def unavailable_source(code, period):
+        raise RuntimeError("upstream unavailable")
+
+    monkeypatch.setattr(company, "beijing_earnings_express", unavailable_source)
+    payload = service.call("company_earnings", arguments)
+    assert payload["status"] == "partial"
+    assert payload["missing"][0]["item"] == "BJ"
+    assert payload["data"]["events"]
+
+
 def test_schedule_returns_the_current_planned_date():
     service, _ = _service()
     payload = service.call(

@@ -161,6 +161,26 @@ def npm_pair(node):
     return None
 
 
+def ensure_linux_node(node, work):
+    result = subprocess.run([node, "--version"], capture_output=True, text=True, timeout=10)
+    if result.returncode == 0:
+        return
+    if "libatomic.so.1" not in result.stderr:
+        raise RuntimeError("Node.js 无法启动：" + result.stderr.strip())
+    apt = shutil.which("apt-get")
+    sudo = shutil.which("sudo") if os.geteuid() != 0 else None
+    if not apt or (os.geteuid() != 0 and not sudo):
+        raise RuntimeError("Node.js 缺少 libatomic.so.1，请使用系统包管理器安装 libatomic 后重试")
+    prefix = [sudo] if sudo else []
+    interactive = bool(sudo and sys.stdin.isatty())
+    run([*prefix, apt, "update"], work, os.environ, "更新系统软件包索引", interactive=interactive)
+    run([*prefix, apt, "install", "-y", "libatomic1"], work, os.environ, "补齐 Node.js 动态库 libatomic1",
+        interactive=interactive)
+    result = subprocess.run([node, "--version"], capture_output=True, text=True, timeout=10)
+    if result.returncode:
+        raise RuntimeError("安装 libatomic1 后 Node.js 仍无法启动：" + result.stderr.strip())
+
+
 def get_node(root, work, platform):
     system, arch = platform.split("-")
     name = f"node-v{core.NODE_VERSION}-" + {"macos":"darwin","linux":"linux","windows":"win"}[system] + "-" + arch
@@ -170,6 +190,8 @@ def get_node(root, work, platform):
         if not candidate or not Path(candidate).is_file():
             continue
         node = Path(candidate).resolve()
+        if system == "linux" and candidate == private:
+            ensure_linux_node(node, work)
         version = core.check_output(node, "-p", "process.versions.node+' '+process.arch")
         if re.fullmatch(r"26\.\d+\.\d+ "+arch, version):
             pair = npm_pair(node)
@@ -194,6 +216,8 @@ def get_node(root, work, platform):
     else:
         core.extract_tar(file, work)
     (work / name).rename(dest)
+    if system == "linux":
+        ensure_linux_node(private, work)
     pair = npm_pair(private)
     if not pair:
         raise RuntimeError(f"Node.js 已解包，但 npm/npx 无法运行，请检查 {dest}")

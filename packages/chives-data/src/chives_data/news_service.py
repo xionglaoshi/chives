@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime, time as time_type, timedelta
+from hashlib import sha256
 from typing import Any, Callable
 
 from . import config
@@ -396,6 +397,7 @@ class NewsTools:
             "ok",
             data={
                 "url": args.get("url"),
+                "content_sha256": sha256(body).hexdigest(),
                 "pages_total": extracted.pages_total,
                 "pages_returned": extracted.pages_returned,
                 "chars": len(extracted.text),

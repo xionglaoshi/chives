@@ -225,7 +225,7 @@ export class DshDriver implements HarnessDriver, TemporaryPromptDriver, HiddenPr
     if (injected !== undefined) return injected(bot);
     const spawnOptions: DshSpawnOptions = {
       meetingRecordOnly,collaboration,
-      localFileWrite: this.options.localFileWrite?.() ?? true,
+      localFileWrite: !bot.permanent && bot.strategies?.length ? false : (this.options.localFileWrite?.() ?? true),
       personaText: meetingRecordOnly?'你是本场会议的'+bot.name+'。仅使用本次任务附带的材料，准确区分提议、用户原话和实际回报。':this.options.personaTextFor(bot),
       dataDir: this.options.dataDir,
       dshHome: this.options.dshHome,

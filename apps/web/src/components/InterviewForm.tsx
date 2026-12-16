@@ -69,7 +69,7 @@ function InterviewForm({data}:{data:Interview}){
   const missing=questions.findIndex(q=>!answered(state.current.answers[q.id]));
   if(missing!==-1){change({index:missing});setError('请先回答这一题。');return;}
   setBusy(true);setError('');
-  try{if(!revision.current)dirty.current=true;await flush();setStatus('正在将 Markdown 答卷和建档委托发送给总经理…');
+  try{if(!revision.current)dirty.current=true;await flush();setStatus('正在将 Markdown 答卷和建档委托发送给总顾问…');
    const {taskId}=await desk<{taskId:string}>('interview-submit','POST',{revision:revision.current});
    openCeoTask(taskId,{questionnaire:true});
   }catch(e){setError((e as Error).message);setStatus('答卷已保留，可再次提交');setBusy(false);}
@@ -84,7 +84,7 @@ function InterviewForm({data}:{data:Interview}){
   }}catch(e){setError((e as Error).message);}finally{setBusy(false);}
  }
  return <>
- <header className="exam-head"><span>总经理 · 客户访谈</span><button disabled={busy} onClick={()=>void leave()}>保存并退出</button></header>
+ <header className="exam-head"><span>总顾问 · 客户访谈</span><button disabled={busy} onClick={()=>void leave()}>保存并退出</button></header>
  {stale?<section><h1>答题期间，您的正式画像有更新</h1><p>草稿仍在本机。继续后可逐题核对，提交时将按本次答卷重新评估。</p><button onClick={()=>{setStale(false);change({profileRevision:data.currentRevision,index:0});}}>核对草稿</button></section>:
  <fieldset disabled={busy} className="exam-body"><div className="exam-progress"><span>{question?'第 '+(draft.index+1)+' / '+questions.length+' 题':'问卷补充'}</span><span>已答 {count} 题</span></div>
  <progress max={questions.length} value={count} aria-label="答题进度"/>
@@ -100,9 +100,9 @@ function InterviewForm({data}:{data:Interview}){
  <label className="exam-text">补充资料（选填）<input type="file" multiple accept=".csv,.tsv,.xlsx,.pdf,.docx,.txt,.md,.png,.jpg,.jpeg" onChange={e=>{const files=Array.from(e.target.files??[]);e.target.value='';void attach(files);}}/></label>
  {data.previousMaterials.length>0&&<p>已保存的资料会一同评估：{data.previousMaterials.join('、')}。可上传同名文件替换。</p>}
  {draft.materials.map((m,i)=><div key={m.name}><label className="exam-text">核对摘录 · {m.name}<textarea value={m.text} maxLength={12000} onChange={e=>change({materials:draft.materials.map((x,j)=>i===j?{...x,text:e.target.value}:x)})}/></label><button onClick={()=>change({materials:draft.materials.filter((_,j)=>j!==i)})}>移除</button></div>)}
- <p>提交后会打开总经理会话。完整答卷、自述和资料摘录将作为 Markdown 附件随建档委托一起发送，您可以在会话中查看进度和归档结果。</p></section>}
+ <p>提交后会打开总顾问会话。完整答卷、自述和资料摘录将作为 Markdown 附件随建档委托一起发送，您可以在会话中查看进度和归档结果。</p></section>}
  <footer><button disabled={draft.index===0} onClick={()=>change({index:draft.index-1})}>上一题</button>
- {question?<button className="exam-primary" disabled={!answered(answer)} onClick={()=>change({index:draft.index+1})}>下一题</button>:<button className="exam-primary" onClick={()=>void submit()}>交给总经理建档</button>}</footer>
+ {question?<button className="exam-primary" disabled={!answered(answer)} onClick={()=>change({index:draft.index+1})}>下一题</button>:<button className="exam-primary" onClick={()=>void submit()}>交给总顾问建档</button>}</footer>
  </fieldset>}
  <p className="exam-status" role="status">{status||(lastSaved?'已保存到本机':'作答后自动保存到本机')}</p>
  {error&&<div role="alert">{error} {dirty.current&&<button onClick={()=>void flush().catch(e=>setError(e.message))}>重试保存</button>}</div>}

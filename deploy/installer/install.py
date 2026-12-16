@@ -432,17 +432,60 @@ def migrate_release_engine_state(root, release, previous):
     marker.touch()
 
 
+def prior_service_release(root):
+    for marker in (root / "ready", root / "runtime/last-service-release"):
+        if marker.is_file():
+            name = marker.read_text(encoding="utf-8").strip()
+            if name and Path(name).name == name and name not in (".", ".."):
+                return name
+    return ""
+
+
+def remember_service_release(root, name):
+    marker = root / "runtime/last-service-release"
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    temporary = marker.with_suffix(".pending")
+    temporary.write_text(name + "\n", encoding="utf-8")
+    temporary.replace(marker)
+
+
 def control(root, release, action):
     with command_lock(root):
         ready = root / "ready"
         if action == "open" and (root / "running").exists() and ready.exists():
             if healthy("server") and healthy("web"):
                 return
-        previous = ready.read_text(encoding="utf-8").strip() if ready.is_file() else ""
+        previous = prior_service_release(root)
+        if previous:
+            remember_service_release(root, previous)
         stop_service(root)
         if action != "stop":
             migrate_release_engine_state(root, release, previous)
-            start(root, release)
+            cutover = None
+            command = None
+            old = root / "releases" / previous
+            legacy = root / "user-data/funds"
+            runner = release / "scripts/cutover-fund-bots.mjs"
+            if (previous and Path(previous).name == previous and previous != release.name
+                    and (old / "bots").is_dir() and runner.is_file() and legacy.is_dir()
+                    and any(not (root / "bots" / entry.parent.name / "identity.json").exists()
+                            for entry in legacy.glob("*/account.json"))):
+                node, _, env = runtime(root, release)
+                command = [str(node), str(runner)]
+                prepared = subprocess.run([*command, "prepare", str(root), str(old)],
+                                          cwd=release, env=env, check=True, text=True, capture_output=True)
+                cutover = prepared.stdout.strip()
+            try:
+                if cutover:
+                    subprocess.run([*command, "apply", cutover], cwd=release, env=env, check=True)
+                start(root, release)
+                remember_service_release(root, release.name)
+            except BaseException:
+                if cutover:
+                    stop_service(root)
+                    # Reversal refuses to restore stale balances if the new process wrote any trade.
+                    subprocess.run([*command, "revert", cutover], cwd=release, env=env, check=True)
+                raise
 
 
 def start(root, release):
@@ -751,14 +794,13 @@ def product_version(release):
 
 def activate(root, release):
     stage(6, "启动服务，检查工作台并注册 chives")
-    ready = root / "ready"
     target = product_version(release)
-    prior = ready.read_text().strip() if ready.is_file() else ""
+    prior = prior_service_release(root)
     if prior and Path(prior).name == prior and prior not in (".",".."):
         old = root / "releases" / prior / "VERSION"
         if old.is_file() and tuple(map(int,old.read_text().strip().split("."))) > target:
             raise ValueError("本机版本领先，禁止降级")
-    previous = ready.read_text().strip() if ready.is_file() else ""
+    previous = prior
     try:
         user, _ = storage_directories(root)
         (user / "dsh").mkdir(parents=True, exist_ok=True)

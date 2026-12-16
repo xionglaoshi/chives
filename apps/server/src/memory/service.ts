@@ -174,6 +174,8 @@ export class MemoryService {
     };
   }
 
+  deletedByUser(botId:string) {return this.audit.deletedByUser(botId);}
+
   write(input: MemoryWriteInput): MemoryWriteResult {
     const store = this.store(input.botId);
     if (store === undefined) {
@@ -181,6 +183,9 @@ export class MemoryService {
     }
     const slug = memorySlug(input.candidate.title);
     const current = store.get(slug);
+    if (input.actor!=='user' && !current && this.deletedByUser(input.botId).some(entry=>entry.slug===slug)) {
+      return {ok:false,reason:'deleted_by_user',message:'用户已删除这条记忆，请尊重其选择。'};
+    }
     const decision = evaluateMemoryWrite({
       candidate: input.candidate,
       userTexts: input.userTexts,

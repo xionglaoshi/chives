@@ -1,0 +1,1244 @@
+{
+  "zhushenglang": {
+    "name": "主升浪",
+    "selection": "split-threshold-0.25",
+    "rule": "收益和盈利模型 5 日，分数至少 2.25，止盈 4.0%",
+    "limitations": "较差成交下存在亏损，扣掉贡献最大的买入批次后转负。",
+    "active": false,
+    "parameters": [
+      "split-threshold-0.25",
+      "split",
+      5,
+      2.25,
+      "default",
+      {
+        "take": 0.04
+      }
+    ],
+    "frontier": [
+      {
+        "config": [
+          "split-threshold-0.25-take-1",
+          "split",
+          5,
+          2.25,
+          "default",
+          {
+            "take": 0.032
+          }
+        ],
+        "annual": 0.06276618669877276,
+        "accuracy": 0.6862745098039216,
+        "n": 102
+      },
+      {
+        "config": [
+          "split-threshold-0.25-cap6",
+          "split",
+          5,
+          2.25,
+          "default",
+          {
+            "take": 0.04,
+            "daily": 6
+          }
+        ],
+        "annual": 0.06629039097329947,
+        "accuracy": 0.64,
+        "n": 100
+      }
+    ]
+  },
+  "turtle": {
+    "name": "海龟王",
+    "selection": "adaptive2-cap",
+    "rule": "收益和盈利模型 5 日，分数至少 2.5，止盈按 2 倍波动率，止损 5.0%，每日最多 3 只，亏损卖出后等待 60 个交易日",
+    "limitations": "分年重置后，2024 年 36 笔退出，2025 年 4 笔，2026 年没有退出。收益依赖早期交易。",
+    "active": false,
+    "parameters": [
+      "adaptive2-cap",
+      "adaptive2",
+      5,
+      2.5,
+      "default",
+      {
+        "sigma": 2,
+        "loss": 0.05,
+        "daily": 3,
+        "cooldown": 60
+      }
+    ],
+    "frontier": [
+      {
+        "config": [
+          "adaptive2-cap-threshold-0.25",
+          "adaptive2",
+          5,
+          2.25,
+          "default",
+          {
+            "sigma": 2,
+            "loss": 0.05,
+            "daily": 3,
+            "cooldown": 60
+          }
+        ],
+        "annual": 0.0698649476426727,
+        "accuracy": 0.7592592592592593,
+        "n": 54
+      },
+      {
+        "config": [
+          "adaptive2-cap-threshold0.25",
+          "adaptive2",
+          5,
+          2.75,
+          "default",
+          {
+            "sigma": 2,
+            "loss": 0.05,
+            "daily": 3,
+            "cooldown": 60
+          }
+        ],
+        "annual": 0.04858022595739864,
+        "accuracy": 0.9230769230769231,
+        "n": 26
+      }
+    ]
+  },
+  "squeeze": {
+    "name": "破晓者",
+    "selection": "pathmodel-cap-cooldown-1",
+    "rule": "交易路径模型 3 日，分数至少 2，止盈按 1 倍波动率，亏损卖出后等待 10 个交易日",
+    "limitations": "常规成交扣除最佳五天后转亏，前期压力表现偏弱。",
+    "active": false,
+    "parameters": [
+      "pathmodel-cap-cooldown-1",
+      "pathmodel",
+      3,
+      2,
+      "default",
+      {
+        "sigma": 1,
+        "cooldown": 10
+      }
+    ],
+    "frontier": [
+      {
+        "config": [
+          "split",
+          "split",
+          5,
+          1.5,
+          "default",
+          {
+            "take": 0.04
+          }
+        ],
+        "annual": 0.08332387371787009,
+        "accuracy": 0.47692307692307695,
+        "n": 195
+      },
+      {
+        "config": [
+          "adaptive2",
+          "adaptive2",
+          5,
+          1.5,
+          "default",
+          {
+            "sigma": 1
+          }
+        ],
+        "annual": 0.07908847514272699,
+        "accuracy": 0.5263157894736842,
+        "n": 209
+      },
+      {
+        "config": [
+          "pathmodel",
+          "pathmodel",
+          3,
+          2,
+          "default",
+          {
+            "sigma": 1
+          }
+        ],
+        "annual": 0.06699010385208348,
+        "accuracy": 0.6060606060606061,
+        "n": 99
+      },
+      {
+        "config": [
+          "pathmodel-cap-cooldown-1",
+          "pathmodel",
+          3,
+          2,
+          "default",
+          {
+            "sigma": 1,
+            "cooldown": 10
+          }
+        ],
+        "annual": 0.06699010385208348,
+        "accuracy": 0.6060606060606061,
+        "n": 99
+      },
+      {
+        "config": [
+          "pathmodel-cap-cooldown-1-sigma-1",
+          "pathmodel",
+          3,
+          2,
+          "default",
+          {
+            "sigma": 0.8,
+            "cooldown": 10
+          }
+        ],
+        "annual": 0.06699010385208348,
+        "accuracy": 0.6060606060606061,
+        "n": 99
+      }
+    ]
+  },
+  "pullback": {
+    "name": "回马枪",
+    "selection": "pathmodel-cap",
+    "rule": "交易路径模型 3 日，分数至少 1.25，止盈 4.0%，每日最多 1 只",
+    "limitations": "每天只买一只降低了集中度，但压力成交下仍会亏损。",
+    "active": false,
+    "parameters": [
+      "pathmodel-cap",
+      "pathmodel",
+      3,
+      1.25,
+      "default",
+      {
+        "take": 0.04,
+        "daily": 1
+      }
+    ],
+    "frontier": [
+      {
+        "config": [
+          "pathmodel",
+          "pathmodel",
+          3,
+          1.25,
+          "default",
+          {
+            "take": 0.04
+          }
+        ],
+        "annual": 0.04816583529581586,
+        "accuracy": 0.5104602510460251,
+        "n": 478
+      },
+      {
+        "config": [
+          "risk10",
+          "original",
+          null,
+          null,
+          "risk",
+          {}
+        ],
+        "annual": 0.1208631460482319,
+        "accuracy": 0.3622350674373796,
+        "n": 519
+      },
+      {
+        "config": [
+          "pathmodel-cap-take-1",
+          "pathmodel",
+          3,
+          1.25,
+          "default",
+          {
+            "take": 0.032,
+            "daily": 1
+          }
+        ],
+        "annual": 0.02676218203468017,
+        "accuracy": 0.5859375,
+        "n": 128
+      },
+      {
+        "config": [
+          "pathmodel-cap-take1",
+          "pathmodel",
+          3,
+          1.25,
+          "default",
+          {
+            "take": 0.048,
+            "daily": 1
+          }
+        ],
+        "annual": 0.047513573863039005,
+        "accuracy": 0.5793650793650794,
+        "n": 126
+      }
+    ]
+  },
+  "bollinger": {
+    "name": "布林客",
+    "selection": "pathmodel-trail0.16",
+    "rule": "交易路径模型 3 日，分数至少 2.75，移动止盈 16.0%",
+    "limitations": "2026 年独立建仓亏损，去掉最佳五天后累计亏损。",
+    "active": false,
+    "parameters": [
+      "pathmodel-trail0.16",
+      "pathmodel",
+      3,
+      2.75,
+      "default",
+      {
+        "trail": 0.16
+      }
+    ],
+    "frontier": [
+      {
+        "config": [
+          "pathmodel-trail0.08",
+          "pathmodel",
+          3,
+          2.75,
+          "default",
+          {
+            "trail": 0.08
+          }
+        ],
+        "annual": 0.04397736276334663,
+        "accuracy": 0.45454545454545453,
+        "n": 110
+      },
+      {
+        "config": [
+          "pathmodel-trail0.16-cap3",
+          "pathmodel",
+          3,
+          2.75,
+          "default",
+          {
+            "trail": 0.16,
+            "daily": 3
+          }
+        ],
+        "annual": 0.016763397845047878,
+        "accuracy": 0.47619047619047616,
+        "n": 63
+      }
+    ]
+  },
+  "spring": {
+    "name": "假摔王",
+    "selection": "adaptive2-cap",
+    "rule": "收益和盈利模型 5 日，分数至少 1.5，止盈按 1 倍波动率，每日最多 2 只",
+    "limitations": "波动止盈提高了盈利退出比例，2026 年重置仍亏，成交价格影响大。",
+    "active": false,
+    "parameters": [
+      "adaptive2-cap",
+      "adaptive2",
+      5,
+      1.5,
+      "default",
+      {
+        "sigma": 1,
+        "daily": 2
+      }
+    ],
+    "frontier": [
+      {
+        "config": [
+          "adaptive2-cap",
+          "adaptive2",
+          5,
+          1.5,
+          "default",
+          {
+            "sigma": 1,
+            "daily": 2
+          }
+        ],
+        "annual": 0.008301543001001166,
+        "accuracy": 0.5829596412556054,
+        "n": 223
+      },
+      {
+        "config": [
+          "pathmodel",
+          "pathmodel",
+          10,
+          2,
+          "default",
+          {
+            "take": 0.04
+          }
+        ],
+        "annual": -0.048974956027049155,
+        "accuracy": 0.6195121951219512,
+        "n": 205
+      },
+      {
+        "config": [
+          "risk2",
+          "original",
+          null,
+          null,
+          "risk",
+          {
+            "daily": 2
+          }
+        ],
+        "annual": 0.04326724295256623,
+        "accuracy": 0.3747870528109029,
+        "n": 587
+      },
+      {
+        "config": [
+          "risk4",
+          "original",
+          null,
+          null,
+          "risk",
+          {
+            "daily": 4
+          }
+        ],
+        "annual": 0.05034165590190365,
+        "accuracy": 0.36281859070464767,
+        "n": 667
+      },
+      {
+        "config": [
+          "adaptive2-cap-sigma-1",
+          "adaptive2",
+          5,
+          1.5,
+          "default",
+          {
+            "sigma": 0.8,
+            "daily": 2
+          }
+        ],
+        "annual": -0.001806585041518649,
+        "accuracy": 0.6053811659192825,
+        "n": 223
+      }
+    ]
+  },
+  "gap": {
+    "name": "跳空侠",
+    "selection": "pathmodel",
+    "rule": "交易路径模型 3 日，分数至少 2，止盈按 1 倍波动率",
+    "limitations": "后期 60 笔退出全在 2024 年，另外两年独立起算均无退出。",
+    "active": false,
+    "parameters": [
+      "pathmodel",
+      "pathmodel",
+      3,
+      2,
+      "default",
+      {
+        "sigma": 1
+      }
+    ],
+    "frontier": [
+      {
+        "config": [
+          "split",
+          "split",
+          5,
+          2.5,
+          "default",
+          {
+            "take": 0.04
+          }
+        ],
+        "annual": 0.006413639247742076,
+        "accuracy": 1.0,
+        "n": 4
+      },
+      {
+        "config": [
+          "pathmodel-threshold0.25",
+          "pathmodel",
+          3,
+          2.25,
+          "default",
+          {
+            "sigma": 1
+          }
+        ],
+        "annual": 0.0545229453250029,
+        "accuracy": 0.8611111111111112,
+        "n": 36
+      },
+      {
+        "config": [
+          "pathmodel-sigma1",
+          "pathmodel",
+          3,
+          2,
+          "default",
+          {
+            "sigma": 1.2
+          }
+        ],
+        "annual": 0.09930258684294935,
+        "accuracy": 0.8166666666666667,
+        "n": 60
+      }
+    ]
+  },
+  "nr7": {
+    "name": "窄幅猎",
+    "selection": "adaptive2",
+    "rule": "收益和盈利模型 20 日，分数至少 1.5，止盈按 1 倍波动率",
+    "limitations": "后期交易样本较多，但较差成交消耗了全部盈利。",
+    "active": false,
+    "parameters": [
+      "adaptive2",
+      "adaptive2",
+      20,
+      1.5,
+      "default",
+      {
+        "sigma": 1
+      }
+    ],
+    "frontier": [
+      {
+        "config": [
+          "adaptive2-sigma-1",
+          "adaptive2",
+          20,
+          1.5,
+          "default",
+          {
+            "sigma": 0.8
+          }
+        ],
+        "annual": 0.12847504454798098,
+        "accuracy": 0.6206185567010309,
+        "n": 485
+      },
+      {
+        "config": [
+          "adaptive2-sigma1",
+          "adaptive2",
+          20,
+          1.5,
+          "default",
+          {
+            "sigma": 1.2
+          }
+        ],
+        "annual": 0.13200493173136096,
+        "accuracy": 0.5877192982456141,
+        "n": 456
+      }
+    ]
+  },
+  "momentum": {
+    "name": "强者恒",
+    "selection": "pathmodel",
+    "rule": "交易路径模型 20 日，分数至少 1.25，止盈 4.0%",
+    "limitations": "盈利退出占比提高，后期组合仍亏，少数亏损交易抵消获利。",
+    "active": false,
+    "parameters": [
+      "pathmodel",
+      "pathmodel",
+      20,
+      1.25,
+      "default",
+      {
+        "take": 0.04
+      }
+    ],
+    "frontier": [
+      {
+        "config": [
+          "pathmodel-cap3",
+          "pathmodel",
+          20,
+          1.25,
+          "default",
+          {
+            "take": 0.04,
+            "daily": 3
+          }
+        ],
+        "annual": 0.01037803475690846,
+        "accuracy": 0.7317073170731707,
+        "n": 41
+      }
+    ]
+  },
+  "lowvol": {
+    "name": "慢牛君",
+    "selection": "risk10",
+    "rule": "20 日低波动优先",
+    "limitations": "后期改善，全期年化和胜率均低于原版。",
+    "active": false,
+    "parameters": [
+      "risk10",
+      "original",
+      null,
+      null,
+      "risk",
+      {}
+    ],
+    "frontier": [
+      {
+        "config": [
+          "adaptive2",
+          "adaptive2",
+          null,
+          null,
+          "default",
+          {
+            "sigma": 2
+          }
+        ],
+        "annual": 0.031378646903246876,
+        "accuracy": 0.7053571428571429,
+        "n": 224
+      },
+      {
+        "config": [
+          "pathmodel",
+          "pathmodel",
+          60,
+          1.25,
+          "default",
+          {
+            "sigma": 1
+          }
+        ],
+        "annual": 0.021151193831334902,
+        "accuracy": 0.7651515151515151,
+        "n": 132
+      },
+      {
+        "config": [
+          "risk2",
+          "original",
+          null,
+          null,
+          "risk",
+          {
+            "daily": 2
+          }
+        ],
+        "annual": 0.08808496766392615,
+        "accuracy": 0.3953488372093023,
+        "n": 43
+      },
+      {
+        "config": [
+          "risk10-cap3",
+          "original",
+          null,
+          null,
+          "risk",
+          {
+            "daily": 3
+          }
+        ],
+        "annual": 0.1351195139338277,
+        "accuracy": 0.36,
+        "n": 50
+      },
+      {
+        "config": [
+          "risk10-trail0.16",
+          "original",
+          null,
+          null,
+          "risk",
+          {
+            "trail": 0.16
+          }
+        ],
+        "annual": 0.1342765462785842,
+        "accuracy": 0.3770491803278688,
+        "n": 61
+      }
+    ]
+  },
+  "reversal": {
+    "name": "逆行者",
+    "selection": "specialist-rank-take1",
+    "rule": "市场广度回升且成交额中位数超 2 亿元、波动率低于 2.5%，双模型分数优先，止盈 4.2%，3 日未涨超 0.3% 则退出，每日最多 2 只",
+    "limitations": "后期净值仍下跌，分年重置有两年亏损。",
+    "active": false,
+    "parameters": [
+      "specialist-rank-take1",
+      "specialist",
+      "liquidRebound",
+      null,
+      "forecast",
+      {
+        "take": 0.042,
+        "stale": 3,
+        "daily": 2
+      }
+    ],
+    "frontier": [
+      {
+        "config": [
+          "split",
+          "split",
+          5,
+          2.5,
+          "default",
+          {
+            "take": 0.04
+          }
+        ],
+        "annual": -0.002292547289638569,
+        "accuracy": 0.5432098765432098,
+        "n": 162
+      },
+      {
+        "config": [
+          "pathmodel",
+          "pathmodel",
+          3,
+          1.25,
+          "default",
+          {}
+        ],
+        "annual": -0.014201784861780031,
+        "accuracy": 0.5683646112600537,
+        "n": 373
+      }
+    ]
+  },
+  "ma": {
+    "name": "起航者",
+    "selection": "split",
+    "rule": "收益和盈利模型 5 日，分数至少 2.5，止盈 4.0%",
+    "limitations": "逐年重置均盈利，早期压力结果为负，同仓位超额区间跨零。",
+    "active": false,
+    "parameters": [
+      "split",
+      "split",
+      5,
+      2.5,
+      "default",
+      {
+        "take": 0.04
+      }
+    ],
+    "frontier": [
+      {
+        "config": [
+          "pathmodel",
+          "pathmodel",
+          3,
+          2.75,
+          "default",
+          {
+            "take": 0.04
+          }
+        ],
+        "annual": 0.056332360578948526,
+        "accuracy": 0.7111111111111111,
+        "n": 45
+      },
+      {
+        "config": [
+          "split-take-1",
+          "split",
+          5,
+          2.5,
+          "default",
+          {
+            "take": 0.032
+          }
+        ],
+        "annual": 0.08048200069582401,
+        "accuracy": 0.6198347107438017,
+        "n": 121
+      },
+      {
+        "config": [
+          "split-take1",
+          "split",
+          5,
+          2.5,
+          "default",
+          {
+            "take": 0.048
+          }
+        ],
+        "annual": 0.08695489808202295,
+        "accuracy": 0.6101694915254238,
+        "n": 118
+      }
+    ]
+  },
+  "volume": {
+    "name": "量先知",
+    "selection": "pathmodel-cap",
+    "rule": "交易路径模型 3 日，分数至少 2，止盈按 1 倍波动率，每日最多 4 只",
+    "limitations": "后两年分年退出仅 5 笔和 6 笔，去掉最佳五日后转亏。",
+    "active": false,
+    "parameters": [
+      "pathmodel-cap",
+      "pathmodel",
+      3,
+      2,
+      "default",
+      {
+        "sigma": 1,
+        "daily": 4
+      }
+    ],
+    "frontier": [
+      {
+        "config": [
+          "split",
+          "split",
+          5,
+          1.5,
+          "default",
+          {
+            "take": 0.04
+          }
+        ],
+        "annual": 0.029216091574706837,
+        "accuracy": 0.47752808988764045,
+        "n": 178
+      },
+      {
+        "config": [
+          "pathmodel-cap-threshold-0.25",
+          "pathmodel",
+          3,
+          1.75,
+          "default",
+          {
+            "sigma": 1,
+            "daily": 4
+          }
+        ],
+        "annual": 0.028252222974965102,
+        "accuracy": 0.5151515151515151,
+        "n": 99
+      }
+    ]
+  },
+  "dividend": {
+    "name": "收息翁",
+    "selection": "original",
+    "rule": "保留原版",
+    "limitations": "原版仅一笔退出，低波动优先且每日最多四只的方案虽有浮盈却无退出，不能测胜率。",
+    "active": false,
+    "parameters": [
+      "original",
+      "original",
+      null,
+      null,
+      "default",
+      {}
+    ],
+    "frontier": [
+      {
+        "config": [
+          "original",
+          "original",
+          null,
+          null,
+          "default",
+          {}
+        ],
+        "annual": 0.03316789200748138,
+        "accuracy": 1.0,
+        "n": 1
+      }
+    ]
+  },
+  "quality": {
+    "name": "好生意",
+    "selection": "adaptive2",
+    "rule": "止盈 4.0%",
+    "limitations": "止盈后盈利退出比例很高，期末浮亏约 27 万元，组合年化为负。保留原版。",
+    "active": false,
+    "parameters": [
+      "adaptive2",
+      "adaptive2",
+      null,
+      null,
+      "default",
+      {
+        "take": 0.04
+      }
+    ],
+    "frontier": [
+      {
+        "config": [
+          "original",
+          "original",
+          null,
+          null,
+          "default",
+          {}
+        ],
+        "annual": 0.07266519915500913,
+        "accuracy": 0.0,
+        "n": 1
+      },
+      {
+        "config": [
+          "adaptive2-cap6",
+          "adaptive2",
+          null,
+          null,
+          "default",
+          {
+            "take": 0.04,
+            "daily": 6
+          }
+        ],
+        "annual": 0.003529035315459561,
+        "accuracy": 1.0,
+        "n": 47
+      }
+    ]
+  },
+  "fscore": {
+    "name": "翻身仗",
+    "selection": "specialist-cap",
+    "rule": "20 日波动率低于 2.5% 且非零，移动止盈 12.0%，每日最多 4 只",
+    "limitations": "仅 10 个买入日，压力下去掉最佳买入批次后亏损，原财报版本覆盖不全。",
+    "active": false,
+    "parameters": [
+      "specialist-cap",
+      "specialist",
+      "quiet",
+      null,
+      "default",
+      {
+        "trail": 0.12,
+        "daily": 4
+      }
+    ],
+    "frontier": [
+      {
+        "config": [
+          "split",
+          "split",
+          5,
+          0.5,
+          "default",
+          {
+            "take": 0.04
+          }
+        ],
+        "annual": 0.02224874187046777,
+        "accuracy": 1.0,
+        "n": 23
+      },
+      {
+        "config": [
+          "adaptive2",
+          "adaptive2",
+          20,
+          0.5,
+          "default",
+          {
+            "sigma": 2
+          }
+        ],
+        "annual": 0.0356129465388344,
+        "accuracy": 0.9473684210526315,
+        "n": 19
+      },
+      {
+        "config": [
+          "specialist-cap",
+          "specialist",
+          "quiet",
+          null,
+          "default",
+          {
+            "trail": 0.12,
+            "daily": 4
+          }
+        ],
+        "annual": 0.15120693813843133,
+        "accuracy": 0.6842105263157895,
+        "n": 19
+      },
+      {
+        "config": [
+          "specialist-cap-trail-1",
+          "specialist",
+          "quiet",
+          null,
+          "default",
+          {
+            "trail": 0.096,
+            "daily": 4
+          }
+        ],
+        "annual": 0.15179251486770218,
+        "accuracy": 0.631578947368421,
+        "n": 19
+      },
+      {
+        "config": [
+          "specialist-cap-trail1",
+          "specialist",
+          "quiet",
+          null,
+          "default",
+          {
+            "trail": 0.144,
+            "daily": 4
+          }
+        ],
+        "annual": 0.16194588747510896,
+        "accuracy": 0.6111111111111112,
+        "n": 18
+      }
+    ]
+  },
+  "earnings": {
+    "name": "超预期",
+    "selection": "original-rank",
+    "rule": "20 日低波动优先，每日最多 1 只",
+    "limitations": "前期压力亏损，后期高年化未跨期保持，财报版本覆盖不全。",
+    "active": false,
+    "parameters": [
+      "original-rank",
+      "original",
+      null,
+      null,
+      "risk",
+      {
+        "daily": 1
+      }
+    ],
+    "frontier": [
+      {
+        "config": [
+          "original-rank",
+          "original",
+          null,
+          null,
+          "risk",
+          {
+            "daily": 1
+          }
+        ],
+        "annual": 0.18172709900868567,
+        "accuracy": 0.5652173913043478,
+        "n": 69
+      }
+    ]
+  },
+  "sector": {
+    "name": "风向标",
+    "selection": "split-take1",
+    "rule": "收益和盈利模型 5 日，分数至少 2.5，止盈 9.6%，止损 6.0%",
+    "limitations": "只有 5 个买入日，去掉最佳五天或压力下最佳买入批次后亏损。",
+    "active": false,
+    "parameters": [
+      "split-take1",
+      "split",
+      5,
+      2.5,
+      "default",
+      {
+        "take": 0.096,
+        "loss": 0.06
+      }
+    ],
+    "frontier": [
+      {
+        "config": [
+          "pathmodel",
+          "pathmodel",
+          3,
+          1.25,
+          "default",
+          {
+            "take": 0.04
+          }
+        ],
+        "annual": 0.07285136778584089,
+        "accuracy": 0.6479591836734694,
+        "n": 196
+      },
+      {
+        "config": [
+          "risk4",
+          "original",
+          null,
+          null,
+          "risk",
+          {
+            "daily": 4
+          }
+        ],
+        "annual": 0.08127048967650441,
+        "accuracy": 0.4117647058823529,
+        "n": 238
+      }
+    ]
+  },
+  "cashflow": {
+    "name": "现金牛",
+    "selection": "specialist",
+    "rule": "60 日均线高于十日前且 20 日涨幅低于 15%，涨 12.0% 后回到成本上方 0.5% 以内退出，移动止盈 18.0%",
+    "limitations": "2026 年重置亏约 15%，同仓位超额区间跨零，原始财报尚未逐笔核实。",
+    "active": false,
+    "parameters": [
+      "specialist",
+      "specialist",
+      "rising",
+      null,
+      "default",
+      {
+        "protect": 0.12,
+        "trail": 0.18
+      }
+    ],
+    "frontier": [
+      {
+        "config": [
+          "pathmodel",
+          "pathmodel",
+          60,
+          2,
+          "default",
+          {
+            "take": 0.04
+          }
+        ],
+        "annual": 0.0151610791607657,
+        "accuracy": 0.8947368421052632,
+        "n": 19
+      },
+      {
+        "config": [
+          "specialist",
+          "specialist",
+          "rising",
+          null,
+          "default",
+          {
+            "protect": 0.12,
+            "trail": 0.18
+          }
+        ],
+        "annual": 0.11004914149491762,
+        "accuracy": 0.6285714285714286,
+        "n": 35
+      },
+      {
+        "config": [
+          "risk10",
+          "original",
+          null,
+          null,
+          "risk",
+          {}
+        ],
+        "annual": 0.09559841398608415,
+        "accuracy": 0.75,
+        "n": 4
+      },
+      {
+        "config": [
+          "specialist-trail-1",
+          "specialist",
+          "rising",
+          null,
+          "default",
+          {
+            "protect": 0.12,
+            "trail": 0.144
+          }
+        ],
+        "annual": 0.1092620154277455,
+        "accuracy": 0.6666666666666666,
+        "n": 39
+      }
+    ]
+  },
+  "value": {
+    "name": "捡漏王",
+    "selection": "adaptive2",
+    "rule": "止盈按 1 倍波动率",
+    "limitations": "胜率提高，但去掉最佳五天后亏损，前期压力表现偏弱，估值数据存在代理。",
+    "active": false,
+    "parameters": [
+      "adaptive2",
+      "adaptive2",
+      null,
+      null,
+      "default",
+      {
+        "sigma": 1
+      }
+    ],
+    "frontier": [
+      {
+        "config": [
+          "risk2",
+          "original",
+          null,
+          null,
+          "risk",
+          {
+            "daily": 2
+          }
+        ],
+        "annual": 0.05493904080368317,
+        "accuracy": 1.0,
+        "n": 8
+      },
+      {
+        "config": [
+          "adaptive2-cap3",
+          "adaptive2",
+          null,
+          null,
+          "default",
+          {
+            "sigma": 1,
+            "daily": 3
+          }
+        ],
+        "annual": 0.06825453589969022,
+        "accuracy": 0.9636363636363636,
+        "n": 55
+      },
+      {
+        "config": [
+          "adaptive2-cap6",
+          "adaptive2",
+          null,
+          null,
+          "default",
+          {
+            "sigma": 1,
+            "daily": 6
+          }
+        ],
+        "annual": 0.10094263939662662,
+        "accuracy": 0.9629629629629629,
+        "n": 81
+      }
+    ]
+  }
+}

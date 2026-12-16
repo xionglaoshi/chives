@@ -39,6 +39,16 @@ class FixtureAPI:
             return self.bots
         if path == "/api/bots":
             return self.bots
+        if path.endswith("/strategy-catalog"):
+            return [dict(botId=bot["id"], name=bot["name"], title="均线策略",
+                         summary="策略测试说明", rules="只在收盘满足条件时生成信号。")
+                    for bot in self.bots if bot["id"] != "ceo"]
+        if "/desk/funds/" in path:
+            bot = next(bot for bot in self.bots if bot["id"] == path.rsplit("/", 1)[-1])
+            if body and method == "PUT" and body["action"] == "clone":
+                bot["hired"] = True
+            return dict(status="running" if bot.get("hired") else "new",
+                        initial=1000000, days=0, trades=[], last=None)
         if path.endswith("/hotspots"):
             return {"snapshot":self.snapshot,"status":{"state":"running" if method=="POST" else "ready"}}
         if path.endswith("/surge"):
@@ -107,26 +117,26 @@ class KeyFlow(unittest.IsolatedAsyncioTestCase):
     def body(self):
         return "".join(t for _,t in self.desk.panels.render())
 
-    async def test_employment_keyboard_operator_lock_and_cancel(self):
+    async def test_market_keyboard_lists_and_clones_independent_manager(self):
         desk = self.desk
         self.api.bots[0]["hired"] = True
-        for n in range(1, 20):
-            self.api.bots.append(dict(id=f"b{n}", name=f"同事{n}", role="研究", hired=n < 3))
+        for n in range(1, 21):
+            self.api.bots.append(dict(id=f"b{n}", name=f"同事{n}", role="研究", hired=False))
         await desk.reload_bots()
-        self.assertEqual(len(desk.matches()), 3)
-        await self.key("\x1b[B"*3+"\r", lambda: desk.panels.kind=="checklist")
+        self.assertEqual(len(desk.matches()), 1)
+        await self.key("\x1b[B\r", lambda: self.showing("Bot市场"))
         self.assertEqual(len(desk.panels.options), 20)
-        self.pipe.send_text(" " + "\x1b[B "*2 + "\r")
-        await self.until(lambda: not desk.in_dialog)
-        self.assertEqual([b["id"] for b in desk.bots], ["ceo"])
-        self.assertEqual(self.api.writes[-1][1]["hiredIds"], ["ceo"])
-        await self.key("\r", lambda: desk.panels.kind=="checklist")
-        self.pipe.send_text("\x1b[B \x1b")
-        await self.until(lambda: not desk.in_dialog)
-        self.assertEqual(len(self.api.writes), 1)
-        await self.key("\r", lambda: desk.panels.kind=="checklist")
-        self.pipe.send_text("\x1b[B \r")
-        await self.until(lambda: not desk.in_dialog)
+        await self.key("\r", lambda: self.showing("同事1"))
+        await self.key("\r", lambda: self.showing("均线策略"))
+        self.assertIn("策略测试说明", self.body())
+        await self.key("\x1b", lambda: not desk.in_dialog)
+        self.assertEqual(self.api.writes, [])
+        await self.key("\r", lambda: self.showing("Bot市场"))
+        await self.key("\r", lambda: self.showing("同事1"))
+        await self.key("\x1b[B\r", lambda: self.showing("同事1") and desk.panels.kind == "reader")
+        self.assertIn("1,000,000", self.body())
+        await self.key("\x1b", lambda: not desk.in_dialog)
+        self.assertEqual(self.api.writes, [("/api/settings/desk/funds/b1", {"action": "clone"})])
         self.assertEqual([b["id"] for b in desk.bots], ["ceo", "b1"])
 
     async def test_direct_board_market_holdings_full_profile(self):

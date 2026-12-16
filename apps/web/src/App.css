@@ -22,7 +22,6 @@
 
 .app > .service-banner ~ .app__body {
   grid-row: 3;
-  --workbench-mobile-top: 0px;
 }
 
 @media (max-width: 1100px) {
@@ -292,3 +291,11 @@
 
 .browser-notification{position:fixed;z-index:100;inset-block-start:74px;inset-inline-end:16px;width:min(360px,calc(100vw - 32px));box-sizing:border-box;background:var(--color-bg);color:var(--color-text);border:1px solid var(--color-text-muted);border-radius:12px;box-shadow:0 8px 28px #0003;padding:14px 16px;overflow-wrap:anywhere}
 .browser-notification p{margin:5px 0 10px}.browser-notification button{margin-inline-end:8px}
+
+.app__body--bot > .main { flex: 1 1 0px; }
+
+.app__body--bot > .main.main--bot-chat-folded { flex: 0 0 36px; }
+.main--bot-chat-folded > .conversation { display: none; }
+@media (max-width: 720px), (pointer: coarse) and (max-width: 960px) and (max-height: 520px) {
+  .app__body--bot > .main.main--bot-chat-folded { flex-basis: 48px; }
+}

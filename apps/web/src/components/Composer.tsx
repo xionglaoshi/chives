@@ -20,7 +20,6 @@ export interface ComposerProps {
   notice: string | null;
   placeholder?: string;
   autoFocus?: boolean;
-  showHint?: boolean;
   /** Increment to move focus back into the textarea (e.g. after reopening a task). */
   focusToken?: number;
   /** Blocks sending while the server is unreachable. */
@@ -109,7 +108,6 @@ export function Composer({
   notice,
   placeholder = '问点什么，或直接说要做的事',
   autoFocus = false,
-  showHint = true,
   focusToken,
   disabled = false,
   disabledReason,
@@ -301,9 +299,6 @@ export function Composer({
         <div className="composer__notice" id="chives-composer-disabled" role="status">
           {disabledReason ?? '暂时不能发送消息。'}
         </div>
-      ) : null}
-      {showHint && !disabled ? (
-        <div className="composer__hint">不需要新建对话，Chives 会自己整理上下文。Enter 发送，Shift+Enter 换行。</div>
       ) : null}
     </div>
   );

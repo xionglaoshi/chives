@@ -92,6 +92,17 @@ export class MemoryAuditLog {
     this.lines.push(line);
   }
 
+  deletedByUser(botId: string): {slug:string; title:string}[] {
+    const removed = new Map<string,string>();
+    for (const line of this.lines) {
+      const entry=toEntry(line);
+      if (!entry || entry.bot!==botId || entry.actor!=='user') continue;
+      if (entry.action==='delete') removed.set(entry.slug,entry.title);
+      if (entry.action==='create'||entry.action==='update') removed.delete(entry.slug);
+    }
+    return [...removed].map(([slug,title])=>({slug,title}));
+  }
+
   /** User edits/deletes after `since`, so the next prompt can say "以此为准". */
   userChanges(botId: string, since: number): MemoryAuditChanges {
     const start = Math.max(0, Math.min(since, this.lines.length));

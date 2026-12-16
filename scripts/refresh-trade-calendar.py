@@ -8,6 +8,7 @@ import json
 import sys
 from datetime import date
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 OUT = Path(__file__).resolve().parent.parent / "config/trade_calendar.json"
 
@@ -15,9 +16,14 @@ OUT = Path(__file__).resolve().parent.parent / "config/trade_calendar.json"
 def main() -> int:
     try:
         import akshare as ak
-        df = ak.tool_trade_date_hist_sina()
+        df = (getattr(ak, "calendar_trade_date_hist_sina", None) or ak.tool_trade_date_hist_sina)()
         days = sorted({str(d)[:10] for d in df["trade_date"]})
-        assert len(days) > 1000 and all(len(d) == 10 for d in days)
+        if len(days) <= 1000 or not all(date.fromisoformat(d).isoformat() == d for d in days):
+            raise ValueError("交易日历缺失或日期格式错误")
+        if OUT.exists():
+            old = json.loads(OUT.read_text(encoding="utf-8"))
+            if old and max(old) > days[-1]:
+                raise ValueError("新版交易日历结束日期早于现有文件")
     except Exception as exc:
         print(f"calendar refresh failed: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 1
@@ -25,9 +31,15 @@ def main() -> int:
     if last < date.today().isoformat():
         print(f"calendar ends at {last}, before today; refusing to write", file=sys.stderr)
         return 1
-    tmp = OUT.with_suffix(".tmp")
-    tmp.write_text(json.dumps(days), encoding="utf-8")
-    tmp.replace(OUT)
+    with NamedTemporaryFile(dir=OUT.parent, mode="w", encoding="utf-8", delete=False) as stream:
+        json.dump(days, stream)
+    tmp = Path(stream.name)
+    try:
+        if OUT.exists():
+            tmp.chmod(OUT.stat().st_mode & 0o777)
+        tmp.replace(OUT)
+    finally:
+        tmp.unlink(missing_ok=True)
     print(f"wrote {OUT} ({len(days)} days, {days[0]}..{last})")
     return 0
 

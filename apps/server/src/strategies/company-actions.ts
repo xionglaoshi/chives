@@ -1,0 +1,251 @@
+import { createHash } from 'node:crypto';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { z } from 'zod';
+import type { FundDay } from './fund.js';
+
+const day=z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const stamp=z.string().datetime({offset:true});
+const common={
+  id:z.string().min(1).max(100),code:z.string().regex(/^\d{6}\.(SH|SZ|BJ)$/),
+  recordDate:day,exDate:day,knownAt:stamp,source:z.string().url().startsWith('https://'),
+  revision:z.string().regex(/^[a-f0-9]{64}$/),
+};
+const cashAction=z.object({...common,type:z.literal('cash-dividend'),paymentDate:day,cashPerShare:z.number().finite().positive(),
+  cashForReference:z.number().finite().positive().optional(),
+}).strict();
+const stockAction=z.object({...common,type:z.literal('stock-distribution'),paymentDate:day,cashPerShare:z.number().finite().nonnegative(),
+  stockPerShare:z.number().finite().positive(),listingDate:day,
+  cashForReference:z.number().finite().nonnegative().optional(),stockForReference:z.number().finite().positive().optional(),
+}).strict();
+const distributionAction=z.discriminatedUnion('type',[cashAction,stockAction])
+  .refine(row=>row.id===row.code+'@'+row.exDate&&row.recordDate<row.exDate&&row.exDate<=row.paymentDate
+    &&(row.cashForReference===undefined||row.cashForReference<=row.cashPerShare)
+    &&(row.type!=='stock-distribution'||row.listingDate>=row.exDate
+      &&(row.stockForReference===undefined?row.cashForReference===undefined
+        :row.stockForReference<=row.stockPerShare&&row.cashForReference!==undefined
+          &&(row.cashPerShare>0)===(row.cashForReference>0))),
+    '权益分派的登记、除权、发放日期或参考比例不符');
+const rightsReference=z.object({...common,type:z.literal('rights-reference'),subscriptionPrice:z.number().finite().positive(),
+  offeredRatio:z.number().finite().positive(),
+}).strict().refine(row=>row.id===row.code+'@'+row.exDate&&row.recordDate<row.exDate&&row.code.endsWith('.SH'),
+  '沪市配股须有对应的登记日、除权日与认购条款');
+const action=z.union([distributionAction,rightsReference]);
+export type CashAction=z.infer<typeof cashAction>;
+export type CompanyAction=z.infer<typeof action>;
+type Distribution=z.infer<typeof distributionAction>;
+export type LockedDistribution={action:z.infer<typeof stockAction>;shares:number};
+const reviewHold=z.object({code:common.code,exDate:day.optional(),filingDate:day,
+  knownAt:stamp,revision:common.revision,reason:z.string().min(1),rights:z.literal(true).optional()}).strict();
+export type ActionReviewHold=z.infer<typeof reviewHold>;
+const correctionIndex=z.object({code:common.code,filingDate:day,knownAt:stamp,title:z.string().min(1),
+  source:z.string().regex(/^https:\/\/static\.cninfo\.com\.cn\/finalpage\/\d{4}-\d{2}-\d{2}\/\d+\.PDF$/),
+  purpose:z.literal('rights-result').optional(),
+  verification:z.object({checkedAt:stamp,revision:common.revision}).strict().optional(),
+}).strict();
+export type CompanyActionCorrectionIndex=z.infer<typeof correctionIndex>;
+export type CompanyActionIssue={code:string;exDate?:string;filingDate:string;knownAt:string;reason:string;revisions:string[];source?:string};
+export type CompanyActionAssessment={actions:readonly CompanyAction[];issues:readonly CompanyActionIssue[]};
+export type CompanyActionLookup=(date:string,at:Date,codes:string[])=>CompanyActionAssessment|readonly CompanyAction[];
+export type ActionEvent={action:CompanyAction;stage:'confirmed'|'paid'|'shares-pending'|'shares-credited';date:string;shares:number;amount:number};
+export type Receivable={action:Distribution;shares:number;amount:number};
+
+const fmt=(stamp:Date)=>new Date(+stamp+28800000).toISOString().slice(0,10);
+const cent=(n:number)=>Math.round((n+Number.EPSILON)*100)/100;
+const stockRatio=(row:Distribution)=>row.type==='stock-distribution'?row.stockPerShare:0;
+const referenceCash=(row:Distribution)=>row.cashForReference??row.cashPerShare;
+const referenceStock=(row:Distribution)=>row.type==='stock-distribution'?(row.stockForReference??row.stockPerShare):0;
+function sameTerms(a:CompanyAction,b:CompanyAction){
+  if(a.recordDate!==b.recordDate||a.type!==b.type)return false;
+  if(a.type==='rights-reference'||b.type==='rights-reference')return a.type==='rights-reference'&&b.type==='rights-reference'
+    &&a.subscriptionPrice===b.subscriptionPrice&&a.offeredRatio===b.offeredRatio;
+  return a.cashPerShare===b.cashPerShare&&referenceCash(a)===referenceCash(b)&&stockRatio(a)===stockRatio(b)
+    &&referenceStock(a)===referenceStock(b)&&a.paymentDate===b.paymentDate
+    &&(a.type!=='stock-distribution'||b.type==='stock-distribution'&&a.listingDate===b.listingDate);
+}
+const publicationDay=(row:CompanyAction)=>row.source.match(/\/finalpage\/(\d{4}-\d{2}-\d{2})\//)?.[1]??row.knownAt.slice(0,10);
+const appliesTo=(hold:ActionReviewHold,row:CompanyAction)=>hold.code===row.code
+  &&(hold.rights===true)===(row.type==='rights-reference')
+  &&(hold.exDate?hold.exDate===row.exDate:row.exDate>=hold.filingDate);
+const supersedes=(row:CompanyAction,hold:ActionReviewHold)=>hold.revision===row.revision||publicationDay(row)>hold.filingDate;
+
+export const companyActionIndexDirectory=(directory:string,code:string)=>join(directory,'announcement-index',code);
+export const companyActionIndexKey=(source:string)=>createHash('sha256').update(source).digest('hex');
+export function readCompanyActionIndexes(directory:string,code:string):CompanyActionCorrectionIndex[]{
+  if(!common.code.safeParse(code).success)return [];
+  const indexDir=companyActionIndexDirectory(directory,code);
+  let files:string[];
+  try{files=readdirSync(indexDir);}
+  catch(error){if((error as NodeJS.ErrnoException).code==='ENOENT')return [];throw error;}
+  return files.filter(file=>/^[a-f0-9]{64}\.json$/.test(file)).map(file=>{
+    const row=correctionIndex.parse(JSON.parse(readFileSync(join(indexDir,file),'utf8')));
+    if(row.code!==code||companyActionIndexKey(row.source)+'.json'!==file)throw Error(code+' 公司行动更正索引不符');
+    return row;
+  });
+}
+
+export class CompanyActionStore {
+  private cache=new Map<string,{version:string; rows:CompanyAction[]; holds:ActionReviewHold[]}>();
+  constructor(private directory:string){}
+  forDate(date:string,now:Date,codes:readonly string[]):CompanyAction[]{
+    return [...this.assess(date,now,codes).actions];
+  }
+  assess(date:string,now:Date,codes:readonly string[]):CompanyActionAssessment{
+    if(!codes.length)return {actions:[],issues:[]};
+    let files:string[];
+    try{files=readdirSync(this.directory);}
+    catch(error){if((error as NodeJS.ErrnoException).code==='ENOENT')return {actions:[],issues:[]};throw error;}
+    const owned=new Set(codes);
+    const filings=new Map<string,CompanyAction[]>();
+    const holds:ActionReviewHold[]=[];
+    for(const file of files.filter(file=>/^\d{4}-\d{2}-\d{2}\.json$/.test(file)&&file.slice(0,10)<=date).sort()){
+      const path=join(this.directory,file),version=String(statSync(path).mtimeMs);
+      let snapshot=this.cache.get(path);
+      if(!snapshot||snapshot.version!==version){
+        const receipt=z.object({version:z.literal(1),actions:z.array(action),reviewHolds:z.array(reviewHold).default([])})
+          .parse(JSON.parse(readFileSync(path,'utf8')));
+        snapshot={version,rows:receipt.actions,holds:receipt.reviewHolds};
+        this.cache.set(path,snapshot);
+      }
+      holds.push(...snapshot.holds.filter(row=>owned.has(row.code)&&Date.parse(row.knownAt)<=+now
+        &&row.filingDate<=date&&(!row.exDate||row.exDate<=date)));
+      for(const row of snapshot.rows){
+        if(!owned.has(row.code)||Date.parse(row.knownAt)>+now||row.exDate>date)continue;
+        const group=filings.get(row.id)??[];
+        group.push(row);
+        filings.set(row.id,group);
+      }
+    }
+    const unresolved=[...owned].flatMap(code=>readCompanyActionIndexes(this.directory,code))
+      .filter(row=>row.filingDate<=date&&Date.parse(row.knownAt)<=+now
+        &&(!row.verification||Date.parse(row.verification.checkedAt)>+now));
+    const unresolvedCodes=new Set(unresolved.map(row=>row.code));
+    const actions:CompanyAction[]=[],issues:CompanyActionIssue[]=unresolved.map(({code,filingDate,knownAt,source,purpose})=>({
+      code,filingDate,knownAt,source,reason:purpose==='rights-result'?'已发现配股结果索引，原文待核':'已发现权益分派更正索引，原文待核',
+      revisions:[],
+    }));
+    for(const rows of filings.values()){
+      rows.sort((a,b)=>publicationDay(b).localeCompare(publicationDay(a))||Date.parse(b.knownAt)-Date.parse(a.knownAt));
+      const latest=rows[0]!;
+      if(rows.some(row=>!sameTerms(row,latest))){
+        issues.push({code:latest.code,exDate:latest.exDate,filingDate:publicationDay(latest),knownAt:latest.knownAt,
+          reason:'实施公告条款冲突',revisions:[...new Set(rows.map(row=>row.revision))].sort()});
+      }else if(!unresolvedCodes.has(latest.code)&&!holds.some(hold=>appliesTo(hold,latest)&&!supersedes(latest,hold))){
+        actions.push(latest);
+      }
+    }
+    for(const hold of holds){
+      if(actions.some(row=>appliesTo(hold,row)&&supersedes(row,hold)))continue;
+      const {revision,exDate,rights:_,...issue}=hold;
+      if(!issues.some(row=>row.code===issue.code&&row.exDate===exDate&&row.revisions.includes(revision)))
+        issues.push({...issue,...(exDate?{exDate}:{}),revisions:[revision]});
+    }
+    return {actions,issues};
+  }
+}
+
+const companyActionGapSuffix=' 公司行动公告待核';
+export const companyActionGap=(code:string)=>code+companyActionGapSuffix;
+export const isCompanyActionGap=(gap:string)=>gap.endsWith(companyActionGapSuffix);
+
+export function blockUnverifiedActions(day:FundDay,history:readonly FundDay[],assessment:CompanyActionAssessment){
+  const booked=[...history,day].flatMap(record=>record.corporateActions??[]).map(event=>event.action);
+  const applies=(issue:CompanyActionIssue)=>{
+    const concerns=(action:CompanyAction)=>action.code===issue.code&&(!issue.exDate||action.exDate===issue.exDate);
+    return day.positions.some(p=>p.code===issue.code&&(!issue.exDate||p.bought<issue.exDate))
+      ||day.pending.some(order=>order.code===issue.code&&(!issue.exDate||day.date===issue.exDate))
+      ||day.receivables?.some(row=>concerns(row.action))||booked.some(concerns);
+  };
+  const issues=assessment.issues.filter(applies);
+  for(const row of assessment.actions){
+    const previous=booked.find(action=>action.id===row.id&&!sameTerms(action,row));
+    if(previous)issues.push({code:row.code,exDate:row.exDate,filingDate:publicationDay(row),knownAt:row.knownAt,
+      reason:'经核验条款与已记账权益不一致',revisions:[previous.revision,row.revision]});
+  }
+  day.gaps=day.gaps.filter(gap=>!isCompanyActionGap(gap));
+  if(issues.length){
+    day.gaps.push(...[...new Set(issues.map(issue=>issue.code))].map(companyActionGap));
+    day.companyActionIssues=issues;
+  }else delete day.companyActionIssues;
+  return assessment.actions.filter(row=>!issues.some(issue=>issue.code===row.code&&(!issue.exDate||issue.exDate===row.exDate)));
+}
+
+/** Gross cash is released at settlement on the documented payment date. */
+export function applyCashActions(day:FundDay,history:readonly FundDay[],actions:readonly CompanyAction[],settlement:boolean) {
+  const applied=[...history,day].flatMap(prev=>prev.corporateActions??[]);
+  const confirmed=new Set(applied.filter(event=>event.stage==='confirmed'||event.stage==='paid').map(event=>event.action.id));
+  const recorded=new Set(applied.filter(event=>event.stage==='shares-pending'||event.stage==='shares-credited').map(event=>event.action.id));
+  for(const row of actions){
+    if(row.exDate>day.date||row.type==='rights-reference')continue;
+    const record=history.find(prev=>prev.date===row.recordDate);
+    const shares=record?.positions.find(pos=>pos.code===row.code)?.shares??0;
+    if(!shares)continue;
+    if(row.cashPerShare>0&&!confirmed.has(row.id)){
+      const entitlement={action:row,shares,amount:cent(row.cashPerShare*shares)};
+      (day.receivables??=[]).push(entitlement);
+      (day.corporateActions??=[]).push({...entitlement,stage:'confirmed',date:day.date});
+      confirmed.add(row.id);
+    }
+    if(row.type==='stock-distribution'&&!recorded.has(row.id)){
+      const exact=shares*row.stockPerShare;
+      const added=Math.round(exact);
+      const position=day.positions.find(pos=>pos.code===row.code);
+      if(!position||position.shares!==shares||Math.abs(exact-added)>1e-8){
+        const gap=row.code+' 送转股份或零碎股待核';
+        if(!day.gaps.includes(gap))day.gaps.push(gap);
+        continue;
+      }
+      position.shares+=added;
+      const pending=day.date<row.listingDate;
+      if(pending)(position.lockedDistributions??=[]).push({action:row,shares:added});
+      (day.corporateActions??=[]).push({action:row,stage:pending?'shares-pending':'shares-credited',date:day.date,shares:added,amount:0});
+      recorded.add(row.id);
+    }
+  }
+  for(const position of day.positions){
+    if(!position.lockedDistributions?.length)continue;
+    position.lockedDistributions=position.lockedDistributions.filter(lock=>{
+      if(lock.action.listingDate>day.date)return true;
+      const verified=actions.find(row=>row.id===lock.action.id&&sameTerms(row,lock.action));
+      const gap=position.code+' 送转股份上市日期待核';
+      if(!verified){
+        if(!day.gaps.includes(gap))day.gaps.push(gap);
+        return true;
+      }
+      day.gaps=day.gaps.filter(message=>message!==gap);
+      (day.corporateActions??=[]).push({action:verified,stage:'shares-credited',date:day.date,shares:lock.shares,amount:0});
+      return false;
+    });
+    if(!position.lockedDistributions.length)delete position.lockedDistributions;
+  }
+  if(!settlement)return;
+  for(const receivable of day.receivables??[]){
+    if(receivable.action.paymentDate>day.date)continue;
+    const corroborated=actions.some(row=>row.id===receivable.action.id&&sameTerms(row,receivable.action));
+    if(!corroborated)continue;
+    day.cash=cent(day.cash+receivable.amount);
+    (day.corporateActions??=[]).push({...receivable,stage:'paid',date:day.date});
+  }
+  const paid=new Set((day.corporateActions??[]).filter(event=>event.stage==='paid').map(event=>event.action.id));
+  if(day.receivables)day.receivables=day.receivables.filter(row=>!paid.has(row.action.id));
+}
+
+export function exclusionReference(previous:number, actions:readonly CompanyAction[], code:string,date:string){
+  const matching=actions.filter(row=>row.code===code&&row.exDate===date);
+  if(matching.length!==1)return previous;
+  const row=matching[0]!;
+  const reference=row.type==='rights-reference'
+    ?cent((previous+row.subscriptionPrice*row.offeredRatio)/(1+row.offeredRatio))
+    :cent((previous-referenceCash(row))/(1+referenceStock(row)));
+  return reference>0?reference:previous;
+}
+
+export function accountEquity(day:FundDay) {
+  return cent(day.cash+day.positions.reduce((value,position)=>value+position.shares*position.close,0)+
+    (day.receivables??[]).reduce((value,row)=>value+row.amount,0));
+}
+
+export function observationOn(date:string, now:Date){
+  if(fmt(now)<=date)return now;
+  return new Date(date+'T23:59:59+08:00');
+}

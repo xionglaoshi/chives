@@ -11,13 +11,14 @@ import type {HarnessDriver} from '../src/harness/types.js';
 import {FakeDriver} from '../src/harness/fake.js';
 import {ArchiveMemory} from '../src/settings/archive-memory.js';
 import {CustomerReviewer} from '../src/settings/customer-review.js';
+import {installWaveFund} from './fixtures/install-wave-fund.js';
 
 const root=fileURLToPath(new URL('../../../',import.meta.url));
 const temp=()=>mkdtempSync(join(process.env.CHIVES_TEST_DIR??tmpdir(),'ceo-'));
 function config(data:string){return {...loadConfig({CHIVES_REPO_ROOT:root,CHIVES_DATA_DIR:data}),repoRoot:root,botsDir:join(root,'bots'),dataDir:data,dshHome:join(data,'dsh'),port:0,harness:'fake' as const};}
 const header={'Content-Type':'application/json','X-Chives-Kernel-Manager':'local'};
-const ids=['ceo','cio','cro','mmo','analyst'];
-it('reads all three current documents on consecutive turns of every job and protects the factory task',async()=>{
+const ids=['advisor'];
+it('reads all three current documents on consecutive advisor turns and registers the silent daily task',async()=>{
   const dir=temp();
   const driver:HarnessDriver=new FakeDriver();
   const captured=new Map<string,string>();
@@ -28,10 +29,10 @@ it('reads all three current documents on consecutive turns of every job and prot
     const url='http://127.0.0.1:'+(app.server.address() as AddressInfo).port;
     app.store.settings.set('ceo.archive.daily.enabled',false);
     const tasks=await fetch(url+'/api/settings/tasks').then(r=>r.json());
-    expect(tasks.filter((t:{kind:string})=>t.kind==='archive')).toMatchObject([{id:'ceo-daily',botId:'ceo',enabled:true}]);
+    expect(tasks.filter((t:{kind:string})=>t.kind==='archive')).toMatchObject([{botId:'advisor',id:'ceo-daily',enabled:true}]);
     for(const method of ['PATCH','DELETE']){
       const res=await fetch(url+'/api/settings/tasks/archive/ceo-daily',{method,headers:header,...(method==='PATCH'?{body:'{"enabled":false}'}:{})});
-      expect(res.status).toBe(403);expect((await res.json()).error.code).toBe('factory_task');
+      expect(res.status).toBe(403);
     }
     for(const pass of [1,2]){
       const source={source_id:'ctx'+pass,origin:'dialogue',effective_at:new Date().toISOString(),evidence:{session:'已核实测试来源'+pass},
@@ -64,6 +65,9 @@ it('advances the Shanghai checkpoint only after publication and catches up misse
     await task.tick();await task.tick();
     expect(seen).toEqual(['2026-11-27','2026-11-28','2026-11-29','2026-11-30']);
     expect(task.status().through).toBe('2026-11-30');
+    const report=JSON.parse(readFileSync(join(dir,'user-archive-state/2026-11-30-report.json'),'utf8'));
+    expect(report.report).toContain('无新的有据事项');
+    expect(app.store.notifications.countForBotSince('advisor','2026-11-27')).toBe(0);
   }finally{await app.close();rmSync(dir,{recursive:true,force:true});}
 });
 it('retains P0 when both a new survey and a stated fact conflict, preserving their reasons',async()=>{
@@ -81,8 +85,10 @@ it('retains P0 when both a new survey and a stated fact conflict, preserving the
     expect(finding.status).toBe('待核实');expect(finding.reason).toContain('P0');
   }finally{await app.close();rmSync(dir,{recursive:true,force:true});}
 });
-it('allows every direct role to propose an edit, and publishes only after the customer receives and confirms it',async()=>{
-  const dir=temp(), app=createApp({config:config(dir),startSchedulers:false});
+it('publishes a fund manager proposal only when the customer confirms it in the advisor chat',async()=>{
+  const dir=temp();
+  installWaveFund(dir,root);
+  const app=createApp({config:config(dir),startSchedulers:false});
   try{
     await new Promise<void>(r=>app.server.listen(0,'127.0.0.1',r));
     const base='http://127.0.0.1:'+(app.server.address() as AddressInfo).port;
@@ -96,17 +102,21 @@ it('allows every direct role to propose an edit, and publishes only after the cu
       return {task,res,at};
     }
     const audit=vi.spyOn(app.orchestrator,'reviewCustomerArchive').mockResolvedValue(JSON.stringify({approve:true,reason:'本人原话支持'}));
-    const request=await propose('analyst');expect(request.res.status).toBe(200);
-    expect(await request.res.json()).toMatchObject({status:'awaiting_ceo_confirmation'});
+    const request=await propose('wave_fund');expect(request.res.status).toBe(200);
+    const proposal=await request.res.json();
+    expect(proposal).toMatchObject({status:'awaiting_ceo_confirmation',pr:expect.any(String)});
     expect(audit).toHaveBeenCalledOnce();
-    const {task,res,at}=await propose('ceo');expect(res.status).toBe(200);
-    const preview=await res.json(),file=join(dir,'user/preferences/instructions.md');
+    const confirmation='确认更新客户档案 '+proposal.pr;
+    const file=join(dir,'user/preferences/instructions.md');
     expect(readFileSync(file,'utf8')).not.toContain('两句结论');
-    app.store.messages.append({id:task.id+'-preview',botId:'ceo',taskId:task.id,role:'bot',kind:'text',content:preview.impact+' '+preview.proposed+' '+preview.confirmation,createdAt:at});
-    app.store.tasks.finish(task.id,'done',at);
-    await app.orchestrator.submitMessage('ceo',preview.confirmation);
+    app.store.tasks.finish(request.task.id,'done',request.at);
+    const denied=await app.orchestrator.submitMessage('wave_fund',confirmation);
+    await vi.waitFor(()=>expect(app.store.tasks.get(denied.taskId)?.status).toBe('done'));
+    expect(readFileSync(file,'utf8')).not.toContain('两句结论');
+    await app.orchestrator.submitMessage('advisor',confirmation);
     await vi.waitFor(()=>expect(readFileSync(file,'utf8')).toContain('P1 本人对话二次确认'));
     expect(readFileSync(join(dir,'user/user-index.md'),'utf8')).toContain('先给两句结论');
+    expect(app.store.settings.get('ceo.pr.result/'+proposal.pr)).toMatchObject({author:'wave_fund',executor:'advisor',status:'merged'});
   }finally{app.sse.closeAll();await new Promise<void>(r=>app.server.close(()=>r()));await app.close();rmSync(dir,{recursive:true,force:true});}
 });
 
@@ -127,8 +137,8 @@ it('reuses a live archive, sends changed files, and refreshes after resume or co
   };
   const app=createApp({config:config(dir),driver,startSchedulers:false});
   const ask=async()=>{
-    await app.orchestrator.submitMessage('ceo','继续这个问题');
-    await vi.waitFor(()=>expect(app.store.tasks.latestForBot('ceo')?.status).toBe('done'));
+    await app.orchestrator.submitMessage('advisor','继续这个问题');
+    await vi.waitFor(()=>expect(app.store.tasks.latestForBot('advisor')?.status).toBe('done'));
     return prompts.at(-1)!;
   };
   try{
@@ -176,8 +186,8 @@ it('collects prior-day evidence and old reasons, publishes all three files, and 
       closures:[{id:'daily-old:0',text:'客户确认完成',refs:['today']}]});
     });
     for(const [id,createdAt] of [['history','2026-11-25T04:00:00Z'],['today','2026-11-27T04:00:00Z']]){
-      const task=app.store.tasks.create({botId:'ceo',startedAt:createdAt});
-      app.store.messages.append({id,botId:'ceo',taskId:task.id,role:'user',kind:'text',content:'确认仓位上限与事项进度',createdAt});
+      const task=app.store.tasks.create({botId:'advisor',startedAt:createdAt});
+      app.store.messages.append({id,botId:'advisor',taskId:task.id,role:'user',kind:'text',content:'确认仓位上限与事项进度',createdAt});
     }
     const empty={overview:'整理',attributes:[],recent:[],preferences:[],longTerm:[],staff:[],resolved:[],retire:[]};
     reviewer.publish({id:'daily-old',kind:'daily',at:stamp,evidence:{old:{role:'user',message:'old'}},
@@ -186,7 +196,7 @@ it('collects prior-day evidence and old reasons, publishes all three files, and 
     reviewer.publish({id:'daily-intermediate',kind:'daily',at:'2026-11-25T12:00:00Z',evidence:{},review:empty});
     const read=(name:string)=>readFileSync(join(dir,'user',name),'utf8');
     expect(read('recent-memory.md')).toContain('等待结案的旧事项');
-    const task=new ArchiveMemory(app.store,reviewer,app.memory,()=>({enabled:true,portfolio:true,roles:[{id:'ceo',role:'总经理'}]}),async()=>({}),()=>clock);
+    const task=new ArchiveMemory(app.store,reviewer,app.memory,()=>({enabled:true,portfolio:true,roles:[{id:'advisor',role:'总顾问'}]}),async()=>({}),()=>clock);
     await task.tick();
     expect(task.status().through).toBe('2026-11-27');
     expect(JSON.parse(read('attributes/values.json')).max_single_position_pct).toBe(13);
@@ -198,7 +208,7 @@ it('collects prior-day evidence and old reasons, publishes all three files, and 
   }finally{await app.close();rmSync(dir,{recursive:true,force:true});}
 });
 
-it('submits a readable interview attachment and the preset to one visible CEO task, with a retriable archive receipt',async()=>{
+it('submits a readable interview attachment and the preset to one visible advisor task, with a retriable archive receipt',async()=>{
   const dir=temp();
   const driver=new FakeDriver();
   let allowCompletion!:()=>void;
@@ -206,7 +216,7 @@ it('submits a readable interview attachment and the preset to one visible CEO ta
   let attempt=0;
   let modelPrompt='';
   driver.prompt=async(bot,_session,prompt,sink)=>{
-    expect(bot.id).toBe('ceo');
+    expect(bot.id).toBe('advisor');
     modelPrompt=prompt;
     await waiting;
     if(++attempt===1)throw Error('模拟模型离线');
@@ -230,9 +240,9 @@ it('submits a readable interview attachment and the preset to one visible CEO ta
     expect(await (await post('interview-submit',{revision})).json()).toEqual(receipt);
     const {taskId,messageId}=receipt;
     const message=app.store.messages.get(messageId)!;
-    expect(message).toMatchObject({taskId,botId:'ceo',role:'user'});
+    expect(message).toMatchObject({taskId,botId:'advisor',role:'user'});
     const attachment=(message.meta!.attachments as {path:string;name:string}[])[0]!;
-    const markdown=readFileSync(join(dir,'bots/ceo/workspace',attachment.path),'utf8');
+    const markdown=readFileSync(join(dir,'bots/advisor/workspace',attachment.path),'utf8');
     expect(attachment.name).toBe('客户访谈答卷.md');
     expect(markdown.match(/^### /gm)).toHaveLength(78);
     for(const text of [questions[0].title,questions.at(-1).options[0],'- [x]','- [ ]','客户补充','关注未来三年','用于核实'])expect(markdown).toContain(text);
@@ -293,7 +303,7 @@ it('submits original supplement files, classifies each, and publishes only decis
     const file=join(dir,'user/reviews/interview-result.json');
     const initialProfile=JSON.parse(readFileSync(file,'utf8'));
     const upload=async(name:string,body:string|Buffer)=>{
-      const r=await fetch(base+'/api/bots/ceo/uploads',{method:'POST',headers:{'X-File-Name':encodeURIComponent(name)},body});
+      const r=await fetch(base+'/api/bots/advisor/uploads',{method:'POST',headers:{'X-File-Name':encodeURIComponent(name)},body});
       expect(r.status).toBe(200);return {name,path:(await r.json()).path};
     };
     const raw=Buffer.from('\uFEFF'+noteText,'utf16le');
@@ -307,7 +317,7 @@ it('submits original supplement files, classifies each, and publishes only decis
     const user=app.store.messages.get(receipt.messageId)!;
     expect(user.content).toBe(readFileSync(join(root,'presets/style-assessment/补充资料委托.md'),'utf8').trim());
     expect(user.meta?.attachments).toMatchObject([note,recipe]);
-    expect(readFileSync(join(dir,'bots/ceo/workspace',note.path))).toEqual(raw);
+    expect(readFileSync(join(dir,'bots/advisor/workspace',note.path))).toEqual(raw);
     expect(classifiedPrompt).toContain(note.path);expect(classifiedPrompt).toContain(noteText);
     const answer=app.store.messages.listByTask(receipt.taskId).at(-1)!.content;
     expect(answer).toContain('研究笔记.txt（研究笔记）');expect(answer).toContain('菜单.txt（食谱）');

@@ -72,13 +72,17 @@ def test_board_classification():
     assert board_for_digits("002594") == "sz_main"
     assert board_for_digits("300750") == "chinext"
     assert board_for_digits("301001") == "chinext"
+    assert board_for_digits("302132") == "chinext"
     assert board_for_digits("688981") == "star"
     assert board_for_digits("920000") is None
     assert board_for_digits("900901") is None
 
 
-def test_exchange_refresh_writes_securities_and_names(tmp_path):
-    from cn_daily_store.db import connect, init_schema
+def test_exchange_refresh_archives_abbreviations_without_backdating(tmp_path, monkeypatch):
+    from dataclasses import replace
+    from datetime import datetime
+
+    from cn_daily_store.db import EXCHANGE_SNAPSHOT_SOURCE, connect, init_schema, meta_set, names_on
 
     payload_sse = load_fixture("sse_list.json")
     payload_szse = load_fixture("szse_list.json")
@@ -93,12 +97,32 @@ def test_exchange_refresh_writes_securities_and_names(tmp_path):
     conn = connect(db, readonly=False)
     init_schema(conn)
     source = ExchangeListSource(client)
-    source.fetch_sse = lambda: parse_sse_rows(payload_sse["pageHelp"]["data"])  # type: ignore[method-assign]
+    sse_rows = parse_sse_rows(payload_sse["pageHelp"]["data"])
+    source.fetch_sse = lambda: sse_rows  # type: ignore[method-assign]
     source.fetch_szse = lambda: parse_szse_rows(payload_szse[0]["data"])  # type: ignore[method-assign]
+    code = sse_rows[0].code
+    conn.execute("INSERT INTO names VALUES(?,?,?)", (code, sse_rows[0].list_date, "旧式误回填"))
+    conn.execute("INSERT INTO securities VALUES(?,?,?,?,?,?)",
+                 (code, "旧观察", "sh_main", sse_rows[0].list_date, None, "2026-12-07T07:36:00+00:00"))
+    meta_set(conn, "securities_source", EXCHANGE_SNAPSHOT_SOURCE)
+    conn.commit()
+    assert names_on(conn, "2026-12-04") == {}
+    assert names_on(conn, "2026-12-07") == {code: "旧观察"}
+    monkeypatch.setattr("cn_daily_store.sources.now_iso", lambda: "2026-12-09T07:36:00+00:00")
     counts = source.refresh(conn)
     assert counts == {"sh_main": 3, "sz_main": 3}
     assert conn.execute("SELECT COUNT(*) FROM securities").fetchone()[0] == 6
-    assert conn.execute("SELECT COUNT(*) FROM names").fetchone()[0] == 6
+    assert conn.execute("SELECT name FROM names").fetchone()[0] == "旧式误回填"
+    assert names_on(conn, "2026-12-07") == {code: "旧观察"}
+    assert names_on(conn, "2026-12-08") == {}
+    assert names_on(conn, "2026-12-09", as_of=datetime.fromisoformat("2026-12-09T15:35:59+08:00")) == {}
+    sse_rows[0] = replace(sse_rows[0], name="*ST 新观察")
+    monkeypatch.setattr("cn_daily_store.sources.now_iso", lambda: "2026-12-09T08:00:00+00:00")
+    source.refresh(conn)
+    first = datetime.fromisoformat("2026-12-09T15:36:00+08:00")
+    assert names_on(conn, "2026-12-09", as_of=first)[code] != "*ST 新观察"
+    assert names_on(conn, "2026-12-09")[code] == "*ST 新观察"
+    assert names_on(conn, "2026-12-10") == {}
     conn.close()
 
 

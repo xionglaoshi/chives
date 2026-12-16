@@ -5,7 +5,8 @@ import os
 from pathlib import Path
 import tempfile
 import webbrowser
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
+from uuid import uuid4
 
 from .screen import clean, context_label
 
@@ -38,12 +39,40 @@ def preferences():
             for key, (_, default) in APPEARANCE.items()}
 
 
+def fund_performance(bot):
+    nav, annualized = bot.get("fundNetAssetValue"), bot.get("fundAnnualizedReturn")
+    return (f"{nav:.4f}" if nav is not None else "—") + " · " + (f"{annualized:.2%}" if annualized is not None else "—")
+
+
+def order_explanation(order):
+    signal, reason = order["signal"], order["reason"]
+    if order["side"] == "卖出":
+        return [f"  退出依据 · {signal} · {reason}"]
+    basis = order.get("strategyBasis") or {}
+    events = "、".join(basis.get("events", []))
+    lines = [f"  策略信号 · {signal} · {events}" if events else f"  {signal} · 未找到对应的原始策略信号"]
+    checks = basis.get("checks", [])
+    comparisons = dict(gt=">", gte="≥", lt="<", lte="≤", eq="=")
+    for check in checks:
+        operator = comparisons.get(check.get("operator"))
+        actual, threshold = check["actual"], check["threshold"]
+        comparison = f" · {actual:g} {operator} {threshold:g}" if operator and actual is not None and threshold is not None else ""
+        status = {True: "", False: " · 未满足", None: " · 待核"}[check["passed"]]
+        lines.append(f"  {check['label']}{comparison}{status}")
+    if basis and not checks:
+        lines.append("  原记录未保存条件明细")
+    model_reason = basis.get("modelReason")
+    lines.append(f"  模型配置理由 · {model_reason}" if model_reason else f"  原始委托理由 · {reason}")
+    return lines
+
+
 class Actions:
     def __init__(self, desk, stop_service):
         self.desk = desk
         self.ui = desk.panels
         self.stop_service = stop_service
         self.prefs = preferences()
+        self.market_requests = {}
 
     async def api(self, path, body=None, method=None):
         return await asyncio.to_thread(self.desk.api.json, path, body, method)
@@ -118,18 +147,185 @@ class Actions:
     def toggle_label(self, key):
         return APPEARANCE[key][0] + (" · 开" if self.prefs[key] else " · 关")
 
-    async def employment(self):
-        path = "/api/settings/desk/employment"
-        roster = await self.api(path)
-        options = [(b["id"], b["name"] + (" · 常驻" if b.get("permanent", b["id"] == "ceo") else "")) for b in roster]
-        expected = {b["id"]: b["hired"] for b in roster}
-        choice = await self.ui.checklist("聘用管理 · 选中即聘用", options,
-                                         [key for key, hired in expected.items() if hired], {b["id"] for b in roster if b.get("permanent", b["id"] == "ceo")})
+    async def fund_market(self):
+        selected = await self.ui.select("Bot市场", [("installed", "本机基金经理"), ("offers", "市场发行")])
+        if selected == "offers":
+            return await self.fund_market_offers()
+        if selected != "installed":
+            return
+        catalog = await self.api("/api/settings/desk/strategy-catalog")
+        strategies = {row["botId"]: row for row in catalog}
+        selected = await self.ui.select("本机基金经理", [
+            (bot_id, f"{row['name']} · {row['title']}") for bot_id, row in strategies.items()
+        ])
+        if selected is None:
+            return
+        await self.fund_details(strategies[selected])
+
+    async def fund_market_offers(self):
+        path = "/api/settings/desk/fund-market"
+        market = await self.api(path)
+        offers = {offer["offerId"]: offer for offer in market.get("offers", [])}
+        if market["status"] != "available" and not offers:
+            return await self.ui.info("市场发行", "基金市场尚未接入" if market["status"] == "unconfigured" else "暂时无法读取市场目录")
+        selected = await self.ui.select("市场发行", [
+            (key, f"{offer['name']} · @{offer['source']['publisherId']} · {offer['amount']:,} 韭菜币")
+            for key, offer in offers.items()
+        ])
+        if selected is None:
+            return
+        offer = offers[selected]
+        source = offer["source"]
+        label = f"{offer['name']} · {source['id']}@{source['publisherId']}"
+        await self.ui.info(label, offer["summary"] + f"\n\n作品版本 {source['release']} · {offer['amount']:,} 韭菜币")
+        if market["status"] != "available":
+            return await self.ui.info("市场发行", "以上为上次取得的目录，市场离线期间暂停克隆。")
+        form = await self.ui.form(label, [("name", "本机中文名（三字，留空沿用发行名）", "", None)],
+                                  save_label=f"确认克隆 · {offer['amount']:,} 韭菜币")
+        if form is None:
+            return
+        name = form.get("name", "").strip()
+        key = (selected, offer["pricingVersion"], name)
+        body = {"requestId": self.market_requests.setdefault(key, str(uuid4())),
+                "offerId": selected, "pricingVersion": offer["pricingVersion"]}
+        if name:
+            body["name"] = name
+        identity = await self.api(path, body, "POST")
+        self.market_requests.pop(key, None)
+        await self.desk.reload_bots()
+        self.desk.saved(identity["name"] + "已激活")
+
+    async def fund_details(self, strategy):
+        selected = strategy["botId"]
+        name = strategy["name"]
+        path = "/api/settings/desk/funds/" + quote(selected, safe="")
+        data = await self.api(path + "?view=workbench")
+        states = {"new": ("clone", "启动本机模拟账户"), "archived": ("restore", "恢复模拟账户"),
+                  "paused": ("resume", "继续经营"), "running": ("pause", "暂停经营")}
+        action, label = states[data["status"]]
+        choice = await self.ui.select(f"{name} · {strategy['title']}", [
+            ("account", "业绩与账本"), ("details", "Bot简介与策略详解"), ("signals", "策略选股"), (action, label),
+        ])
         if choice is None:
             return
-        await self.api(path, {"expected": expected, "hiredIds": choice}, "PUT")
-        await self.desk.reload_bots()
-        self.desk.saved(f"已聘用 {len(self.desk.bots)} 位 Bot")
+        if choice == "details":
+            query = urlencode({"botId": selected})
+            guide = await self.api("/api/settings/desk/bot-guide?" + query)
+            profile = await self.api("/api/bots/" + quote(selected, safe="") + "/profile")
+            identity = profile.get("fundIdentity") or {}
+            lines = [identity.get("fullId") or selected, identity.get("parent") or "", guide.get("role") or "",
+                     guide.get("introduction") or strategy["summary"], "",
+                     (guide.get("strategyGuide") or {}).get("markdown") or strategy["rules"]]
+            return await self.ui.info(f"{name} · Bot简介与策略详解", "\n".join(lines))
+        if choice == "signals":
+            return await self.fund_signals(strategy)
+        if choice == action:
+            await self.api(path, {"action": action}, "PUT")
+            await self.desk.reload_bots()
+            self.desk.saved(name + " · " + label)
+            return
+        last = data.get("last") or {}
+        total = last.get("equity", data.get("initial"))
+        equity = f"{total:,.2f} 元" if total is not None else "待结算"
+        lines = [strategy["summary"], "", f"{name} · 模拟账户   {last.get('date', '')}",
+                 f"初始资金 {data['initial']:,.0f} 元    总资产 {equity}",
+                 f"基金净值及年化 {fund_performance(data)}"]
+        if last and data.get("curve"):
+            def rate(value, base):
+                return f"{value / base - 1:.2%}" if value is not None and base and base > 0 else "—"
+
+            prices = {row["date"]: row["close"] for row in data.get("benchmark", [])}
+            start = data.get("benchmarkBaseDate") or data["curve"][0]["date"]
+            end = last["date"]
+            history = [row for row in data["curve"] if row["date"] < end]
+            prior_year = next((row for row in reversed(history) if row["date"][:4] < end[:4]), None)
+            year = rate(total, prior_year["equity"] if prior_year else data["initial"])
+            daily = rate(total, history[-1]["equity"] if history else data["initial"])
+            lines.extend([f"历史以来 {rate(total, data['initial'])} · 沪深300 {rate(prices.get(end), prices.get(start))}",
+                          f"今年累计收益 {year} · 当日涨跌 {daily}"])
+        research = data.get("research")
+        if research:
+            lines.extend(["策略研究", f"最近十次结算中有效复盘 {research['eligible']} 次",
+                          f"五日组合对照 {research['completed']} 次，跑赢沪深300 {research['leading']} 次，区间可能重叠"])
+            if data.get("pilot"):
+                lines.append(data["pilot"]["message"])
+            study = (data.get("study") or {}).get("study", {}).get(selected.removesuffix("_fund"))
+            simulations = (data.get("study") or {}).get("portfolio", {}).get(selected.removesuffix("_fund"), {})
+            if simulations:
+                lines.append("组合估算 · 单边千一，压力千二，未核历史风险标记、涨跌停和盘口")
+                for key, row in simulations.items():
+                    label = "原版" if key.startswith("base") else "候选"
+                    if key.endswith("Stress"):
+                        label += "压力测试"
+                    lines.append(f"{label} · 累计 {row['gain']:.2%} · 最大回撤 {row['drawdown']:.2%}")
+            if study:
+                lines.append("历史信号对照 · 次日开盘至第五日收盘，未核交易成本、历史风险标记及可成交性")
+                for year, row in study.items():
+                    lines.append(f"{year} · 原 {row['base']:.2%} · 新 {row['candidate']:.2%} · 缺数 {row['missing']}")
+            for row in reversed(research["entries"][-30:]):
+                lines.append(f"{row['date']} · {row['status']} · {row['hypothesis']}")
+                if row.get("excess") is not None:
+                    lines.append(f"五日超额 {row['excess']:.2%}")
+                lines.extend(row["questions"])
+        lines.append("当前持仓")
+        for position in last.get("positions", []):
+            shares, cost, close = position["shares"], position.get("cost"), position.get("close")
+            average = f"{cost / shares:.2f}" if cost is not None and shares else "—"
+            market = f"{close:.2f}" if close is not None else "—"
+            value = close * shares if close is not None else None
+            weight = f"{value / total:.2%}" if value is not None and total else "—"
+            profit = f"{value / cost - 1:+.2%}" if value is not None and cost else "—"
+            lines.append(f"{position['name']} {position['code']}  持股数 {shares:,} 股  仓位 {weight}")
+            lines.append(f"  持仓平均成本 {average}  现价 {market}  盈亏 {profit}")
+            for lock in position.get("lockedDistributions", []):
+                lines.append(f"  {lock['shares']} 股待上市 · {lock['action']['listingDate']}")
+        lines.append("调仓记录")
+        for side in ("买入", "卖出"):
+            lines.append(side)
+            orders = [order for order in data["trades"] if order["side"] == side][:20]
+            for order in orders:
+                lines.append(f"{order['date']} {order['name']}  {order['status']}")
+                lines.extend(order_explanation(order))
+        lines.append("次日计划")
+        for order in last.get("pending", []):
+            lines.append(f"{order['side']} {order['name']}")
+            lines.extend(order_explanation(order))
+        lines.append("评估记录")
+        for record in last.get("omissions", []):
+            lines.append(f"{record.get('name', '')} {record['code']}  {record['reason']}")
+        for review in data.get("reviews", [])[:1]:
+            lines.extend(review["lines"])
+            for finding in (review.get("details") or {}).get("thinking", []):
+                lines.append(f"{finding['title']} · {finding['detail']}")
+        await self.ui.info(f"{name} · {strategy['title']}", "\n".join(lines))
+
+    async def fund_signals(self, strategy):
+        state = await self.ui.select("选择策略信号", [("观察", "观察"), ("可买入", "满足入场规则"), ("策略退出", "退出信号")])
+        if state is None:
+            return
+        path = "/api/settings/desk/strategy-board/" + quote(strategy["id"], safe="")
+        latest = await self.api(path + "?" + urlencode({"state": state}))
+        date = await self.ui.select("选择交易日", [(d, d) for d in latest["dates"]], latest["date"])
+        if date is None:
+            return
+        page = 0
+        data = latest if date == latest["date"] else None
+        while True:
+            if data is None:
+                data = await self.api(path + "?" + urlencode({"state": state, "date": date, "page": page}))
+            coverage = data["coverage"]
+            lines = [f"{data['date']} · {data['version']} · 数据 {coverage['valid']}/{coverage['expected']}"]
+            if coverage["status"] != "complete":
+                lines.append(coverage.get("reason") or "策略证据待核")
+            lines += [f"{row['name']} {row['code']} · {'、'.join(row['events'])}" for row in data["stocks"]]
+            pages = max(1, (data["total"] + 39) // 40)
+            lines.append(f"共 {data['total']} 只 · 第 {page+1}/{pages} 页" if data["total"] else "该条件下暂无证券")
+            change = await self.ui.view(f"{strategy['name']}策略选股 · {state}", "\n".join(lines), paging=pages > 1)
+            if change not in (-1, 1):
+                return
+            next_page = min(max(0, page + change), pages - 1)
+            if next_page != page:
+                page, data = next_page, None
 
     def primary_settings(self):
         name = self.desk.default_model

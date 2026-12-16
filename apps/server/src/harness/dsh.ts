@@ -130,6 +130,7 @@ export function buildDshPatch(bot: BotManifest, options: DshPatchOptions): strin
     entries.push({ id: 'acp', config: { provider: route.provider, model: route.model } });
   }
 
+  if(!bot.permanent&&bot.strategies?.length)entries.push({insert:[{id:'chives-fund-manager-guard',name:join(repoRoot,'overlays/fund-manager-guard.plugin.mjs'),config:{}}]});
   if(options.collaboration)entries.push({insert:[{id:'chives-collaboration-guard',name:join(repoRoot,'overlays/collaboration-guard.plugin.mjs'),config:{}}]});
   if (bot.trading_guard) {
     const guardPath = join(repoRoot, 'overlays/trading-guard.cordis.yml');
@@ -265,8 +266,6 @@ export function buildMcpServers(
         : raw;
       if (value !== '') envPairs.push({ name, value });
     }
-    if(serverName==='portfolio'&&bot.id!=='ceo')envPairs.push({name:'CHIVES_PORTFOLIO_PR_ONLY',value:'1'});
-    if (serverName === 'profile')envPairs.push({name:'CHIVES_SHARED_ARCHIVE',value:'1'});
     if (serverName === 'cn_market')
       envPairs.push({name:'CHIVES_MARKET_DESK',value:bot.id});
     if (serverName === 'strategy' && options.strategies !== undefined) {

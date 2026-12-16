@@ -133,6 +133,26 @@ def test_flow_stock_history_uses_sina_basis():
     _forbidden(payload)
 
 
+def test_flow_stock_distinguishes_unverified_zero_from_zero_with_turnover():
+    service, market = _offline()
+    market.stock_history = [
+        {"date": "2026-11-16", "close": 8.46, "main_net_yuan": 0, "amount_yuan": None},
+        {"date": "2026-11-13", "close": 8.48, "main_net_yuan": 0, "amount_yuan": 125000.0},
+    ]
+    service.sources.daily_sina = [
+        {"date": day, "open": 8.48, "high": 8.50, "low": 8.20, "close": 8.48}
+        for day in ("2026-11-16", "2026-11-13")
+    ]
+    payload = service.call("market_fund_flow", {"scope": "stock", "code": "920427"})
+    assert payload["status"] == "partial"
+    assert {(gap["field"], gap["item"]) for gap in payload["missing"]} == {
+        ("amount_yuan", "2026-11-16"), ("main_net_yuan", "2026-11-16"), ("close", "2026-11-16")
+    }
+    assert payload["data"]["days"][0]["close"] == 8.46
+    assert payload["data"]["days"][0]["reference_close"] == 8.48
+    assert payload["data"]["days"][1]["main_net_yuan"] == 0
+
+
 def test_flow_stock_requires_code_and_surfaces_failure():
     service, market = _offline()
     payload = service.call("market_fund_flow", {"scope": "stock"})

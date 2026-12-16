@@ -251,57 +251,6 @@
   background: currentColor;
 }
 
-.settings__segmented {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  max-width: 100%;
-}
-
-.settings__row:has(> .settings__segmented) > .settings__row-text {
-  flex-basis: 145px;
-}
-
-.desk-settings .settings__segment {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-height: 36px;
-  padding: 6px 13px;
-  border: 1px solid var(--color-line);
-  border-radius: 9px;
-  background: transparent;
-  color: var(--color-text-secondary);
-  font-size: var(--text-sm);
-  line-height: 1.3;
-  white-space: nowrap;
-}
-
-.settings__segment::before {
-  content: '';
-  width: 10px;
-  height: 10px;
-  box-sizing: border-box;
-  border: 1px solid var(--color-text-muted);
-  border-radius: 50%;
-}
-
-.desk-settings .settings__segment:hover {
-  border-color: var(--color-line-strong);
-  background: var(--desk-soft);
-}
-
-.desk-settings .settings__segment[aria-pressed='true'] {
-  background: var(--desk-soft);
-  border-color: var(--color-text-secondary);
-  color: var(--color-text);
-}
-
-.settings__segment[aria-pressed='true']::before {
-  border: 3px solid currentColor;
-}
-
 .settings__note {
   margin: 0;
   padding: var(--space-6) 0;
@@ -420,18 +369,16 @@
 .runtime-card__state--running { color: var(--color-down); }
 .runtime-card__state--inactive, .runtime-card__state--error { color: var(--color-up); }
 .runtime-card__tooltip {
-  position: absolute;
-  inset-inline: 0;
-  top: calc(100% + 4px);
-  z-index: 8;
-  visibility: hidden;
+  position: fixed;
+  z-index: 40;
+  box-sizing: border-box;
   background: var(--color-bg, Canvas);
   color: var(--color-text, CanvasText);
   border: 1px solid var(--color-line-strong);
   border-radius: 8px;
-  padding: 8px 10px;
-  font-size: var(--text-xs);
+  padding: 10px 12px;
+  font-size: var(--text-sm);
+  line-height: 1.65;
   overflow-wrap: anywhere;
   box-shadow: 0 4px 12px #0002;
 }
-.runtime-card:hover .runtime-card__tooltip, .runtime-card:focus-within .runtime-card__tooltip { visibility: visible; }

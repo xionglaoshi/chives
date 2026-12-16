@@ -93,6 +93,26 @@ def _iso(stamp: datetime | date | None) -> str | None:
 # --------------------------------------------------------------------------- A-share quote
 
 
+def _tencent_order_book(fields: list[str]) -> dict[str, Any] | None:
+    """Tencent's five price levels are accompanied by sizes in board lots."""
+    book: dict[str, Any] = {}
+    for side, start in (("bids", 9), ("asks", 19)):
+        levels = []
+        for index in range(start, start + 10, 2):
+            price = _number(fields[index])
+            quantity = _number(fields[index + 1])
+            if price == 0 and quantity == 0:
+                continue
+            if price is None or price <= 0 or quantity is None or quantity <= 0:
+                return None
+            shares = quantity * 100
+            if not shares.is_integer():
+                return None
+            levels.append({"price": price, "shares": int(shares)})
+        book[side] = levels
+    return book
+
+
 def parse_tencent_quotes(text: str) -> dict[str, dict[str, Any]]:
     rows: dict[str, dict[str, Any]] = {}
     for line in text.splitlines():
@@ -139,6 +159,7 @@ def parse_tencent_quotes(text: str) -> dict[str, dict[str, Any]]:
             "limit_up": limit_up if limit_up is not None and limit_up > 0 else None,
             "limit_down": limit_down if limit_down is not None and limit_down > 0 else None,
             "quote_time": quote_time,
+            "order_book": _tencent_order_book(fields),
         }
     return rows
 
@@ -729,12 +750,13 @@ class Sources:
         self.akshare = akshare or AkShareAdapter(governor)
 
     # -- quotes ---------------------------------------------------------
-    def tencent_quotes(self, symbols: Iterable[str]) -> dict[str, dict[str, Any]]:
+    def tencent_quotes(self, symbols: Iterable[str], *, budget: float | None = None) -> dict[str, dict[str, Any]]:
         text = self.governor.request(
             TENCENT_QUOTE_HOST,
             TENCENT_QUOTE_URL.format(symbols=",".join(symbols)),
             headers={"Referer": TENCENT_REFERER},
             encoding="gbk",
+            **({"budget": budget} if budget is not None else {}),
         )
         return parse_tencent_quotes(text)
 

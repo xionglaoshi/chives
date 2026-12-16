@@ -65,11 +65,17 @@ interface Options {
 }
 
 function createFetch(options: Options = {}) {
+  let prefs = {name:'',email:'',phone:'',avatar:'',locale:'zh-CN',timezone:'Asia/Shanghai',
+    fontSize:'standard',density:'comfortable',unifiedBotLayout:true};
+  let appearance: AppearanceSettingsDto = options.appearance ?? {theme:'dark',changeColor:'red-up'};
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     const body =
       init?.body === undefined ? undefined : (JSON.parse(String(init.body)) as Record<string, unknown>);
-    if (url === '/api/settings/desk/prefs') return jsonResponse({name:'',email:'',phone:'',avatar:'',locale:'zh-CN',timezone:'Asia/Shanghai',fontSize:'standard',density:'comfortable'});
+    if (url === '/api/settings/desk/prefs') {
+      if (init?.method === 'PATCH') prefs = {...prefs,...body};
+      return jsonResponse(prefs);
+    }
     if (url === '/api/settings/desk/models') return jsonResponse([]);
     if (url === '/api/settings/desk/portrait') {
       if(init?.method==='POST')return jsonResponse({revision:'new',fields:[],saved:{comment:{style:'测试点评',analogy:'测试人物类比'}}});
@@ -100,10 +106,11 @@ function createFetch(options: Options = {}) {
     }
     if (url === '/api/settings/models') return jsonResponse(models());
     if (url === '/api/settings/appearance' && init?.method === 'PUT') {
-      return jsonResponse({ ...(options.appearance ?? { theme: 'dark', changeColor: 'red-up' }), ...(body ?? {}) });
+      appearance = {...appearance,...body};
+      return jsonResponse(appearance);
     }
     if (url === '/api/settings/appearance') {
-      return jsonResponse(options.appearance ?? { theme: 'dark', changeColor: 'red-up' });
+      return jsonResponse(appearance);
     }
     if (url === '/api/settings/data') return jsonResponse({ path: '/Users/me/Chives', bytes: 1234 });
     if (url === '/api/settings/data/reveal') return jsonResponse({ ok: true });
@@ -190,19 +197,40 @@ describe('Settings', () => {
     const change = screen.getByText('▲ 1.23%');
     expect(change.className).toContain('change--up');
 
-    fireEvent.click(screen.getByRole('button', { name: '绿涨红跌' }));
+    fireEvent.change(screen.getByRole('combobox', { name: '涨跌颜色' }),{target:{value:'green-up'}});
     await waitFor(() => {
       expect(document.documentElement.dataset['changeColor']).toBe('green-up');
     });
     expect(screen.getByText('▲ 1.23%').className).toContain('change--up');
 
-    fireEvent.click(screen.getByRole('button', { name: '浅色' }));
+    fireEvent.change(screen.getByRole('combobox', { name: '主题' }),{target:{value:'light'}});
     await waitFor(() => {
       expect(document.documentElement.dataset['theme']).toBe('light');
       expect(document.documentElement.style.colorScheme).toBe('light');
     });
-    expect(screen.getByRole('button', { name: '浅色' }).getAttribute('aria-pressed')).toBe('true');
+    expect((screen.getByRole('combobox', { name: '主题' }) as HTMLSelectElement).value).toBe('light');
+    expect(screen.getByText('设置已保存')).toBeTruthy();
     expect(screen.getByText('▲ 1.23%').className).toContain('change--up');
+  });
+
+  it('saves the unified layout switch immediately and reads it back after reopening',async()=>{
+    const fetchMock=createFetch();
+    const onLayoutSaved=vi.fn();
+    vi.stubGlobal('fetch',fetchMock);
+    window.history.replaceState(null,'','/#/settings?tab=appearance');
+    const ui=render(<Settings onLayoutSaved={onLayoutSaved}/>);
+    const control=await screen.findByRole<HTMLInputElement>('switch',{name:'布局统一'});
+    await waitFor(()=>expect(control.disabled).toBe(false));
+    expect(control.checked).toBe(true);
+    fireEvent.click(control);
+    expect(await screen.findByText('设置已保存')).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledWith('/api/settings/desk/prefs',expect.objectContaining({
+      method:'PATCH',body:JSON.stringify({unifiedBotLayout:false}),
+    }));
+    expect(onLayoutSaved).toHaveBeenCalledWith(false);
+    ui.unmount();
+    render(<Settings/>);
+    await waitFor(()=>expect(screen.getByRole<HTMLInputElement>('switch',{name:'布局统一'}).checked).toBe(false));
   });
 
   it('shows the default model without requesting key status', async () => {
@@ -217,25 +245,45 @@ describe('Settings', () => {
     expect(fetchMock.mock.calls.some(([url])=>String(url)==='/api/settings/keys')).toBe(false);
   });
 
-  it('opens settings from the sidebar entry', () => {
+  it('orders the four account actions and keeps investment shortcuts in the sidebar', () => {
     const onOpenSettings = vi.fn();
+    const onTool = vi.fn();
     render(
       <Sidebar
         bots={[]}
         selectedId={null}
         loading={false}
         settingsActive
+        activeTool={null}
+        onTool={onTool}
         onSelect={() => undefined}
         onShowAll={() => undefined}
         onOpenSettings={onOpenSettings}
       />
     );
     const menu=screen.getByLabelText('用户菜单');
+    expect(Array.from(menu.querySelectorAll('button, a'), item => item.textContent)).toEqual([
+      '向好友推荐 Chives', '帮助', '数据接入', '用量账单正在查询…', '设置'
+    ]);
+    fireEvent.click(screen.getByRole('button', { name: /用量账单/, hidden: true }));
+    expect(onOpenSettings).toHaveBeenLastCalledWith('billing');
+    fireEvent.click(screen.getByRole('button', { name: '帮助', hidden: true }));
+    expect(onOpenSettings).toHaveBeenLastCalledWith('help');
+    fireEvent.click(screen.getByRole('button', { name: '数据接入', hidden: true }));
+    expect(onTool).toHaveBeenLastCalledWith('data');
+    for (const [name, id] of [['自选股', 'watchlist'], ['开始会议', 'meeting']]) {
+      fireEvent.click(screen.getByRole('button', { name, exact: true }));
+      expect(onTool).toHaveBeenLastCalledWith(id);
+    }
+    expect(Array.from(screen.getByLabelText('快捷入口区').querySelectorAll('button'), item => item.textContent)).toEqual([
+      'AI大逃杀', '自选股', '开始会议'
+    ]);
     menu.showPopover?.();
     const button = screen.getByRole('button', { name: '设置',hidden:true });
     expect(button.getAttribute('aria-current')).toBe('page');
     fireEvent.click(button);
-    expect(onOpenSettings).toHaveBeenCalledTimes(1);
+    expect(onOpenSettings).toHaveBeenCalledTimes(3);
+    expect(onOpenSettings).toHaveBeenLastCalledWith();
   });
 
   it('shows the profile service reason without hiding other settings', async () => {

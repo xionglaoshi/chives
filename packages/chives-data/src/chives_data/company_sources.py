@@ -222,6 +222,48 @@ class CompanySources:
     def earnings(self, kind: str, date_yyyymmdd: str) -> list[dict[str, Any]]:
         return self.akshare.earnings(kind, date_yyyymmdd)
 
+    def beijing_earnings_express(self, canonical_code: str | None, period: str) -> list[dict[str, Any]]:
+        digits = canonical_code.split(".")[0] if canonical_code else None
+        market_filter = f'(SECURITY_CODE="{digits}")' if digits else '(TRADE_MARKET_CODE="069001017")'
+        rows = []
+        page = pages = 1
+        while page <= pages:
+            text = self.governor.request(
+                EASTMONEY_DC_WEB, "/api/data/v1/get",
+                params={
+                    "reportName": "RPT_FCI_PERFORMANCEE", "columns": "ALL",
+                    "filter": f"{market_filter}(REPORT_DATE='{period}')",
+                    "pageSize": "100", "pageNumber": str(page),
+                    "sortColumns": "NOTICE_DATE,SECURITY_CODE", "sortTypes": "-1,1",
+                    "source": "WEB", "client": "WEB",
+                },
+            )
+            payload = json.loads(text)
+            if not payload.get("success"):
+                raise ValueError("北交所业绩快报数据源请求失败")
+            result = payload.get("result") or {}
+            batch = result.get("data") or []
+            pages = int(result.get("pages") or 0)
+            if pages > 20 or (page <= pages and not batch):
+                raise ValueError("北交所业绩快报分页异常")
+            rows.extend(batch)
+            page += 1
+        fields = {
+            "股票代码": "SECURITY_CODE", "股票简称": "SECURITY_NAME_ABBR",
+            "每股收益": "BASIC_EPS", "营业收入-营业收入": "TOTAL_OPERATE_INCOME",
+            "营业收入-去年同期": "TOTAL_OPERATE_INCOME_SQ", "营业收入-同比增长": "YSTZ",
+            "净利润-净利润": "PARENT_NETPROFIT", "净利润-去年同期": "PARENT_NETPROFIT_SQ",
+            "净利润-同比增长": "JLRTBZCL", "每股净资产": "PARENT_BVPS",
+            "净资产收益率": "WEIGHTAVG_ROE", "所处行业": "PUBLISHNAME", "公告日期": "NOTICE_DATE",
+        }
+        return [
+            {label: row.get(field) for label, field in fields.items()}
+            for row in rows
+            if str(row.get("SECUCODE", "")).endswith(".BJ")
+            and (canonical_code is None or row.get("SECUCODE") == canonical_code)
+            and str(row.get("REPORT_DATE", ""))[:10] == period
+        ]
+
     def schedule(self, date_yyyymmdd: str) -> list[dict[str, Any]]:
         return self.akshare.schedule(date_yyyymmdd)
 

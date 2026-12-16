@@ -139,7 +139,7 @@ export class WatchService {
 
   private readonly universe:WatchServiceOptions['universe'];
   private async inScope(bot:string,code:string){
-    return bot!=='mmo'||!this.universe||(await this.universe(code)).has(normalizeSymbolCode(code));
+    return bot!=='advisor'||!this.universe||(await this.universe(code)).has(normalizeSymbolCode(code));
   }
   constructor(options: WatchServiceOptions) {
     this.universe=options.universe;
@@ -724,8 +724,8 @@ export class WatchService {
       }
       const remote = await this.engine.list();
       const candidates = this.store.watches.list({status:'active'}).filter(w=>this.enabled(w));
-      const scope=candidates.some(w=>w.botId==='mmo')?await this.universe?.():undefined;
-      const active=candidates.filter(w=>w.botId!=='mmo'||!scope||scope.has(normalizeSymbolCode(w.code)));
+      const scope=candidates.some(w=>w.botId==='advisor')?await this.universe?.():undefined;
+      const active=candidates.filter(w=>w.botId!=='advisor'||!scope||scope.has(normalizeSymbolCode(w.code)));
       if (!remote.ok) {
         for (const watch of active) {
           if (watch.syncError !== 'engine_unreachable') {
@@ -769,7 +769,7 @@ export class WatchService {
         if (activePlanIds.has(planId)) continue;
         const id = watchIdFromPlan(planId);
         const current = id === null ? undefined : this.store.watches.get(id);
-        if (!current || !this.enabled(current)||(scope&&current.botId==='mmo'&&!scope.has(normalizeSymbolCode(current.code)))) await this.engine.remove(state.id);
+        if (!current || !this.enabled(current)||(scope&&current.botId==='advisor'&&!scope.has(normalizeSymbolCode(current.code)))) await this.engine.remove(state.id);
       }
     } finally {
       this.ticking = false;

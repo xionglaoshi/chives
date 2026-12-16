@@ -9,8 +9,8 @@ export type Save=(patch:Partial<Preferences>)=>Promise<void>;
 export function Row({title,hint,children}:{title:string;hint?:string|undefined;children:ReactNode}){
  return <div className="desk-row"><div><strong>{title}</strong>{hint&&<p>{hint}</p>}</div>{children}</div>;
 }
-export function Picker({label,value,choices,onChange}:{label:string;value:string;choices:string[][];onChange:(s:string)=>void}){
- return <select aria-label={label} value={value} onChange={e=>onChange(e.target.value)}>{choices.map(([v,n])=><option key={v} value={v}>{n}</option>)}</select>;
+export function Picker({label,value,choices,onChange,disabled}:{label:string;value:string;choices:string[][];onChange:(s:string)=>void;disabled?:boolean}){
+ return <select aria-label={label} value={value} disabled={disabled} onChange={e=>onChange(e.target.value)}>{choices.map(([v,n])=><option key={v} value={v}>{n}</option>)}</select>;
 }
 export function ProfileCard({p,save}:{p:Preferences;save:Save}){
  const [draft,set]=useState({name:p.name,email:p.email,phone:p.phone,avatar:p.avatar});const [msg,notice]=useState('');
@@ -37,7 +37,7 @@ export function DisplayPrefs({p,save}:{p:Preferences;save:Save}){
 export function Behavior({p,save,page}:{p:Preferences;save:Save;page:string}){
  const check=(key:keyof Preferences,label:string,hint:string)=><Row title={label} hint={hint}><input aria-label={label} type="checkbox" role="switch" checked={!!p[key]} onChange={e=>void save({[key]:e.target.checked}).catch(()=>{})}/></Row>;
  return page==='chat'?<>{check('showProcess','显示实时思考摘要','显示内核公开返回的推理片段。')}{check('showTools','显示工具调用','在对话中展开本轮工具执行步骤。')}<Row title="任务执行期间的新消息" hint="排队会等本轮结束。优先引导会结束当前轮次，优先处理新要求。"><Picker label="新消息方式" value={p.busyMode} onChange={v=>void save({busyMode:v}).catch(()=>{})} choices={[['queue','顺序排队'],['interrupt','优先引导']]}/></Row></>:<>
- {check('attachmentsRead','向 Bot 提供工作区附件','允许将选中的工作区文件随消息交给 Bot 阅读。')}{check('localFileWrite','本地文件读写权','开启后，Chives 可读写当前系统账号有权访问的文件。关闭后，Bot 的本地文件与命令执行切换为只读，报告保存由下方开关另行控制。')}{check('workspaceWrite','报告保存工具','控制 Chives 的报告保存工具。')}{check('databaseRead','查询本地资料库','控制 Bot 的表格抽样查询工具。')}{check('memoryWrite','写入记忆和用户档案','专岗提交 PR，总经理经本人确认后修改用户档案。关闭后只允许读取。')}{check('portfolioAccess','访问持仓服务','关闭后下轮任务不再挂载私人持仓 MCP。')}
+ {check('attachmentsRead','向 Bot 提供工作区附件','允许将选中的工作区文件随消息交给 Bot 阅读。')}{check('localFileWrite','本地文件读写权','开启后，Chives 可读写当前系统账号有权访问的文件。关闭后，Bot 的本地文件与命令执行切换为只读，报告保存由下方开关另行控制。')}{check('workspaceWrite','报告保存工具','控制 Chives 的报告保存工具。')}{check('databaseRead','查询本地资料库','控制 Bot 的表格抽样查询工具。')}{check('memoryWrite','写入记忆和用户档案','专岗提交 PR，总顾问经本人确认后修改用户档案。关闭后只允许读取。')}{check('portfolioAccess','访问持仓服务','关闭后下轮任务不再挂载私人持仓 MCP。')}
  {check('browserResearch','使用浏览器研究工具','允许 Bot 使用 Chives 的浏览器研究工具访问公开网页并提取内容。')}
  {check('thirdPartyMcp','调用第三方连接','关闭后，Bot 的下一轮任务不再挂载数据市场和手动接入的 MCP。')}</>;
 }
@@ -108,10 +108,10 @@ export function Backup(){
  };
  return <>
    <div className="desk-backup-rows">
-     <Row title="备份用户数据" hint="下载 ZIP，包含会话、用户文件、持仓、配置、Bot 记忆及连接凭证。请妥善保管。">
+     <Row title="备份用户数据" hint="下载 ZIP，包含会话、用户文件、持仓、配置、基金 Bot 实例和模拟账本、Bot 记忆及连接凭证。请妥善保管。">
        <a className="desk-download-link desk-backup-action" href={appPath('/api/settings/desk/zip-backup?kind=user')} download>下载用户数据 ZIP</a>
      </Row>
-     <Row title="导入用户数据" hint="选择用户数据 ZIP。恢复会替换工作台数据库及包内同名文件，重启前会保留回滚备份。">
+     <Row title="导入用户数据" hint="选择用户数据 ZIP。恢复会替换工作台数据库、同名文件和包内同名基金 Bot 实例，重启前会保留回滚备份。">
        <input ref={userPicker} hidden type="file" accept=".zip,application/zip" aria-label="选择用户数据 ZIP" onChange={e=>{chooseFile('user',e.currentTarget.files?.[0]);e.currentTarget.value='';}}/>
        <button type="button" className="desk-backup-action" disabled={busy||pending} onClick={()=>userPicker.current?.click()}>选择用户数据 ZIP</button>
      </Row>

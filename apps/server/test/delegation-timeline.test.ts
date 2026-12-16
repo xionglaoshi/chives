@@ -1,3 +1,4 @@
+import {legacyServiceRegistry} from './support.js';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -12,7 +13,7 @@ import type {ServerEvent,TimelinePage,BotSummary} from '../src/api/protocol.js';
 it('shows a live assignment and its durable answer to the recipient and returns that answer to the sender',async()=>{
   const repo=fileURLToPath(new URL('../../../',import.meta.url));
   const dir=mkdtempSync(join(tmpdir(),'chives-delegation-'));
-  const config={...loadConfig({CHIVES_REPO_ROOT:repo,CHIVES_DATA_DIR:dir}),repoRoot:repo,botsDir:join(repo,'bots'),
+  const config={...loadConfig({CHIVES_REPO_ROOT:repo,CHIVES_DATA_DIR:dir}),repoRoot:repo,botsDir:join(repo,'apps/server/test/fixtures/bots'),
     dshHome:join(dir,'dsh'),dataDir:dir,port:0,harness:'fake' as const};
   let release!:()=>void;
   const gate=new Promise<void>(r=>{release=r;});
@@ -26,7 +27,7 @@ it('shows a live assignment and its durable answer to the recipient and returns 
     sink({type:'message',text:'隔离样例的研究结论'});
     return {stopReason:'end_turn'};
   };
-  const app=createApp({config,driver,startSchedulers:false});
+  const app=createApp({config,registry:legacyServiceRegistry(),driver,startSchedulers:false});
   const events:ServerEvent[]=[];
   const stop=app.bus.subscribe(e=>events.push(e));
   try{

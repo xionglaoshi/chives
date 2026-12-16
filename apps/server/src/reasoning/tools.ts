@@ -24,12 +24,12 @@ export class ResearchTools{
   return researchTools.filter(id=>this.enabled('tools',id)&&(id!=='market_breadth'||owner!=='mmo')&&(id!=='wave_detail'||owner!=='mmo'&&this.enabled('strategies','zhushenglang')&&this.enabled('mcp','strategy')));
  }
  close(){this.daily.close();}
- snapshot(now:Date,monitored?:{code:string;name:string}[]){
+ snapshot(now:Date,monitored?:{code:string;name:string}[],advisor=false){
   // Conservative simulation cutoff: only use completed sessions after the evening data load.
   const cutoff=new Date(+now-10*3600000).toISOString().slice(0,10);
   const day=this.daily.prepare('SELECT max(date) d FROM calendar WHERE date<=?').get(cutoff)?.d;
   if(typeof day!=='string')throw Error('缺交易日');
-  if(monitored){
+  if(monitored&&!advisor){
    const stocks=monitored.flatMap(({code,name})=>{
     const row=this.daily.prepare('SELECT close FROM bars WHERE code=? AND date=?').get(code,day);
     return Number(row?.close)>0?[{code,name,close:Number(row?.close),events:[] as string[],selected:false,stage:'技术监测',round:null}]:[];
@@ -37,18 +37,27 @@ export class ResearchTools{
    const fact:Evidence={source:'daily.sqlite/bars',subject:'持仓与自选技术监测',occurred:day+'T15:00:00+08:00',visible:now.toISOString(),text:JSON.stringify({day,stocks:stocks.length})};
    return {day,stocks,fact};
   }
-  if(!this.enabled('strategies','zhushenglang')||!this.enabled('mcp','strategy'))throw Error('主升浪已停用');
+  const waveEnabled=this.enabled('strategies','zhushenglang')&&this.enabled('mcp','strategy');
   const path=join(this.cache,'surge-picks',day+'.json');
-  if(!existsSync(path))throw Error('缺少已收盘快照 '+day);
-  const board=JSON.parse(readFileSync(path,'utf8')) as WaveDay;
-  if(board.date!==day||board.coverage.status!=='complete'||!(board.coverage.expected>0&&board.coverage.valid/board.coverage.expected>=.95))throw Error('快照未通过覆盖检查');
-  const stocks=board.stocks.filter(s=>s.price&&s.price>0).map(s=>({
+  const board=waveEnabled&&existsSync(path)?JSON.parse(readFileSync(path,'utf8')) as WaveDay:undefined;
+  const valid=board?.date===day&&board.coverage.status==='complete'&&board.coverage.expected>0&&board.coverage.valid/board.coverage.expected>=.95;
+  if(!advisor&&!valid)throw Error('缺少通过覆盖检查的策略快照 '+day);
+  const wave=valid?board.stocks.filter(s=>s.price&&s.price>0).map(s=>({
    code:s.code,name:s.name,close:s.price,events:s.events,selected:board.picks.includes(s.code),
    stage:s.category??s.first?.status??'池内',round:s.round
-  }));
+  })):[];
+  const market=advisor?this.daily.prepare('SELECT code,close FROM bars WHERE date=? AND close>0 ORDER BY amount DESC LIMIT 180')
+    .all(day).map(row=>({code:String(row.code),name:String(row.code),close:Number(row.close),
+      events:[] as string[],selected:false,stage:'市场观察',round:null})):[];
+  const personal=advisor?(monitored??[]).flatMap(({code,name})=>{
+   const row=this.daily.prepare('SELECT close FROM bars WHERE code=? AND date=?').get(code,day);
+   return Number(row?.close)>0?[{code,name,close:Number(row?.close),events:[] as string[],selected:false,stage:'市场观察',round:null}]:[];
+  }):[];
+  const stocks=[...new Map([...market,...personal,...wave].map(s=>[s.code,s])).values()];
   const visible=new Date(day+'T18:00:00+08:00').toISOString();
-  const fact:Evidence={source:'surge-picks/'+day+'.json',subject:'主升浪',occurred:new Date(day+'T15:00:00+08:00').toISOString(),
-   visible,text:JSON.stringify({day,coverage:board.coverage,picks:board.picks,stocks:stocks.length})};
+  const fact:Evidence={source:valid?'surge-picks/'+day+'.json':'daily.sqlite/bars',subject:valid?'主升浪与日线':'市场日线',
+    occurred:new Date(day+'T15:00:00+08:00').toISOString(),visible,
+    text:JSON.stringify({day,coverage:valid?board.coverage:null,picks:valid?board.picks:[],stocks:stocks.length})};
   return {day,stocks,fact};
  }
  private bars(code:string,day:string,n:number){
@@ -58,7 +67,7 @@ export class ResearchTools{
  }
  run(owner:Seat,raw:unknown,now:Date,monitored?:{code:string;name:string}[]){
   const q=requestSchema.parse(raw);
-  const {day,stocks}=this.snapshot(now,owner==='mmo'?monitored??[]:undefined);
+  const {day,stocks}=this.snapshot(now,owner==='mmo'||owner==='advisor'?monitored??[]:undefined,owner==='advisor');
   if(!this.available(owner).includes(q.tool)||!stocks.some(s=>s.code===q.code))throw Error('岗位或标的超出研究范围');
   const bars=this.bars(q.code,day,q.sessions);
   const adjusted=(b:Bar)=>b.close*b.adj_factor;
@@ -79,7 +88,11 @@ export class ResearchTools{
        GROUP BY substr(b.code,-2) ORDER BY exchange`).all(date,day);
      return {...base,groups,scope:'起止日均有有效行情的证券，按交易所分组，涨跌按复权收盘计算，成交额仅为末日。个股仅作对照，不代表宏观因果。'};
     }
-    case 'wave_detail':return {...base,stock:stocks.find(s=>s.code===q.code)};
+    case 'wave_detail':{
+     const stock=stocks.find(s=>s.code===q.code&&s.stage!=='市场观察');
+     if(!stock)throw Error('该证券没有当日策略快照');
+     return {...base,stock};
+    }
     case 'daily_window':return {...base,rawBars:bars.slice(-5)};
     case 'volume_profile':{
      const mean=bars.slice(0,-1).reduce((v,b)=>v+b.volume,0)/(bars.length-1);

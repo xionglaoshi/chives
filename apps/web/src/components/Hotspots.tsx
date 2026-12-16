@@ -1,4 +1,5 @@
 import {BoardIcon} from './BoardIcon';
+import {StockQuoteLink} from './StockQuoteLink';
 import { workbenchTools } from '../utils/routes';
 import { askAiPrompts, fillAskPrompt } from '../utils/askAiPrompts';
 import content from '../../../../packages/chives-terminal/chives_terminal/workbench-content.json';
@@ -28,10 +29,6 @@ function boardFile(id:string,b:Board,published:string,retained:boolean){
     '','数据来源：'+b.url];
   return new File([lines.join('\n')+'\n'],b.title+'-'+b.asOf+'.md',{type:'text/markdown'});
 }
-function stockQuoteUrl(code:string){
-  const exchange=code.startsWith('6')?'sh':/^[489]/.test(code)?'bj':'sz';
-  return 'https://quote.eastmoney.com/'+exchange+code+'.html';
-}
 function Ranking({id,b,onAsk}:{id:string;b:Board;onAsk:()=>void}){
   const world=id==='global';
   const primaryColor=id==='out'?'mb-down':id==='in'||id==='private'?'mb-up':'';
@@ -40,7 +37,7 @@ function Ranking({id,b,onAsk}:{id:string;b:Board;onAsk:()=>void}){
     <table><thead><tr><th scope="col">{world?'板块':'股票'}</th>{b.columns?.map(label=><th key={label} scope="col">{label}</th>)}</tr></thead>
     <tbody>{b.rows.map(r=>{
       const change=changeValue(r);
-      return <tr key={r.code}><td>{world?<strong>{r.name}</strong>:<a href={stockQuoteUrl(r.code)} target="_blank" rel="noreferrer">{r.name}</a>}<small>{r.code}</small></td>
+      return <tr key={r.code}><td>{world?<><strong>{r.name}</strong><small>{r.code}</small></>:<StockQuoteLink name={r.name} code={r.code}/>}</td>
         <td className={primaryColor}>{r.metric}</td><td className={(change??0)>0?'mb-up':(change??0)<0?'mb-down':''}>{percent(change)}</td></tr>;
     })}{!b.rows.length&&<tr><td colSpan={3} className="hs-empty">尚无本地数据</td></tr>}</tbody></table></section>;
 }

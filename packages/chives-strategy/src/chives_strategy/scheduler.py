@@ -19,9 +19,11 @@ from tempfile import NamedTemporaryFile, TemporaryDirectory
 from typing import Any, Protocol
 
 from cn_daily_store import DailyStore
+from cn_daily_store.db import SHANGHAI, repo_root
+from surge_engine.market import verified_warmup_limits, warmup_cutoff
 from surge_engine.replay import WARMUP_DAYS
 
-from .coverage import LOOKBACK_SESSIONS, coverage_for, daily_coverage
+from .coverage import LOOKBACK_SESSIONS, MIN_COVERAGE, coverage_for, daily_coverage
 from .service import HubService
 
 logger = logging.getLogger(__name__)
@@ -44,7 +46,7 @@ class EngineRunner(Protocol):
 
     def update(self, day: str | None = None) -> None: ...
 
-    def step(self, day: str) -> None: ...
+    def step(self, day: str, *, warmup_as_of: str | None = None) -> None: ...
 
     def replay(self, start: str, end: str) -> None: ...
 
@@ -74,7 +76,7 @@ class SubprocessRunner:
             if self._process is not None and self._process.poll() is None:
                 self._process.terminate()
 
-    def _run(self, args: list[str]) -> None:
+    def _run(self, args: list[str], *, timeout: int | None = None) -> None:
         with self._process_lock:
             if self._cancelled:
                 raise RuntimeError("策略调度已停止")
@@ -84,7 +86,7 @@ class SubprocessRunner:
             )
             self._process = child
         try:
-            timeout = 7200 if args[1] == "cn_daily_store" else 1800
+            timeout = timeout or (7200 if args[1] == "cn_daily_store" else 1800)
             try:
                 stdout, stderr = child.communicate(timeout=timeout)
             except subprocess.TimeoutExpired:
@@ -100,14 +102,20 @@ class SubprocessRunner:
                 self._process = None
 
     def latest_trading_day(self, on_or_before: date | None = None) -> str | None:
+        # The local daily calendar may end at the last successful import.
+        latest = None
         try:
-            store = DailyStore(self.daily_db)
+            with DailyStore(self.daily_db) as store:
+                latest = store.latest_trading_day(on_or_before)
         except FileNotFoundError:
-            return None
-        try:
-            latest = store.latest_trading_day(on_or_before)
-        finally:
-            store.close()
+            pass
+        if on_or_before is not None:
+            try:
+                published = json.loads((repo_root() / "config" / "trade_calendar.json").read_bytes())
+                dates = (date.fromisoformat(item) for item in published)
+                latest = max((d for d in dates if d <= on_or_before and (latest is None or d > latest)), default=latest)
+            except (OSError, ValueError, TypeError):
+                logger.warning("工作台交易日历不可读，沿用日线库日期")
         return None if latest is None else latest.isoformat()
 
     def has_state(self) -> bool:
@@ -146,33 +154,67 @@ class SubprocessRunner:
             return coverage
         if coverage["status"] != "complete":
             raise RuntimeError(f"{day} 日线不足：{coverage['valid']}/{coverage['expected']}，{coverage['reason']}")
+        # Reopening an already certified state does not recompute a prior input
+        # window. Advancing or rebuilding still checks all of its own inputs.
+        if after is None and self.last_calculated() == day and self.verified(day) and self.has_state():
+            return coverage
         with DailyStore(self.daily_db) as store:
             days = store.calendar(end=day)
             # The first-board rule inspects ten prior sessions. When advancing
             # state, also verify every intervening session the engine will walk.
             if len(days) <= LOOKBACK_SESSIONS:
                 raise RuntimeError(f"{day} 日线不足：至少需要此前 {LOOKBACK_SESSIONS} 个交易日")
-            if after is not None:
-                previous = [session for session in days[:-1] if session.isoformat() > after]
-            else:
-                previous = []
-            start = min(days[-LOOKBACK_SESSIONS - 1], previous[0]) if previous else days[-LOOKBACK_SESSIONS - 1]
-            self._require_sessions(store, store.calendar(start, day)[:-1])
+            if after is None:
+                self._require_sessions(store, days[-LOOKBACK_SESSIONS - 1:-1])
+                return coverage
+            first_index = next((i for i, session in enumerate(days) if session.isoformat() > after), len(days))
+            if first_index == len(days) or first_index < LOOKBACK_SESSIONS:
+                raise RuntimeError(f"{day} 日线不足：推进前缺少 {LOOKBACK_SESSIONS} 个交易日")
+            as_of = warmup_cutoff(days[first_index])
+            warmup = {}
+            for session in days[first_index - LOOKBACK_SESSIONS:first_index]:
+                known, sha256 = verified_warmup_limits(store, session, as_of)
+                expected = set(store.listed_universe(session, as_of=as_of))
+                valid = len(expected & known.keys())
+                if not expected or valid / len(expected) < MIN_COVERAGE:
+                    raise RuntimeError(f"{session} 历史日线不足：{valid}/{len(expected)}，缺少可核对的前序交易状态")
+                warmup[session.isoformat()] = {"valid": valid, "expected": len(expected), "archiveSha256": sha256}
+            intermediate = self._require_sessions(store, days[first_index:-1])
+            if intermediate:
+                coverage["intermediate"] = intermediate
+            coverage["warmupAsOf"] = as_of.isoformat()
+            coverage["warmup"] = warmup
         return coverage
 
     @staticmethod
-    def _require_sessions(store: DailyStore, sessions: list[date]) -> None:
+    def _require_sessions(store: DailyStore, sessions: list[date]) -> dict[str, dict[str, Any]]:
+        proofs = {}
         for session in sessions:
             proof = daily_coverage(store, session.isoformat())
             if proof["status"] != "complete":
                 raise RuntimeError(f"{session} 历史日线不足：{proof['valid']}/{proof['expected']}")
 
+            proofs[session.isoformat()] = proof
+        return proofs
+
     def record_coverage(self, day: str, coverage: dict[str, Any]) -> None:
-        state_digest = hashlib.sha256(self.surge_state.read_bytes()).hexdigest()
+        # Only certify sessions traversed by a completed step. Never recertify warm-up rows.
+        state = self.surge_state.read_bytes()
+        if json.loads(state)["last_date"] != day:
+            raise RuntimeError("主升浪状态日期与覆盖凭证不符")
+        state_digest = hashlib.sha256(state).hexdigest()
+        current = dict(coverage)
+        intermediate = current.pop("intermediate", {})
         with closing(sqlite3.connect(self.surge_db, timeout=10)) as conn, conn:
+            if conn.execute("SELECT value FROM meta WHERE key='last_date'").fetchone() != (day,):
+                raise RuntimeError("主升浪数据库日期与覆盖凭证不符")
+            conn.executemany(
+                "INSERT OR IGNORE INTO meta(key,value) VALUES(?,?)",
+                [(f"coverage:{date_key}", json.dumps(proof)) for date_key, proof in intermediate.items()],
+            )
             conn.executemany(
                 "INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)",
-                [(f"coverage:{day}", json.dumps(coverage)), ("coverage_state_sha256", state_digest)],
+                [(f"coverage:{day}", json.dumps(current)), ("coverage_state_sha256", state_digest)],
             )
             conn.execute(
                 "INSERT INTO meta(key,value) VALUES('coverage_latest',?) "
@@ -184,8 +226,41 @@ class SubprocessRunner:
         if day:
             args.extend(["--date", day])
         self._run(args)
+        try:
+            args = ["-m", "cn_daily_store", "--db", str(self.daily_db), "capture-session-status"]
+            if day:
+                args.extend(["--date", day])
+            self._run(args, timeout=35)
+        except RuntimeError as exc:
+            logger.warning("BaoStock 交易状态采集失败，保留已归档的日期：%s", exc)
+        try:
+            self._run(["-m", "cn_daily_store", "--db", str(self.daily_db), "refresh-listing-history", "--if-due"],
+                      timeout=120)
+        except RuntimeError as exc:
+            logger.warning("终止上市档案刷新失败，保留最近一次完整版本：%s", exc)
+        try:
+            script = repo_root() / "scripts" / "collect-fund-delisting.py"
+            self._run([str(script), "--db", str(self.daily_db), "--if-due"], timeout=120)
+        except RuntimeError as exc:
+            logger.warning("退市公告刷新失败，保留已归档公告：%s", exc)
+        today = datetime.now(SHANGHAI).date()
+        try:
+            self._run(["-m", "cn_daily_store", "--db", str(self.daily_db), "capture-ended-history",
+                       "--from", (today - timedelta(days=14)).isoformat(), "--through", today.isoformat()],
+                      timeout=120)
+        except RuntimeError as exc:
+            logger.warning("摘牌股票日线补采仍有待核项，保留已归档的行情：%s", exc)
+        try:
+            self._run(["-m", "cn_daily_store", "--db", str(self.daily_db), "refresh-name-history", "--if-due"],
+                      timeout=45)
+        except RuntimeError as exc:
+            logger.warning("简称变更档案刷新失败，保留最近一次完整版本：%s", exc)
+        try:
+            self._run(["-m", "cn_daily_store", "--db", str(self.daily_db), "refresh-sse-disclosed-names"], timeout=85)
+        except RuntimeError as exc:
+            logger.warning("沪市交易披露简称刷新失败，保留已归档的日期：%s", exc)
 
-    def step(self, day: str) -> None:
+    def step(self, day: str, *, warmup_as_of: str | None = None) -> None:
         self._run(
             [
                 "-m",
@@ -199,6 +274,7 @@ class SubprocessRunner:
                 "step",
                 "--date",
                 day,
+                *(["--warmup-as-of", warmup_as_of] if warmup_as_of else []),
             ]
         )
 
@@ -290,6 +366,8 @@ class Scheduler:
         self._last_success: str | None = None
         self._last_error: str | None = None
         self._attempts = 0
+        self._retry_at: datetime | None = None
+        self._checked_date: date | None = None
 
     # -- state ------------------------------------------------------------
     def snapshot(self) -> dict[str, Any]:
@@ -321,11 +399,13 @@ class Scheduler:
         local = self.clock()
         # Today's daily row may appear before the close. Before the schedule,
         # consider the prior completed session only.
+        self._checked_date = local.date()
         prior_day = local.date() - timedelta(days=1)
         latest = self.runner.latest_trading_day(prior_day)
         if local.weekday() < 5 and local.time() >= self.schedule:
             latest = local.date().isoformat()
         if latest is None:
+            self._retry_at = local + timedelta(minutes=10)
             self._record(status="failed", day="", error="交易日历为空或日线库不存在")
             return False
         if self.runner.has_state() and self.runner.verified(latest):
@@ -361,7 +441,7 @@ class Scheduler:
                     self._record(status="not_trading_day", day=day, attempts=attempt)
                     return True
                 if trusted and last < day:
-                    self.runner.step(day)
+                    self.runner.step(day, warmup_as_of=coverage.get("warmupAsOf"))
                 else:
                     self.runner.replay(self.start_date, day)
                 self.runner.record_coverage(day, coverage)
@@ -374,18 +454,26 @@ class Scheduler:
                 logger.warning("chives-strategy %s attempt %s/%s failed: %s", day, attempt, self.retries, exc)
                 if self._stop.is_set() or (attempt < self.retries and self._stop.wait(self.retry_delay_seconds)):
                     break
+        self._retry_at = self.clock() + timedelta(minutes=10)
         self._record(status="failed", day=day, error=last_error, attempts=attempt)
         return False
 
     def tick(self, now: datetime | None = None) -> bool:
         current = now or self.clock()
-        if current.weekday() >= 5:
-            return False
-        if current.time() < self.schedule:
-            return False
+        if current.weekday() >= 5 or current.time() < self.schedule:
+            # A sleeping host can miss the entire post-close window without restarting.
+            if self._checked_date is not None and self._checked_date != current.date():
+                return self.catch_up()
+            if self._status != "failed" or not self._retry_at or current < self._retry_at:
+                return False
+            return self.run_day(self._last_run) if self._last_run else self.catch_up()
+        self._checked_date = current.date()
         day = current.date().isoformat()
         if self.service.alerts.get_meta("scheduler.last_run") == day:
-            return False
+            if self.service.alerts.get_meta("scheduler.status") in {"success", "not_trading_day"}:
+                return False
+            if self._last_run == day and self._retry_at and current < self._retry_at:
+                return False
         return self.run_day(day)
 
     # -- thread -----------------------------------------------------------

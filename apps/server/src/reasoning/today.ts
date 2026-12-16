@@ -1,6 +1,6 @@
 import type {DatabaseSync} from 'node:sqlite';
 import {meetingSeats,meetingSeatNames} from '../api/meeting.js';
-export function todayResearch(db:DatabaseSync,now:Date,roster:readonly {id:string,name:string}[]=meetingSeats.map(id=>({id,name:meetingSeatNames[id]}))){
+export function todayResearch(db:DatabaseSync,now:Date,roster:readonly {id:string,name:string}[]=meetingSeats.map(id=>({id,name:meetingSeatNames[id] ?? id}))){
  const day=new Date(+now+28800000).toISOString().slice(0,10);
  const start=new Date(day+'T00:00:00+08:00').toISOString(),end=now.toISOString();
  const events=db.prepare(`SELECT c.id,c.owner,c.assignment,c.result,c.message,e.kind,e.data,e.at

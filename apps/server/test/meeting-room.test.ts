@@ -10,26 +10,98 @@ const pause=(ms=2)=>new Promise(r=>setTimeout(r,ms));
 async function until(test:()=>boolean){for(let i=0;i<600&&!test();i++)await pause();expect(test()).toBe(true);}
 function engine(c?:MeetingCall):MeetingCall{return async(b,stage,p,s,onText)=>{
  if(c){const v=await c(b,stage,p,s,onText);if(v)return v;}
- if(stage==='plan')return JSON.stringify({topic:'核验同一数据',question:'比较数据口径',assignments:p.includes('只派风控')?[{bot:'cro',task:'复核'}]:[{bot:'cio',task:'梳理'},{bot:'cro',task:'反证'}]});
- if(stage==='vote')return JSON.stringify({vote:['ceo','cro','mmo'].includes(b)?'弃权':'赞同',reason:'样本不足'});
+ if(stage==='plan')return JSON.stringify({topic:'核验同一数据',question:'比较数据口径',assignments:p.includes('只派主升浪')?[{bot:'wave_fund',task:'复核'}]:[{bot:'wave_fund',task:'梳理并反证'}]});
+ if(stage==='vote')return JSON.stringify({vote:['advisor','wave_fund'].includes(b)?'弃权':'赞同',reason:'样本不足'});
  return {research:b+' 的完整发言',receipt:'具名观点摘录',summary:p.includes('原样重新提交')?'请明确比较期间与阈值。':'归纳共识和差异',close:'散会总结原文',suggest:'先核实哪个来源？'}[stage]||'';
 };}
 it('convenes all permanent seats on opening, routes each round separately and raises hands only after the chair reads a result',async()=>{
  const calls:string[]=[],receipts:string[]=[];let unlock!:()=>void;
  const gateway=engine(async(b,stage,p)=>{calls.push(b+'/'+stage);if(stage==='receipt'&&receipts.length===0){receipts.push(b);await new Promise<void>(r=>{unlock=r;});}return '';});
- const rooms=new MeetingRooms(data,gateway);const m=rooms.open();rooms.submit(m.id,'question','请讨论。','first');rooms.submit(m.id,'question','请讨论。','first');
+ const rooms=new MeetingRooms(data,gateway);const m=rooms.open();rooms.invite(m.id,'wave_fund');rooms.submit(m.id,'question','请讨论。','first');rooms.submit(m.id,'question','请讨论。','first');
  await until(()=>!!unlock);expect(m.rounds[0]!.speeches[0]!.state).toBe('ready');unlock();await until(()=>m.rounds[0]!.state==='done');
- expect(m.rounds[0]!.speeches.map(s=>s.state)).toEqual(meetingSeats.filter(b=>b!=='ceo').map(()=>'raised'));rooms.reveal(m.id,'cio');expect(m.rounds[0]!.speeches.find(s=>s.bot==='cio')!.state).toBe('read');
- rooms.submit(m.id,'question','只派风控','second');await until(()=>m.rounds[1]!.state==='done');const research=calls.filter(s=>s.endsWith('/research'));
- expect(research.slice(0,-1).sort()).toEqual(meetingSeats.filter(b=>b!=='ceo').map(b=>b+'/research').sort());
- expect(research.at(-1)).toBe('cro/research');
- expect([...meetingSeats]).toEqual(['ceo','cef','cio','cro','hqr','analyst','mmo']);expect(await rooms.suggest(m.id)).toContain('来源');await rooms.suggest(m.id);expect(calls.filter(c=>c.endsWith('/suggest'))).toHaveLength(1);
+ expect(m.rounds[0]!.speeches.map(s=>s.state)).toEqual(meetingSeats.filter(b=>b!=='advisor').map(()=>'raised'));rooms.reveal(m.id,'wave_fund');expect(m.rounds[0]!.speeches.find(s=>s.bot==='wave_fund')!.state).toBe('read');
+ rooms.submit(m.id,'question','只派主升浪','second');await until(()=>m.rounds[1]!.state==='done');const research=calls.filter(s=>s.endsWith('/research'));
+ expect(research.slice(0,-1).sort()).toEqual(meetingSeats.filter(b=>b!=='advisor').map(b=>b+'/research').sort());
+ expect(research.at(-1)).toBe('wave_fund/research');
+ expect([...meetingSeats]).toEqual(['advisor','wave_fund']);expect(await rooms.suggest(m.id)).toContain('来源');await rooms.suggest(m.id);expect(calls.filter(c=>c.endsWith('/suggest'))).toHaveLength(1);
+});
+it('keeps the chair out of research even when assigned by the model, and answers directly only when solely mentioned',async()=>{
+ const calls:Array<{bot:string;stage:string;prompt:string}>=[];
+ const rooms=new MeetingRooms(data,engine(async(bot,stage,prompt)=>{
+  calls.push({bot,stage,prompt});
+  if(stage==='plan')return JSON.stringify({topic:'讨论',question:'核对',assignments:[{bot:'advisor',task:'发表独立意见'}]});
+  return '';
+ }));
+ try{
+  const m=rooms.open();
+  rooms.invite(m.id,'wave_fund');
+  rooms.submit(m.id,'question','请讨论','discuss');
+  await until(()=>m.rounds[0]?.state==='done');
+  expect(calls.filter(call=>call.stage==='research').map(call=>call.bot)).toEqual(['wave_fund']);
+  const summary=calls.find(call=>call.stage==='summary')!.prompt;
+  expect(summary).toContain('具名分歧');
+  expect(summary).toContain('"岗位":"主升浪"');
+  expect(summary).toContain('wave_fund 的完整发言');
+
+  calls.length=0;
+  rooms.submit(m.id,'question','仅请归纳已有记录','recap');
+  await until(()=>m.rounds[1]?.state==='done');
+  expect(calls.find(call=>call.stage==='summary')!.prompt).toContain('禁止代替参会者独立回答原问题');
+
+  calls.length=0;
+  rooms.submit(m.id,'question','＠总顾问：请单独解释','direct');
+  await until(()=>m.rounds[2]?.state==='done');
+  expect(m.rounds[2]?.speeches).toEqual([]);
+  expect(calls.map(call=>[call.bot,call.stage])).toEqual([['advisor','summary']]);
+  expect(calls[0]?.prompt).toContain('单独回答原问题');
+
+  calls.length=0;
+  rooms.submit(m.id,'question','@总顾问，@主升浪 请讨论','mixed');
+  await until(()=>m.rounds[3]?.state==='done');
+  expect(calls.filter(call=>call.stage==='research').map(call=>call.bot)).toEqual(['wave_fund']);
+  expect(calls.find(call=>call.stage==='summary')!.prompt).toContain('禁止发表主持人的独立投资判断');
+ }finally{rooms.shutdown();}
+});
+it('adds and removes guests while research is running, preserving the round and applying changes to the next',async()=>{
+ const members=[{id:'advisor',name:'总顾问',permanent:true},{id:'wave_fund',name:'主升浪',permanent:false},
+  {id:'new_fund',name:'新经理',permanent:false}];
+ let release!:()=>void;
+ const rooms=new MeetingRooms(data,engine(async(bot,stage,prompt)=>{
+  if(bot==='wave_fund'&&stage==='research'&&prompt.includes('第一轮问题')){
+   await new Promise<void>(resolve=>{release=resolve;});
+  }
+  return '';
+ }),undefined,undefined,undefined,()=>members);
+ try{
+  const m=rooms.open();
+  expect(m.attendees).toEqual(['advisor']);
+  expect(()=>rooms.remove(m.id,'advisor')).toThrow();
+  rooms.invite(m.id,'wave_fund');
+  rooms.submit(m.id,'question','第一轮问题','q1');await until(()=>!!release);
+  rooms.invite(m.id,'new_fund');
+  rooms.invite(m.id,'new_fund');
+  rooms.remove(m.id,'wave_fund');
+  expect(rooms.read(m.id).meeting.attendees).toEqual(['advisor','new_fund']);
+  expect(m.rounds[0]?.state).toBe('working');
+  rooms.submit(m.id,'question','第二轮问题','q2');release();
+  await until(()=>m.rounds[1]?.state==='done');
+  expect(m.rounds.map(r=>r.speeches.map(s=>s.bot))).toEqual([['wave_fund'],['new_fund']]);
+  expect(m.rounds[0]?.speeches[0]?.text).toContain('完整发言');
+  expect(m.rounds.every(r=>r.summary==='归纳共识和差异')).toBe(true);
+  const restarted=new MeetingRooms(data,engine(),undefined,undefined,undefined,()=>members);
+  try{
+   expect(restarted.read(m.id).meeting.attendees).toEqual(['advisor','new_fund']);
+   expect(markdown(restarted.read(m.id).meeting)).toContain('**主升浪**');
+   restarted.invite(m.id,'wave_fund');
+   expect(restarted.read(m.id).meeting.attendees).toEqual(['advisor','new_fund','wave_fund']);
+  }finally{restarted.shutdown();}
+ }finally{rooms.shutdown();}
 });
 it('tallies all permanent seats, requests a rewrite only above two abstentions and recovers history from Markdown alone',async()=>{
- let abstain=2,advice=0;const roles:string[]=[];
- const rooms=new MeetingRooms(data,engine(async(b,stage,p)=>{if(stage==='vote'){roles.push(b);return JSON.stringify({vote:meetingSeats.indexOf(b)<abstain?'弃权':'反对',reason:'本岗理由'});}if(stage==='summary'&&p.includes('原样重新提交'))advice++;return '';}));
- const m=rooms.open();rooms.submit(m.id,'vote','题目一','v1');await until(()=>m.rounds[0]!.state==='done');expect(advice).toBe(0);abstain=3;
- rooms.submit(m.id,'vote','题目二','v2');await until(()=>m.rounds[1]!.state==='done');expect(new Set(roles).size).toBe(meetingSeats.length);expect(advice).toBe(1);expect(m.rounds[1]!.summary).toContain('建议改写');
+ const voters = [...meetingSeats.filter(bot=>bot!=='advisor'), 'test_fund','test_fund_two'];let abstain=2,advice=0;const roles:string[]=[];
+ const rooms=new MeetingRooms(data,engine(async(b,stage,p)=>{if(stage==='vote'){roles.push(b);return JSON.stringify({vote:voters.indexOf(b)<abstain?'弃权':'反对',reason:'本岗理由'});}if(stage==='summary'&&p.includes('原样重新提交'))advice++;return '';}),undefined,undefined,undefined,()=>['advisor',...voters].map(id=>({id,name:id,permanent:true})));
+ const m=rooms.open();for(const bot of voters)rooms.invite(m.id,bot);rooms.submit(m.id,'vote','题目一','v1');await until(()=>m.rounds[0]!.state==='done');expect(advice).toBe(0);abstain=3;
+ rooms.submit(m.id,'vote','题目二','v2');await until(()=>m.rounds[1]!.state==='done');expect(new Set(roles).size).toBe(voters.length);expect(advice).toBe(1);expect(m.rounds[1]!.summary).toContain('建议改写');
  rooms.close(m.id);await until(()=>m.phase==='closed');const folder=join(data,'user','meetings'),file=readdirSync(folder)[0]!;
  expect(readFileSync(join(folder,file),'utf8')).toBe(markdown(m));expect(rooms.list()[0]!.id).toBe(m.id);
  const tmp=join(data,'restore'),dest=join(tmp,'user','meetings');mkdirSync(dest,{recursive:true});copyFileSync(join(folder,file),join(dest,file));
@@ -39,10 +111,10 @@ it('tallies all permanent seats, requests a rewrite only above two abstentions a
 });
 it('cancels only this room, keeps a failed ballot distinct from abstention and retries only missing results',async()=>{
  let bad=true,cancelled=false;const votes:string[]=[];
- const rooms=new MeetingRooms(data,engine(async(b,stage,p,signal)=>{if(stage==='vote'){votes.push(b);if(b==='cro'&&bad)throw Error('offline');}
+ const rooms=new MeetingRooms(data,engine(async(b,stage,p,signal)=>{if(stage==='vote'){votes.push(b);if(b==='wave_fund'&&bad)throw Error('offline');}
  if(stage==='research'){await new Promise<void>(resolve=>signal.addEventListener('abort',()=>{cancelled=true;resolve();},{once:true}));return '迟到回复';}return '';}));
- const m=rooms.open();rooms.submit(m.id,'vote','比较一项指标','v');await until(()=>m.rounds[0]!.state==='failed');
- expect(m.rounds[0]!.speeches.find(s=>s.bot==='cro')!.vote).toBeUndefined();bad=false;rooms.retry(m.id,m.rounds[0]!.id);await until(()=>m.rounds[0]!.state==='done');expect(votes).toHaveLength(meetingSeats.length + 1);
+ const m=rooms.open();rooms.invite(m.id,'wave_fund');rooms.submit(m.id,'vote','比较一项指标','v');await until(()=>m.rounds[0]!.state==='failed');
+ expect(m.rounds[0]!.speeches.find(s=>s.bot==='wave_fund')!.vote).toBeUndefined();bad=false;rooms.retry(m.id,m.rounds[0]!.id);await until(()=>m.rounds[0]!.state==='done');expect(votes).toHaveLength(meetingSeats.length);expect(votes).not.toContain('advisor');
  rooms.submit(m.id,'question','讨论并中止','q');await until(()=>m.rounds[1]!.speeches.some(s=>s.state==='thinking'));
  rooms.close(m.id);await until(()=>m.phase==='closed');expect(cancelled).toBe(true);expect(m.rounds[1]!.state).toBe('interrupted');expect(markdown(m)).not.toContain('迟到回复');
 });
@@ -63,7 +135,7 @@ it('passes the current on-disk rules exactly once to all meeting model stages an
    if(stage==='plan'&&calls.length===1)writeFileSync(file,v2);
    return '';
  }),undefined,undefined,root);
- const m=rooms.open();
+ const m=rooms.open();rooms.invite(m.id,'wave_fund');
  rooms.submit(m.id,'question','核实两项资料','q');await until(()=>m.rounds[0]?.state==='done');
  await rooms.suggest(m.id);
  rooms.submit(m.id,'vote','是否赞同这个表述？','v');await until(()=>m.rounds[1]?.state==='done');
@@ -141,18 +213,17 @@ it('continues an archived meeting with the same id and retains earlier summaries
  }finally{rooms.shutdown();}
 });
 
-it('never saves, summarizes or remembers a silent visit, including cold restore and late welcome replies',async()=>{
+it('never saves, summarizes or remembers a silent visit, and never invokes a model for its opening',async()=>{
  vi.useFakeTimers();
  const memory=vi.fn(()=>''),stages:string[]=[];
- let release!:(s:string)=>void;
- const rooms=new MeetingRooms(data,async(_,stage)=>{stages.push(stage);return new Promise(r=>{release=r;});},memory,undefined,undefined,()=>[{id:'demo',kind:'work',label:'样例',text:'提议'}]);
+ const rooms=new MeetingRooms(data,async(_,stage)=>{stages.push(stage);return '';},memory);
  try{
   const a=rooms.open(),b=rooms.open();
   expect(a.id).not.toBe(b.id);expect(()=>rooms.submit(a.id,'vote','  ','q')).toThrow();
   expect(rooms.close(a.id)).toBeNull();expect(()=>rooms.read(a.id)).toThrow();expect(rooms.discard(a.id)).toBe(false);
   await vi.advanceTimersByTimeAsync(3600000);
-  expect(()=>rooms.read(b.id)).toThrow();release('迟到开场');await Promise.resolve();
-  expect(stages).toEqual(['welcome','welcome']);expect(memory).not.toHaveBeenCalled();expect(rooms.list()).toEqual([]);
+  expect(()=>rooms.read(b.id)).toThrow();
+  expect(stages).toEqual([]);expect(memory).not.toHaveBeenCalled();expect(rooms.list()).toEqual([]);
   expect(existsSync(join(data,'meeting-state'))).toBe(false);expect(existsSync(join(data,'user','meetings'))).toBe(false);
  }finally{rooms.shutdown();vi.useRealTimers();}
 });
@@ -188,11 +259,12 @@ it('starts at the first submission, prevents a second preview from mixing topics
  }finally{rooms.shutdown();vi.useRealTimers();}
 });
 
-it('restricts explicit mentions even on the opening round and preserves all ballots',async()=>{
+it('restricts explicit mentions even on the opening round and routes ballots only to managers',async()=>{
  const rooms=new MeetingRooms(data,engine()),m=rooms.open();
- for(const [i,q] of ['@量化总监 看数据','@总经理 请归纳','@风控总监 @投研总监 请讨论','@风控总监 投票'].entries()){
+ rooms.invite(m.id,'wave_fund');
+ for(const [i,q] of ['@主升浪 看数据','@总顾问 请归纳','@总顾问 @主升浪 请讨论','@主升浪 投票'].entries()){
   rooms.submit(m.id,i===3?'vote':'question',q,'target-'+i);
   await until(()=>m.rounds[i]!.state==='done');
  }
- expect(m.rounds.map(r=>r.speeches.map(s=>s.bot))).toEqual([['hqr'],[],['cio','cro'],meetingSeats]);
+ expect(m.rounds.map(r=>r.speeches.map(s=>s.bot))).toEqual([['wave_fund'],[],['wave_fund'],meetingSeats.filter(bot=>bot!=='advisor')]);
 });

@@ -112,6 +112,7 @@ class GatewayService:
             "market_intraday": self._market_intraday,
             "market_global": self._market_global,
             "market_overview": self.market.market_overview,
+            "market_breadth": self.market.market_breadth,
             "market_movers": self.market.market_movers,
             "market_limit_pool": self.market.market_limit_pool,
             "market_sectors": self.market.market_sectors,
@@ -438,6 +439,8 @@ class GatewayService:
                     gaps.append(missing(field, "该行情源不提供此字段", item=code.canonical))
         stamp = row.get("quote_time")
         item["quote_time"] = self._iso(stamp)
+        if not code.is_index and source == "tencent" and row.get("order_book") is not None:
+            item["order_book"] = row["order_book"]
         if item["quote_time"] is None:
             gaps.append(missing("quote_time", "该代码没有可用的行情时间", item=code.canonical))
         return item, gaps, stamp if isinstance(stamp, datetime) else None

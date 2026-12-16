@@ -13,4 +13,5 @@
         cwd: /Users/xiong/.chives/packages/profile-mcp
         env:
           DSH_HOME: !!js (process.env.DSH_HOME || (process.env.HOME + '/.dsh'))
+          CHIVES_SHARED_ARCHIVE: '1'
         failOnStartupError: true

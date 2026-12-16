@@ -8,7 +8,7 @@ export function adviceSummary(s:string){
 }
 // The legacy view unions condition reports into advice. Keep those in Watch for MMO,
  // including previously delivered rows, without marking them read.
-const visible=`(a.botId!='mmo' OR a.kind='inspiration' OR (
+const visible=`(a.botId!='advisor' OR a.kind='inspiration' OR (
  NOT EXISTS(SELECT 1 FROM tasks t WHERE t.id=m.task_id AND t.origin='technical')
  AND NOT EXISTS(SELECT 1 FROM messages src WHERE src.task_id=m.task_id AND json_extract(src.meta,'$.source')='cn-watch')
  AND NOT EXISTS(SELECT 1 FROM watch_inbox w WHERE w.botId=a.botId AND (w.messageId=a.messageId OR w.taskId=m.task_id))))`;
@@ -37,8 +37,8 @@ export function archiveReport(store:Store,title:string,body:string,day:string,at
  const id='archive-report:'+day,msg=id+':message';
  return transaction(store.db,()=>{
   if(!store.messages.get(msg)){
-   store.tasks.create({id,botId:'ceo',title,origin:'archive-report',startedAt:at});
-   store.messages.append({id:msg,botId:'ceo',taskId:id,role:'bot',kind:'text',content:body,createdAt:at});
+   store.tasks.create({id,botId:'advisor',title,origin:'archive-report',startedAt:at});
+   store.messages.append({id:msg,botId:'advisor',taskId:id,role:'bot',kind:'text',content:body,createdAt:at});
    store.tasks.finish(id,'done',at);
   }
   return {taskId:id,messageId:msg};

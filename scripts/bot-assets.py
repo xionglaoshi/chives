@@ -23,7 +23,7 @@ if not re.fullmatch('[a-z0-9_-]+', bot):
 root = data / 'bots' / bot
 workspace_path = os.environ.get('CHIVES_BOT_WORKSPACE', '').strip()
 workspace = Path(workspace_path).resolve() if workspace_path else (
-    data.parent / 'workspace/bots/ceo' if bot == 'ceo' and data.name == 'user-data'
+    data.parent / 'workspace/bots/advisor' if bot == 'advisor' and data.name == 'user-data'
     else root / 'workspace'
 )
 config = root / 'profile/resources.json'
@@ -105,7 +105,7 @@ def inspect_database(database: str, table: str = '', limit: int = 10) -> dict:
     """列出 SQLite 表或抽样读表。传 chives-databases 枚举已授权的业务数据库，再传返回的数据库名。"""
     selected_dbs = profile.get('databases',['bot-library'])
     stores = {}
-    if (shared or bot == 'ceo') and 'chives-databases' in selected_dbs:
+    if (shared or bot == 'advisor') and 'chives-databases' in selected_dbs:
         from ceo_documents import databases
         stores = databases(data, data.parent/'runtime')
         if shared:
@@ -158,7 +158,7 @@ def research_library() -> Path:
 
 def publish_research(topic: str, conclusion: str, as_of: str, source_url: str, method: str) -> dict:
     """发布行业或市场研究，保留日期、方法、结论和可追溯原文。同题同日同源可更新。"""
-    if not shared and bot not in ('research', 'ceo'):
+    if not shared and bot not in ('research', 'advisor'):
         raise ValueError('此 Bot 未获发布权限')
     topic, conclusion, method, source_url = (v.strip() for v in (topic, conclusion, method, source_url))
     if not all((topic, conclusion, method)) or len(topic)>300 or max(len(conclusion),len(method))>30000:
@@ -193,7 +193,7 @@ def find_research(query: str = '', limit: int = 10) -> list[dict]:
 
 
 tools=[read_skill,save_report,export_research_document,remember,recall_memory,inspect_database,find_research]
-if shared or bot in ("research","ceo"):
+if shared or bot in ("research","advisor"):
     tools.append(publish_research)
 repo = Path(__file__).resolve().parent.parent
 catalog = json.loads((repo/'config/equity-tools.json').read_text())
@@ -216,7 +216,7 @@ async def browser_research(url: str, steps: list[BrowserStep] | None = None, scr
     return await asyncio.to_thread(research_page, url, steps or [], directory)
 
 
-if shared or bot == "ceo":
+if shared or bot == "advisor":
     from ceo_documents import read_document
 
     def read_local_document(mount: str = "", path: str = "", offset: int = 0) -> dict:
@@ -239,31 +239,31 @@ tools.append(browser_research)
 for tool in tools:
     if tool.__name__ in selected:
         server.tool()(tool)
-if shared or bot in {'analyst', 'cio'}:
+if shared or bot == 'advisor':
     @server.tool()
     def published_valuation(code: str) -> dict:
         """读取本机个股研究员的合理股价与盯盘分析员的后市判断。没有已测算结果时返回空。证券代码带交易所后缀。"""
         return internal_call("published-valuation", {"code": code})
 
-if shared or bot in {'ceo', 'analyst', 'mmo', 'cro', 'cio'}:
+if shared or bot in {'advisor', 'analyst', 'mmo', 'cro', 'cio', 'wave_fund'}:
     @server.tool()
     def preview_holdings_additions(rows: list[dict]) -> dict:
-        """用户要求向用户持仓添加数据时预览新增。每行含 code、name、qty（股）、cost_price（元/股），可含 note。展示新增明细及跳过项，由总经理接收 PR，仅在总经理会话确认。仅确认后登记为真实持仓，不下单。"""
+        """用户要求向用户持仓添加数据时预览新增。每行含 code、name、qty（股）、cost_price（元/股），可含 note。展示新增明细及跳过项，由总顾问接收 PR，仅在总顾问会话确认。仅确认后登记为真实持仓，不下单。"""
         return internal_call("desk/holdings-preview", {"rows": rows})
 
-if shared or bot in {'analyst', 'mmo', 'cro', 'cio'}:
+if shared or bot in {'advisor', 'wave_fund'}:
     @server.tool()
     def portfolio_snapshot() -> dict:
         """只读获取用户登记的真实持仓。行情和数据时间需用行情工具核对。"""
         return internal_call("desk/portfolio", {})
 
-if shared or bot in {'analyst', 'cro', 'cio', 'ceo'}:
+if shared or bot in {'analyst', 'cro', 'cio', 'advisor', 'wave_fund'}:
     @server.tool()
-    def user_watchlist(action: str = "read") -> dict | list:
-        """读取自选股。专岗可提交新增 PR，只有总经理经本人确认后执行。"""
-        return internal_call("desk/watchlist", {"action": action})
+    def user_watchlist(action: str = "read", codes: list[str] | None = None) -> dict | list:
+        """读取自选股。用户要求新增时传 action=add 与完整代码。基金经理提交 PR，由总顾问核对本人委托并执行。"""
+        return internal_call("desk/watchlist", {"action": action, **({"codes": codes} if codes is not None else {})})
 
-if shared or bot == 'ceo':
+if shared or bot == 'advisor':
     from research_bridge import ResearchBridge
     research = ResearchBridge(json.loads(os.environ.get('CHIVES_RESEARCH_SERVERS', '[]')))
 
@@ -300,21 +300,21 @@ def handoff_request(intent: str, brief: str) -> dict:
     return internal_call('desk/handoff', {'intent':intent,'brief':brief})
 
 
-if shared or bot == 'mmo':
+if shared or bot == 'advisor':
     @server.tool()
     def technical_watch(action: str = 'list', code: str = '') -> dict | list:
         """默认技术盯盘；客户点名即 start，无需阈值。list、pause、resume、delete 管理同一只股票。另有价位条件用 watch_plan_create 叠加。"""
         return internal_call('desk/technical', {'action':action,'code':code})
 
 
-if shared or bot in {'cio','cro'}:
+if shared or bot == 'advisor':
     @server.tool()
     def briefing_inputs(offset: int = 0, flow_code: str = '', view: str = 'page') -> dict:
         """简报先传 view='overview'，取全量筛查、完整股票池及每个新闻窗口和榜单的摘要。偏移量 offset 可查对应原始明细。flow_code 取选定股票最近三个已收盘交易日的量价与资金。"""
         return internal_call('desk/briefing', {'offset':offset,'flowCode':flow_code,'view':view})
 
 
-if shared or bot == 'ceo':
+if shared or bot in {'advisor', 'wave_fund'}:
     @server.tool()
     def customer_behavior(code: str = '', mode: str = '', days: int = 90) -> dict:
         """按证券、期间和 live 或 simulation 总结已记录成交，结合真实表述和近期记忆辨认本次资金用途。"""
@@ -328,7 +328,7 @@ if shared or bot == 'ceo':
 
     @server.tool()
     def propose_user_attribute(key: str, value: object, quote: str, reason: str, alternatives: str) -> dict:
-        """专岗向总经理提交 PR，只有总经理审核后在总经理会话取得确认并执行。依据本次对话中的本人原话提议新属性值。value 遵守属性字典的值类型，A29 比较基准用一段文本写清基准、生效日及适用范围，不能传对象。列出理由和其他解释。向本人列出原值、新值、影响和确认短语；等待二次确认。"""
+        """专岗向总顾问提交 PR，只有总顾问审核后在总顾问会话取得确认并执行。依据本次对话中的本人原话提议新属性值。value 遵守属性字典的值类型，A29 比较基准用一段文本写清基准、生效日及适用范围，不能传对象。列出理由和其他解释。向本人列出原值、新值、影响和确认短语；等待二次确认。"""
         return internal_call('user/propose',dict(key=key,value=value,quote=quote,reason=reason,alternatives=alternatives))
 
 
@@ -352,11 +352,24 @@ if shared or bot == 'ceo':
 
     @server.tool()
     def propose_customer_note(destination: str, text: str, quote: str, reason: str) -> dict:
-        """专岗向总经理提 PR，总经理审核并执行。客户提出改档时拟定近期事项 recent、长期偏好 preferences 或主题笔记 thesis/research/watch/review。逐字引用客户原话，向本人展示影响及确认短语。"""
+        """专岗向总顾问提 PR，总顾问审核并执行。客户提出改档时拟定近期事项 recent、长期偏好 preferences 或主题笔记 thesis/research/watch/review。逐字引用客户原话，向本人展示影响及确认短语。"""
         return internal_call('user/propose-note',dict(destination=destination,text=text,quote=quote,reason=reason))
 
 
-if policy.get('databaseRead',True) and (shared or bot in {'analyst','cio','ceo','cro','mmo'}):
+if shared and 'fund_revision' in profile.get('tools', ()):
+    @server.tool()
+    def fund_revision(action: str = 'read', base: str = '', quote: str = '', reason: str = '', edits: dict | None = None) -> dict:
+        """基金经理本人收到策略建议或调整要求时，先 read 查本 Bot 的基准和规则，再 propose。
+        quote 逐字引用本轮用户提出的微调要求。edits 只接受 persona、guide、reviewFocus、
+        nativeParameters、mechanical、composite。单独提交可执行策略假设，记录预期效果和淘汰条件。返回提案号，说明系统将独立模拟，验证盈利改善后才自动应用于虚拟盘。人格修改另提草案由用户确认。
+        对话无权批准、生效、写账本或指定个股买卖。"""
+        body = {'action': action}
+        if action == 'propose':
+            body.update(base=base, quote=quote, reason=reason, edits=edits)
+        return internal_call('fund/revision', body)
+
+
+if policy.get('databaseRead',True) and (shared or bot in {'analyst','cio','advisor','cro','mmo'}):
     @server.tool()
     def meeting_record(query: str = '', meeting_id: str = '', offset: int = 0) -> dict:
         """搜索本人的历史会议，或按会议编号分页读回原发言、各岗观点和纪要。旧会议数据仅供参考。"""

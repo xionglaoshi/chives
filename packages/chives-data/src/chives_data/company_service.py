@@ -670,15 +670,28 @@ class CompanyTools:
     def _earnings_compute(
         self, kind: str, period: str, code: Code | None, limit: int
     ) -> dict[str, Any]:
+        beijing_express = kind == "express" and code is not None and code.exchange == "BJ"
+        source = "datacenter-web.eastmoney.com" if beijing_express else "datacenter.eastmoney.com"
         try:
-            if kind == "schedule":
+            if beijing_express:
+                rows = self.sources.beijing_earnings_express(code.canonical, period)
+            elif kind == "schedule":
                 rows = self.sources.schedule(period.replace("-", ""))
             else:
                 rows = self.sources.earnings(kind, period.replace("-", ""))
-            self._event("company_earnings", "datacenter.eastmoney.com", ok=True)
+            self._event("company_earnings", source, ok=True)
         except Exception as exc:
-            self._event("company_earnings", "datacenter.eastmoney.com", ok=False, error=type(exc).__name__)
+            self._event("company_earnings", source, ok=False, error=type(exc).__name__)
             return unavailable(now_iso(self._now()), "该报告期的业绩数据暂时取不到，请稍后再试")
+        gaps = []
+        if kind == "express" and code is None:
+            beijing_source = "datacenter-web.eastmoney.com"
+            try:
+                rows = [*rows, *self.sources.beijing_earnings_express(None, period)]
+                self._event("company_earnings", beijing_source, ok=True)
+            except Exception as exc:
+                self._event("company_earnings", beijing_source, ok=False, error=type(exc).__name__)
+                gaps.append(missing("events", "北交所业绩快报来源暂不可用", item="BJ"))
         if code is not None:
             rows = [
                 row
@@ -686,6 +699,8 @@ class CompanyTools:
                 if str(row.get("股票代码") or "").zfill(6) == code.digits
             ]
         if not rows:
+            if beijing_express:
+                return unavailable(now_iso(self._now()), f"数据源未返回 {period} 该证券的业绩快报")
             message = f"{period} 没有该公司的" if code is not None else f"{period} 没有"
             return unavailable(now_iso(self._now()), message + "业绩数据")
         if kind == "schedule":
@@ -698,10 +713,11 @@ class CompanyTools:
         if kind == "forecast":
             basis_items = [basis("change_pct_mid", "业绩变动幅度为区间中值，原文区间同时给出")]
         return envelope(
-            "ok",
+            "partial" if gaps else "ok",
             data=data,
             as_of=now_iso(self._now()),
             basis_items=basis_items,
+            missing_items=gaps,
         )
 
     # ------------------------------------------------------------------ holders

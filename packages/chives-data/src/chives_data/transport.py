@@ -202,7 +202,7 @@ class HostGovernor:
         self._buckets[bucket] = created
         return created
 
-    def _acquire(self, host: str, policy: config.HostPolicy) -> None:
+    def _acquire(self, host: str, policy: config.HostPolicy, deadline: float | None = None) -> None:
         while True:
             with self._lock:
                 now = self._clock()
@@ -216,6 +216,8 @@ class HostGovernor:
                 last = self._last_request.get(host)
                 if last is not None and policy.min_interval > 0:
                     wait = max(wait, policy.min_interval - (now - last))
+                if deadline is not None and now + wait >= deadline:
+                    raise UpstreamTimeout()
                 if wait <= 1e-6:
                     bucket.tokens -= 1.0
                     self._last_request[host] = now
@@ -232,21 +234,27 @@ class HostGovernor:
         params: Mapping[str, Any] | None = None,
         headers: Mapping[str, str] | None = None,
         encoding: str = "utf-8",
+        budget: float | None = None,
     ) -> str:
         policy = self.validate_host(host)
         now = self._clock()
+        deadline = None if budget is None else now + budget
         if not self._breakers[host].allow(now):
             raise CircuitOpen()
         semaphore = self._semaphores[host]
-        if not semaphore.acquire(timeout=policy.timeout + 5.0):
+        if not semaphore.acquire(timeout=policy.timeout + 5.0 if budget is None else max(0.0, budget)):
             raise UpstreamTimeout()
         try:
-            self._acquire(host, policy)
+            self._acquire(host, policy, deadline)
             url = self._build_url(host, path, params)
             last_error: UpstreamError | None = None
-            for attempt in range(config.HTTP_RETRIES + 1):
+            retries = config.HTTP_RETRIES if deadline is None else 0
+            for attempt in range(retries + 1):
                 try:
-                    status, response_headers, body = self._fetch_fn(url, _request_headers(headers), policy.timeout)
+                    timeout = policy.timeout if deadline is None else min(policy.timeout, deadline - self._clock())
+                    if timeout <= 0:
+                        raise UpstreamTimeout()
+                    status, response_headers, body = self._fetch_fn(url, _request_headers(headers), timeout)
                     if status == 429:
                         raise RateLimited()
                     if status < 200 or status >= 300:
@@ -269,7 +277,7 @@ class HostGovernor:
                             self._total_failures[host] += 1
                             self._last_error[host] = exc.code
                         self._breakers[host].record_failure(self._clock())
-                    if attempt < config.HTTP_RETRIES and exc.circuit:
+                    if attempt < retries and exc.circuit:
                         self._sleep(0.05 + random.random() * 0.1)
                         continue
                     raise
@@ -279,7 +287,7 @@ class HostGovernor:
                         self._total_failures[host] += 1
                         self._last_error[host] = last_error.code
                     self._breakers[host].record_failure(self._clock())
-                    if attempt < config.HTTP_RETRIES:
+                    if attempt < retries:
                         self._sleep(0.05 + random.random() * 0.1)
                         continue
                     raise last_error from exc

@@ -1,0 +1,324 @@
+import { createHash } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import type { WaveDay } from '../api/protocol.js';
+import { openingQuoteReceipts, WaveFund, type Planner, type Tick } from './fund.js';
+import { openingExecutionPolicy, originalOpeningSource, verifiedBook } from './fund-execution.js';
+import { usesFilingVote } from './composite-strategy.js';
+import { readValuationRows, type EarningsOpeningEvidence, type ValuationRow } from './strategy-evidence.js';
+
+import type { CompanyActionLookup } from './company-actions.js';
+import { fundScanKey, type FundStrategy } from './catalog.js';
+import { openingSnapshots, type OpeningEvidence } from './opening-evidence.js';
+
+export type ReplayBoard={board:WaveDay;origin:'archived';capturedAt:string;hash:string;
+  valuation:readonly ValuationRow[];valuationHash:string}
+  |{board:WaveDay;origin:'reconstructed'};
+type BoardOrigin=ReplayBoard['origin']|'supplied'|'missing';
+type OpeningOrigin='archived'|'supplied'|'fixture';
+type ReplayOpeningBoard=EarningsOpeningEvidence|{board:WaveDay;origin:'reconstructed'};
+export type ReplayValuation={rows:readonly ValuationRow[];hash:string;origin:'archived'|'frozen'};
+type EarningsReplayCheck={date:string;reference:string;asOf:string;status:'verified'|'missing'|'partial';orders:number;
+  decisionComplete:boolean;
+  source:BoardOrigin;capturedAt?:string;hash?:string;boardHash?:string;reason?:string};
+export interface ReplayInput {
+  strategy:string;
+  calendar:readonly string[];
+  from:string;
+  through:string;
+  daily:string;
+  valuation?:(day:string)=>ReplayValuation|undefined;
+  load:(day:string)=>Promise<WaveDay|ReplayBoard|undefined>;
+  opening:(day:string)=>OpeningEvidence|readonly OpeningEvidence[]|undefined;
+  openingOrigin?:(day:string)=>OpeningOrigin;
+  earningsOpening?:(reference:string,session:string,asOf:Date,after?:string)=>Promise<WaveDay|ReplayOpeningBoard|undefined>;
+  benchmark?:(day:string)=>number|undefined;
+  benchmarkSource?:string;
+  corporateActions?:CompanyActionLookup;
+  configuration?:Pick<FundStrategy,'mechanical'|'composite'|'cadence'|'executor'|'nativeParameters'>;
+  plan?:Planner;
+}
+
+const baseline:Planner=async data=>{
+  const eligible=data.candidates.slice(0,Math.max(0,10-data.reserved.length));
+  // This is a fixed research benchmark for comparing rules. In live operation,
+  // the configured model independently chooses each position and budget.
+  const budget=Math.floor(data.cash/Math.max(1,eligible.length));
+  return data.candidates.map((row,i)=>({
+    code:row.code,budget:i<eligible.length?budget:0,reason:'按规则排序的等金额回放基准',
+  }));
+};
+
+const dateOnly=/^\d{4}-\d{2}-\d{2}$/;
+const timeZoneSuffix=/(?:Z|[+-]\d{2}:\d{2})$/i;
+const shenwanWorkbook='https://www.swsresearch.com/swindex/pdf/SwClass2021/StockClassifyUse_stock.xls';
+function availableAt(value:string){
+  if(dateOnly.test(value))return Date.parse(value+'T23:59:59.999+08:00');
+  return timeZoneSuffix.test(value)?Date.parse(value):NaN;
+}
+
+function sourceAvailableAt(value:string){
+  const stamp=availableAt(value);
+  return dateOnly.test(value)?stamp+1:stamp;
+}
+
+function validateStockTimes(board:WaveDay,cutoff:number,researchMembership=false){
+  const {researchAsOf,membershipObservedAt,membershipSourceUpdateThrough,membershipRevision}=board.coverage;
+  const observed=availableAt(membershipObservedAt??'');
+  const updated=sourceAvailableAt(membershipSourceUpdateThrough??'');
+  const researchLimit=availableAt(researchAsOf??'');
+  const membershipVerified=researchMembership&&updated<=cutoff&&cutoff<observed&&observed<=researchLimit
+    &&[researchAsOf,membershipObservedAt,membershipSourceUpdateThrough].every(time=>timeZoneSuffix.test(time??''))
+    &&observed-cutoff<=7*86_400_000&&/^[a-f0-9]{64}$/.test(membershipRevision??'');
+  for(const stock of board.stocks){
+    const evidence=stock.evidence;
+    const reconstructed=evidence?.membershipResearchOnly===true;
+    if(reconstructed&&!(membershipVerified&&evidence.source===shenwanWorkbook&&evidence.knownAt===membershipObservedAt
+      &&evidence.revision===membershipRevision&&evidence.membershipSourceUpdateThrough===membershipSourceUpdateThrough))
+      throw Error(board.date+' '+stock.code+' 含有当时尚不可用的策略数据：行业原表的研究来源或时点未通过核对');
+    const times=[
+      reconstructed?undefined:evidence?.knownAt,evidence?.firstKnownAt,evidence?.publishedAt,
+      evidence?.industryKnownAt,evidence?.correctionPublishedAt,
+      evidence?.profitKnownAt,evidence?.operatingCashFlowKnownAt,evidence?.dividendsKnownAt,
+      evidence?.balanceKnownAt,evidence?.financingKnownAt,evidence?.peKnownAt,
+      evidence?.valuationKnownAt,evidence?.previousMonthKnownAt,
+      ...Object.values(evidence?.earningsCorrections??{}).map(correction=>correction.publishedAt),
+    ];
+    for(const time of times){
+      if(time!=null&&!(sourceAvailableAt(time)<=cutoff))
+        throw Error(board.date+' '+stock.code+' 含有当时尚不可用的策略数据');
+    }
+  }
+}
+
+function validateBoard(day:string,board:WaveDay,expectedVersion:string,origin:BoardOrigin,executor:string,capturedAt?:string){
+  const close=Date.parse(day+'T15:00:00+08:00'), cutoff=availableAt(day);
+  const observed=capturedAt===undefined?cutoff:availableAt(capturedAt);
+  const generated=board.generated===day?observed:availableAt(board.generated);
+  if(board.date!==day||!(observed>=close&&observed<=cutoff&&generated>=close&&generated<=observed))
+    throw Error(day+' 策略快照日期或生成时点超出当日收盘范围');
+  if(board.version!==expectedVersion)throw Error(day+' 策略快照版本与回放策略不相符');
+  if(board.coverage.researchOnly&&origin!=='reconstructed')throw Error(day+' 研究补采快照须在隔离回放中使用');
+  validateStockTimes(board,generated,origin==='reconstructed'&&board.coverage.researchOnly===true&&executor==='sector');
+  return new Date(capturedAt===undefined?generated:observed);
+}
+
+export async function replayFund(input:ReplayInput) {
+  const days=input.calendar.filter(d=>d>=input.from&&d<=input.through);
+  if(!days.length||days[0]!==input.from||days.at(-1)!==input.through)
+    throw Error('回放起止须是所给日历中的交易日');
+  if(input.calendar.some((day,i)=>i>0&&day<=input.calendar[i-1]!))
+    throw Error('交易日历须按时间升序且唯一');
+  const directory=mkdtempSync(join(tmpdir(),'chives-fund-replay-'));
+  const replayDaily=join(directory,'valuation.sqlite');
+  let daily:DatabaseSync|undefined;
+  try{
+    daily=new DatabaseSync(replayDaily);
+    daily.exec(`CREATE TABLE bars (
+      code TEXT NOT NULL,date TEXT NOT NULL,close REAL,adj_factor REAL,volume REAL,
+      PRIMARY KEY (code,date)
+    )`);
+    const insert=daily.prepare('INSERT INTO bars (code,date,close,adj_factor,volume) VALUES (?,?,?,?,?)');
+    const account=new WaveFund('',directory,'research',input.strategy,false,input.configuration);
+    account.change('clone',new Date(input.from+'T08:00:00+08:00'));
+    const observations:{date:string;source:string|null;coverage:'verified'|'partial'|'missing';planned:number;unquoted:number;
+      origin:OpeningOrigin|'missing';openingHash?:string;originalBuys:number;originalSells:number;gaps:{code:string;reason:string}[]}[]=[];
+    const exits:{return:number;holdingDays:number}[]=[];
+    const session=new Map(days.map((day,index)=>[day,index]));
+    let empty=0, turnover=0;
+    const checks:{date:string;priced:boolean;strategyData:boolean;decisionComplete:boolean;planning:string;
+      origin:BoardOrigin;capturedAt?:string;hash?:string;valuationHash?:string;valuationOrigin?:'archived'|'frozen'|'current';inputError?:string;
+      research?:Record<'researchAsOf'|'membershipObservedAt'|'membershipSourceUpdateThrough'|'membershipRevision',string|null>}[]=[];
+    const earningsChecks:EarningsReplayCheck[]=[];
+    const executor=input.configuration?.executor??input.strategy;
+    const earnings=executor==='earnings'||usesFilingVote(input.configuration??{});
+    const version=input.configuration?.composite?.version??input.configuration?.mechanical?.version??'v1';
+    const scanKey=executor==='zhushenglang'&&input.configuration?.nativeParameters?input.strategy:
+      fundScanKey({...input.configuration,id:input.strategy});
+    const expectedVersion=executor==='zhushenglang'&&!input.configuration?.nativeParameters?version:scanKey+'-'+version;
+    const skipCloseBuys=executor==='earnings'?async()=>undefined:undefined;
+    let settlementStopped: {date:string;reason:string} | undefined;
+    for(const [i,day] of days.entries()){
+      const previous=account.report().last;
+      let orders=previous?.pending??[];
+      if(earnings&&i>0){
+        const reference=days[i-1]!;
+        const asOf=new Date(day+'T09:29:54+08:00');
+        let reason='缺少当时可核验的盘前公告快照';
+        let componentIssues:string[]|undefined;
+        const provenance:Pick<EarningsReplayCheck,'source'|'capturedAt'|'hash'|'boardHash'>={source:'missing'};
+        await account.tick(()=>asOf,input.calendar,async()=>undefined,replayDaily,async()=>[],input.plan??baseline,
+          undefined,undefined,input.corporateActions,async(previousDay,session,after)=>{
+            try{
+              const loaded=await input.earningsOpening?.(previousDay,session,asOf,after);
+              if(!loaded)return undefined;
+              const bundle='board' in loaded?loaded:undefined;
+              const board='board' in loaded?loaded.board:loaded;
+              const effective=Date.parse(board.generated);
+              const received=bundle?.origin==='archived'?availableAt(bundle.capturedAt):+asOf;
+              if(board.date!==reference||board.version!==expectedVersion
+                  ||!(effective>=Date.parse(reference+'T15:00:00+08:00')&&effective<=received&&received<=+asOf)){
+                reason='公告快照日期或取得时点超出盘前窗口';
+                return undefined;
+              }
+              validateStockTimes(board,effective);
+              componentIssues=board.coverage.componentIssues;
+              provenance.source=bundle?.origin??'supplied';
+              if(bundle?.origin==='archived'){
+                Object.assign(provenance,{capturedAt:bundle.capturedAt,hash:bundle.hash,boardHash:bundle.boardHash});
+              }
+              return board;
+            }catch(error){
+              reason=error instanceof Error?error.message:reason;
+              return undefined;
+            }
+          });
+        const preopen=account.report();
+        const verified=preopen.plannedOpening?.date===day;
+        const decision=account.decisionEvidence(day);
+        const decisionComplete=verified&&!componentIssues?.length&&(!decision||decision.outcome==='complete');
+        orders=preopen.last?.pending??orders;
+        const reconstructed=provenance.source==='reconstructed';
+        earningsChecks.push({date:day,reference,asOf:asOf.toISOString(),
+          status:verified?(reconstructed||!decisionComplete?'partial':'verified'):'missing',orders:orders.length,
+          decisionComplete,...provenance,...(verified?(!decisionComplete?{reason:componentIssues?.join('、')||'盘前决策未完成'}:
+            reconstructed?{reason:'按当时可见的历史公告重算'}:{}):{reason})});
+      }
+      const opening=input.opening(day);
+      const openingOrigin=input.openingOrigin?.(day)??'supplied';
+      const frames:readonly OpeningEvidence[]=!opening?[]:'source' in opening?[opening]:opening;
+      const observed=openingOrigin==='archived'?frames.filter(frame=>frame.source===originalOpeningSource):frames;
+      const deadline=new Date(day+'T09:35:00+08:00');
+      const snapshots=openingSnapshots(day,observed);
+      if(i>0){
+        for(const snapshot of snapshots)
+          await account.tick(()=>snapshot.at,input.calendar,async()=>undefined,replayDaily,async codes=>snapshot.quotes.filter(q=>codes.includes(q.code)),input.plan??baseline,undefined,undefined,input.corporateActions);
+        await account.tick(()=>deadline,input.calendar,async()=>undefined,replayDaily,async()=>[],input.plan??baseline,undefined,undefined,input.corporateActions);
+      }
+      let inputError:string|undefined;
+      const loaded=await input.load(day).catch((error:unknown)=>{
+        inputError=error instanceof Error?error.message.split('\n')[0]:'读取策略输入失败';
+        return undefined;
+      });
+      const evidence=loaded&&'board' in loaded?loaded:undefined;
+      const board=loaded&&'board' in loaded?loaded.board:loaded;
+      const archive=evidence?.origin==='archived'?evidence:undefined;
+      const origin:BoardOrigin=evidence?.origin??(board?'supplied':'missing');
+      const coverage=board?.coverage;
+      const source={origin,
+        ...(archive?{capturedAt:archive.capturedAt,hash:archive.hash}:{}),
+        ...(coverage?.researchOnly?{research:{researchAsOf:coverage.researchAsOf??null,membershipObservedAt:coverage.membershipObservedAt??null,
+          membershipSourceUpdateThrough:coverage.membershipSourceUpdateThrough??null,membershipRevision:coverage.membershipRevision??null}}:{}),
+        ...(inputError?{inputError}:{})};
+      const settledAt=board?validateBoard(day,board,expectedVersion,origin,executor,archive?.capturedAt):new Date(availableAt(day));
+      const frozen=input.valuation?.(day);
+      let rows=archive?.valuation??frozen?.rows;
+      if(!rows&&!input.valuation){
+        try{rows=readValuationRows(input.daily,day);}
+        catch(error){
+          inputError??=error instanceof Error?error.message.split('\n')[0]:'读取估值日线失败';
+        }
+      }
+      if(rows?.length){
+        daily.exec('BEGIN');
+        for(const row of rows)insert.run(row.code,day,row.close,row.adj_factor,row.volume);
+        daily.exec('COMMIT');
+      }
+      await account.tick(()=>settledAt,input.calendar,async date=>date===day?board:undefined,replayDaily,async()=>[],input.plan??baseline,
+        undefined,undefined,input.corporateActions,skipCloseBuys,undefined,undefined,undefined,'replay');
+      const report=account.report(),settled=report.last;
+      if(i>0&&settled?.date===day){
+        const attempted=new Set(settled.trades.map(trade=>trade.code+'/'+trade.side));
+        const missingReceipts=orders.filter(order=>!attempted.has(order.code+'/'+order.side));
+        const gaps=[
+          ...settled.trades.filter(trade=>trade.evidenceGap).map(trade=>({code:trade.code,reason:trade.status})),
+          ...missingReceipts.map(order=>({code:order.code,reason:'缺少撮合回执'})),
+        ];
+        let originalBuys=0,originalSells=0;
+        if(openingOrigin==='archived'&&observed.length){
+          const received=openingQuoteReceipts(day,observed);
+          for(const trade of settled.trades){
+            if(trade.price===null||!trade.quote)continue;
+            if(!received(trade.quote,trade.at))gaps.push({code:trade.code,reason:'成交盘口未与原始档案对上'});
+            else if(trade.side==='买入')originalBuys++;
+            else originalSells++;
+          }
+        }
+        const planned=settled.trades.length+missingReceipts.length;
+        const hasObservedBook=snapshots.some(snapshot=>snapshot.quotes.some(verifiedBook));
+        const fingerprints=observed.map(record=>createHash('sha256').update(JSON.stringify(record)).digest('hex')).sort();
+        observations.push({date:day,source:[...new Set(snapshots.flatMap(snapshot=>snapshot.sources))].join(' · ')||null,
+          origin:observed.length?openingOrigin:'missing',originalBuys,originalSells,
+          ...(fingerprints.length?{openingHash:createHash('sha256').update(fingerprints.join('\n')).digest('hex')}:{}),
+          coverage:planned?(gaps.length?(gaps.length===planned?'missing':'partial'):'verified'):(hasObservedBook?'verified':'missing'),
+          planned,unquoted:gaps.length,gaps});
+      }
+      if(settled?.date!==day||!report.curve.some(point=>point.date===day)){
+        settlementStopped={date:day,reason:inputError??report.note??'缺少可结算的策略快照'};
+        checks.push({date:day,priced:false,strategyData:false,decisionComplete:false,planning:settlementStopped.reason,...source});
+        break;
+      }
+      const strategyData=settled.closeReview?.checks.find(item=>item.label==='数据覆盖')?.state==='已核对';
+      const decision=account.decisionEvidence(day);
+      const decisionComplete=!decision||decision.phase!=='close'||decision.signalDate!==day||decision.outcome==='complete';
+      checks.push({date:day,priced:settled.equity!==null&&!!rows?.length,strategyData,decisionComplete,
+        planning:report.note??'',...source,
+        ...(rows?.length?{valuationHash:archive?.valuationHash??frozen?.hash??createHash('sha256').update(JSON.stringify(rows)).digest('hex'),
+          valuationOrigin:archive?'archived':frozen?.origin??'current'}:{}),
+        ...(inputError?{inputError}:{})});
+      if(!settled.positions.length)empty++;
+      let gross=0;
+      for(const trade of settled.trades){
+        if(trade.price===null)continue;
+        const amount=trade.matching?.gross??trade.price*trade.shares;
+        gross+=amount;
+        if(trade.side==='买入')continue;
+        const opened=trade.openedOn?session.get(trade.openedOn):undefined;
+        if(opened===undefined||!(trade.soldCost&&trade.soldCost>0)||trade.realizedPnl===undefined)
+          throw Error('回放卖出缺少账本上的建仓日或分摊成本');
+        exits.push({return:trade.realizedPnl/trade.soldCost,holdingDays:i-opened});
+      }
+      if((previous?.equity??report.initial)>0)turnover+=gross/(previous?.equity??report.initial);
+    }
+    const report=account.report(),end=report.last?.equity,openingCoverage=observations.filter(o=>o.coverage==='verified').length;
+    const complete=!settlementStopped&&checks.every(c=>c.origin!=='reconstructed'&&c.priced&&c.strategyData&&c.decisionComplete)
+      &&observations.every(o=>!o.planned||o.unquoted===0&&o.origin!=='fixture')
+      &&earningsChecks.every(c=>c.status==='verified');
+    const benchmarkCurve=days.flatMap(date=>{
+      const close=input.benchmark?.(date);
+      return close!==undefined&&Number.isFinite(close)&&close>0?[{date,close}]:[];
+    });
+    const benchmarkStart=benchmarkCurve.find(point=>point.date===input.from)?.close;
+    const benchmarkEnd=benchmarkCurve.find(point=>point.date===input.through)?.close;
+    const benchmarkReturn=benchmarkStart&&benchmarkEnd?benchmarkEnd/benchmarkStart-1:null;
+    const avg=(values:number[])=>values.reduce((sum,x)=>sum+x,0)/values.length;
+    const won=exits.filter(t=>t.return>0),lost=exits.filter(t=>t.return<0);
+    return {
+      strategy:input.strategy,version:report.version,from:input.from,through:input.through,
+      sample:'research',
+      executionPolicy:openingExecutionPolicy,
+      allocationPolicy:input.plan?'caller-supplied':'top10_equal_budget_baseline',
+      complete,settledDays:report.curve.length,requestedDays:days.length,openingCoverage,openingDays:observations.length,
+      ...(settlementStopped?{settlementStopped,unprocessedDays:days.filter(day=>day>settlementStopped.date)}:{}),
+      metrics:{
+        cumulativeReturn:complete&&end!=null?end/report.initial-1:null,
+        annualized:complete&&end!=null&&days.length>=2?(end/report.initial)**(252/days.length)-1:null,
+        maximumDrawdown:complete?report.drawdown:null,
+        benchmarkReturn,excessReturn:complete&&end!=null&&benchmarkReturn!==null?end/report.initial-1-benchmarkReturn:null,
+        completedSales:exits.length,winRate:complete&&exits.length?won.length/exits.length:null,
+        profitLossRatio:complete&&won.length&&lost.length?avg(won.map(t=>t.return))/-avg(lost.map(t=>t.return)):null,
+        expectation:complete&&exits.length?avg(exits.map(t=>t.return)):null,
+        averageHoldingSessions:complete&&exits.length?avg(exits.map(t=>t.holdingDays)):null,
+        emptyRatio:complete?empty/days.length:null,turnover:complete?turnover:null,
+      },
+      observations,checks,...(earnings?{earningsChecks}:{}),curve:report.curve,trades:report.trades,corporateActions:report.corporateActions,
+      benchmark:{code:'000300.SH',source:input.benchmarkSource??null,valid:benchmarkCurve.length,
+        expected:days.length,curve:benchmarkCurve},
+    };
+  }finally{
+    daily?.close();
+    rmSync(directory,{recursive:true,force:true});
+  }
+}

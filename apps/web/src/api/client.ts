@@ -616,10 +616,6 @@ export function findConversations(q: string, offset: number, signal: AbortSignal
   const query = new URLSearchParams({q,offset:String(offset)});
   return request<{hits:ConversationHit[];more:boolean}>(`/api/conversations/search?${query}`,{signal});
 }
-export function saveBotOrder(ids: string[]) {
-  return request<{ids:string[]}>('/api/sidebar/order',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids})});
-}
-
 export function fetchWatchInboxUnread(signal:AbortSignal){
   return request<{unread:number}>('/api/watch-inbox',{signal});
 }

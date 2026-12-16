@@ -17,11 +17,14 @@ on:
       - 'apps/server/src/app.ts'
       - 'apps/server/src/bots/**'
       - 'apps/server/src/routines/**'
+      - 'apps/server/src/strategies/**'
       - 'apps/server/src/store/**'
       - 'apps/web/src/App.tsx'
       - 'apps/web/src/components/DockInitialization.tsx'
+      - 'apps/web/public/bot-portraits/**'
       - 'apps/web/vite.config.ts'
       - 'bots/**'
+      - 'config/fund-strategies.json'
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true

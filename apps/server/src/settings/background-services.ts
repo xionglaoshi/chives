@@ -14,7 +14,7 @@ export class BackgroundService {
   constructor(
     private readonly root: string,
     private readonly name: string,
-    private readonly interval: number,
+    private readonly interval: number | (() => number),
     private readonly work: () => Promise<void>,
   ) {}
 
@@ -26,7 +26,7 @@ export class BackgroundService {
 
   private launch(delay: number): void {
     const child = spawn(process.execPath, [
-      join(this.root, 'scripts/background-service.cjs'), this.name, String(this.interval), String(delay),
+      join(this.root, 'scripts/background-service.cjs'), this.name, String(this.nextInterval()), String(delay),
     ], { stdio: ['ignore', 'ignore', 'inherit', 'ipc'], windowsHide: true });
     this.child = child;
     child.on('message', message => {
@@ -48,7 +48,7 @@ export class BackgroundService {
             this.detail = error instanceof Error ? error.message : String(error);
           }
         }
-        if (child.connected) child.send('complete', () => {});
+        if (child.connected) child.send({complete:true, delay:this.nextInterval()}, () => {});
       });
     });
     child.once('error', error => { this.detail = error.message; });
@@ -61,6 +61,10 @@ export class BackgroundService {
       this.timer = setTimeout(() => this.launch(0), 5_000);
       this.timer.unref();
     });
+  }
+
+  private nextInterval():number {
+    return typeof this.interval==='number'?this.interval:this.interval();
   }
 
   async stop(): Promise<void> {

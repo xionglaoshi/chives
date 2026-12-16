@@ -1,3 +1,4 @@
+import {officialFixtureBots} from './support.js';
 import {mkdtempSync,readFileSync,readdirSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -10,7 +11,7 @@ it('starts with no personal profile, positions, watchlist, memory, or assigned a
   const root=mkdtempSync(join(tmpdir(),'chives-factory-'));
   const data=join(root,'user-data');
   new UserArchive(data,repoRoot).initialize();
-  const app=createApp({config:{...testConfig(data),botsDir:join(repoRoot,'bots')},startSchedulers:false});
+  const app=createApp({config:{...testConfig(data),botsDir:officialFixtureBots()},startSchedulers:false});
   try{
     const base=await listen(app.server);
     async function read(path:string){

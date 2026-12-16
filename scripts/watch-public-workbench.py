@@ -42,11 +42,13 @@ def main():
         previous = json.loads(STATE.read_text())
     except (OSError, ValueError):
         previous = {}
-    workbench_ok = probe(8888, "/api/health", require_ok=True) and probe(8888, "/")
-    if not workbench_ok:
+    backend_ok = probe(8880, "/api/health", require_ok=True)
+    if not backend_ok:
         failed = update_failures(previous, {"workbench": False})
     else:
-        failed = update_failures(previous, {name: probe(port, "/health") for name, port in ENGINES.items()})
+        checks = {name: probe(port, "/health") for name, port in ENGINES.items()}
+        checks["web"] = probe(8888, "/") and probe(8888, "/api/health", require_ok=True)
+        failed = update_failures(previous, checks)
     # Persist counts before repair so an interrupted attempt is retried on a later pass.
     temporary = STATE.with_suffix(".tmp")
     temporary.write_text(json.dumps(failed))
@@ -56,6 +58,16 @@ def main():
         subprocess.run(["/bin/launchctl", "kill", "SIGTERM", JOB], check=True)
         STATE.unlink(missing_ok=True)
         return
+    if failed.get("web", 0) >= FAILURE_LIMIT:
+        print("Chives frontend unhealthy; recovering the frontend only.", flush=True)
+        try:
+            subprocess.run(
+                ["/bin/bash", str(ROOT / "scripts/chives.sh"), "recover-web"],
+                cwd=ROOT, env={**os.environ, "CHIVES_SHARED_FRONTEND": "1"},
+                check=True, timeout=80, start_new_session=True,
+            )
+        except (subprocess.SubprocessError, OSError) as error:
+            print(f"Chives frontend recovery failed: {error}", flush=True)
     for name in ENGINES:
         if failed.get(name, 0) < FAILURE_LIMIT:
             continue

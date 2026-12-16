@@ -208,6 +208,15 @@ def main():
         connect(kind,c)
         if cfgin.get('enabled') and not c['target']:raise ValueError('recipient')
         save(file,{**c,'verified':True,'enabled':bool(cfgin.get('enabled'))})
+    elif op=='toggle':
+        enabled=cfgin.get('enabled')
+        if type(enabled) is not bool or not config.get('verified'):
+            raise ValueError('channel')
+        if enabled and not config.get('target'):
+            raise ValueError('recipient')
+        if enabled and kind=='weixin' and config['target']!=config.get('paired_target',config['target']):
+            raise ValueError('binding changed')
+        save(file,{**config,'enabled':enabled})
     elif op=='delete':
         file.unlink(missing_ok=True);status.unlink(missing_ok=True)
         (STORE/(kind+'.delivery')).unlink(missing_ok=True)

@@ -13,4 +13,5 @@
         cwd: /Users/xiong/.chives/packages/portfolio-mcp
         env:
           DSH_HOME: !!js (process.env.DSH_HOME || (process.env.HOME + '/.dsh'))
+          CHIVES_PORTFOLIO_PR_ONLY: '1'
         failOnStartupError: true

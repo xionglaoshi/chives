@@ -155,7 +155,7 @@ def _sector_block(
 
 
 def _limit_ratio(code: str) -> float:
-    if code.startswith(("300", "301", "688", "689")):
+    if code.startswith(("300", "301", "302", "688", "689")):
         return 0.2
     return 0.1
 

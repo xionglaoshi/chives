@@ -42,7 +42,6 @@ mcp:
   - scrape
   - profile
   - portfolio
-  - paper_broker
 tools:
   code: sandboxed
   write: workspace-only

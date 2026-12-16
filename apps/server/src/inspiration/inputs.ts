@@ -51,13 +51,13 @@ export function liveBriefs(o:SourceOptions){
       const recent=o.store.db.prepare(`SELECT id,created_at,content FROM messages WHERE bot_id=? AND role='bot'
        AND created_at<=? AND coalesce(json_extract(meta,'$.source'),'')!='inspiration' ORDER BY seq DESC LIMIT 8`).all(bot,now.toISOString());
       context.recentAnswers=recent.map(r=>String(r.content).slice(0,350));
-      if(bot==='ceo'){
-       for(const m of o.store.db.prepare(`SELECT id,created_at,content FROM messages WHERE bot_id='ceo'
+      if(bot==='advisor'){
+       for(const m of o.store.db.prepare(`SELECT id,created_at,content FROM messages WHERE bot_id='advisor'
         AND json_extract(meta,'$.source')='meeting-minutes' AND created_at<=? ORDER BY seq DESC LIMIT 3`).all(now.toISOString()))
         facts.push(fact('已归档会议纪要 '+String(m.content),m.created_at,'meeting:'+m.id));
       }
     }
-    if(o.cache&&['ceo','cef','cio','cro'].includes(bot)){
+    if(o.cache&&['advisor','cef','cio','cro'].includes(bot)){
       const path=join(o.cache,'marketdata','macro.sqlite');
       const observations=await once('macro',async()=>{
        const db=new DatabaseSync(path,{readOnly:true});
@@ -75,6 +75,13 @@ export function liveBriefs(o:SourceOptions){
       if((bot==='mmo'||bot==='analyst')&&!pool.some(p=>String(item.title).includes(p.name)||String(item.title).includes(p.code.slice(0,6))))continue;
       facts.push(fact(String(item.source)+'新闻标题：'+item.title,item.publishedAt||item.day,'news:'+item.url,item.url));
     }
+    if(bot==='advisor'&&portfolio){
+      for(const row of o.store.db.prepare(`SELECT code,summary,created_at FROM technical_events
+        WHERE created_at BETWEEN ? AND ? AND delivered=1 ORDER BY created_at DESC LIMIT 15`)
+        .all(new Date(+now-86400000).toISOString(),now.toISOString())){
+        if(pool.some(sec=>sec.code===row.code))facts.push(fact(String(row.summary),row.created_at,'technical:'+row.code+':'+row.created_at));
+      }
+    }
     if(bot==='mmo'&&personal){
       const start=new Date(Date.parse(beijingDay(now)+'T00:00:00+08:00')-2*86400000).toISOString();
       if(portfolio&&pool.length){
@@ -84,7 +91,7 @@ export function liveBriefs(o:SourceOptions){
           WHERE removed=0 AND enabled=1 AND (manual=1 OR held=1)`).all().map(r=>String(r.code)));
         const covered=new Set(enabled.map(w=>w.code));
         const gaps=pool.filter(s=>!technical.has(s.code)&&!covered.has(s.code));
-        const text='盯盘分析员本机配置核对，登记持仓和自选去重共'+pool.length+'只，其中'+
+        const text='总顾问本机配置核对，登记持仓和自选去重共'+pool.length+'只，其中'+
           pool.filter(s=>technical.has(s.code)).length+'只启用技术盯盘，'+
           pool.filter(s=>covered.has(s.code)).length+'只设有未暂停且未到期的条件盯盘，两类均未配置'+gaps.length+'只。'+
           (gaps.length?'缺口示例：'+gaps.slice(0,5).map(s=>s.name+' '+s.code).join('、')+'。':'')+
@@ -98,7 +105,7 @@ export function liveBriefs(o:SourceOptions){
       for(const r of counts)facts.push(fact('本机盯盘收件箱自北京时间'+beijingDay(new Date(start))+'起，'+
         (r.kind==='analysis'?'技术收线':'条件触发')+'共'+r.total+'条，按标题去重后'+r.topics+'种。条数不等于误报数。',r.latest,'watch-volume:'+r.kind+':'+r.latest,undefined,'watch-volume:'+r.kind));
     }
-    if(bot==='hqr'){
+    if(bot==='hqr'||bot==='advisor'){
       const board=o.wave?.();
       if(board){
         const stamp=board.date+'T15:00:00+08:00';
@@ -108,7 +115,7 @@ export function liveBriefs(o:SourceOptions){
         }
       }
     }
-    if(bot==='cio'){
+    if(bot==='cio'||bot==='advisor'){
       const boards=fields(await once('boards',o.boards).catch(()=>null));
       for(const [id,value] of Object.entries(fields(boards.boards))){
         if(Array.isArray(boards.retained)&&boards.retained.includes(id))continue;
@@ -132,10 +139,10 @@ export function liveBriefs(o:SourceOptions){
       context.longTerm=queries.flatMap(q=>o.archive.search(q).slice(0,2).map(row=>({title:row.title,excerpt:row.excerpt})));
       context.reminderPreferences=o.store.settings.get('inspiration/preferences/'+bot)??[];
     }
-    if(bot==='cro'&&holdings?.asOf&&holdings.positions.length){
+    if((bot==='cro'||bot==='advisor')&&holdings?.asOf&&holdings.positions.length){
       facts.push(fact('工作台登记的持仓快照：'+JSON.stringify(holdings),holdings.asOf,'portfolio:'+holdings.asOf));
     }
-    if(bot==='cio')selected.push(...[...new Map(discover.map(p=>[p.code,p])).values()].filter(p=>!selected.some(s=>s.code===p.code)).slice(0,3));
+    if(bot==='cio'||bot==='advisor')selected.push(...[...new Map(discover.map(p=>[p.code,p])).values()].filter(p=>!selected.some(s=>s.code===p.code)).slice(0,3));
     await Promise.all(selected.map(async sec=>{
       try{
         if(bot==='mmo'){

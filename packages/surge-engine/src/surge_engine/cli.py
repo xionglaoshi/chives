@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import argparse
 import sys
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 from cn_daily_store import DailyStore
+from cn_daily_store.db import SHANGHAI
 
 from .annotate import annotate_round
 from .market import DailyStoreSource
@@ -45,9 +46,11 @@ def _parser() -> argparse.ArgumentParser:
     replay.add_argument("--end", type=_date)
     replay.add_argument("--no-csv", action="store_true")
     replay.add_argument("--verbose", action="store_true")
+    replay.add_argument("--research-as-of", type=datetime.fromisoformat)
 
     step = sub.add_parser("step", help="从上次状态继续推进一个交易日")
     step.add_argument("--date", type=_date, required=True)
+    step.add_argument("--warmup-as-of", type=datetime.fromisoformat)
     step.add_argument("--verbose", action="store_true")
 
     pools = sub.add_parser("pools", help="打印某日两个池的排序")
@@ -77,6 +80,13 @@ def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     output_path = Path(args.output) if args.output else default_paths()[0]
     state_path = Path(args.state) if args.state else default_paths()[1]
+    research = getattr(args, "research_as_of", None)
+    if research is not None and (
+        research.utcoffset() is None or research > datetime.now(SHANGHAI) or not (args.output and args.state and args.end)
+        or args.end > research.astimezone(SHANGHAI).date() or output_path.exists() or state_path.exists()
+        or output_path.resolve() == state_path.resolve()
+    ):
+        raise SystemExit("历史研究须指定有效时点、结束日、新回放数据库和独立状态文件")
     if args.command == "backtest":
         from cn_daily_store.db import default_db_path
 
@@ -115,20 +125,25 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "replay":
             end = args.end or _latest(args.db)
-            source = DailyStoreSource(args.db)
+            source = DailyStoreSource(args.db, research_as_of=research)
             replay = SurgeReplay(source, output, state_path=state_path)
             try:
                 last = replay.run(args.start, end, verbose=args.verbose)
             finally:
                 source.close()
+            if research is not None:
+                output.set_meta("research_as_of", research.isoformat())
+                output.conn.commit()
             if not args.no_csv:
                 output.export_csv(output.path.parent)
             _print_replay_summary(output, last)
         elif args.command == "step":
+            if output.get_meta("research_as_of") is not None:
+                raise SystemExit("历史研究回放不能作为日常推进状态")
             source = DailyStoreSource(args.db)
             replay = SurgeReplay(source, output, state_path=state_path)
             try:
-                events = replay.step(args.date, verbose=args.verbose)
+                events = replay.step(args.date, verbose=args.verbose, warmup_as_of=args.warmup_as_of)
             finally:
                 source.close()
             print(f"stepped {args.date}: {len(events)} events")

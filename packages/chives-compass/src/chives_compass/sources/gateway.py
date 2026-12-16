@@ -274,7 +274,7 @@ class QuoteSource:
 
 
 class BreadthSource:
-    """Advance/decline counts from ``market_overview``."""
+    """Advance/decline counts independent of the index quote path."""
 
     name = "gateway.market_overview"
 
@@ -282,14 +282,21 @@ class BreadthSource:
         self.client = client
 
     def fetch(self, now: datetime) -> Breadth:
-        data = self.client.data("market_overview", {})
+        payload = self.client.call("market_breadth", {})
+        data = payload.get("data") or {}
         breadth = data.get("breadth") if isinstance(data.get("breadth"), dict) else {}
         up = breadth.get("up_count")
         down = breadth.get("down_count")
         flat = breadth.get("flat_count")
-        if up is None or down is None or flat is None:
+        if any(type(value) is not int or value < 0 for value in (up, down, flat)) or not up + down + flat:
             raise SourceError("parse_missing", "行情网关宽度缺少涨/跌/平家数")
-        up, down, flat = int(up), int(down), int(flat)
+        try:
+            as_of = parse_iso(breadth["as_of"])
+        except (KeyError, ValueError, TypeError) as exc:
+            raise SourceError("missing_breadth_time", "行情网关未提供宽度行情时点") from exc
+        if payload.get("stale") or as_of.date() != now.date():
+            raise SourceError("stale_breadth", "行情网关宽度不是当日有效行情")
+        listed_quotes = breadth.get("method") == "listed_quotes"
         ratio = up / (up + down) if (up + down) > 0 else None
         return Breadth(
             up=up,
@@ -297,9 +304,9 @@ class BreadthSource:
             flat=flat,
             up_ratio=ratio,
             amount_yuan=data.get("amount_yuan"),
-            as_of=_stamp(data.get("as_of"), now),
+            as_of=as_of,
             fetched_at=now,
-            source=self.name,
+            source=self.name + ".listed_quotes" if listed_quotes else self.name,
         )
 
 

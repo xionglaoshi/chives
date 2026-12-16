@@ -66,6 +66,7 @@ def test_universe_rules(tmp_path):
     add_security(conn, "600001.SH", "sh_main", days[0].isoformat(), "ST 风险")
     add_security(conn, "600002.SH", "sh_main", days[-1].isoformat(), "次新股")
     add_security(conn, "600003.SH", "sh_main", days[0].isoformat(), "退市海润", delist=days[-1].isoformat())
+    add_security(conn, "000004.SZ", "sz_main", days[0].isoformat(), "示例退")
     add_security(conn, "300001.SZ", "chinext", days[0].isoformat(), "创业板股")
     conn.commit()
     conn.close()
@@ -77,6 +78,7 @@ def test_universe_rules(tmp_path):
         assert "600001.SH" not in universe  # ST
         assert "600002.SH" not in universe  # listed < 60 trading days
         assert "600003.SH" not in universe  # delisting name
+        assert "000004.SZ" not in universe
         assert store.universe(days[-1]) == ["300001.SZ", "600000.SH"]
     finally:
         store.close()

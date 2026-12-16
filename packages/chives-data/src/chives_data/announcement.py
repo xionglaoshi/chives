@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 from dataclasses import dataclass
 from datetime import datetime
@@ -129,7 +130,10 @@ def pdftotext_path() -> str | None:
         if os.path.isfile(override) and os.access(override, os.X_OK):
             return override
         return None
-    return shutil.which("pdftotext")
+    located = shutil.which("pdftotext")
+    if located or sys.platform != "darwin":
+        return located
+    return shutil.which("pdftotext", path="/opt/homebrew/bin:/usr/local/bin")
 
 
 def _run(argv: list[str], timeout: float = PDFTOTEXT_TIMEOUT) -> subprocess.CompletedProcess[bytes]:

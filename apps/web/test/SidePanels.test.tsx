@@ -4,34 +4,28 @@ import {BotWorkbench} from '../src/components/BotWorkbench';
 import {jsonResponse,makeBot} from './testUtils';
 
 afterEach(()=>{localStorage.clear();vi.unstubAllGlobals();});
-function workbench(previewOpen=false,onClosePreview=vi.fn()){
+function workbench(){
   return <BotWorkbench bot={makeBot({id:'ceo',name:'总经理'})} watchRevision={0}
-    previewOpen={previewOpen} onClosePreview={onClosePreview} onLocateTask={vi.fn()}
+    onLocateTask={vi.fn()}
     adviceRevision={0} onAdvice={vi.fn()}/>;
 }
 function mockWorkbench(){
   vi.stubGlobal('fetch',vi.fn(async url=>String(url).startsWith('/api/advice/')
     ?jsonResponse({entries:[],more:false}):jsonResponse([])));
 }
-it('opens the desk, preserves its collapsed state and resizes by keyboard',()=>{
+it('keeps the workbench open and remembers the split ratio after keyboard resizing',()=>{
   mockWorkbench();
+  localStorage.setItem('chives.bot-workbench.ceo.collapsed','true');
   const ui=render(workbench());
-  const panel=screen.getByRole('complementary',{name:'总经理工作台'});
-  const grip=within(panel).getByRole('separator',{name:'调整工作台宽度'});
-  fireEvent.keyDown(grip,{key:'ArrowLeft'});
-  expect(grip.getAttribute('aria-valuenow')).toBe('340');
-  fireEvent.click(within(panel).getByRole('button',{name:'折叠或展开工作台'}));
-  expect(panel.classList.contains('is-folded')).toBe(true);
+  const panel=screen.getByRole('complementary',{name:'总经理 · Bot工作台'});
+  const grip=within(panel).getByRole('separator',{name:'调整工作台占比'});
+  const original=Number(grip.getAttribute('aria-valuenow'));
+  fireEvent.keyDown(grip,{key:'ArrowRight'});
+  expect(grip.getAttribute('aria-valuenow')).toBe(String(original+2));
+  expect(within(panel).queryByRole('button',{name:'折叠或展开工作台'})).toBeNull();
   ui.unmount();
   render(workbench());
-  expect(screen.getByRole('complementary',{name:'总经理工作台'}).classList.contains('is-folded')).toBe(true);
-});
-it('closes a document preview when the user opens the workbench',()=>{
-  mockWorkbench();
-  const close=vi.fn();
-  render(workbench(true,close));
-  fireEvent.click(screen.getByRole('button',{name:'折叠或展开工作台'}));
-  expect(close).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole('separator',{name:'调整工作台占比'}).getAttribute('aria-valuenow')).toBe(String(original+2));
 });
 
 it('keeps the workbench usable when the advice response is malformed',async()=>{

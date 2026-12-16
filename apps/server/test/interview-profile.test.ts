@@ -32,7 +32,7 @@ it('keeps the previous report readable and opens a clean versioned interview',()
  }finally{rmSync(dir,{recursive:true,force:true});}
 });
 
-it('resumes the current draft, sends every question and source with the preset, and recovers a failed CEO submission',async()=>{
+it('resumes the current draft, sends every question and source with the preset, and recovers a failed advisor submission',async()=>{
  const dir=mkdtempSync(join(process.env.CHIVES_TEST_DIR??tmpdir(),'customer-intake-'));
  try{
   new UserArchive(dir,repoRoot).initialize();

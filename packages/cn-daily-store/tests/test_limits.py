@@ -24,6 +24,13 @@ def test_main_board_and_st_limits():
     assert float(limit_price_from(9.99, st)) == 10.49
 
 
+def test_main_board_st_switch_day():
+    for board in ("sh_main", "sz_main"):
+        assert float(limit_ratio_for(board, date(2026, 7, 3), True)) == 0.05
+        assert float(limit_ratio_for(board, date(2026, 7, 6), True)) == 0.10
+        assert float(limit_ratio_for(board, date(2026, 7, 6), False)) == 0.10
+
+
 def test_chinext_switch_day():
     assert float(limit_ratio_for("chinext", date(2020, 8, 21), False)) == 0.10
     assert float(limit_ratio_for("chinext", date(2020, 8, 21), True)) == 0.05

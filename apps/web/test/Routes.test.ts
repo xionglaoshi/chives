@@ -3,9 +3,11 @@ import { describe, expect, it } from 'vitest';
 import { readRoute, routeHash, settingsHash } from '../src/utils/routes';
 
 describe('routes', () => {
-  it('opens opportunity boards by default and opens the market via its own link',()=>{
-    for (const hash of ['', '#/', '#/workspace/trends'])
-      expect(readRoute(hash)).toEqual({name:'workspace',tool:'trends'});
+  it('opens the advisor by default and opens the market via its own link',()=>{
+    for (const hash of ['', '#/'])
+      expect(readRoute(hash)).toEqual({name:'conversation',botId:'advisor'});
+    expect(readRoute('#/workspace/trends')).toEqual({name:'workspace',tool:'trends'});
+    expect(readRoute('#/workspace/surge')).toEqual({name:'conversation',botId:'wave_fund'});
     expect(readRoute('#/workspace/market')).toEqual({name:'workspace',tool:'market'});
   });
 

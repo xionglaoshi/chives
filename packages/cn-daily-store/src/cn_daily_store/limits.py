@@ -13,6 +13,7 @@ from decimal import Decimal, ROUND_HALF_UP
 MAIN_BOARDS = frozenset({"sh_main", "sz_main"})
 ALL_BOARDS = frozenset({"sh_main", "sz_main", "chinext", "star"})
 CHINEXT_REFORM = date(2020, 8, 24)
+MAIN_BOARD_ST_REFORM = date(2026, 7, 6)
 CENT = Decimal("0.01")
 _PRICE_QUANT = Decimal("0.001")
 
@@ -30,11 +31,11 @@ def round_price(value: float | str | Decimal) -> Decimal:
 def limit_ratio_for(board: str, day: date, st: bool) -> Decimal | None:
     """Return the daily price-limit ratio applicable on ``day``.
 
-    Main board 10% (ST 5%); ChiNext 20% from 2020-08-24 (including ST), before
-    that 10% (ST 5%); STAR 20% (also for ST).  Unknown boards return ``None``.
+    Main board 10%, with 5% for ST before 2026-07-06. ChiNext 20% from
+    2020-08-24, before that 10% (5% for ST). STAR 20%, including ST.
     """
     if board in MAIN_BOARDS:
-        return Decimal("0.05") if st else Decimal("0.10")
+        return Decimal("0.05") if st and day < MAIN_BOARD_ST_REFORM else Decimal("0.10")
     if board == "chinext":
         if day >= CHINEXT_REFORM:
             return Decimal("0.20")
@@ -63,4 +64,4 @@ def is_delisting_name(name: str | None) -> bool:
     if not name:
         return False
     compact = "".join(str(name).split())
-    return compact.startswith("退市") or compact.startswith("退")
+    return compact.startswith("退") or compact.endswith("退")

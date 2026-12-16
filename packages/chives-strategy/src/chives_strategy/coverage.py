@@ -7,13 +7,16 @@ from pathlib import Path
 from typing import Any
 
 from cn_daily_store import DailyStore
+from surge_engine.replay import FIRST_BOARD_LOOKBACK
 
 MIN_COVERAGE = 0.95
-LOOKBACK_SESSIONS = 10
+LOOKBACK_SESSIONS = FIRST_BOARD_LOOKBACK
 
 
 def daily_coverage(store: DailyStore, day: str) -> dict[str, Any]:
     expected = set(store.universe(day))
+    unknown_names = sum(store.name_on(code, day) is None for code in store.listed_universe(day))
+    expected_count = len(expected) + unknown_names
     present = {
         row["code"] for row in store.conn.execute(
             "SELECT code FROM bars WHERE date=? AND open>0 AND high>0 AND low>0 "
@@ -21,15 +24,17 @@ def daily_coverage(store: DailyStore, day: str) -> dict[str, Any]:
         )
     }
     valid = len(expected & present)
-    ratio = valid / len(expected) if expected else None
+    ratio = valid / expected_count if expected_count else None
     if ratio is not None and ratio >= MIN_COVERAGE:
         status, reason = "complete", None
     elif valid:
         status, reason = "partial", "可用日线覆盖未达 95%，缺失可能包含停牌"
     else:
         status, reason = "missing", "没有合格证券日线" if expected else "无可核对的合格证券"
+    if status != "complete" and unknown_names:
+        reason = f"缺少 {unknown_names} 只证券该日可核对的简称及 ST 状态"
     return {
-        "expected": len(expected), "valid": valid, "missing": len(expected) - valid,
+        "expected": expected_count, "valid": valid, "missing": expected_count - valid,
         "ratio": ratio, "status": status, "reason": reason,
     }
 

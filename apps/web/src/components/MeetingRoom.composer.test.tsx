@@ -2,6 +2,7 @@
 import {act,cleanup,fireEvent,render,waitFor} from '@testing-library/react';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {MeetingRoom} from './MeetingRoom';
+import {makeBot} from '../../test/testUtils';
 
 const closeDescriptor=Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype,'close');
 beforeEach(()=>{
@@ -55,15 +56,94 @@ it('selects a participant without submitting and keeps the tools outside the for
  const fetch=vi.fn(async()=>Response.json({meeting,history:[],live:''}));vi.stubGlobal('fetch',fetch);
  history.replaceState(null,'','#/workspace/meeting');
  const view=render(<MeetingRoom bots={[]}/>);
- await view.findByRole('button',{name:/风控总监/});
+ await view.findByRole('button',{name:/主升浪/});
  const input=view.getByRole('textbox',{name:'给 Bot 发消息'}) as HTMLTextAreaElement;
- fireEvent.change(input,{target:{value:'@风控'}});
+ fireEvent.change(input,{target:{value:'@主升'}});
  fireEvent.keyDown(input,{key:'Enter'});
- expect(input.value).toBe('@风控总监 ');
+ expect(input.value).toBe('@主升浪 ');
  expect(fetch).toHaveBeenCalledTimes(1);
  const tools=view.getByRole('button',{name:'会议工具'});
  expect(tools.closest('form')).toBeNull();
  fireEvent.click(tools);expect(view.getByRole('button',{name:'发起投票'})).toBeTruthy();
+});
+
+it('adds and removes a Bot during a round without clearing the meeting or draft',async()=>{
+ const id='work-room';
+ history.replaceState(null,'','#/workspace/meeting?id='+id);
+ Object.defineProperty(HTMLDialogElement.prototype,'showModal',{configurable:true,value:function(this:HTMLDialogElement){this.open=true;}});
+ Object.defineProperty(HTMLDialogElement.prototype,'close',{configurable:true,value:function(this:HTMLDialogElement){this.open=false;}});
+ const meeting={id,phase:'open',topic:'议题',participants:{advisor:'总顾问',wave_fund:'主升浪'},
+  attendees:['advisor'],revision:1,rounds:[{id:'r',at:'2026-12-10T03:00:00Z',question:'进行中的议题',
+    state:'working',files:[],speeches:[],summary:''}]};
+ const fetch=vi.fn(async(path:string)=>{
+  if(path.endsWith('/invite')){meeting.attendees.push('wave_fund');meeting.revision++;}
+  if(path.endsWith('/remove')){meeting.attendees=['advisor'];meeting.revision++;}
+  return Response.json({meeting,history:[],live:''});
+ });
+ vi.stubGlobal('fetch',fetch);
+ try{
+  const view=render(<MeetingRoom bots={[makeBot({id:'advisor',name:'总顾问'}),makeBot({id:'wave_fund',name:'主升浪'})]}/>);
+  const add=await view.findByRole('button',{name:'添加 Bot'});
+  expect(view.queryByRole('button',{name:/^主升浪，/})).toBeNull();
+  const input=view.getByRole('textbox',{name:'给 Bot 发消息'}) as HTMLTextAreaElement;
+  fireEvent.change(input,{target:{value:'下一轮草稿'}});
+  fireEvent.click(add);
+  fireEvent.click(view.getByRole('button',{name:'添加 主升浪'}));
+  await view.findByRole('button',{name:'移出 主升浪'});
+  expect(add.previousElementSibling?.getAttribute('data-seat')).toBe('wave_fund');
+  expect(add.nextElementSibling).toBeNull();
+  fireEvent.click(view.getByRole('button',{name:'移出 主升浪'}));
+  await view.findByRole('button',{name:'添加 主升浪'});
+  fireEvent.click(view.getByRole('button',{name:'关闭'}));
+  expect(input.value).toBe('下一轮草稿');
+  expect(view.getByText('进行中的议题')).toBeTruthy();
+  expect(view.queryByRole('button',{name:/^主升浪，/})).toBeNull();
+  expect(add.previousElementSibling?.getAttribute('data-seat')).toBe('advisor');
+  expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/'+id+'/remove'),expect.objectContaining({method:'POST'}));
+ }finally{Reflect.deleteProperty(HTMLDialogElement.prototype,'showModal');}
+});
+
+it('moves only the opened seat after five idle seconds and leaves the other nine unread seats first',async()=>{
+ vi.stubGlobal('matchMedia',(query:string)=>({matches:query.includes('prefers-reduced-motion'),addEventListener(){},removeEventListener(){}}));
+ vi.useFakeTimers();
+ try {
+  vi.spyOn(document,'hidden','get').mockReturnValue(false);
+  const raised=Array.from({length:10},(_,index)=>({id:'fund_'+index,name:'经理'+(index+1),fundNetAssetValue:1.1-index/100}));
+  const bots=[makeBot({id:'advisor',name:'总顾问'}),...raised.map(bot=>makeBot(bot)),
+    makeBot({id:'thinking_fund',name:'思考中经理',fundNetAssetValue:1.4})];
+  const at='2026-12-10T04:00:00Z',room='abc',roundId='12340000-0000-4000-8000-000000000000';
+  const speech=(bot:string,state:string,text='')=>({bot,state,text,task:'测试任务',note:''});
+  const rounds=[{id:roundId,at,question:'议题',files:[],summary:'',state:'working',speeches:[
+   ...raised.map(bot=>speech(bot.id,'raised',bot.name+'的发言')),
+   speech('thinking_fund','thinking'),
+  ]}];
+  let revision=1;
+  const fetch=vi.fn(async(url:string,_init?:RequestInit)=>{
+   if(url.endsWith('/read')){rounds[0]!.speeches[0]!.state='read';revision++;}
+   return Response.json({meeting:{id:room,phase:'open',at,revision,rounds,
+    participants:Object.fromEntries(bots.map(bot=>[bot.id,bot.name]))},history:[],live:''});
+  });
+  vi.stubGlobal('fetch',fetch);
+  history.replaceState(null,'','#/workspace/meeting?id='+room);
+  const view=render(<MeetingRoom bots={bots}/>);
+  const tick=async(ms:number)=>{await act(async()=>{await vi.advanceTimersByTimeAsync(ms);});};
+  await tick(0);
+  const order=()=>Array.from(view.container.querySelectorAll('.meeting-seats button[data-seat]')).map(el=>el.getAttribute('data-seat'));
+  const acknowledgements=()=>fetch.mock.calls.filter(([url])=>url.endsWith('/read'));
+  expect(order()).toEqual(['advisor',...raised.map(bot=>bot.id),'thinking_fund']);
+  fireEvent.click(view.getByRole('button',{name:'经理1，已举手'}));
+  expect(view.getByText('经理1的发言')).toBeTruthy();
+  await tick(3000);
+  fireEvent.pointerMove(view.getByText('经理1的发言'));
+  await tick(4999);
+  expect(acknowledgements()).toHaveLength(0);
+  await tick(1);
+  expect(acknowledgements()).toHaveLength(1);
+  expect(JSON.parse(String(acknowledgements()[0]![1]!.body))).toEqual({bot:'fund_0',roundIds:[roundId]});
+  expect(view.getByRole('button',{name:'经理1，已读'})).toBeTruthy();
+  expect(view.getAllByRole('button',{name:/经理\d+，已举手/})).toHaveLength(9);
+  expect(order()).toEqual(['advisor',...raised.slice(1).map(bot=>bot.id),'thinking_fund','fund_0']);
+ } finally {vi.useRealTimers();}
 });
 
 it.each([false,true])('shares chat follow-up timing and acceptance after the first meeting turn (touch=%s)',async touch=>{

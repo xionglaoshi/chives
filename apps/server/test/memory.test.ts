@@ -398,6 +398,11 @@ describe('memory service changes', () => {
     const removed = memory.consumeChanges('expert', first.auditCursor);
     expect(removed.text).toContain('不再适用');
     expect(memory.consumeChanges('expert', removed.auditCursor).text).toBe('');
+    const restarted=service(dataDir);
+    expect(restarted.deletedByUser('expert')[0]?.slug).toBe(slug);
+    expect(restarted.write({botId:'expert',taskId:'next-daily',actor:'capture',
+      candidate:candidate(),userTexts:['以后多看高股息']})).toMatchObject({ok:false,reason:'deleted_by_user'});
+
   });
 
   it('rejects sensitive user edits but still audits them', async () => {

@@ -12,9 +12,9 @@ const DAY=86_400_000;
 const dateAt=(ms:number)=>new Date(ms+8*3600_000).toISOString().slice(0,10);
 const midnight=(day:string)=>Date.parse(day+'T00:00:00+08:00');
 const key='ceo.archive.daily.';
-type Access={enabled:boolean;portfolio:boolean;roles:{id:string;role:string}[]};
+type Access={enabled:boolean;portfolio:boolean;roles:{id:string;role:string}[];memoryOwner?:string};
 type Scope={day:string;after:number};
-type Input={evidence:Evidence;document:{conflicts?:unknown[];day:string;readAt:string;roles:Access['roles'];memories:Record<string,ReturnType<MemoryService['list']>>;recent:unknown; priorAttributes:unknown; userIndex:string};after:number;more:boolean;access:string};
+type Input={evidence:Evidence;document:{conflicts?:unknown[];deletedMemories?:string[];day:string;readAt:string;roles:Access['roles'];memories:Record<string,ReturnType<MemoryService['list']>>;recent:unknown; priorAttributes:unknown; userIndex:string};after:number;more:boolean;access:string};
 
 export class ArchiveMemory {
   private timer?:ReturnType<typeof setInterval>;
@@ -26,8 +26,8 @@ export class ArchiveMemory {
   get running(){return this.busy;}
   status(){
     const through=this.store.settings.get<string>(key+'through')??null;
-    return {kind:'archive' as const,id:'ceo-daily',botId:'ceo',title:'每日客户档案整理',enabled:true,
-      conditionText:'总经理出厂任务 · 每日启动或跨日后整理，离线日期按序补齐',state:!this.access().enabled?'等待用户数据库权限':this.busy?'整理中':this.store.settings.get<string>(key+'error')||(through===dateAt(this.now().getTime()-DAY)?'已完成，等待下一日':'等待检查'),
+    return {kind:'archive' as const,id:'ceo-daily',botId:'advisor',title:'每日客户档案整理',enabled:true,
+      conditionText:'总顾问出厂任务 · 每日启动或跨日后整理，离线日期按序补齐',state:!this.access().enabled?'等待用户数据库权限':this.busy?'整理中':this.store.settings.get<string>(key+'error')||(through===dateAt(this.now().getTime()-DAY)?'已完成，等待下一日':'等待检查'),
       through,createdAt:this.store.settings.get<string>(key+'created')??this.now().toISOString()};
   }
   start(){
@@ -81,10 +81,11 @@ export class ArchiveMemory {
     }finally{archiveDb.close();}
     const userIndex=readFileSync(join(this.reviewer.dir,'user/user-index.md'),'utf8').slice(0,6000);
     const conflicts=Object.values(this.store.settings.get<Record<string,{bot:string}>>('ceo.archive.conflicts/'+day)??{}).filter(c=>allowed.has(c.bot));
-    return {document:{conflicts,day,readAt:at.toISOString(),roles:access.roles,memories,recent:openRecent,priorAttributes,userIndex},evidence,after:end,more:rows.some(row=>Number(row.n)>end),access:JSON.stringify(access)};
+    const deletedMemories=this.memory.deletedByUser(access.memoryOwner??'advisor').map(m=>m.title);
+    return {document:{conflicts,deletedMemories,day,readAt:at.toISOString(),roles:access.roles,memories,recent:openRecent,priorAttributes,userIndex},evidence,after:end,more:rows.some(row=>Number(row.n)>end),access:JSON.stringify(access)};
   }
-  private publishStaff(job:ReviewJob,input:Input){
-    const roles=new Set(input.document.roles.map(b=>b.id));
+  private publishStaff(job:ReviewJob,input:Input,access:Access){
+    const roles=new Set(input.document.roles.filter(b=>!access.memoryOwner||b.id===access.memoryOwner).map(b=>b.id));
     for(const item of job.review.staff){
       if(!roles.has(item.bot))continue;
       const texts=item.refs.map(ref=>input.evidence[ref]).filter(r=>r?.role==='user').map(r=>String(r!.text));
@@ -121,7 +122,7 @@ export class ArchiveMemory {
         }
         if(this.stopped||JSON.stringify(this.access())!==saved.input.access)return;
         this.reviewer.publish(saved.job);
-        this.publishStaff(saved.job,saved.input);
+        this.publishStaff(saved.job,saved.input,access);
         const completedDay=scope.day;
         const reportKey=key+'report/'+completedDay;
         const parts=this.store.settings.get<Record<string,string>>(reportKey)??{};
@@ -129,7 +130,13 @@ export class ArchiveMemory {
         parts[saved.job.id]=saved.job.review.overview+(count?'\n已拦截 '+count+' 项过期档案变更。保留现值，仍有歧义时请本人重新确认。':'');
         this.store.settings.set(reportKey,parts);
         scope=saved.input.more?{day:scope.day,after:saved.input.after}:{day:dateAt(midnight(scope.day)+DAY),after:0};
-        if(!saved.input.more){this.completed?.(completedDay,completedDay+' 客户档案整理报告\n\n'+Object.values(parts).join('\n\n'));this.store.settings.delete(reportKey);this.store.settings.set(key+'through',completedDay);}
+        if(!saved.input.more){
+          const report=completedDay+' 客户档案整理报告\n\n'+Object.values(parts).join('\n\n');
+          writePrivateJson(join(this.reviewer.dir,'user-archive-state',completedDay+'-report.json'),{day:completedDay,at:this.now().toISOString(),report});
+          this.completed?.(completedDay,report);
+          this.store.settings.delete(reportKey);
+          this.store.settings.set(key+'through',completedDay);
+        }
         this.store.settings.set(key+'cursor',scope);this.store.settings.delete(key+'error');
       }
     }catch(error){

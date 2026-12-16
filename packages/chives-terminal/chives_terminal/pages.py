@@ -517,13 +517,13 @@ async def browse(api, view, page, *, replace_page):
     if page == "portrait":
         data = await api(DESK+"portrait")
         paper = Paper()
-        paper.heading("总经理点评")
+        paper.heading("总顾问点评")
         saved = data.get("saved")
         if saved:
             paper.text(saved["comment"]["style"])
             paper.text(saved["comment"]["analogy"])
         else:
-            paper.text("在网页用户画像中选择属性并保存后，可在这里阅读总经理点评。")
+            paper.text("在网页用户画像中选择属性并保存后，可在这里阅读总顾问点评。")
         paper.heading("属性参数")
         for field in data["fields"]:
             value = field["value"]

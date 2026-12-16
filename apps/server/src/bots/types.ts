@@ -87,10 +87,10 @@ export interface BotManifest {
   watches?: boolean | undefined;
 }
 
-export const WATCH_TRADER_ID = 'mmo';
-export const INVESTMENT_DIRECTOR_ID = 'cio';
-export const HOLDINGS_READER_IDS: ReadonlySet<string> = new Set(['analyst', WATCH_TRADER_ID, 'cro', INVESTMENT_DIRECTOR_ID]);
-export const WATCH_REFERRAL = '盯盘由盯盘分析员承办。请使用 handoff_request 转述客户原话，并回报受理状态。';
+export const WATCH_TRADER_ID = 'advisor';
+export const INVESTMENT_DIRECTOR_ID = 'advisor';
+export const HOLDINGS_READER_IDS: ReadonlySet<string> = new Set([WATCH_TRADER_ID]);
+export const WATCH_REFERRAL = '请到总顾问会话设置盯盘提醒。';
 
 /** Watch-plan tools are reserved for the designated trading desk. */
 export function botHasWatches(bot: Pick<BotManifest, 'id' | 'panels' | 'watches'>): boolean {

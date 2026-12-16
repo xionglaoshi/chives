@@ -163,15 +163,16 @@ describe('buildMcpServers', () => {
   });
 
   it('replaces paper_broker --state-dir with CHIVES_PAPER_STATE_DIR when provided', () => {
+    const legacy={...expert,mcp:[...expert.mcp,'paper_broker']};
     const original = requireStdio(
-      buildMcpServers(expert, env, repoRoot).find((item) => item.name === 'paper_broker'),
+      buildMcpServers(legacy, env, repoRoot).find((item) => item.name === 'paper_broker'),
     );
     const originalIndex = original.args?.indexOf('--state-dir') ?? -1;
     expect(originalIndex).toBeGreaterThanOrEqual(0);
     expect(original.args?.[originalIndex + 1]).toBe(join(overlayRoot, 'runtime/paper'));
 
     const overridden = requireStdio(
-      buildMcpServers(expert, env, repoRoot, {}, { paperStateDir: '/tmp/chives-paper-test' }).find(
+      buildMcpServers(legacy, env, repoRoot, {}, { paperStateDir: '/tmp/chives-paper-test' }).find(
         (item) => item.name === 'paper_broker',
       ),
     );

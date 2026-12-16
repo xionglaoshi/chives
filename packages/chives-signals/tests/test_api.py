@@ -436,12 +436,12 @@ def test_concurrent_actions(tmp_path: Path) -> None:
         def worker():
             results.append(post(port, f"/signals/{signal_id}/action", {"action": "ack"})[0])
 
-        threads = [threading.Thread(target=worker) for _ in range(8)]
+        threads = [threading.Thread(target=worker) for _ in range(20)]
         for thread in threads:
             thread.start()
         for thread in threads:
             thread.join()
-    assert results and all(status == 200 for status in results)
+    assert results == [200] * len(threads)
 
 
 def test_signals_counts_exact_keys(tmp_path: Path) -> None:

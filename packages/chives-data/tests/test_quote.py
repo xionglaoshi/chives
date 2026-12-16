@@ -26,6 +26,8 @@ def test_quote_tencent_units_and_fields():
     assert quote["pe_ttm"] == pytest.approx(6.53)
     assert quote["pb_mrq"] == pytest.approx(0.45)
     assert quote["quote_time"].endswith("+08:00")
+    assert quote["order_book"]["bids"][0] == {"price": 10.15, "shares": 22400}
+    assert quote["order_book"]["asks"][0] == {"price": 10.16, "shares": 6600}
     assert out["as_of"].startswith("2026-11-02")
 
 
@@ -106,7 +108,7 @@ def test_index_quote_omits_stock_only_fields_instead_of_reporting_them_missing()
     out = service.call("market_quote", {"codes": ["000300.SH"]})
     quote = out["data"]["quotes"][0]
     assert quote["code"] == "000300.SH"
-    for field in ("turnover_pct", "volume_ratio", "pe_ttm", "pb_mrq", "limit_up", "limit_down"):
+    for field in ("turnover_pct", "volume_ratio", "pe_ttm", "pb_mrq", "limit_up", "limit_down", "order_book"):
         assert field not in quote
     assert not any(item.get("item") == "000300.SH" for item in out.get("missing") or [])
 

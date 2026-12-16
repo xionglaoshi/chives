@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from datetime import date, timedelta
 
 import pytest
@@ -162,6 +163,27 @@ def test_incremental_step_matches_full_replay(tmp_path) -> None:
         (days[cut].isoformat(),),
     ).fetchall()
     assert [tuple(row) for row in rerun_events] == [tuple(row) for row in ref_events]
+
+
+def test_incremental_first_board_excludes_a_security_with_an_unverified_prior_session(tmp_path, monkeypatch) -> None:
+    days, source = build_market()
+    output = OutputStore(tmp_path / "warmup.sqlite")
+    replay = SurgeReplay(source, output, state_path=tmp_path / "warmup.json")
+    replay.run(days[0], days[F_BASE - 1])
+    original = source.warmup_limits
+
+    def missing(day, as_of):
+        values, sha256 = original(day, as_of)
+        if day == days[F_BASE - 2]:
+            del values["000000.SZ"]
+        return values, sha256
+
+    monkeypatch.setattr(source, "warmup_limits", missing)
+    replay.step(days[F_BASE])
+    assert not output.events_for("000000.SZ")
+    proof = json.loads(output.get_meta("warmup:" + days[F_BASE].isoformat()))
+    assert len(proof["days"]) == 10
+    assert proof["days"][days[F_BASE - 2].isoformat()]["verified"] == 8
 
 
 def test_only_one_active_round_per_code(tmp_path) -> None:

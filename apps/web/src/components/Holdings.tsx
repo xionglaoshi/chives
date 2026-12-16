@@ -18,7 +18,7 @@ const quantityLabel = '持股数';
 const priceLabel = '成本价';
 const privacyKey='chives.expertSidebar.hideAmounts';
 
-export function Holdings({onAskExpert}:{onAskExpert:AskExpert}){
+export function Holdings({onAskExpert,onPositionsChange}:{onAskExpert:AskExpert;onPositionsChange:(codes:string[])=>void}){
  const [book,setBook]=useState<Ledger|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  const [valuations,setValuations]=useState<Record<string,EstimateRange|null>|null>(null);
  const hasPending=Object.values(valuations??{}).some(v=>estimatePending(v?.value)||estimatePending(v?.outlook));
@@ -34,6 +34,7 @@ export function Holdings({onAskExpert}:{onAskExpert:AskExpert}){
   try{setBook(await desk<Ledger>('holdings'));}catch(e){setError((e as Error).message);}finally{setBusy(false);}
  }
  useEffect(()=>{void refresh();},[]);
+ useEffect(()=>{if(book)onPositionsChange(book.positions.map(position=>position.code));},[book,onPositionsChange]);
  async function change(body:object){
   setBusy(true);setError('');
   try{setBook(await desk<Ledger>('holdings','POST',body));setEditor(null);setQuoteRevision(value=>value+1);}
@@ -82,16 +83,16 @@ export function Holdings({onAskExpert}:{onAskExpert:AskExpert}){
      position.name,position.code,'现价 '+formatPrice(position.price),'今日涨跌 '+formatPercent(position.changePct),
      ...(hidden?[]:['今日贡献 '+amount(position.todayPnl)]),
      estimate?.low!=null&&estimate.high!=null
-      ? '个股研究员估算的合理股价 '+formatPrice(estimate.low)+'–'+formatPrice(estimate.high)
+      ? '总顾问估算的合理股价 '+formatPrice(estimate.low)+'–'+formatPrice(estimate.high)
       : '暂无本地合理股价测算结果',
-     ...(typeof estimate?.score==='number'?['盯盘分析员后市预测 '+(estimate.score>0?'看涨':estimate.score<0?'看跌':'中性')]:[]),
+     ...(typeof estimate?.score==='number'?['总顾问后市预测 '+(estimate.score>0?'看涨':estimate.score<0?'看跌':'中性')]:[]),
     ].join(' · ');
    })
   ];
   onAskExpert(askAiPrompts['行情看板']['我的持仓'][snapshot.empty?'空仓':hidden?'隐藏金额':'显示金额'],
    new File([lines.join('\n\n')],'用户持仓.md',{type:'text/markdown'}));
  }
- return <section className="holdings"><header><h1>用户持仓</h1><div>
+ return <section className="holdings" aria-label="用户持仓"><header className="investment-section-header"><h2>用户持仓</h2><div className="investment-section-actions">
  <button disabled={busy||!!editor} onClick={()=>{void refresh();setQuoteRevision(value=>value+1);}}>刷新</button>
  <button data-init-target="holdings" disabled={!book||busy||!!editor} className="holdings-primary" onClick={()=>{setError('');setEditor('new');}}>添加持仓</button></div></header>
  {error&&<p role="alert">{error}</p>}
@@ -100,7 +101,7 @@ export function Holdings({onAskExpert}:{onAskExpert:AskExpert}){
  <div><span>今日估算盈亏</span><strong className={'holding-'+priceDirection(summary?.todayPnl??null)}>{amount(summary?.todayPnl)}</strong></div>
  <div><span>持仓市值</span><strong>{amount(summary?.totalMarketValue)}</strong></div>
  <div><span>累计浮盈亏</span><strong className={'holding-'+priceDirection(summary?.totalPnl??null)}>{amount(summary?.totalPnl)}</strong></div><div><span>持仓成本合计</span><strong>{amount(book.positions.reduce((a,p)=>a+p.qty*p.cost_price,0))}</strong></div><div><span>证券数量</span><strong>{book.positions.length} 只</strong></div>
- <div className="holdings-actions"><button disabled={!portfolio.data} onClick={askPortfolio}>问AI</button><button aria-pressed={hidden} onClick={()=>{setHidden(!hidden);try{localStorage.setItem(privacyKey,hidden?'0':'1');}catch{/* Session display still works. */}}}>{hidden?'显示金额':'隐藏金额'}</button></div></div>
+ <div className="holdings-actions"><button disabled={!portfolio.data} onClick={askPortfolio}>问总顾问</button><button aria-pressed={hidden} onClick={()=>{setHidden(!hidden);try{localStorage.setItem(privacyKey,hidden?'0':'1');}catch{/* Session display still works. */}}}>{hidden?'显示金额':'隐藏金额'}</button></div></div>
  {book.positions.length>0&&<>
  <small role="status">
  {portfolio.status==='loading'?'正在读取持仓行情…':!portfolio.data?'持仓行情暂不可用':

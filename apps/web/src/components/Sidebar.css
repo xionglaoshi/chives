@@ -143,10 +143,8 @@
 .sidebar__footer {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: var(--space-5);
   margin-top: auto;
-  padding-top: var(--space-5);
-  border-top: 1px solid var(--color-line);
 }
 
 .sidebar__all {
@@ -178,26 +176,10 @@
 
 .sidebar--compact .sidebar__footer {
   width: 100%;
-  padding: var(--space-5) 0 0;
-  border-top: 0;
+
 }
 
-.meeting-nav {
-  flex-shrink: 0;
-  margin: auto 0 0;
-}
-
-.meeting-nav + .sidebar__footer {
-  margin-top: calc(-1 * var(--sidebar-row-gap));
-  padding-top: 0;
-}
-.meeting-nav__mark { flex: none; width: 28px; height: 28px; }
-.meeting-nav button span { font-weight: 550; }
-.sidebar--compact .meeting-nav { margin-inline: 0; }
-.sidebar--compact .meeting-nav span { display: none; }
-
-.sidebar__account,
-.meeting-nav button {
+.sidebar__account {
   display: flex;
   align-items: center;
   gap: 9px;
@@ -213,8 +195,7 @@
   text-align: left;
   cursor: pointer;
 }
-.sidebar__account:is(:hover, :focus-visible),
-.meeting-nav button:is(:hover, :focus-visible) { background: var(--color-raised); }
+.sidebar__account:is(:hover, :focus-visible) { background: var(--color-raised); }
 .sidebar__account-avatar {
   flex: none;
   width: 28px;
@@ -224,7 +205,7 @@
 }
 .sidebar__account-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sidebar__account-more { flex: none; margin-inline-start: auto; }
-.sidebar--compact :is(.sidebar__account, .meeting-nav button) { justify-content: center; padding-inline: 0; }
+.sidebar--compact .sidebar__account { justify-content: center; padding-inline: 0; }
 .sidebar--compact :is(.sidebar__account-name, .sidebar__account-more) { display: none; }
 .sidebar__account-menu {
   position: fixed;
@@ -247,7 +228,7 @@
 .sidebar__brand { padding-block: 2px; }
 .desk-shortcuts button:hover,.desk-shortcuts button[aria-current="page"] { background: var(--color-raised); }
 .desk-shortcuts { display: grid; flex: none; }
-.desk-shortcuts button { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border: none; background: transparent; color: var(--color-text); font-size: var(--text-sm); border-radius: var(--radius-md); }
+.desk-shortcuts button { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border: none; background: transparent; color: var(--color-text); font: inherit; font-size: var(--text-sm); font-weight: var(--weight-regular, 400); border-radius: var(--radius-md); }
 .sidebar .bot-list { gap: 2px; }
 .sidebar .bot-row { padding-block: 7px; }
 .bot-list__item { position: relative; }
@@ -257,8 +238,24 @@
 .workbench-placeholder h1 { font-size: var(--text-xl); }
 .workbench-placeholder p { color: var(--color-text-secondary); }
 .desk-shortcuts button span { flex: none; white-space: nowrap; }
-.desk-shortcuts button svg { flex: none; }
-.sidebar--compact .desk-shortcuts h2 { display: none; }
+.desk-shortcuts button svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.sidebar__divider {
+  align-self: stretch;
+  flex: none;
+  margin: 0 var(--space-4);
+  border: 0;
+  border-top: 1px solid var(--color-line);
+  opacity: 0.5;
+}
 .sidebar--compact .desk-shortcuts button span {
   position: absolute;
   width: max-content;
@@ -284,7 +281,7 @@
 @media (min-width: 721px) {
   .sidebar .bot-list { min-height: 0; }
   .sidebar .bot-list__list { overflow-y: auto; min-height: 0; scrollbar-width: thin; }
-  .sidebar .bot-list__item[data-dot-id="chives"] { position: sticky; top: 0; z-index: 1; background: var(--color-nav); }
+  .sidebar .bot-list__item[data-dot-id="advisor"] { position: sticky; top: 0; z-index: 1; background: var(--color-nav); }
   .sidebar__footer { flex-shrink: 0; }
 }
 
@@ -297,9 +294,61 @@
 .sidebar__toggle { display:grid; place-items:center; width:30px; height:30px; padding:0; flex:none; background:transparent; color:var(--color-text-secondary); border:0; border-radius:6px; }
 .sidebar__toggle:is(:hover,:focus-visible) { color:var(--color-text); background:var(--color-raised); }
 .sidebar--compact .sidebar__brand { flex-direction:column; align-items:center; gap:4px; }
-.sidebar .bot-row .bot-row__name { font-weight:700; }
+.sidebar .bot-row .bot-row__name { font-weight:700; white-space:nowrap; }
 .sidebar .bot-row__role { font-family:inherit; font-size:var(--text-sm); }
 @media(min-width:721px) { .sidebar .bot-row__role { display:block; } }
 
-/* Drag the title on touch screens; the rest of the row can scroll the list. */
-.bot-list__item[draggable="true"] .bot-row__name { touch-action: none; }
+
+.sidebar__account-menu .sidebar__all {
+  box-sizing: border-box;
+  color: var(--color-text);
+  text-decoration: none;
+  font-family: inherit;
+  cursor: pointer;
+}
+.sidebar__account-menu .sidebar__all svg { flex: none; }
+.sidebar__account-menu .sidebar__all:has(.sidebar__menu-copy) { padding-block: 8px; }
+.sidebar__menu-copy { display: grid; gap: 3px; min-width: 0; }
+.sidebar__menu-copy small { color: var(--color-text-secondary); font-size: var(--text-xs); overflow-wrap: anywhere; }
+.sidebar__recommendation {
+  box-sizing: border-box;
+  width: min(440px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: 30px;
+  border: 1px solid var(--color-line);
+  border-radius: 16px;
+  background: var(--color-bg);
+  color: var(--color-text);
+  box-shadow: 0 14px 48px #0003;
+}
+.sidebar__recommendation::backdrop { background: #0006; }
+.sidebar__recommendation header { display: grid; justify-items: center; gap: 8px; margin-bottom: 22px; }
+.sidebar__recommendation h2 { margin: 0; font-size: 23px; }
+.sidebar__recommendation h2 span { font-weight: 500; }
+.sidebar__recommendation p { margin: 0 0 12px; font-size: 14px; line-height: 1.7; }
+.sidebar__recommendation-close {
+  position: absolute;
+  inset: 10px 10px auto auto;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font-size: 20px;
+  cursor: pointer;
+}
+.sidebar__recommendation-close:hover { background: var(--color-raised); }
+.sidebar__recommendation-copy {
+  width: 100%;
+  min-height: 40px;
+  margin-top: 10px;
+  border: 1px solid var(--color-line);
+  border-radius: 8px;
+  background: var(--color-raised);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.sidebar__copy-status { display: block; margin-top: 8px; font-size: var(--text-sm); }
+.sidebar__copy-status textarea { box-sizing: border-box; display: block; width: 100%; min-height: 84px; margin-top: 4px; }

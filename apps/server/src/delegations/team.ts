@@ -16,7 +16,7 @@ export function choosePeers(bot:BotManifest,text:string,available:(id:string)=>b
  choices.push(...matches.map(m=>m.id));
  if(/主升浪|机会榜单|投资机会|选股/.test(text))choices.push('cio');
  for(const [pattern,id] of [[/宏观|货币政策|降息|汇率|通胀|央行/,'cef'],[/回测|量化|概率|策略/,'hqr'],[/财报|公司|估值|股票|股价|\d{6}/,'analyst'],[/盘中|涨跌|行情|异动|盯盘/,'mmo'],[/宏观|市场|政策|行业|机会/,'cio'],[/风险|亏损|仓位|回撤/,'cro']] as const)if(pattern.test(text))choices.push(id);
- const order=[...new Set<string>([...choices,'cro','cio','ceo','analyst','hqr','mmo',...bot.can_delegate_to])].filter(id=>!(id==='mmo'&&/主升浪|机会榜单|投资机会|选股/.test(text))&&id!==bot.id&&bot.can_delegate_to.includes(id)&&available(id));
+ const order=[...new Set<string>([...choices,'cro','cio','advisor','analyst','hqr','mmo',...bot.can_delegate_to])].filter(id=>!(id==='mmo'&&/主升浪|机会榜单|投资机会|选股/.test(text))&&id!==bot.id&&bot.can_delegate_to.includes(id)&&available(id));
  return order.slice(0,2);
 }
 export const teamAnswer='最终回答先直接回答问题，说明实际邀请了哪些岗位、各自的依据、共同认可的判断、谁提出了不同看法和理由，以及你如何权衡。若没有实质分歧就直说，未返回或证据不足不能算赞同。不得编造参与者或共识。';

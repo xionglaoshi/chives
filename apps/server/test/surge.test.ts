@@ -32,6 +32,27 @@ function setup(i: number): WaveStock {
   return item;
 }
 describe('主升浪精选', () => {
+  it('区分二板入池与账户候选，保留确切日期并应用退出信号', async () => {
+    const code = '600519.SH';
+    const response = {code, date: day, verified: true, signals: ['二板', '入主升浪池']};
+    const fetcher = vi.fn(async () => Response.json(response));
+    const service = new StrategyService({baseUrl:'http://127.0.0.1:8869',fetchImpl:fetcher});
+    const root = mkdtempSync(join(tmpdir(), 'wave-diagnosis-'));
+    const store = Store.open(root);
+    try {
+      const board = new SurgeBoard(root, service, store, () => new Date(day));
+      expect(await board.diagnose(code,day)).toMatchObject({orderSignal:null});
+      expect(fetcher.mock.calls[0]?.[0]).toBe('http://127.0.0.1:8869/v1/zhushenglang/diagnosis?code=600519.SH&date='+day);
+      response.signals = ['启动'];
+      expect(await board.diagnose(code,day)).toMatchObject({orderSignal:'买入候选'});
+      response.signals = ['启动','主升浪移出'];
+      expect(await board.diagnose(code,day)).toMatchObject({orderSignal:'持仓退出'});
+      await expect(board.diagnose(code,'2026-12-03')).rejects.toThrow('主升浪诊断暂不可用');
+    } finally {
+      store.close();
+      rmSync(root, {recursive:true,force:true});
+    }
+  });
   it('按池内顺序分配4/3/3，重叠标的只入选一次，排除缺行情和观察期', () => {
     const starts = [1, 2, 3, 4, 5].map((i) => ({ ...stock(i), first: setup(i).first!, events: ['启动'] }));
     const stocks = [...starts, ...[6, 7, 8, 9].map(setup), ...[10, 11, 12, 13].map(stock)];
@@ -98,11 +119,11 @@ describe('主升浪精选', () => {
         expect.objectContaining({ prompt: expect.stringContaining('600001.SH') }),
       );
       store.settings.set('surge.subscriptions',{daily:true,watchlist:true});
-      const notifications=new NotificationService({store,bus:new EventBus(),now:()=>new Date(),botName:id=>id==='cio'?'投研总监':id});
+      const notifications=new NotificationService({store,bus:new EventBus(),now:()=>new Date(),botName:id=>id==='advisor'?'总顾问':id});
       for(let i=0;i<2;i++)await board.notify(day,notifications,()=>['600001.SH'],async()=>[]);
       const rows=notifications.list({limit:10}).map(r=>notifications.toDto(r));
       expect(rows).toHaveLength(2);
-      expect(rows.every(r=>r.botId==='cio'&&r.botName==='投研总监')).toBe(true);
+      expect(rows.every(r=>r.botId==='advisor'&&r.botName==='总顾问')).toBe(true);
       expect(board.history(day, 30)[0]?.returns[0]).toBeNull();
       expect(board.history('2026-12-07', 30)[0]?.returns[0]).toBeCloseTo(0.1);
     } finally {

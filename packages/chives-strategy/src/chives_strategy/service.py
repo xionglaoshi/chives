@@ -70,6 +70,9 @@ class HubService:
     def round(self, strategy_id: str, code: str, day: str | None = None) -> dict[str, Any] | None:
         return self.get(strategy_id).round(code, day)
 
+    def diagnosis(self, strategy_id: str, code: str, day: str) -> dict[str, Any] | None:
+        return self.get(strategy_id).diagnosis(code, day)
+
     def events(
         self,
         strategy_id: str,

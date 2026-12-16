@@ -14,9 +14,9 @@ import bisect
 import json
 from collections import defaultdict, deque
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
-from .market import MarketSource
+from .market import MarketSource, warmup_cutoff
 from .outputs import OutputStore, default_paths
 from .spec import (
     SPEC_VERSION,
@@ -36,6 +36,8 @@ from .state import (
 HISTORY_LEN = 25
 WARMUP_DAYS = 70
 SEED_DAYS = 45
+FIRST_BOARD_LOOKBACK = 10
+FIRST_BOARD_WARMUP_META = "warmup:"
 
 
 @dataclass(frozen=True)
@@ -66,6 +68,7 @@ class SurgeReplay:
         self.last_raw: dict[str, float] = {}
         self.last_close: dict[str, float] = {}
         self.last_day: date | None = None
+        self.seed_limits: dict[int, dict[str, bool]] = {}
 
     # -- public entry points ----------------------------------------------
     def run(self, start: date | str, end: date | str, *, reset: bool = True, verbose: bool = False) -> date:
@@ -101,7 +104,7 @@ class SurgeReplay:
         self._save_state()
         return self.calendar[end_idx]
 
-    def step(self, target: date | str, *, verbose: bool = False) -> list[Event]:
+    def step(self, target: date | str, *, verbose: bool = False, warmup_as_of: datetime | None = None) -> list[Event]:
         target_day = _as_date(target)
         target_idx = self._require_index(target_day)
         self._load_state()
@@ -110,11 +113,20 @@ class SurgeReplay:
         last_idx = self.index[self.last_day] if self.last_day is not None else target_idx - 1
         if target_idx <= last_idx:
             raise ValueError(f"state is already at {self.last_day}; {target_day} is not later")
-        self._seed_history(last_idx + 1)
+        first = self.calendar[last_idx + 1]
+        cutoff = warmup_cutoff(first)
+        if warmup_as_of is not None and (warmup_as_of.utcoffset() is None or warmup_as_of > cutoff):
+            raise ValueError("前序行情核验时点晚于首个推进交易日")
+        proof = self._seed_history(last_idx + 1, warmup_as_of or cutoff)
+        self.output.set_meta(FIRST_BOARD_WARMUP_META + first.isoformat(), json.dumps(proof, sort_keys=True))
         emitted: list[Event] = []
         for offset in range(last_idx + 1, target_idx + 1):
             day = self.calendar[offset]
             emitted.extend(self._process_day(offset, emit=True))
+            if offset < target_idx:
+                known, _ = self.source.warmup_limits(day, warmup_cutoff(day))
+                self.seed_limits[offset] = known
+                self.seed_limits.pop(offset - FIRST_BOARD_LOOKBACK, None)
             if verbose:
                 print(f"step {day} active={len(self.active)}")
         self.output.set_meta("last_date", self.calendar[target_idx].isoformat())
@@ -144,10 +156,13 @@ class SurgeReplay:
             bar = qfq.get(code)
             if bar is None or not limits.get(code) or code in self.active:
                 continue
+            lookback_start = offset - FIRST_BOARD_LOOKBACK
+            if any(code not in known for previous, known in self.seed_limits.items() if lookback_start <= previous < offset):
+                continue
             window = [
                 WindowBar(item.day_index, item.close, item.low, item.limit_up)
                 for item in self.history.get(code, ())
-                if offset - 10 <= item.day_index < offset
+                if lookback_start <= item.day_index < offset
             ]
             result = check_first_board(f_day_index=offset, today_limit_up=True, window=window)
             if not result.ok:
@@ -314,10 +329,12 @@ class SurgeReplay:
             row["rank"] = position
 
     # -- history / state ---------------------------------------------------
-    def _seed_history(self, first_offset: int) -> None:
+    def _seed_history(self, first_offset: int, as_of: datetime | None = None) -> dict:
         self.history.clear()
         self.last_raw.clear()
         self.last_close.clear()
+        self.seed_limits.clear()
+        proof: dict = {"asOf": as_of.isoformat() if as_of else None, "days": {}}
         seed_from = max(0, first_offset - SEED_DAYS)
         if seed_from > 0:
             self.last_raw.update(self.source.raw_closes(self.calendar[seed_from - 1]))
@@ -325,20 +342,22 @@ class SurgeReplay:
             day = self.calendar[offset]
             qfq = self.source.qfq_bars(day)
             raw = self.source.raw_closes(day)
-            limits: dict[str, bool] = {}
-            for code, bar in qfq.items():
-                raw_close = raw.get(code)
-                previous = self.last_raw.get(code)
-                limits[code] = bool(
-                    raw_close is not None
-                    and self.source.is_limit_up(code, day, raw_close, previous)
-                )
+            if as_of is not None and first_offset - offset <= FIRST_BOARD_LOOKBACK:
+                limits, digest = self.source.warmup_limits(day, as_of)
+                self.seed_limits[offset] = limits
+                proof["days"][day.isoformat()] = {"verified": len(limits), "archiveSha256": digest}
+                qfq = {code: bar for code, bar in qfq.items() if code in limits}
+                raw = {code: close for code, close in raw.items() if code in limits}
+            else:
+                limits = {code: self.source.is_limit_up(code, day, raw[code], self.last_raw.get(code))
+                          for code in qfq.keys() & raw.keys()}
             for code, bar in qfq.items():
                 self.history[code].append(
                     HistBar(offset, bar.close, bar.low, bar.volume, limits.get(code, False))
                 )
             self.last_raw.update(raw)
             self.last_close.update({code: bar.close for code, bar in qfq.items()})
+        return proof
 
     def _save_state(self) -> None:
         payload = {

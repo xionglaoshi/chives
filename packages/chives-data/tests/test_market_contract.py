@@ -19,7 +19,7 @@ def _service() -> tuple:
     market = FakeMarketSources()
     market.legu = LeguActivity(
         up=3238, down=1748, flat=231, suspended=7, limit_up=41, limit_down=25,
-        active_pct=61.98, as_of=datetime(2026, 11, 17, 11, 30, tzinfo=CN),
+        active_pct=61.98, as_of=datetime(2026, 11, 17, 15, 1, tzinfo=CN),
     )
     market.movers["gainers"] = [
         {"code": "600519.SH", "name": "贵州茅台", "price": 1.0, "change_pct": 1.0,

@@ -1,23 +1,24 @@
+import {FundWorkbench, StrategyMarket} from './components/StrategyMarket';
+import { SidebarToggleIcon } from './components/SidebarToggleIcon';
+import { BotInfoPanel } from './components/BotInfoPanel';
 import {useWatchInbox} from './components/WatchInbox';
 import {MeetingRoom} from './components/MeetingRoom';
 import { DataMarket } from './components/DataMarket';
-import { BotWorkbench } from './components/BotWorkbench';
+import { BotWorkbench, readWorkbenchShare, sharedBotShareKey, storeWorkbenchShare } from './components/BotWorkbench';
 import {useAdviceRead,type AdviceTarget} from './hooks/useAdviceRead';
 import { useFollowupSuggestion } from './hooks/useFollowupSuggestion';
 import {initializationPrompts,useInitialization,type InitializationStep} from './components/DockInitialization';
-import { Surge } from './components/Surge';
 import { Hotspots } from './components/Hotspots';
 import { DashboardBotMessagesDemo } from './components/DashboardBotMessagesDemo';
 import { DashboardBotMessages } from './components/DashboardBotMessages';
 import { MarketBoard } from './components/MarketBoard';
 import {UserPortrait} from './components/UserPortrait';
 import {portraitDescription} from './components/SettingsNav';
-import {Watchlist} from './components/Watchlist';
-import {Holdings} from './components/Holdings';
+import {InvestmentWatchlist} from './components/InvestmentWatchlist';
 import { workbenchTools } from './utils/routes';
-import { saveBotOrder } from './api/client';
 import {desk,applyDesk,type Preferences} from './components/deskApi';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { isFundBot } from '@chives/server/protocol';
 import type { DragEvent, ReactElement } from 'react';
 
 import type {
@@ -49,7 +50,6 @@ import {
   uploadBotFile
 } from './api/client';
 import { BotProfile } from './components/BotProfile';
-import { BotsOverview } from './components/BotsOverview';
 import { ResponsiveNavigation } from './components/ResponsiveNavigation';
 import { Dock } from './components/Dock';
 import { Composer } from './components/Composer';
@@ -162,6 +162,7 @@ interface ConversationTarget {
   taskId?: string;
   draft?: string;
   askFile?: File;
+  reference?: string;
 }
 
 const GlobalSearch = lazy(() => import('./components/GlobalSearch'));
@@ -169,14 +170,12 @@ const GlobalSearch = lazy(() => import('./components/GlobalSearch'));
 export function App(): ReactElement {
   const initialization=useInitialization();
   const [initializationFocus,setInitializationFocus]=useState<InitializationStep|null>(null);
-  const [briefingReply,setBriefingReply]=useState('');
-  const [briefingBusy,setBriefingBusy]=useState(false);
-  const [briefingError,setBriefingError]=useState('');
 
   const { bots, loading, error: serverError, setBots, setBotStatus, reload } = useBots();
   const [route, setRoute] = useState<AppRoute>(() => readRoute(window.location.hash));
+  const [reference,setReference] = useState('');
   const [composerText, setComposerText] = useState('');
-  const [askFile, setAskFile] = useState<File | null>(null);
+  const [askFile, setAskFile] = useState<{botId:string;file:File} | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [browserPopup,setBrowserPopup]=useState<{title:string;body:string;open?:()=>void}|null>(null);
   const showBrowserPopup = useCallback((title:string,body:string,open?:()=>void) => {
@@ -197,7 +196,17 @@ export function App(): ReactElement {
     return ()=>window.clearTimeout(timer);
   },[browserPopup]);
   const [sending, setSending] = useState(false);
-  useEffect(()=>{void desk<Preferences>('prefs').then(applyDesk).catch(()=>{});},[]);
+  const [unifiedBotLayout, setUnifiedBotLayout] = useState(true);
+  const [sharedShare, setSharedShare] = useState(() => readWorkbenchShare(sharedBotShareKey));
+  useEffect(()=>{
+    let active = true;
+    void desk<Preferences>('prefs').then(prefs => {
+      if (!active) return;
+      applyDesk(prefs);
+      setUnifiedBotLayout(prefs.unifiedBotLayout !== false);
+    }).catch(()=>{});
+    return () => { active = false; };
+  },[]);
   const [attachments, setAttachments] = useState<MessageAttachmentDto[]>([]);
   const [uploading, setUploading] = useState(false);
   const [uploadNotice, setUploadNotice] = useState<string | null>(null);
@@ -238,7 +247,7 @@ export function App(): ReactElement {
   const [watchRevision, setWatchRevision] = useState(0);
   const watchInbox=useWatchInbox(watchRevision);
 
-  const ceoPortraitId=bots.find(bot=>bot.id==='ceo')?.portraitId??'man-01';
+  const ceoPortraitId=bots.find(bot=>bot.id==='advisor')?.portraitId??'man-01';
   const hiredBots = useMemo(() => bots.filter(bot => bot.hired !== false), [bots]);
   const selectedId =
     route.name === 'conversation' || route.name === 'profile' ? route.botId : null;
@@ -246,6 +255,16 @@ export function App(): ReactElement {
     () => bots.find((bot) => bot.id === selectedId) ?? null,
     [bots, selectedId]
   );
+  const manager = isFundBot(selectedBot);
+  const [chatCollapsed, setChatCollapsed] = useState(() => {
+    try { return localStorage.getItem('chives.bot-chat.collapsed') === 'true'; }
+    catch { return false; }
+  });
+  useEffect(() => {
+    try { localStorage.setItem('chives.bot-chat.collapsed', String(chatCollapsed)); }
+    catch { /* The current session can still toggle the pane. */ }
+  }, [chatCollapsed]);
+
   const timeline = useTimeline(selectedBot?.id ?? null);
   const { applyEvent } = timeline;
   const selectedBotIdRef = useRef<string | null>(null);
@@ -262,6 +281,9 @@ export function App(): ReactElement {
   useEffect(() => {
     if (bots.length === 0) return;
     if (route.name !== 'conversation' && route.name !== 'profile') return;
+    if (bots.some(bot=>bot.id===route.botId&&isFundBot(bot)&&bot.hired===false)) {
+      navigate({name:'overview'},true);return;
+    }
     if (route.botId !== null && bots.some((bot) => bot.id === route.botId)) return;
     const fallback = defaultBotId(hiredBots);
     if (fallback !== null) {
@@ -344,24 +366,8 @@ export function App(): ReactElement {
   },[reload]);
   useAdviceRead(selectedId===readingAdvice?.bot?readingAdvice:null,route.name==='conversation'&&!preview&&!search,adviceRead,visibleAdvice);
   const pendingTarget = useRef<ConversationTarget | null>(null);
-  const orderSaving = useRef(false);
-  const [orderError,setOrderError] = useState('');
-  const moveDot = async (source:string,target:string) => {
-    if(orderSaving.current || source===target || source==='ceo' || target==='ceo') return;
-    const ids=bots.filter(b=>b.id!=='ceo').map(b=>b.id);
-    const from=ids.indexOf(source), to=ids.indexOf(target);
-    if(from<0 || to<0) return;
-    ids.splice(from,1);ids.splice(to,0,source);
-    orderSaving.current=true;
-    try {
-      await saveBotOrder(ids);
-      const ranks=new Map(['ceo',...ids].map((id,i)=>[id,i]));
-      setBots(list=>[...list].sort((a,b)=>(ranks.get(a.id)??ranks.size)-(ranks.get(b.id)??ranks.size)));
-      setOrderError('');
-    } catch {setOrderError('排序未保存，请重试。');reload();}
-    finally {orderSaving.current=false;}
-  };
   const openConversationTarget = useCallback((target: ConversationTarget) => {
+    if (target.messageId || target.taskId || target.draft !== undefined || target.reference !== undefined) setChatCollapsed(false);
     setSearch(null);
     setReadingAdvice(target.advice&&target.messageId?{bot:target.botId,message:target.messageId}:null);
     inspirationReply.current=target.inspiration&&target.messageId?{botId:target.botId,messageId:target.messageId}:null;
@@ -373,17 +379,18 @@ export function App(): ReactElement {
     setPreview(null);
     if (target.messageId) {setHighlightMessageId(null);setLocateTarget(target.messageId);}
     if (target.taskId) setLocateTaskId(target.taskId);
+    if (target.reference !== undefined) setReference(target.reference);
     if (target.draft !== undefined) {
       setComposerText(target.draft);
       if (target.askFile) {
         setAttachments([]);
-        setAskFile(target.askFile);
+        setAskFile({botId:target.botId,file:target.askFile});
         setNotice(null);
         setUploadNotice(null);
         setContinuation(null);
       }
-      setComposerFocusToken(value => value + 1);
     }
+    if (target.draft !== undefined || target.reference !== undefined) setComposerFocusToken(value => value + 1);
   }, [navigate, route.name, selectedId]);
   const currentRouteKey = routeKey(route);
   useEffect(() => {
@@ -391,11 +398,12 @@ export function App(): ReactElement {
     pendingTarget.current = null;
     if(!target?.inspiration)inspirationReply.current=null;
     if(!target?.advice)setReadingAdvice(null);
+    setReference(target?.reference ?? '');
     setComposerText(target?.draft ?? '');
-    if (target?.draft !== undefined) setComposerFocusToken(value => value + 1);
+    if (target?.draft !== undefined || target?.reference !== undefined) setComposerFocusToken(value => value + 1);
     setNotice(null);
     setAttachments([]);
-    setAskFile(target?.askFile ?? null);
+    setAskFile(target?.askFile ? {botId:target.botId,file:target.askFile} : null);
     setUploadNotice(null);
     setDragActive(false);
     setPreview(null);
@@ -408,9 +416,9 @@ export function App(): ReactElement {
   }, [currentRouteKey,selectedId]);
 
   useEffect(() => {
-    if (!askFile || route.name !== 'conversation' || selectedId !== 'ceo' && selectedId !== 'mmo') return;
+    if (!askFile || route.name !== 'conversation' || selectedId !== askFile.botId) return;
     const request = new AbortController();
-    void uploadBotFile(selectedId!, askFile, request.signal)
+    void uploadBotFile(askFile.botId, askFile.file, request.signal)
       .then(attachment => {
         if (!request.signal.aborted) setAttachments(current => [...current, attachment]);
       })
@@ -474,7 +482,7 @@ export function App(): ReactElement {
       if (notification.taskId.startsWith('system:updates.')) window.location.hash='/settings?tab=updates';
       else if (notification.taskId === 'system:doctor') window.location.hash='/settings?tab=kernels';
       else if(notification.taskId.startsWith('archive:'))window.location.hash='/settings?tab=history';
-      else if(notification.taskId.startsWith('system:surge.'))openConversationTarget({botId:'cio',draft:'请解读这条策略提醒并说明投资机会和风险：'+notification.title+' '+notification.body});
+      else if(notification.taskId.startsWith('system:surge.'))openConversationTarget({botId:'advisor',draft:'请解读这条策略提醒并说明投资机会和风险：'+notification.title+' '+notification.body});
       else if(notification.taskId.startsWith('system:'))window.location.hash='/settings';
       else openConversationTarget({botId: notification.botId,advice:true,inspiration:notification.id.startsWith('inspiration:'), ...(messageId ? { messageId } : { taskId: notification.taskId })});
       if (notification.readAt !== null) return;
@@ -528,6 +536,15 @@ export function App(): ReactElement {
         reload();
       } else if (event.type === 'bot.updated') {
         applyBotUpdate(event.bot);
+      } else if (event.type === 'fund.net-values') {
+        setBots(current => current.map(bot => {
+          const fundNetAssetValue = event.values[bot.id];
+          if (fundNetAssetValue === undefined) return bot;
+          const annualized = event.annualizedReturns?.[bot.id];
+          if (fundNetAssetValue === bot.fundNetAssetValue &&
+              (annualized === undefined || annualized === bot.fundAnnualizedReturn)) return bot;
+          return {...bot,fundNetAssetValue,...(annualized === undefined ? {} : {fundAnnualizedReturn:annualized})};
+        }));
       } else if (event.type === 'memory.updated') {
         setBots((current) =>
           current.map((bot) =>
@@ -555,7 +572,7 @@ export function App(): ReactElement {
           return { ...current, [event.botId]: list.filter((_, at) => at !== index) };
         });
       } else if (event.type === 'notification.created') {
-        if(event.botId==='mmo')setWatchRevision(value=>value+1);
+        if(event.botId==='advisor')setWatchRevision(value=>value+1);
         setNotifications((current) =>
           current.some((entry) => entry.id === event.notification.id)
             ? current
@@ -686,7 +703,7 @@ export function App(): ReactElement {
       setSending(true);
       try {
         const query=new URLSearchParams(window.location.hash.split('?')[1]);
-        const clarificationTaskId=botId==='ceo'&&window.location.hash.startsWith('#/bot/ceo?')&&query.get('clarify')==='1'
+        const clarificationTaskId=botId==='advisor'&&window.location.hash.startsWith('#/bot/advisor?')&&query.get('clarify')==='1'
           ? query.get('task')??undefined : undefined;
         const result=await postMessage(botId, text, attachmentList, botId !== selectedId || running,clarificationTaskId,inspirationReply.current?.botId===botId?inspirationReply.current.messageId:undefined);
         if(inspirationReply.current?.botId===botId)inspirationReply.current=null;
@@ -719,27 +736,12 @@ export function App(): ReactElement {
     }else if(step==='portrait'){
       navigate({name:'workspace',tool:'portrait'});
     }else{
-      const botId = step === 'watch' ? 'mmo' : 'cio';
-      if (!hiredBots.some(bot => bot.id === botId)) {
-        navigate({name:'overview'});
-        setNotice(step === 'watch' ? '请先聘用盯盘分析员。' : '请先聘用投研总监。');
-        return;
-      }
-      openConversationTarget({botId});
-      if(step==='watch')void send(botId,initializationPrompts.watch);
-      else if(!initialization.briefingPending){
-        void desk<{pending:boolean}>('initial-briefing','POST',{action:'start'})
-          .then(result=>{
-            initialization.setBriefingPending(result.pending);
-            if(result.pending)void send(botId,initializationPrompts.briefing);
-          })
-          .catch(()=>setNotice('暂时无法打开盘前简报，请重试。'));
-      }
+      openConversationTarget({botId:'advisor', draft:initializationPrompts.watch});
     }
   }
 
   function askOperator(prompt: string, askFile: File) {
-    openConversationTarget({botId: 'ceo', draft: prompt, askFile});
+    openConversationTarget({botId: 'advisor', draft: prompt, askFile});
   }
 
   const handleSend = useCallback(
@@ -751,9 +753,11 @@ export function App(): ReactElement {
       setAttachments([]);
       setUploadNotice(null);
       setNotice(null);
-      void send(selectedBot.id, text, undefined, outgoing);
+      const message = manager && reference ? '【'+selectedBot.name+' · '+reference+'】\n'+text : text;
+      setReference('');
+      void send(selectedBot.id, message, undefined, outgoing);
     },
-    [askFile, attachments, selectedBot, send]
+    [askFile, attachments, selectedBot, send, manager, reference]
   );
 
   const handleSearchReopen = useCallback(async (group: SearchTaskGroup): Promise<void> => {
@@ -903,15 +907,6 @@ export function App(): ReactElement {
     latestFollowupMessage?.id ?? null
   );
   const showConversation = route.name === 'conversation';
-  const composerFooter=useRef<HTMLDivElement>(null);
-  useEffect(()=>{
-    const footer=composerFooter.current,body=footer?.closest<HTMLElement>('.app__body');
-    if(!footer||!body)return;
-    const measure=()=>body.style.setProperty('--conversation-composer-height',footer.offsetHeight+'px');
-    measure();const observer=typeof ResizeObserver==='undefined'?null:new ResizeObserver(measure);
-    observer?.observe(footer);
-    return ()=>{observer?.disconnect();body.style.removeProperty('--conversation-composer-height');};
-  },[showConversation]);
   const showWelcome =
     showConversation &&
     selectedBot !== null &&
@@ -963,6 +958,16 @@ export function App(): ReactElement {
     return () => window.clearTimeout(timer);
   }, [highlightMessageId]);
 
+  const workbenchVisible = showConversation && selectedBot !== null;
+  const dock = (<Dock
+        initialization={import.meta.env.VITE_CHIVES_HIDE_INITIALIZATION === '1' ? [] : initialization.steps} onInitialize={openInitialization}
+        searchOpen={search !== null} onSearch={() => setSearch('global')}
+        bots={bots} notifications={notifications.slice(0, 50)} systemUnread={notifications.filter(n=>n.botId==='system'&&n.readAt===null).length}
+        onMarkAllRead={markAllRead} onOpenNotification={notification => void openNotification(notification)}
+        watchInbox={{...watchInbox,open:entry=>openConversationTarget({botId:entry.botId??'advisor',advice:entry.id.startsWith('condition:'),
+          ...(entry.messageId?{messageId:entry.messageId}:entry.taskId?{taskId:entry.taskId}:{})})}}
+      />);
+
   return (
     <div className="app" data-initialization-focus={initialization.steps.some(([id])=>id===initializationFocus)?initializationFocus:undefined}>
       {browserPopup&&<aside className="browser-notification" role="status">
@@ -972,43 +977,58 @@ export function App(): ReactElement {
         <button type="button" aria-label="关闭浏览器通知" onClick={()=>setBrowserPopup(null)}>关闭</button>
       </aside>}
       <ServiceBanner serverError={serverError} eventStatus={eventStatus} onRetry={reload} />
-      {!(route.name==='workspace' && route.tool==='meeting') && <Dock
-        initialization={import.meta.env.VITE_CHIVES_HIDE_INITIALIZATION === '1' ? [] : initialization.steps} onInitialize={openInitialization}
-        searchOpen={search !== null} onSearch={() => setSearch('global')}
-        bots={bots} notifications={notifications.slice(0, 50)} systemUnread={notifications.filter(n=>n.botId==='system'&&n.readAt===null).length}
-        onMarkAllRead={markAllRead} onOpenNotification={notification => void openNotification(notification)}
-        watchInbox={{...watchInbox,open:entry=>openConversationTarget({botId:entry.botId??'mmo',advice:entry.id.startsWith('condition:'),
-          ...(entry.messageId?{messageId:entry.messageId}:entry.taskId?{taskId:entry.taskId}:{})})}}
-      />}
-      <div className={`app__body${preview === null ? '' : ' app__body--preview'}`}>
+      {!workbenchVisible && !(route.name==='workspace' && route.tool==='meeting') && dock}
+      <div className={`app__body${workbenchVisible ? ' app__body--bot' : ''}${preview === null ? '' : ' app__body--preview'}`}>
         {route.name !== 'settings' && !(route.name==='workspace'&&route.tool==='meeting') && (
           <ResponsiveNavigation label="工作台导航" shortLabel="导航" closeLabel="关闭导航">
             {(close, phone) => <Sidebar
               bots={hiredBots} selectedId={selectedId} loading={loading}
               compact={preview !== null} phone={phone}
-              activeTool={route.name === 'workspace' ? route.tool : null}
+              activeTool={route.name === 'workspace' ? (route.tool === 'holdings' ? 'watchlist' : route.tool) : null}
               onTool={tool => { close(); if(tool==='meeting'&&route.name==='workspace'&&route.tool==='meeting')window.dispatchEvent(new Event('chives-start-meeting'));navigate({name: 'workspace', tool}); }}
-              onMove={(a,b) => void moveDot(a,b)}
               allBotsActive={route.name === 'overview'}
               settingsActive={false}
               onSelect={botId => { close(); navigate({name: 'conversation', botId}); }}
               onShowAll={() => { close(); navigate({name: 'overview'}); }}
-              onOpenSettings={() => { close(); navigate({name: 'settings'}); }}
+              onOpenSettings={tab => {
+                close();
+                if (tab) window.location.hash = '#/settings?tab=' + tab;
+                else navigate({name: 'settings'});
+              }}
               onHome={close}
             />}
           </ResponsiveNavigation>
         )}
 
-        <main className="main">
-          {orderError && <p role="alert">{orderError}</p>}
+        {showConversation && selectedBot && <BotWorkbench
+          key={selectedBot.id} bot={selectedBot}
+          runningTask={timelineMatchesBot && selectedBot.runningTaskId ? timeline.state.tasks[selectedBot.runningTaskId] : undefined}
+          watchRevision={watchRevision} adviceRevision={adviceRevision} onUnreadAdvice={updateUnreadAdvice}
+          onAdvice={item=>openConversationTarget({botId:selectedBot.id,messageId:item.messageId,advice:true,inspiration:item.kind==='inspiration'})}
+          dock={dock} chatCollapsed={chatCollapsed} onChatCollapsed={setChatCollapsed}
+          {...(unifiedBotLayout ? {sharedShare, onSharedShare: (share: number) => {
+            setSharedShare(share);
+            storeWorkbenchShare(sharedBotShareKey, share);
+          }} : {})}
+          onLocateTask={id => openConversationTarget({ botId: selectedBot.id, taskId: id })}
+        >
+          {manager ? <FundWorkbench bot={selectedBot} open={openConversationTarget}/>
+            : selectedBot.id === 'advisor' ? <Hotspots onAskExpert={askOperator} /> : undefined}
+        </BotWorkbench>}
+
+        <main className={`main${workbenchVisible&&chatCollapsed?' main--bot-chat-folded':''}`}>
+          {workbenchVisible&&chatCollapsed&&<div className="bot-chat-rail">
+            <button type="button" className="sidebar__toggle" aria-expanded="false" aria-label="展开 Bot资料与会话区"
+              title="展开 Bot资料与会话区" onClick={()=>setChatCollapsed(false)}><SidebarToggleIcon collapsed right /></button>
+            <button type="button" className="bot-chat-rail__label" onClick={()=>setChatCollapsed(false)}>会话区已折叠，点击展开</button>
+          </div>}
           {route.name==='workspace' && route.tool==='meeting' && <MeetingRoom bots={bots}/>}
-          {route.name==='workspace' && route.tool==='holdings' && <Holdings onAskExpert={askOperator}/>}
-          {route.name==='workspace' && route.tool==='watchlist' && <Watchlist onConversation={()=>openConversationTarget({botId:'cio'})}/> }
+          {route.name==='workspace' && (route.tool==='holdings' || route.tool==='watchlist') &&
+            <InvestmentWatchlist onAskExpert={askOperator} onConversation={()=>openConversationTarget({botId:'advisor'})} />}
           {route.name==='workspace' && route.tool==='portrait' && <section className="desk-settings desk-workspace-portrait"><div className="desk-content"><div className="desk-page">
             <header className="desk-header"><p>工作台</p><h2>{workbenchTools.portrait}</h2><p>{portraitDescription}</p></header>
             <UserPortrait ceoPortraitId={ceoPortraitId} onSaved={initialization.portraitSaved}/>
           </div></div></section>}
-          {route.name==='workspace' && route.tool==='surge' && <Surge open={openConversationTarget}/>}
           {route.name==='workspace' && route.tool==='trends' && <Hotspots onAskExpert={askOperator} />}
           {route.name==='workspace' && route.tool==='market' && <MarketBoard onAskExpert={askOperator} messages={
             import.meta.env.DEV && window.location.hostname === '127.0.0.1' &&
@@ -1020,20 +1040,16 @@ export function App(): ReactElement {
           />} />}
           {route.name==='workspace' && route.tool==='data' && <DataMarket/>}
           {route.name === 'settings' ? (
-            <Settings onProactiveSaved={setProactiveSettings} onBrowserTest={()=>showBrowserPopup("Chives · 浏览器通知测试","这是一条来自 Chives 工作台的测试通知。")} ceoPortraitId={ceoPortraitId} onPortraitSaved={initialization.portraitSaved} initializeModel={initializationFocus==='model'} onModelInitialized={()=>setInitializationFocus(null)}
+            <Settings onProactiveSaved={setProactiveSettings} onLayoutSaved={setUnifiedBotLayout} onBrowserTest={()=>showBrowserPopup("Chives · 浏览器通知测试","这是一条来自 Chives 工作台的测试通知。")} ceoPortraitId={ceoPortraitId} onPortraitSaved={initialization.portraitSaved} initializeModel={initializationFocus==='model'} onModelInitialized={()=>setInitializationFocus(null)}
             />
           ) : null}
 
           {route.name === 'overview' ? (
-            <BotsOverview
-              bots={bots}
-              loading={loading}
-              error={serverError}
-              onRetry={reload}
-              onPortraitSaved={applyBotUpdate}
-              onEmploymentSaved={states => setBots(list => list.map(bot => ({...bot, hired: states.get(bot.id) ?? bot.hired ?? true})))}
-              onOpenProfile={(botId, view) => navigate({ name: 'profile', botId, view })}
-            />
+            <StrategyMarket bots={bots} market={route.market??false} detail={route.detail} open={openConversationTarget}
+              onUpdate={updated=>setBots(items=>items.map(item=>item.id===updated.id?updated:item))}
+              onRoster={(id,active)=>setBots(items=>items.map(item=>item.id===id?{...item,hired:active}:item))}
+              onEnter={botId=>navigate({name:'conversation',botId})}
+              onOpenDeliverable={openDeliverable} onOpenWorkspaceMap={openWorkspaceMap} />
           ) : null}
 
           {route.name === 'profile' ? (
@@ -1068,39 +1084,17 @@ export function App(): ReactElement {
                 onDrop={handleDrop}
               >
                 {dragActive ? <div className="conversation__drop">松开以上传文件</div> : null}
+                {selectedBot && <BotInfoPanel key={selectedBot.id} bot={selectedBot} onUpdate={applyBotUpdate}
+                  onOpenDeliverable={openDeliverable}
+                  onOpenWorkspaceMap={openWorkspaceMap} memoryRevision={memoryRevision} />}
                 <div className="conversation__body">
-                <div className="conversation__chat">
+                <div className="conversation__chat" role="region" aria-label="Bot聊天区">
                 <div className="conversation__history">
                 {selectedBot === null ? (
                   loading || serverError !== null ? <TimelineSkeleton /> : (
                     <div className="main-error" role="status">还没有可用的 Bot。</div>
                   )
                 ) : (<>
-                {selectedBot.id==='cio'&&initialization.briefingPending&&
-                  <form className="initial-briefing-confirmation" onSubmit={event=>{
-                    event.preventDefault();
-                    if(briefingBusy||!briefingReply.trim())return;
-                    setBriefingBusy(true);
-                    setBriefingError('');
-                    void desk('initial-briefing','POST',{action:'confirm',reply:briefingReply})
-                      .then(()=>{
-                        initialization.setBriefingPending(false);
-                        setBriefingReply('');
-                        setNotice('盘前简报已启用，默认在 A 股交易日北京时间 08:30。');
-                      })
-                      .catch(()=>setBriefingError('暂时无法创建盘前简报，请重试。'))
-                      .finally(()=>setBriefingBusy(false));
-                  }}>
-                    <strong>盘前简报</strong>
-                    <p>默认在 A 股交易日北京时间 08:30，汇报持仓与关注、机会榜单精选、A股新闻及全球市场新闻。</p>
-                    <label>你还想增加什么？
-                      <input value={briefingReply} onChange={event=>setBriefingReply(event.target.value)}
-                        placeholder="填写追加事项，或回复「没有」" maxLength={1000} required/>
-                    </label>
-                    <button type="submit" disabled={briefingBusy||!briefingReply.trim()}>提交并创建任务</button>
-                    {briefingError&&<p role="alert">{briefingError}</p>}
-                  </form>}
-
                 {selectedBot.hired === false ? (
                   <div className="bots-overview__quiet" role="status">这位 Bot 待聘，历史记录可继续查看。
                     <button type="button" className="bots-overview__action" onClick={() => navigate({name:'overview'})}>去Bot市场聘用</button>
@@ -1168,7 +1162,7 @@ export function App(): ReactElement {
                 ) : null}
                 </>)}
                 </div>
-                <div className="main__composer" ref={composerFooter}>
+                <div className="main__composer">
                   {continuation === null ? null : (
                     <div className="main__continuation" role="status">
                       <span>接着：{continuation.title}</span>
@@ -1181,6 +1175,10 @@ export function App(): ReactElement {
                       </button>
                     </div>
                   )}
+                  {manager && reference && <div className="fund-reference">
+                    <span>{reference}</span>
+                    <button aria-label="取消引用" onClick={()=>setReference('')}>×</button>
+                  </div>}
                   <Composer
                     value={composerText}
                     onChange={setComposerText}
@@ -1192,7 +1190,7 @@ export function App(): ReactElement {
                     focusToken={composerFocusToken}
                     disabled={!selectedBot || serverUnavailable || selectedBot.hired === false}
                     disabledReason={!selectedBot && !serverUnavailable ? "正在确认岗位，您可以先写草稿。" : selectedBot?.hired === false ? "这位 Bot 待聘，聘用后可以继续对话。" : "连不上 Chives 服务，恢复后才能发送。"}
-                    botId={selectedBot?.id ?? selectedId ?? 'ceo'}
+                    botId={selectedBot?.id ?? selectedId ?? 'advisor'}
                     placeholder={selectedBot ? `给 ${selectedBot.name} 发消息` : '写下您想问的问题…'}
                     attachments={attachments}
                     onAddFiles={(files) => void addFiles(files)}
@@ -1208,14 +1206,6 @@ export function App(): ReactElement {
               </div>
           ) : null}
         </main>
-        {showConversation && selectedBot && <BotWorkbench
-          key={selectedBot.id} bot={selectedBot}
-          runningTask={timelineMatchesBot && selectedBot.runningTaskId ? timeline.state.tasks[selectedBot.runningTaskId] : undefined}
-          watchRevision={watchRevision} adviceRevision={adviceRevision} onUnreadAdvice={updateUnreadAdvice}
-          onAdvice={item=>openConversationTarget({botId:selectedBot.id,messageId:item.messageId,advice:true,inspiration:item.kind==='inspiration'})}
-          previewOpen={preview !== null} onClosePreview={closePreview}
-          onLocateTask={id => openConversationTarget({ botId: selectedBot.id, taskId: id })}
-        />}
         {preview !== null ? (
           <DeliverablePreview
             deliverable={preview.deliverable}

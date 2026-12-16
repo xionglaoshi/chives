@@ -13,7 +13,7 @@ export function openQuestionnaire(from: 'settings' | 'workspace') {
 export function openCeoTask(taskId:string, options:{questionnaire?:boolean;clarification?:boolean}={}) {
   const query=new URLSearchParams({task:taskId});
   if(options.clarification) query.set('clarify','1');
-  const hash='#/bot/ceo?'+query.toString();
+  const hash='#/bot/advisor?'+query.toString();
   if(options.questionnaire) window.location.replace(appPath('/'+hash));
   else window.location.hash=hash;
 }

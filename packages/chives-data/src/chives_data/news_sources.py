@@ -152,6 +152,17 @@ class NewsSources:
             self._org_at = self._clock()
         return mapping
 
+    def announcement_page(
+        self, page: int, *, start: date, end: date, stock: str = "", category: str = "", keyword: str = "",
+    ) -> str:
+        form = {
+            "pageNum": str(page), "pageSize": str(ANNOUNCEMENT_PAGE_SIZE), "column": "szse",
+            "tabName": "fulltext", "plate": "", "stock": stock, "searchkey": keyword,
+            "secid": "", "category": category, "trade": "", "seDate": f"{start.isoformat()}~{end.isoformat()}",
+            "sortName": "", "sortType": "", "isHLtitle": "false" if keyword else "true",
+        }
+        return self.governor.request_form(CNINFO_WEB, "/new/hisAnnouncement/query", form=form)
+
     def announcements(
         self,
         digits: str,
@@ -177,23 +188,7 @@ class NewsSources:
         max_pages = max(1, (skip + limit + ANNOUNCEMENT_PAGE_SIZE - 1) // ANNOUNCEMENT_PAGE_SIZE) + 1
         fetched = 0
         while (pages is None or page <= pages) and len(rows) < limit and fetched < max_pages:
-            form = {
-                "pageNum": str(page),
-                "pageSize": str(ANNOUNCEMENT_PAGE_SIZE),
-                "column": "szse",
-                "tabName": "fulltext",
-                "plate": "",
-                "stock": f"{digits},{org_id}",
-                "searchkey": "",
-                "secid": "",
-                "category": category,
-                "trade": "",
-                "seDate": f"{start.isoformat()}~{end.isoformat()}",
-                "sortName": "",
-                "sortType": "",
-                "isHLtitle": "true",
-            }
-            text = self.governor.request_form(CNINFO_WEB, "/new/hisAnnouncement/query", form=form)
+            text = self.announcement_page(page, start=start, end=end, stock=f"{digits},{org_id}", category=category)
             payload = json.loads(text)
             if not isinstance(payload, dict):
                 raise UpstreamError("upstream_error", circuit=False)

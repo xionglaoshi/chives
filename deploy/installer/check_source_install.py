@@ -1,21 +1,57 @@
 """Install a clean source archive and verify the resulting backend on a separate port."""
+import argparse
 import json
 import os
 from pathlib import Path
 import shutil
+import signal
 import socket
 import sqlite3
+import uuid
 import subprocess
 import sys
 import tempfile
 import time
 import urllib.request
-from contextlib import closing, contextmanager
+from urllib.error import HTTPError
+from contextlib import closing, contextmanager, suppress
 
 import install as installer
 
 REPO = Path(__file__).resolve().parents[2]
 
+
+
+def check_fund_creation(request_json):
+    desk = "/api/settings/desk/"
+    accounts = {}
+    for kind, name, portrait in (("single", "验装员", "woman-20"), ("composite", "验组合", "woman-19")):
+        pkg = request_json(desk + "fund-bot-install-template?kind=" + kind)
+        assert pkg["format"] == 2
+        bot_id = f"install_{kind}_fund"
+        pkg.update(id=bot_id, name=name, portrait=portrait,
+                   introduction="我观察成交活跃且价格稳步抬高的股票，尝试赚趋势持续带来的收益。我会等待收盘站上突破线并得到量能确认后才考虑买入。若价格跌回保护线以下，说明原有趋势失效，我按规则退出并复盘当时的证据。",
+                   persona="依据归档行情与策略条件判断。", duties="经营独立的模拟账户。", review="核对规则、委托与成交。",
+                   guide="仅供安装验收。依据收盘及量能条件选择标的，逐一核对入场、拒买、退出和缺数案例。" * 100)
+        pkg["strategy"].update(id=f"install_{kind}", botId=bot_id, name=name, title=f"{name}验收策略")
+        request = {"requestId": str(uuid.uuid4()), "package": pkg}
+        preview = request_json(desk + "fund-bot-install-preview", "POST", request)
+        assert all(row["passed"] for row in preview["ruleCases"]) and len(preview["ruleCases"]) == 4
+        assert bot_id not in [row["id"] for row in request_json("/api/bots")]
+        try:
+            request_json(desk + "fund-bot-install", "POST", {**request, "package": {**pkg, "guide": "篇幅不足"}})
+        except HTTPError as error:
+            assert error.code == 400 and "策略详解至少需要" in error.read().decode(), error
+        else:
+            raise AssertionError("创建接受了篇幅不符合规范的策略包")
+        identity = request_json(desk + "fund-bot-install", "POST", request)
+        assert identity["id"] == bot_id and identity["packageDigest"] == preview["digest"]
+        assert request_json(desk + "fund-bot-install", "POST", request)["accountId"] == identity["accountId"]
+        account = request_json(desk + "funds/" + bot_id)
+        assert account["initial"] == 1_000_000 and account["status"] == "running" and not account["trades"]
+        accounts[bot_id] = identity["accountId"]
+    assert len(set(accounts.values())) == 2
+    return accounts
 
 
 def check_public_entry_tools(release, node, env):
@@ -51,15 +87,18 @@ try {
     )
 
 
-def check(work, target):
-    archive = work / "source.tar.gz"
+def check(work, target, archive=None):
     root = work / ".chives"
     root.mkdir()
-    with archive.open("wb") as stream:
-        subprocess.run(["git", "archive", "--format=tar.gz", "--prefix=chives-main/", "HEAD"],
-                       cwd=REPO, stdout=stream, check=True)
+    snapshot = work / "source.tar.gz"
+    if archive is None:
+        with snapshot.open("wb") as stream:
+            subprocess.run(["git", "archive", "--format=tar.gz", "--prefix=chives-main/", "HEAD"],
+                           cwd=REPO, stdout=stream, check=True)
+    else:
+        shutil.copyfile(archive, snapshot)
     subprocess.run([sys.executable, "-X", "utf8", "-I", "-u", str(REPO / "deploy/installer/source.py"),
-                    str(root), str(archive), target],
+                    str(root), str(snapshot), target],
                    env={**os.environ, "CHIVES_INSTALL_BUILD_ONLY": "1"}, check=True)
     release, = (root / "releases").iterdir()
     assert (release / ".installed").is_file()
@@ -74,11 +113,14 @@ def check(work, target):
     env["CHIVES_PORT"] = str(port)
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
-    def read(path):
-        request = urllib.request.Request(f"http://127.0.0.1:{port}{path}",
-                                         headers={"X-Chives-Kernel-Manager": "local"})
+    def request_json(path, method="GET", data=None):
+        request = urllib.request.Request(f"http://127.0.0.1:{port}{path}", method=method,
+                                         data=None if data is None else json.dumps(data).encode("utf-8"),
+                                         headers={"X-Chives-Kernel-Manager": "local", "Content-Type": "application/json"})
         with opener.open(request, timeout=15) as response:
             return json.load(response)
+
+    read = request_json
 
     def check_browser():
         web = release / "apps/web"
@@ -112,7 +154,7 @@ def check(work, target):
                     raise RuntimeError("Installed frontend did not become healthy")
                 browser_env = {**env, "PYTHONPATH": str(release / "runtime/ms-playwright/python")}
                 subprocess.run(
-                    [env["CALENDAR_PYTHON"], "-s", str(Path(__file__).with_name("check_initialization_browser.py")), web_url],
+                    [env["CALENDAR_PYTHON"], "-s", "-u", str(Path(__file__).with_name("check_initialization_browser.py")), web_url],
                     env=browser_env, check=True, timeout=90,
                 )
             except BaseException:
@@ -136,7 +178,8 @@ def check(work, target):
     def running_server():
         with log.open("a", encoding="utf-8") as output:
             process = subprocess.Popen(server_command, cwd=server_dir,
-                                       env=server_env, stdout=output, stderr=output)
+                                       env=server_env, stdout=output, stderr=output,
+                                       start_new_session=sys.platform != "win32")
             try:
                 for _ in range(40):
                     if process.poll() is not None:
@@ -153,25 +196,31 @@ def check(work, target):
                 print(log.read_text(encoding="utf-8", errors="replace")[-3000:], file=sys.stderr)
                 raise
             finally:
-                if process.poll() is None:
-                    process.terminate()
-                    try:
-                        process.wait(timeout=10)
-                    except subprocess.TimeoutExpired:
-                        process.kill()
-                        process.wait()
+                installer.stop_component(process)
+                if sys.platform != "win32":
+                    # A DSH descendant may still be shutting down after Node exits.
+                    with suppress(ProcessLookupError):
+                        os.killpg(process.pid, signal.SIGKILL)
 
     with running_server():
         assert read("/api/public-access") == {"servers": []}
         seats = read("/api/settings/desk/employment")
-        assert [s for s in seats if s["id"] == "cef"] == [
-            {"id": "cef", "name": "首席经济学家", "permanent": True, "hired": True}]
-        assert [b["id"] for b in read("/api/bots")][:2] == ["ceo", "cef"]
+        assert [s for s in seats if s["hired"]] == [
+            {"id": "advisor", "name": "总顾问", "permanent": True, "hired": True}]
+        bots = read("/api/bots")
+        assert len(seats) == len(bots) == 1 and bots[0]["id"] == "advisor"
+        assert read("/api/settings/desk/strategy-catalog") == []
+        assert read("/api/settings/desk/fund-market") == {"status": "unconfigured", "offers": [], "asOf": None}
+        library = read("/api/settings/desk/strategy-library")
+        assert len(library) == 20 and all("persona" not in strategy for strategy in library)
+        assert not list((release / "bots").glob("*_fund/bot.yaml"))
+        assert all((release / "apps/web/dist/bot-portraits" / (b["portraitId"]+".webp")).is_file() for b in bots)
+        assert not list((root / "user-data/funds").glob("*/account.json"))
+        assert not list((root / "bots").glob("*/fund/account.json"))
         initial_generation = read("/api/health")["browserState"]["generation"]
         state = read("/api/settings/desk/initialization")
-        for key in ("model", "portrait", "profile", "holdings", "watchlist", "weixin", "watch", "briefing"):
+        for key in ("model", "portrait", "profile", "holdings", "watchlist", "weixin", "watch"):
             assert state[key] is False, key
-        assert state["briefingPending"] is False
         try:
             assert read("/api/settings/desk/holdings")["positions"] == []
         except OSError:
@@ -201,16 +250,20 @@ def check(work, target):
             assert db.execute("SELECT count(*) FROM messages").fetchone() == (0,)
         assert not (root / "data").exists()
         check_browser()
-        print("Installed backend is healthy; all eight onboarding steps and personal records are empty.")
+        print("Installed backend shows seven onboarding steps and empty personal records.")
+        accounts = check_fund_creation(request_json)
 
     with running_server():
         state = read("/api/settings/desk/initialization")
-        assert state["briefing"] and not state["briefingPending"]
-        print("The confirmed morning briefing survives a service restart.")
+        assert all(state[key] for key in ("model", "profile", "holdings", "watchlist"))
+        for bot, account_id in accounts.items():
+            account = read("/api/settings/desk/funds/"+bot)
+            assert account["id"] == account_id and account["status"] == "running", bot
+        print("Saved settings and both independently created fund accounts survive restart.")
 
-    workspace = root / "workspace" / "bots" / "ceo"
-    workspace.mkdir(parents=True, exist_ok=True)
-    (workspace / "prior-report.md").write_text("prior user deliverable", encoding="utf-8")
+    bot_workspace = root / "workspace" / "bots" / "advisor"
+    bot_workspace.mkdir(parents=True, exist_ok=True)
+    (bot_workspace / "prior-report.md").write_text("prior user deliverable", encoding="utf-8")
     cache = root / "public-data" / "mechanical-cache" / "reset-check"
     cache.parent.mkdir(parents=True, exist_ok=True)
     cache.write_text("public data", encoding="utf-8")
@@ -220,17 +273,25 @@ def check(work, target):
         assert browser_state["generation"] != initial_generation
         assert browser_state["adoptLegacy"] is False
         state = read("/api/settings/desk/initialization")
-        for key in ("model", "portrait", "profile", "holdings", "watchlist", "weixin", "watch", "briefing"):
+        for key in ("model", "portrait", "profile", "holdings", "watchlist", "weixin", "watch"):
             assert state[key] is False, key
-        assert state["briefingPending"] is False
-        assert not (workspace / "prior-report.md").exists()
-        recovered, = (root / "runtime").glob("user-reset-*/workspace/bots/ceo/prior-report.md")
+        assert not (bot_workspace / "prior-report.md").exists()
+        assert not list((root / "user-data/funds").glob("*/account.json"))
+        assert not list((root / "bots").glob("*/fund/account.json"))
+        assert [row["id"] for row in read("/api/bots")] == ["advisor"]
+        for bot in accounts:
+            archived, = (root / "runtime").glob(f"user-reset-*/bots/{bot}/fund/account.json")
+            assert json.loads(archived.read_text(encoding="utf-8"))["state"]["id"] == accounts[bot]
+        recovered, = (root / "runtime").glob("user-reset-*/workspace/bots/advisor/prior-report.md")
         assert recovered.read_text(encoding="utf-8") == "prior user deliverable"
         assert cache.read_text(encoding="utf-8") == "public data"
         print("Factory reset starts a new browser generation and empty workspace while preserving public cache.")
 
 
 if __name__ == "__main__":
-    # Use the runner's temporary directory for the isolated installation.
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("target")
+    parser.add_argument("--archive", type=Path, help="locally prepared source archive")
+    args = parser.parse_args()
     with tempfile.TemporaryDirectory(dir=os.environ.get("RUNNER_TEMP"), prefix="chives-check-") as temporary:
-        check(Path(temporary), sys.argv[1])
+        check(Path(temporary), args.target, args.archive.resolve(strict=True) if args.archive else None)

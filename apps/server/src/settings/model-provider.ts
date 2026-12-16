@@ -9,7 +9,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync }
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 
-import {CallReceipt} from './billing.js';
+import {CallReceipt,type ModelCallOptions} from './billing.js';
 import {CodexSubscription,codexBase} from './codex-subscription.js';
 import { stringify } from 'yaml';
 
@@ -200,12 +200,16 @@ export class ModelProviderStore {
     home?:string,
   ) {this.subscription=new CodexSubscription(dataDir,home);}
 
-  async meteredFetch(bot:string,model:string,request:()=>Promise<Response>){
+  async meteredFetch(bot:string,model:string,request:()=>Promise<Response>,options?:ModelCallOptions){
+    options?.beforeCall?.();
     const receipt=new CallReceipt(this.dataDir,bot,model);
     let reply:Record<string,unknown>={};
     try{const res=await request();try{reply=await res.clone().json() as Record<string,unknown>;}catch{/* no usage returned */}
       return res;
-    }finally{receipt.finish(reply?.usage,reply?.model);}
+    }finally{
+      const finished=receipt.finish(reply?.usage,reply?.model);
+      options?.onReceipt?.(finished);
+    }
   }
 
   read(): ModelProviderConfig | null {

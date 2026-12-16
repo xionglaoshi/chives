@@ -1,3 +1,4 @@
+import { fundLocalDirectory } from '../bots/fund-paths.js';
 /** Resolves deliverable paths inside one bot workspace and enforces limits. */
 
 import { existsSync, lstatSync, readdirSync, realpathSync, statSync } from 'node:fs';
@@ -19,6 +20,8 @@ export function taskWorkspaceRoot(dataDir: string, configured = process.env.CHIV
 }
 
 export function botWorkspace(dataDir: string, botId: string): string {
+  const local=fundLocalDirectory(dataDir,botId,'workspace');
+  if(local)return local;
   const workspaceRoot = taskWorkspaceRoot(dataDir);
   if (!workspaceRoot) return join(dataDir, 'bots', botId, 'workspace');
 

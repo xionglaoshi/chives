@@ -21,7 +21,7 @@ function validSetting(key:string,value:Record<string,unknown>){
   if(personaKey(key))return Object.keys(value).length===1&&typeof value.persona==='string'&&value.persona.length<=16000&&!!value.persona.trim();
   if(kernelKey(key))return Object.keys(value).every(k=>['kernel','model','connection'].includes(k))&&['dsh','claude','codex','hermes','builtin'].includes(String(value.kernel))&&(value.connection===undefined || (typeof value.connection==='string' && /^[a-zA-Z0-9-]{0,80}$/.test(value.connection)))&&typeof value.model==='string'&&value.model.length<=160;
   if(key==='appearance')return Object.entries(value).every(([k,v])=>k==='theme'?['system','light','dark'].includes(String(v)):k==='changeColor'&&['red-up','green-up'].includes(String(v)));
-  if(key==='proactive')return Object.entries(value).every(([k,v])=>k==='dailyLimit'?Number.isInteger(v)&&Number(v)>=0&&Number(v)<=200:['enabled','autoAnalysis','observeOnly','browserNotify','systemNotify','importantOnly'].includes(k)&&typeof v==='boolean');
+  if(key==='proactive')return Object.entries(value).every(([k,v])=>k==='dailyLimit'?Number.isInteger(v)&&Number(v)>=0&&Number(v)<=200:['enabled','autoAnalysis','observeOnly','browserNotify','systemNotify','importantOnly','channelAdvice'].includes(k)&&typeof v==='boolean');
   return false;
 }
 function allowed(path:string){

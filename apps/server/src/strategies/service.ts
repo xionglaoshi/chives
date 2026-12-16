@@ -59,7 +59,15 @@ export class StrategyService {
 
   private async fetchPools(strategyId: string, date?: string): Promise<StrategyPoolsResult> {
     const query = date === undefined || date === '' ? '' : `?date=${encodeURIComponent(date)}`;
-    const url = `${this.baseUrl}/v1/${encodeURIComponent(strategyId)}/pools${query}`;
+    return this.read(`/v1/${encodeURIComponent(strategyId)}/pools${query}`);
+  }
+
+  diagnosis(code: string, date: string): Promise<StrategyPoolsResult> {
+    return this.read('/v1/zhushenglang/diagnosis?' + new URLSearchParams({code, date}));
+  }
+
+  private async read(path: string): Promise<StrategyPoolsResult> {
+    const url = this.baseUrl + path;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
     try {

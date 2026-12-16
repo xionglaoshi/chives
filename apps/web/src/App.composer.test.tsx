@@ -10,17 +10,17 @@ import * as events from './hooks/useEventStream';
 afterEach(()=>{cleanup();vi.restoreAllMocks();vi.unstubAllGlobals();});
 
 it('keeps the same editable input through loading, history errors, retry and the empty welcome screen',()=>{
-  const bot:BotSummary={id:'ceo',name:'总经理',role:'',avatar:{emblem:'',tone:''},skills:[],mcp:[],model:'default',
+  const bot:BotSummary={id:'advisor',name:'总顾问',role:'',avatar:{emblem:'',tone:''},skills:[],mcp:[],model:'default',
     canDelegateTo:[],background:false,status:'idle',runningTaskId:null,pendingApprovals:0,panels:[]};
   vi.stubGlobal('fetch',vi.fn(()=>new Promise(()=>{})));
   vi.stubGlobal('matchMedia',()=>({matches:false,addEventListener(){},removeEventListener(){}}));
   vi.spyOn(events,'useEventStream').mockReturnValue('open');
   const rosterData:roster.BotsState={bots:[],loading:true,error:null,setBots:vi.fn(),setBotStatus:vi.fn(),reload:vi.fn()};
   vi.spyOn(roster,'useBots').mockImplementation(()=>rosterData);
-  const data={state:{...timeline.initialTimelineState,botId:'ceo',status:'loading' as timeline.TimelineState['status']},
+  const data={state:{...timeline.initialTimelineState,botId:'advisor',status:'loading' as timeline.TimelineState['status']},
     reload:vi.fn(),applyEvent:vi.fn(),loadOlder:vi.fn()};
   vi.spyOn(timeline,'useTimeline').mockImplementation(()=>data);
-  history.replaceState(null,'','#/bot/ceo');
+  history.replaceState(null,'','#/bot/advisor');
   const app=render(<App/>);
   const input=app.getByRole('textbox',{name:'给 Bot 发消息'}) as HTMLTextAreaElement;
   fireEvent.change(input,{target:{value:'尚未发送的草稿'}});

@@ -1,3 +1,4 @@
+import {StrategyManagement} from './StrategyMarket';
 import {PublicEntry} from './PublicEntry';
 import {UserDataLibrary} from './UserDataLibrary';
 import { ResponsiveNavigation } from './ResponsiveNavigation';
@@ -6,7 +7,7 @@ import {TaskManagement} from './TaskManagement';
 import {UserPortrait} from './UserPortrait';
 import {settingsEnglish} from './deskLanguage';
 import { appPath } from '../appPath';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 
 import type {
@@ -32,7 +33,7 @@ import { KernelManager } from './KernelManager';
 import { RuntimeProcesses } from './RuntimeProcesses';
 import {ModelsDesk} from './ModelsDesk';
 import {ChannelSettings} from './ChannelSettings';
-import {Row,ProfileCard,DisplayPrefs,Behavior,Backup,Updates,HelpDesk} from './DeskPanels';
+import {Row,Picker,ProfileCard,DisplayPrefs,Behavior,Backup,Updates,HelpDesk} from './DeskPanels';
 import {desk,applyDesk,type Preferences} from './deskApi';
 import {UsageBill} from './UsageBill';
 import {SettingsNav,sections} from './SettingsNav';
@@ -66,16 +67,43 @@ export interface SettingsProps {
   onModelInitialized?:()=>void;
   onBrowserTest?:()=>void;
   onProactiveSaved?:(settings:ProactiveSettingsDto)=>void;
+  onLayoutSaved?:(unified:boolean)=>void;
 }
 
-export function Settings({ ceoPortraitId='man-01',onPortraitSaved,initializeModel=false,onModelInitialized,onBrowserTest,onProactiveSaved }: SettingsProps): ReactElement {
+export function Settings({ ceoPortraitId='man-01',onPortraitSaved,initializeModel=false,onModelInitialized,onBrowserTest,onProactiveSaved,onLayoutSaved }: SettingsProps): ReactElement {
   const fromHash=()=>new URLSearchParams(window.location.hash.split('?')[1]).get('tab') ?? 'account';
   const [page,select]=useState(fromHash),[prefs,setPrefs]=useState<Preferences|null>(null),[deskError,deskErr]=useState('');
+  const [savedNotice, setSavedNotice] = useState(0);
+  const saveQueue = useRef(Promise.resolve());
+  const showSaved = () => setSavedNotice(value => value + 1);
+  useEffect(() => {
+    if (!savedNotice) return;
+    const timer = window.setTimeout(() => setSavedNotice(0), 2600);
+    return () => window.clearTimeout(timer);
+  }, [savedNotice]);
+
+  function persist<T>(operation: () => Promise<T>, apply: (value: T) => void) {
+    const result = saveQueue.current.then(async () => {
+      apply(await operation());
+      showSaved();
+    });
+    saveQueue.current = result.catch(() => {});
+    return result;
+  }
   useEffect(()=>{const update=()=>select(fromHash());window.addEventListener('hashchange',update);
     void desk<Preferences>('prefs').then(v=>{setPrefs(v);applyDesk(v);}).catch(e=>deskErr(e.message));
     return ()=>window.removeEventListener('hashchange',update);},[]);
   const go=(id:string)=>{window.location.hash='/settings?tab='+id;select(id);deskErr('');};
-  const save=async(patch:Partial<Preferences>)=>{try{const v=await desk<Preferences>('prefs','PATCH',patch);setPrefs(v);applyDesk(v);deskErr('');}catch(e){deskErr(errorText(e));throw e;}};
+  const save=async(patch:Partial<Preferences>)=>{
+    try {
+      await persist(() => desk<Preferences>('prefs','PATCH',patch,true), value => {
+        setPrefs(value);
+        applyDesk(value);
+        if (patch.unifiedBotLayout !== undefined) onLayoutSaved?.(value.unifiedBotLayout !== false);
+        deskErr('');
+      });
+    } catch(e) { deskErr(errorText(e)); throw e; }
+  };
   const group=sections.find(g=>g.items.some(item=>item[0]===page))??sections[0]!;
   const item=group.items.find(item=>item[0]===page)??group.items[0]!;
   const [proactive, setProactive] = useState<ProactiveSettingsDto | null>(null);
@@ -87,6 +115,7 @@ export function Settings({ ceoPortraitId='man-01',onPortraitSaved,initializeMode
   const [runtime, setRuntime] = useState<RuntimeSettingsDto | null>(null);
   const [runtimeError, setRuntimeError] = useState<string | null>(null);
   const [appearance, setAppearance] = useState<AppearanceSettingsDto>(initialAppearance);
+  const [appearanceReady, setAppearanceReady] = useState(false);
   const [appearanceError, setAppearanceError] = useState<string | null>(null);
   const [data, setData] = useState<DataLocationDto | null>(null);
   const [dataError, setDataError] = useState<string | null>(null);
@@ -106,6 +135,7 @@ export function Settings({ ceoPortraitId='man-01',onPortraitSaved,initializeMode
       .then((value) => {
         setAppearance(value);
         applyAppearance(value);
+        setAppearanceReady(true);
       })
       .catch(report(setAppearanceError));
     void fetchDataLocation(signal)
@@ -166,9 +196,10 @@ export function Settings({ ceoPortraitId='man-01',onPortraitSaved,initializeMode
   const saveProactive = async (patch: Partial<ProactiveSettingsDto>): Promise<void> => {
     setProactiveError(null);
     try {
-      const saved=await saveProactiveSettings(patch);
-      setProactive(saved);
-      onProactiveSaved?.(saved);
+      await persist(() => saveProactiveSettings(patch), saved => {
+        setProactive(saved);
+        onProactiveSaved?.(saved);
+      });
     } catch (error) {
       setProactiveError(errorText(error));
     }
@@ -195,16 +226,10 @@ export function Settings({ ceoPortraitId='man-01',onPortraitSaved,initializeMode
   };
 
   const changeAppearance = async (patch: Partial<AppearanceSettingsDto>): Promise<void> => {
-    const previous = appearance;
-    const next = { ...appearance, ...patch };
-    setAppearance(next);
-    applyAppearance(next);
     setAppearanceError(null);
     try {
-      setAppearance(await saveAppearance(patch));
+      await persist(() => saveAppearance(patch), setAppearance);
     } catch (error) {
-      setAppearance(previous);
-      applyAppearance(previous);
       setAppearanceError(errorText(error));
     }
   };
@@ -224,6 +249,9 @@ export function Settings({ ceoPortraitId='man-01',onPortraitSaved,initializeMode
   const english=prefs?.locale==='en-US';
   return (
     <div className="desk-settings">
+    <div className="desk-save-status" aria-live="polite" aria-atomic="true">
+      {savedNotice > 0 && <span key={savedNotice}>设置已保存</span>}
+    </div>
     <ResponsiveNavigation label={english ? 'Settings navigation' : '设置目录'} shortLabel={english ? 'Menu' : '目录'} closeLabel={english ? 'Close menu' : '关闭目录'}>
       {close => <SettingsNav page={page} english={english} go={id => { close(); go(id); }}/>}
     </ResponsiveNavigation>
@@ -239,9 +267,10 @@ export function Settings({ ceoPortraitId='man-01',onPortraitSaved,initializeMode
     {page==='history'&&<UserDataLibrary/>}
     {page==='public-entry'&&<PublicEntry/>}
     {page==='billing'&&<UsageBill/>}
-    {page==='channels'&&<ChannelSettings/>}
-    {page==='capabilities'&&<CapabilitiesDesk/>}
-    {page==='models'&&<ModelsDesk initialize={initializeModel} onInitialized={onModelInitialized}/>}
+    {page==='channels'&&<ChannelSettings onSaved={showSaved}/>}
+    {page==='capabilities'&&<CapabilitiesDesk onSaved={showSaved}/>}
+    {page==='strategies'&&<StrategyManagement/>}
+    {page==='models'&&<ModelsDesk initialize={initializeModel} onInitialized={onModelInitialized} onSaved={showSaved}/>}
     {page==='help'&&<HelpDesk/>}
     {page==='updates'&&<div className="desk-updates"><Updates auto={prefs?.autoUpdateOnCheck} save={save}/><KernelManager/></div>}
     {(page==='chat'||page==='permissions')&&prefs&&<Behavior p={prefs} save={save} page={page}/>}
@@ -319,6 +348,16 @@ export function Settings({ ceoPortraitId='man-01',onPortraitSaved,initializeMode
             <button type="button" disabled={!proactive?.systemNotify||systemTestBusy} onClick={()=>void testSystemNotification()}>测试系统通知</button>
           </div>
 
+          <div className="settings__row">
+            <span className="settings__row-text">
+              <span className="settings__row-label">通讯频道接收整点建议</span>
+              <span className="settings__row-hint">向已绑定并启用的私人频道同步总顾问的请示及建议。</span>
+            </span>
+            <input type="checkbox" role="switch" aria-label="通讯频道接收整点建议"
+              checked={proactive?.channelAdvice ?? false} disabled={proactive === null}
+              onChange={event=>void saveProactive({channelAdvice:event.currentTarget.checked})}/>
+          </div>
+
           {systemTestSubmitted&&<p role="status">已向系统提交通知，可在通知中心查看。</p>}
           <div className="settings__row">
             <span className="settings__row-text">
@@ -337,7 +376,7 @@ export function Settings({ ceoPortraitId='man-01',onPortraitSaved,initializeMode
 
         </section>}
 
-    {page==='tasks'&&<TaskManagement/>}
+    {page==='tasks'&&<TaskManagement onSaved={showSaved}/>}
         {page === 'kernels' && <>
           {restartFeedback && <p role={restartFeedback.error ? 'alert' : 'status'}>{restartFeedback.text}</p>}
           <RuntimeProcesses runtime={runtime} error={runtimeError}/>
@@ -352,53 +391,21 @@ export function Settings({ ceoPortraitId='man-01',onPortraitSaved,initializeMode
             </div>
           )}
 
-          <div className="settings__row">
-            <span className="settings__row-text">主题</span>
-            <div className="settings__segmented" role="group" aria-label="主题">
-              {(
-                [
-                  ['dark', '深色'],
-                  ['light', '浅色'],
-                  ['system', '跟随系统']
-                ] as ReadonlyArray<[SettingsTheme, string]>
-              ).map(([value, label]) => (
-                <button
-                  type="button"
-                  key={value}
-                  className="settings__segment"
-                  aria-pressed={appearance.theme === value}
-                  onClick={() => void changeAppearance({ theme: value })}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="settings__row">
-            <span className="settings__row-text">
-              <span className="settings__row-label">涨跌颜色</span>
-              <span className="settings__row-hint">同时始终显示 ▲▼ 符号</span>
-            </span>
-            <div className="settings__segmented" role="group" aria-label="涨跌颜色">
-              {(
-                [
-                  ['red-up', '红涨绿跌'],
-                  ['green-up', '绿涨红跌']
-                ] as ReadonlyArray<[ChangeColorMode, string]>
-              ).map(([value, label]) => (
-                <button
-                  type="button"
-                  key={value}
-                  className="settings__segment"
-                  aria-pressed={appearance.changeColor === value}
-                  onClick={() => void changeAppearance({ changeColor: value })}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
+          <Row title="布局统一" hint="开启后所有 Bot 共用工作台与会话区的比例。关闭后各自记住比例。">
+            <input type="checkbox" role="switch" aria-label="布局统一" disabled={!prefs}
+              checked={prefs?.unifiedBotLayout !== false}
+              onChange={event=>void save({unifiedBotLayout:event.currentTarget.checked}).catch(()=>{})}/>
+          </Row>
+          <Row title="主题">
+            <Picker label="主题" value={appearance.theme} disabled={!appearanceReady}
+              choices={ [['dark','深色'],['light','浅色'],['system','跟随系统']] }
+              onChange={value=>void changeAppearance({theme:value as SettingsTheme})}/>
+          </Row>
+          <Row title="涨跌颜色" hint="同时始终显示 ▲▼ 符号">
+            <Picker label="涨跌颜色" value={appearance.changeColor} disabled={!appearanceReady}
+              choices={ [['red-up','红涨绿跌'],['green-up','绿涨红跌']] }
+              onChange={value=>void changeAppearance({changeColor:value as ChangeColorMode})}/>
+          </Row>
 
           {prefs&&<DisplayPrefs p={prefs} save={save}/>}
         </section>}

@@ -48,3 +48,22 @@ it('uses a separately configured RAM credential for the Alibaba Cloud account ba
   expect(serialized).not.toContain('inference-key');
   expect(serialized).not.toContain('fixture-secret');
 });
+
+it('retries a failed subscription lookup after 30 seconds and keeps a successful result',async()=>{
+  vi.useFakeTimers();
+  const account={kind:'weekly',remaining:99,resetsAt:1797401187000} as const;
+  const lookup=vi.fn<()=>Promise<typeof account>>()
+    .mockRejectedValueOnce(new Error('temporary upstream failure'))
+    .mockResolvedValue(account);
+  const reader=new ModelAccountReader(lookup);
+  const config={...deepseek,api:'openai-codex-subscription' as const,baseURL:'https://chatgpt.com/backend-api'};
+  await expect(reader.read(config,'')).resolves.toEqual({kind:'unavailable',reason:'request'});
+  vi.advanceTimersByTime(29_999);
+  await reader.read(config,'');
+  expect(lookup).toHaveBeenCalledTimes(1);
+  vi.advanceTimersByTime(1);
+  await expect(reader.read(config,'')).resolves.toEqual(account);
+  vi.advanceTimersByTime(60_000);
+  await expect(reader.read(config,'')).resolves.toEqual(account);
+  expect(lookup).toHaveBeenCalledTimes(2);
+});

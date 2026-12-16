@@ -73,7 +73,9 @@ async function main(){
   delete:()=>storage.deleteRecord(address)
  };
  try{
-  const models=createModels({credentials});models.setProvider(openaiCodexProvider());
+  const models=createModels({credentials});
+  const provider=openaiCodexProvider();
+  models.setProvider(provider);
   if(action==='login'){
    await models.login(id,'oauth',{signal:AbortSignal.timeout(10*60_000),
     prompt:async p=>{if(p.type==='select')return model==='device'?'device_code':'browser';
@@ -86,12 +88,28 @@ async function main(){
    const {catalog,capabilities}=subscriptionCatalog(models,getSupportedThinkingLevels);
    emit({capabilities,authorized:(await storage.readRecord(address))?.kind==='grant',models:[...catalog.keys()]});
   }else if(action==='usage'){
+   await models.getAuth(id);
    const grant=await credentials.read();
    if(typeof grant?.access!=='string')throw Error('missing authorization');
-   const res=await fetch('https://chatgpt.com/backend-api/wham/usage',{
-    headers:{Authorization:'Bearer '+grant.access,...(grant.accountId?{'ChatGPT-Account-Id':grant.accountId}:{})},
+   const fetchUsage=token=>fetch('https://chatgpt.com/backend-api/wham/usage',{
+    headers:{Authorization:'Bearer '+token.access,...(token.accountId?{'ChatGPT-Account-Id':token.accountId}:{})},
     signal:AbortSignal.timeout(12000),redirect:'error',
    });
+   let res=await fetchUsage(grant);
+   if(res.status===401){
+    const rejected=await res.json().catch(()=>null);
+    if(rejected?.error?.code==='token_expired'){
+     // Recheck under the DSH credential-store lock in case another process renewed it.
+     await storage.modifyRecord(address,async current=>{
+      const saved=current?.payload;
+      if(saved?.type!=='oauth'||saved.access!==grant.access)return undefined;
+      const renewed=await provider.auth.oauth.refresh(saved,AbortSignal.timeout(15000));
+      return {kind:'grant',payload:JSON.parse(JSON.stringify(renewed))};
+     });
+     const renewed=await credentials.read();
+     if(typeof renewed?.access==='string'&&renewed.access!==grant.access)res=await fetchUsage(renewed);
+    }
+   }
    if(!res.ok)throw Error('usage request failed');
    const {rate_limit}=await res.json();
    const week=[rate_limit?.primary_window,rate_limit?.secondary_window].find(window=>window?.limit_window_seconds===604800);

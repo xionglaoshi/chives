@@ -20,7 +20,7 @@ describe('Welcome', () => {
     expect(screen.getByRole('button', { name: /点评一份财报/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: /今天盘面怎么样/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: /帮我找几只候选/ })).toBeTruthy();
-    expect(screen.getByRole('button', { name: /每天早上给我发晨报/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /帮我设置盯盘提醒/ })).toBeTruthy();
     expect(screen.getByText('只做 A 股研究，外盘作为参考')).toBeTruthy();
     expect(screen.getByText('不连接真实券商，下单只在模拟盘')).toBeTruthy();
     expect(screen.getByText('所有数据带来源和时间')).toBeTruthy();

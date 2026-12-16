@@ -1,3 +1,4 @@
+import {officialFixtureBots} from './support.js';
 import {mkdtemp,rm,stat} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -15,9 +16,9 @@ import {closeServer,listen,repoRoot,testConfig} from './support.js';
 
 it('installs, protects Bot definitions, invokes, revokes and removes a private MCP connection',async()=>{
  const data=await mkdtemp(join(tmpdir(),'chives-mcp-'));
- const registry=loadBots(join(repoRoot,'bots'),buildCatalog(repoRoot));
+ const registry=loadBots(officialFixtureBots(),buildCatalog(repoRoot));
  const app=createApp({config:testConfig(data),registry,startSchedulers:false});
- const url=await listen(app.server),api=url+'/api/settings/desk/capabilities',assets=url+'/api/bots/ceo/assets';
+ const url=await listen(app.server),api=url+'/api/settings/desk/capabilities',assets=url+'/api/bots/advisor/assets';
  const headers={'Content-Type':'application/json','X-Chives-Kernel-Manager':'local'};
  const post=(body:object)=>fetch(api,{method:'POST',headers,body:JSON.stringify(body)});
  const get=async()=>(await fetch(api,{headers})).json();
@@ -30,11 +31,11 @@ it('installs, protects Bot definitions, invokes, revokes and removes a private M
   expect(entry.tools).toContain('profile_get');
   expect((await stat(join(data,'secrets','mcp-connections.json'))).mode&0o777).toBe(0o600);
   let state=await get(); expect(JSON.stringify(state)).not.toContain('fixture-secret');
-  expect(state.connections[0].bots).toEqual(state.bots.map((b:{name:string})=>b.name));
+  expect(state.connections[0].bots).toEqual(['总顾问']);
   const {profile,options}=await (await fetch(assets)).json();
   expect(options.mcp).toContain(entry.id);expect(profile.mcp).toContain(entry.id);
   expect((await fetch(assets,{method:'PUT',headers,body:JSON.stringify(profile)})).status).toBe(403);
-  expect((await get()).connections[0].bots).toEqual(state.bots.map((b:{name:string})=>b.name));
+  expect((await get()).connections[0].bots).toEqual(['总顾问']);
   const market=async()=>(await (await fetch(url+'/api/settings/desk/data-market',{headers})).json()).connections;
   expect(await market()).toContainEqual(expect.objectContaining({id:entry.id,enabled:true}));
   const prefsUrl=url+'/api/settings/desk/prefs';
@@ -57,6 +58,7 @@ it('installs, protects Bot definitions, invokes, revokes and removes a private M
   for(const bot of registry.list()){
    const {profile}=await (await fetch(url+'/api/bots/'+bot.id+'/assets')).json();
    const [bridge]=mountConnections(data,profile.mcp);
+   if(bot.id!=='advisor'&&bot.strategies?.length){expect(bridge).toBeUndefined();continue;}
    expect(bridge?.name).toBe(entry.id);
    const session=await connect({command:bridge!.command,args:bridge!.args,env:{}});
    try{
@@ -80,7 +82,7 @@ it('installs, protects Bot definitions, invokes, revokes and removes a private M
   expect((await post({action:'set-global',group:'sources',id:entry.id,enabled:false})).status).toBe(200);
   const enabled=await (await post({action:'toggle',id:entry.id,revision:disabled.revision,enabled:true})).json();
   expect(await market()).toContainEqual(expect.objectContaining({id:entry.id,enabled:true}));
-  expect((await get()).connections[0].bots).toEqual(state.bots.map((b:{name:string})=>b.name));
+  expect((await get()).connections[0].bots).toEqual(['总顾问']);
   expect((await post({action:'delete',id:state.official[0]})).status).toBe(404);
   vi.stubEnv('CHIVES_MCP_POLICY','approved');
   expect((await get()).connections).toEqual([]);

@@ -29,9 +29,25 @@ const bots = [
 ];
 
 describe('BotList', () => {
+  it('pins the advisor and reorders expanded Bot seats when valuations change',()=>{
+    const advisor=makeBot({id:'advisor'});
+    const lower=makeBot({id:'a_fund',fundNetAssetValue:0.9});
+    const higher=makeBot({id:'b_fund',fundNetAssetValue:1.3245,fundAnnualizedReturn:0.1278});
+    const ui=render(<BotList bots={[lower,advisor,higher]} selectedId={null} onSelect={()=>{}}/>);
+    const order=()=>[...ui.container.querySelectorAll('.bot-list__item')].map(row=>row.getAttribute('data-dot-id'));
+    expect(order()).toEqual(['advisor','b_fund','a_fund']);
+    expect(screen.getByText('盯盘、问答、调研')).toBeTruthy();
+    expect(screen.getByText('1.3245 · 12.78%')).toBeTruthy();
+    expect(screen.getByText('0.9000 · —')).toBeTruthy();
+    expect(ui.container.querySelector('.bot-list__item[draggable]')).toBeNull();
+    ui.rerender(<BotList bots={[{...lower,fundNetAssetValue:1.4,fundAnnualizedReturn:-0.025},advisor,higher]} selectedId={null} onSelect={()=>{}}/>);
+    expect(order()).toEqual(['advisor','a_fund','b_fund']);
+    expect(screen.getByText('1.4000 · -2.50%')).toBeTruthy();
+  });
+
   it('combines enabled bots and marks the selected one', () => {
     render(<BotList bots={bots} selectedId="expert" onSelect={() => {}} />);
-    expect(screen.getByRole('heading', { name: '在岗员工' })).toBeTruthy();
+    expect(screen.getByRole('list', { name: '总顾问与基金经理' })).toBeTruthy();
     expect(screen.queryByRole('heading', { name: '后台同事' })).toBeNull();
     expect(screen.getByRole('button', { name: /投资专家/ }).getAttribute('aria-current')).toBe('page');
     expect(screen.getByRole('button', { name: /数据员/ }).getAttribute('aria-current')).toBeNull();

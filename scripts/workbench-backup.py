@@ -2,10 +2,13 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import closing
 import datetime
+import hashlib
 import json
 import os
 from pathlib import Path, PurePosixPath
+import re
 import shutil
 import sqlite3
 import stat
@@ -20,6 +23,8 @@ WORKBENCH_DB = "user-data/chives.sqlite"
 SQLITE_HEADER = b"SQLite format 3\0"
 SIDECARS = ("-wal", "-shm", "-journal")
 NOISE = {".DS_Store", "__pycache__", "node_modules", ".git"}
+FUND_ID = re.compile(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*_fund(?:[2-9]|[1-9][0-9]+)?")
+FUND_REQUIRED = {"identity.json", "fund/account.json", "strategy/strategy.json", "versions/initial-package.json"}
 
 
 class Backup:
@@ -27,8 +32,10 @@ class Backup:
         self.repo, self.data = repo.resolve(), data.resolve()
         self.state = self.data.parent / (".chives-backup-" + self.data.name)
         self.pending = self.state / "pending"
+        self.fund_bots = (self.data.parent if self.data.name == "user-data" else self.data) / "bots"
         self.roots = {
             "user-data": self.data,
+            "fund-bots": self.fund_bots,
             "workspace": Path(os.environ.get("CHIVES_WORKSPACE_DIR") or self.data.parent / "workspace").absolute(),
             "public-data": self.data.parent / "public-data",
             "runtime": self.repo / "runtime",
@@ -44,7 +51,10 @@ class Backup:
         root, branch = parts[:2]
         if root not in self.roots or any(p in NOISE for p in parts[1:]):
             raise ValueError("备份含范围外文件")
-        if root in {"workspace", "user-data"}:
+        if root == "fund-bots":
+            allowed = (kind == "user" and len(parts) >= 3 and len(branch) <= 32 and FUND_ID.fullmatch(branch)
+                       and not any(self.ephemeral(part) or part.endswith(".tmp") for part in parts[2:]))
+        elif root in {"workspace", "user-data"}:
             allowed = self.generated(parts) == (kind == "assets")
         else:
             allowed = kind == "assets" and (
@@ -54,6 +64,14 @@ class Backup:
             raise ValueError("备份含范围外文件")
         base = self.roots[root]
         path = base.joinpath(*parts[1:])
+        if root == "user-data" and self.fund_bots == self.data / "bots" and branch == "bots" and len(parts) >= 4:
+            fund, member = parts[2], "/".join(parts[3:])
+            if fund.startswith("_fund-install-") or FUND_ID.fullmatch(fund) and (
+                fund in self.installed_funds() or member in FUND_REQUIRED
+            ):
+                raise ValueError("基金 Bot 实例必须通过独立备份目录恢复")
+        if path == self.fund_bots.parent / ".fund-install.sqlite":
+            raise ValueError("本机创建锁不属于备份")
         if path.resolve() != path:
             raise ValueError("备份路径涉及软链接")
         return path
@@ -71,8 +89,10 @@ class Backup:
         return name.endswith((".pid", ".lock", ".log", ".sock")) or name.startswith(".")
 
     def entries(self, kind: str):
+        funds = self.installed_funds()
         roots = (
-            [("user-data", self.data), ("workspace", self.roots["workspace"])]
+            [("user-data", self.data), ("workspace", self.roots["workspace"]),
+             *[(f"fund-bots/{fund}", self.fund_bots / fund) for fund in funds]]
             if kind == "user"
             else [
                 ("public-data", self.roots["public-data"]),
@@ -89,12 +109,18 @@ class Backup:
             for root, dirs, files in os.walk(base, onerror=lambda err: (_ for _ in ()).throw(err)):
                 current = Path(root)
                 dirs[:] = sorted(d for d in dirs if d not in NOISE and not (current / d).is_symlink()
-                                 and not (prefix == "user-data" and current == base and d in ASSET_DIRS))
+                                 and not (prefix == "user-data" and current == base and d in ASSET_DIRS)
+                                 and not (current == self.fund_bots and (d in funds or d.startswith("_fund-install-")))
+                                 and not (prefix.startswith("fund-bots/") and self.ephemeral(d)))
                 for name in sorted(files):
                     source = current / name
                     if name in NOISE or name.endswith(SIDECARS) or source.is_symlink():
                         continue
+                    if source == self.fund_bots.parent / ".fund-install.sqlite":
+                        continue
                     if prefix.startswith("runtime/") and self.ephemeral(name):
+                        continue
+                    if prefix.startswith("fund-bots/") and (self.ephemeral(name) or name.endswith(".tmp")):
                         continue
                     if not stat.S_ISREG(source.stat().st_mode):
                         continue
@@ -104,6 +130,61 @@ class Backup:
                         continue
                     yield member, self.target(member, kind)
 
+    def installed_funds(self):
+        if not self.fund_bots.is_dir() or self.fund_bots.is_symlink():
+            return []
+        return sorted(path.name for path in self.fund_bots.iterdir()
+                      if path.is_dir() and not path.is_symlink() and len(path.name) <= 32 and FUND_ID.fullmatch(path.name)
+                      and (path / "identity.json").is_file() and not (path / "identity.json").is_symlink())
+
+    @staticmethod
+    def fund_files(files):
+        result = {}
+        for name in files:
+            if name.startswith("fund-bots/"):
+                _, fund, member = name.split("/", 2)
+                result.setdefault(fund, set()).add(member)
+        return result
+
+    def validate_funds(self, base: Path, files):
+        for fund, members in self.fund_files(files).items():
+            path = base / fund
+            if not FUND_REQUIRED <= members or not {"bot.yaml", "versions/legacy-bot.yaml"} & members:
+                raise ValueError("基金 Bot 备份缺少已提交的实例文件 " + fund)
+            identity = json.loads((path / "identity.json").read_text(encoding="utf-8"))
+            ledger = json.loads((path / "fund/account.json").read_text(encoding="utf-8"))
+            if (not isinstance(identity, dict) or identity.get("id") != fund or not identity.get("accountId")
+                    or not isinstance(ledger, dict) or not isinstance(ledger.get("state"), dict)
+                    or ledger["state"].get("id") != identity["accountId"]):
+                raise ValueError("基金 Bot 备份的实例与账本身份不匹配 " + fund)
+            if "manifest.json" in members:
+                inventory = json.loads((path / "manifest.json").read_text(encoding="utf-8"))
+                required = {"versions/initial-package.json"}
+                if identity.get("legacy") is True:
+                    required.add("versions/legacy-bot.yaml")
+                if not isinstance(inventory, dict) or inventory.get("format") != 1:
+                    raise ValueError("基金 Bot 文件清单版本无效 " + fund)
+                hashes = inventory.get("files")
+                if (inventory.get("instanceId") != identity.get("instanceId")
+                        or inventory.get("packageDigest") != identity.get("packageDigest")
+                        or not isinstance(hashes, dict) or set(hashes) != required or not required <= members
+                        or any(hashlib.sha256((path / name).read_bytes()).hexdigest() != value
+                               for name, value in hashes.items())):
+                    raise ValueError("基金 Bot 文件清单与原始资料不一致 " + fund)
+
+    def fund_snapshot_stamp(self, files):
+        def stamp(path):
+            if not path.exists():
+                return None
+            info = path.stat()
+            return info.st_ino, info.st_size, info.st_mtime_ns
+        return {
+            fund: tuple(stamp(self.fund_bots / fund / path) for path in (
+                "identity.json", "fund/account.json", "versions/history.json", "manifest.json",
+                "cards/profile.json", "cards/performance.json", "cards/board.json"))
+            for fund in self.fund_files(files)
+        }
+
     @staticmethod
     def is_sqlite(path: Path) -> bool:
         with path.open("rb") as f:
@@ -111,13 +192,29 @@ class Backup:
 
     @staticmethod
     def snapshot(path: Path, target: Path):
-        with sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=30) as src:
-            with sqlite3.connect(target) as dst:
-                src.backup(dst)
-                dst.execute("PRAGMA journal_mode=DELETE")
+        def copy(mode):
+            with closing(sqlite3.connect(path.as_uri() + "?mode=" + mode, uri=True, timeout=30)) as src:
+                with closing(sqlite3.connect(target)) as dst:
+                    src.backup(dst)
+                    dst.execute("PRAGMA journal_mode=DELETE")
+        try:
+            copy("ro")
+        except sqlite3.OperationalError as error:
+            # Some SQLite builds cannot establish a read-only WAL view after the
+            # last writer has removed its sidecars. Reopen the existing database
+            # to let SQLite manage the sidecars without modifying its tables.
+            code = getattr(error, "sqlite_errorcode", None)
+            if (code is not None and (code & 0xFF) != 14) or (
+                    code is None and str(error) != "unable to open database file"):
+                raise
+            target.unlink(missing_ok=True)
+            copy("rw")
 
     def export(self, kind: str, output: Path, *, require_database=True):
         entries = list(self.entries(kind))
+        names = [name for name, _ in entries]
+        before = self.fund_snapshot_stamp(names)
+        self.validate_funds(self.fund_bots, names)
         if require_database and kind == "user" and not any(name == WORKBENCH_DB for name, _ in entries):
             raise ValueError("未找到工作台用户数据库")
         with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED, compresslevel=3) as archive:
@@ -130,9 +227,11 @@ class Backup:
                         snap.unlink()
                     else:
                         archive.write(path, name)
+                if before != self.fund_snapshot_stamp(names):
+                    raise ValueError("基金 Bot 在备份过程中发生结算或身份更新，请重试")
                 archive.writestr("manifest.json", json.dumps({
                     "format": FORMAT, "kind": kind, "createdAt": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-                    "entries": [name for name, _ in entries],
+                    "entries": names,
                 }, ensure_ascii=False))
             finally:
                 snap.unlink(missing_ok=True)
@@ -196,6 +295,7 @@ class Backup:
                                 tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
                                 if not required <= tables:
                                     raise ValueError("备份缺少工作台数据库表")
+            self.validate_funds(staging / "files" / "fund-bots", files)
             self.save_json(staging / "manifest.json", manifest)
             receipt = {"status": "pending", "kind": kind, "files": len(files)}
             self.save_json(staging / "receipt.json", receipt)
@@ -237,8 +337,11 @@ class Backup:
                 raise RuntimeError("上次导入中断，已回退")
             # The server has not opened SQLite yet. Preserve its existing content before replacement.
             self.export(kind, rollback_zip, require_database=False)
+            incoming_funds = self.fund_files(files)
+            remove = sorted(name for name, _ in self.entries(kind) if name.startswith("fund-bots/")
+                            and name.split("/", 2)[1] in incoming_funds and name not in files)
             existing = []
-            for name in files:
+            for name in [*files, *remove]:
                 dest = self.target(name, kind)
                 if dest.exists():
                     saved = rollback_files / name
@@ -248,7 +351,7 @@ class Backup:
                     else:
                         shutil.copyfile(dest, saved)
                     existing.append(name)
-            self.save_json(journal, existing)
+            self.save_json(journal, {"existing": existing, "remove": remove})
             for name in files:
                 dest = self.target(name, kind)
                 source = pending / "files" / name
@@ -256,11 +359,15 @@ class Backup:
                     for suffix in SIDECARS:
                         Path(str(dest) + suffix).unlink(missing_ok=True)
                 self.replace(source, dest)
+            for name in remove:
+                self.target(name, kind).unlink(missing_ok=True)
             receipt.update(status="restored", rollback=rollback_zip.name)
         except Exception as error:
             if journal.exists():
-                existing = set(json.loads(journal.read_text(encoding="utf-8")))
-                for name in files:
+                operations = json.loads(journal.read_text(encoding="utf-8"))
+                existing = set(operations if isinstance(operations, list) else operations["existing"])
+                remove = [] if isinstance(operations, list) else operations["remove"]
+                for name in [*files, *remove]:
                     dest = self.target(name, kind)
                     if name in existing:
                         previous = rollback_files / name
