@@ -114,3 +114,14 @@
   text-decoration: underline;
   text-underline-offset: 2px;
 }
+
+.desk-settings .desk-content .model-desk .model-add .model-provider-grid button {
+  background: #fff;
+  color: #000;
+  border: 1px solid #d6d8dc;
+}
+.desk-settings .desk-content .model-desk .model-add .model-provider-grid button:hover:not(:disabled),
+.desk-settings .desk-content .model-desk .model-add .model-provider-grid button:focus-visible {
+  background: #fff;
+  border-color: #64666b;
+}

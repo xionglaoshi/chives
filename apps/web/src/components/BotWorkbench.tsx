@@ -103,7 +103,7 @@ export function BotWorkbench({ dock, children, chatCollapsed=false, onChatCollap
 
   return <aside ref={panel} className="bot-workbench"
     aria-label={`${props.bot.name} · Bot工作台`}
-    style={{'--workbench-grow':share/(100-share)} as CSSProperties}>
+    style={{'--workbench-grow':chatCollapsed ? 1 : share/(100-share)} as CSSProperties}>
     <div className="bot-workbench__grip" role="separator" tabIndex={0}
       aria-label="调整工作台占比" aria-orientation={phone?'horizontal':'vertical'}
       aria-valuemin={minShare} aria-valuemax={100} aria-valuenow={chatCollapsed?100:share} aria-valuetext={chatCollapsed?'资料与会话区已折叠':share+'%'}
