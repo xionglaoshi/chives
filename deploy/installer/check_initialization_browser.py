@@ -137,14 +137,16 @@ with model_provider() as model_url, sync_playwright() as playwright:
         expect(filters).to_be_visible(timeout=20000)
         cards = page.locator(".hub-card")
         expect(cards.first).to_be_visible(timeout=20000)
-        assert cards.count() >= 20
+        expect(cards.first.locator(".hub-score small")).to_be_visible()
+        if "参考排名" in page.locator(".hub-reference").inner_text():
+            assert cards.count() >= 20
         expect(page.get_by_text("ma_fund@chives", exact=True).first).to_be_visible()
         expect(panel).to_be_hidden()
         capture("05-market")
         short = filters.get_by_role("button", name="短线偏好")
         short.click()
         expect(short).to_have_attribute("aria-pressed", "true")
-        expect(page.get_by_text("全部作品 · 10", exact=True)).to_be_visible(timeout=15000)
+        expect(cards).to_have_count(10, timeout=15000)
         capture("06-filter")
         page.goto(sys.argv[1] + "#/settings")
         expect(page.get_by_text("手机号码", exact=True).first).to_be_visible(timeout=15000)

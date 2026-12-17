@@ -14,9 +14,22 @@ type Row={nickname?:string|null;bot_id:string;name:string;portrait:string;offerI
  source:{id:string;publisherId:string;release:string};metrics:Record<string,number>|null};
 type List={cachedAt?:string;stage?:{active:number;day?:string;received:number;verified:number}|null;generation?:string|null;asOf?:string|null;viewer:string;total:number;eligible:number;rows:Row[];titles:Record<string,string>};
 type Details={cohort?:{samples:number;average:number;start:string;end:string}|null;release?:string;usage?:UsageReport|null;guide:string;versions:ReleaseEntry[];days:Day[]};
-const rules:Record<string,string>={newcomer:'核验记录不足三个月，近五个交易日收益为正，按五日收益排序',year:'最近完整一年收益率',history:'成立以来累计净盈利',quarter:'近三个月收益率',month:'近30自然日收益率',
- week:'近五个交易日收益率',day:'最近结算日收益率',limits:'近五个交易日有买入成交，按买入后、清仓前涨停的股票数排名。同一股票只计一次，与买入或清仓同刻不计',defense:'近90日收益至少5%，持仓60天，平均仓位至少30%，有买入成交，按回撤从小到大',
- income:'近一年实际到账现金红利',alpha:'近一年超过沪深300的收益',steady:'过去12个完整月中盈利的月数',clones:'成功安装的不同用户数'};
+const rules:Record<string,string>={
+ year:'按近一年收益率从高到低排名',
+ history:'按成立以来的累计净盈利从高到低排名',
+ quarter:'按近三个月收益率从高到低排名',
+ month:'按近30个自然日收益率从高到低排名',
+ week:'按近5个交易日收益率从高到低排名',
+ day:'按最近一个已结算交易日的收益率从高到低排名',
+ limits:'按近5个交易日买入后、清仓前触及涨停的股票数量从多到少排名，同一只股票只计一次',
+ defense:'符合收益和持仓条件的 Bot，按近90个交易日的最大回撤从小到大排名',
+ income:'按近一年实际到账的现金分红总额从高到低排名',
+ alpha:'按近一年相对沪深300的超额收益率从高到低排名',
+ steady:'按过去12个完整月份中实现盈利的月数从多到少排名',
+ clones:'按成功克隆的用户人数从多到少排名，每位用户只计一次',
+ newcomer:'核验记录不足三个月且近5个交易日盈利的 Bot，按这5个交易日的收益率从高到低排名',
+};
+const labels:Record<string,string>={year:'年度盈利',history:'历史盈利',quarter:'季度盈利',month:'近30日盈利',week:'近5日盈利',day:'当日盈利',limits:'涨停股数',defense:'最大回撤',income:'年度分红',alpha:'超额收益',steady:'盈利月数',clones:'克隆人数',newcomer:'近5日盈利'};
 const full=(r:Row)=>r.source.id+'@'+r.source.publisherId;
 const pct=(v?:number)=>v==null?'—':(v>0?'+':'')+(v*100).toFixed(2)+'%';
 const filters=[['nav','最低净值'],['annual','最低年化 %'],['ytd','今年最低 %'],['mtd','本月最低 %'],['drawdown','最大回撤上限 %'],
@@ -141,10 +154,9 @@ export function HubMarket({initial,onEnter,groups:baseGroups}:{initial:List;onEn
   const place=index===undefined?undefined:value(r,key)==null?0:index+1;
   const selected=compare.some(item=>item.bot_id===r.bot_id);
   return <article key={r.offerId} className="hub-card">
-   <button className="hub-title" onClick={()=>setFocus(r)}>{place!==undefined&&<b className="hub-place" data-place={place}>{place?'第'+place+'名':'未上榜'}</b>}<img src={botPortraitUrl(r.portrait)} alt=""/>
-    <span><strong>{r.name}</strong> {r.source.publisherId==='chives'?'官方':''}<small>{full(r)}</small></span>
-    {place!==undefined&&place>0&&<strong>{score(r,key)}</strong>}</button>
-   <small>{r.metrics?.officialLedger===1?'官方账本复算 · ':''}{r.title}{r.nickname&&' · 作者 '+r.nickname}</small>
+   <button className="hub-title" onClick={()=>setFocus(r)}>{place!==undefined&&<b className="hub-place" data-place={place} data-gold={place>0&&place<=10}>{place?'第'+place+'名':'未上榜'}</b>}<img src={botPortraitUrl(r.portrait)} alt=""/>
+    <span><strong>{r.name}</strong> {r.source.publisherId==='chives'?'官方':r.nickname?.trim()||r.source.publisherId}<small>{full(r)}</small></span>
+    {place!==undefined&&place>0&&<strong className="hub-score"><small>{labels[key]}</small>{score(r,key)}</strong>}</button>
    <div className="hub-stats"><span>基金净值<b>{r.metrics?.nav?.toFixed(4)??'—'}</b></span><span>平均年化<b>{pct(r.metrics?.annual)}</b></span><span>今年累计<b>{pct(r.metrics?.ytd)}</b></span></div>
    <footer><button aria-pressed={saved.includes(r.bot_id)} onClick={()=>favorite(r.bot_id)}>{saved.includes(r.bot_id)?'已收藏':'收藏'}</button><button aria-pressed={selected} disabled={!selected&&compare.length>=4} onClick={()=>setCompare(selected?compare.filter(x=>x.bot_id!==r.bot_id):[...compare,r])}>对比</button><span>{r.clones} 人克隆 · 0 韭菜币</span><button className="hub-primary" disabled={busy} onClick={()=>void action(r,'clone')}>一键克隆</button></footer>
   </article>;
@@ -200,20 +212,18 @@ export function HubMarket({initial,onEnter,groups:baseGroups}:{initial:List;onEn
   </div>
   <div className="hub-tabs hub-types" role="group" aria-label="策略类型">{groups.map((g,i)=><button key={g.label} aria-pressed={i===group} onClick={()=>{setOffset(0);setGroup(i);}}>{g.label}</button>)}</div>
   <details className="hub-limits"><summary>业绩筛选</summary><div>{filters.map(([k,title])=><label key={k}>{title}<input type="number" step="any" value={limits[k]??''} onChange={e=>{setOffset(0);setLimits({...limits,[k]:e.target.value});}}/></label>)}<button onClick={()=>{setOffset(0);setLimits({});}}>重置</button></div></details>
-  <div className="hub-tabs hub-boards" role="group" aria-label="市场榜单">{Object.entries({...list.titles,newcomer:'新星观察'}).map(([id,title])=><button key={id} aria-pressed={board===id} onClick={()=>{setOffset(0);setBoard(id);setAll(false);}}>{title}</button>)}</div>
+  <div className="hub-tabs hub-boards" role="group" aria-label="市场榜单">{Object.entries({...list.titles,newcomer:'新星观察'}).map(([id,title])=><button key={id} title={rules[id]} aria-pressed={board===id} onClick={()=>{setOffset(0);setBoard(id);setAll(false);}}>{title}</button>)}</div>
   <p role="status">{msg}</p>
   {compare.length>0&&<HubCompare key={JSON.stringify([list.asOf,...compare.map(r=>r.offerId)])} items={compare}
    remove={id=>setCompare(compare.filter(r=>r.bot_id!==id))} clear={()=>setCompare([])}/>}
   {msg==='目录读取失败'?<button onClick={()=>setRetry(retry+1)}>重试读取目录</button>:loading&&!offset?<p>正在读取市场…</p>:<>
-  <h2 className="hub-heading">{board==='newcomer'?'新星观察':list.titles[board]+'榜'} · {list.eligible} 个上榜</h2><p>{rules[board]} · {board==='defense'?'回撤从小到大':board==='clones'?'克隆人数从多到少':'成绩从高到低'}{board!=='clones'&&'，同分按克隆人数从多到少'}</p>
-  {board!=='clones'&&<p>{list.asOf?'业绩截至 '+list.asOf+' · 按当日已核对的模拟盘结算':'等待交易日基准更新'}</p>}
+  <p className="hub-reference" aria-live="polite">{rules[board]}{reference&&!all?'，暂无符合条件的 Bot，下方仅展示成立以来净盈利参考排名':''}。</p>
   {!ranked.length&&all&&<button onClick={()=>setAll(false)}>返回作品列表</button>}
-  {!ranked.length?<p>尚无符合入榜条件的作品</p>:<><div className="hub-grid">{ranked.slice(0,all?undefined:10).map(card)}</div>
+  {ranked.length>0&&<><div className="hub-grid">{ranked.slice(0,all?undefined:10).map(card)}</div>
    {all&&more&&ranked.length<list.eligible&&<button disabled={loading} onClick={()=>setOffset(list.rows.length)}>继续查看排名 · {ranked.length}/{list.eligible}</button>}
    {(all||list.eligible>10)&&<button onClick={()=>setAll(!all)}>{all?'收起':'查看全部排名'}</button>}</>}
-  {!all&&<><h2>{onlySaved?'我的收藏':'全部作品'} · {list.total}</h2>
-  {reference&&<p className="hub-reference">成立以来净盈利参考排名 · 不计入当前榜单</p>}
-  <div className="hub-grid">{ordered.map(card)}</div>
+  {!all&&<>
+  <div className="hub-grid">{ordered.filter(r=>reference||value(r,board)==null).map(card)}</div>
   {more&&<button disabled={loading} onClick={()=>setOffset(list.rows.length)}>加载更多作品</button>}</>}</>}
  </section>;
 }

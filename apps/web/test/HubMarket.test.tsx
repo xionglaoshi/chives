@@ -10,7 +10,9 @@ it('年度前十、空样本、全榜和版本资料',async()=>{
  vi.stubGlobal('fetch',vi.fn(async(url:string)=>Response.json(url.includes('?id=')?{days:[],versions:[{version:'1.0.0',published_at:'2026-12-16'}],guide:'策略说明'}:list)));
  const {container}=render(<HubMarket initial={list} groups={groups} onEnter={()=>{}}/>);
  await screen.findByText('查看全部排名');
- expect(screen.getByText(/业绩截至 2026-12-16/)).toBeTruthy();
+ expect(screen.queryByText(/业绩截至/)).toBeNull();
+ expect(screen.getAllByText('年度盈利')).toHaveLength(10);
+ expect(container.querySelectorAll('[data-gold="true"]')).toHaveLength(10);
  expect(container.querySelectorAll('.hub-grid')[0]?.children).toHaveLength(10);
  fireEvent.click(screen.getByText('查看全部排名'));
  expect(container.querySelectorAll('.hub-grid')[0]?.children).toHaveLength(11);
@@ -45,7 +47,7 @@ it('全榜可追加后页，按作品收藏，保存条件仅归当前用户',as
  expect(view.container.querySelectorAll('article')).toHaveLength(103);
  fireEvent.click(screen.getAllByText('收藏')[102]!);
  fireEvent.click(screen.getByText('我的收藏 · 1'));
- await screen.findByText('年度王者榜 · 1 个上榜');
+ await waitFor(()=>expect(view.container.querySelectorAll('article')).toHaveLength(1));
  expect(request.mock.calls.at(-1)?.[0]).toContain('saved=b1');
  fireEvent.change(screen.getByRole('searchbox'),{target:{value:'动量'}});
  fireEvent.click(screen.getByText('保存筛选'));
@@ -105,13 +107,13 @@ it('同日成立支持首日，拒绝错位和中间缺日，指数冲突仅隐�
  expect(compareDays([[a,c],[b,c]],0)).toBeNull();
  expect(compareDays([[a,c],[a,{...c,benchmark:110}]],0)?.benchmark).toBeNull();
 });
-it('榜单与全部作品共享勾选，按相同区间重算',async()=>{
+it('榜单不重复显示同一作品，按相同区间重算',async()=>{
  vi.stubGlobal('fetch',vi.fn(async(url:string)=>Response.json(url.includes('?id=')?
  {days:[{...close('2026-01-05',1),previousBenchmark:100},close('2026-01-06',1.05,102)]}:list)));
  render(<HubMarket initial={list} groups={groups} onEnter={()=>{}}/>);
  const buttons=await screen.findAllByText('对比');
  fireEvent.click(buttons[0]!);
- expect(buttons.filter(b=>b.getAttribute('aria-pressed')==='true')).toHaveLength(2);
+ expect(buttons.filter(b=>b.getAttribute('aria-pressed')==='true')).toHaveLength(1);
  fireEvent.click(buttons[1]!);
  await screen.findByText(/含首日盈亏/);
  expect(screen.getAllByText('3.00%')).toHaveLength(2);
@@ -160,10 +162,31 @@ it('年度空榜只显示净盈利参考名次，同分看克隆数，回撤越�
  const sample={...list,total:4,eligible:0,rows,titles:{year:'年度王者',defense:'攻守兼备'}};
  vi.stubGlobal('fetch',vi.fn(async(url:string)=>Response.json({...sample,eligible:url.includes('board=defense')?3:0})));
  const {container}=render(<HubMarket initial={sample} groups={groups} onEnter={()=>{}}/>);
- await screen.findByText(/净盈利参考排名/);
+ await screen.findByText(/按近一年收益率从高到低排名.*净盈利参考排名/);
  const cards=()=>Array.from(container.querySelector('.hub-grid')!.querySelectorAll('.hub-title'),n=>n.textContent);
  expect(cards().map(x=>x?.slice(0,6))).toEqual(['第1名作品3','第2名作品2','第3名作品1','未上榜作品0']);
  fireEvent.click(screen.getByRole('button',{name:'攻守兼备'}));
- await screen.findByText('攻守兼备榜 · 3 个上榜');
+ await screen.findAllByText('最大回撤');
  expect(cards().map(x=>x?.slice(0,6))).toEqual(['第1名作品1','第2名作品2','第3名作品3']);
 });
+it('各榜单显示对应指标，用户作品显示用户名，前十金色其余灰色',async()=>{
+ const labels={year:'年度盈利',history:'历史盈利',quarter:'季度盈利',month:'近30日盈利',week:'近5日盈利',day:'当日盈利',limits:'涨停股数',defense:'最大回撤',income:'年度分红',alpha:'超额收益',steady:'盈利月数',clones:'克隆人数',newcomer:'近5日盈利'};
+ const titles=Object.fromEntries(Object.keys(labels).map(k=>[k,k]));
+ const rows=Array.from({length:11},(_,i)=>({...mk(i),nickname:'小林',source:{...mk(i).source,publisherId:'lin'},metrics:Object.fromEntries(Object.keys(labels).map(k=>[k,1]))}));
+ const data={...list,total:11,rows,titles};
+ vi.stubGlobal('fetch',vi.fn(async()=>Response.json(data)));
+ const {container}=render(<HubMarket initial={data} groups={groups} onEnter={()=>{}}/>);
+ for(const [id,label] of Object.entries(labels)){
+  fireEvent.click(screen.getByRole('button',{name:id==='newcomer'?'新星观察':id}));
+  await screen.findByText('查看全部排名');
+  const intro=container.querySelectorAll('.hub-reference');
+  expect(intro).toHaveLength(1);
+  expect(intro[0]?.textContent).toMatch(/排名.*。$/);
+  expect(container.querySelector('.hub-score small')?.textContent).toBe(label);
+  expect(container.querySelector('.hub-title span')?.textContent).toContain('作品10 小林');
+  expect(container.querySelector('.hub-card > small')).toBeNull();
+ }
+ fireEvent.click(screen.getByText('查看全部排名'));
+ expect(container.querySelectorAll('[data-gold="true"]')).toHaveLength(10);
+ expect(container.querySelector('[data-place="11"]')?.getAttribute('data-gold')).toBe('false');
+},15000);
