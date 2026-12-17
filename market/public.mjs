@@ -1,7 +1,7 @@
 import {cohort} from './cohort.mjs'
 import {changes,strategyHash} from './history.mjs'
 import {titles} from './rank.mjs'
-export async function browse(pool,url){
+export async function browse(pool,url,officialOnly=false){
  const q=(url.searchParams.get('q')||'').trim().slice(0,80)
  const offset=Number(url.searchParams.get('offset')||0)
  if(!Number.isSafeInteger(offset)||offset<0)throw Error()
@@ -21,6 +21,7 @@ export async function browse(pool,url){
  const {rows:page}=await pool.query(`
  with cutoff as (select max(day) as day from benchmark_archive), current as (
   select distinct on(bot_id) bot_id,id,summary,digest from releases where withdrawn_at is null
+  ${officialOnly?"and summary->'source'->>'publisherId'='chives' and summary->>'pricingVersion'='free-v1' and summary->>'amount'='0'":""}
   order by bot_id,published_at desc,id desc
  ), popularity as materialized (
   select r.bot_id,count(distinct c.owner_id)::int as n from clones c join releases r on r.id=c.release_id

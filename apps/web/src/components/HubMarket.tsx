@@ -12,7 +12,7 @@ import './HubMarket.css';
 
 type Row={nickname?:string|null;bot_id:string;name:string;portrait:string;offerId:string;pricingVersion:string;title:string;family?:string;strategy:string;summary:string;clones:number;
  source:{id:string;publisherId:string;release:string};metrics:Record<string,number>|null};
-type List={generation?:string|null;asOf?:string|null;viewer:string;total:number;eligible:number;rows:Row[];titles:Record<string,string>};
+type List={cachedAt?:string;stage?:{active:number;day?:string;received:number;verified:number}|null;generation?:string|null;asOf?:string|null;viewer:string;total:number;eligible:number;rows:Row[];titles:Record<string,string>};
 type Details={cohort?:{samples:number;average:number;start:string;end:string}|null;release?:string;usage?:UsageReport|null;guide:string;versions:ReleaseEntry[];days:Day[]};
 const rules:Record<string,string>={newcomer:'核验记录不足三个月，近五个交易日收益为正，按五日收益排序',year:'最近完整一年收益率',history:'成立以来累计净盈利',quarter:'近三个月收益率',month:'近30自然日收益率',
  week:'近五个交易日收益率',day:'最近结算日收益率',limits:'近五个交易日有买入成交，按买入后、清仓前涨停的股票数排名。同一股票只计一次，与买入或清仓同刻不计',defense:'近90日收益至少5%，持仓60天，平均仓位至少30%，有买入成交，按回撤从小到大',
@@ -158,7 +158,7 @@ export function HubMarket({initial,onEnter,groups:baseGroups}:{initial:List;onEn
  </section>;
  return <section className="hub">
   <div className="hub-tools">
-  <h1>Bot市场</h1><button aria-expanded={manage} onClick={()=>setManage(!manage)}>{manage?'收起发行管理':'我的发行'}</button>
+  <h1>Bot市场</h1>{initial.viewer!=='local_guest'&&<button aria-expanded={manage} onClick={()=>setManage(!manage)}>{manage?'收起发行管理':'我的发行'}</button>}
   <details><summary>导入 Bot ZIP</summary>
    <p>只接受官方签名的发行包。导入时联网确认克隆权限，新账户从 100 万元空仓开始。</p>
    <input type="file" aria-label="选择 Bot ZIP" accept=".zip,application/zip" disabled={busy}
@@ -171,6 +171,10 @@ export function HubMarket({initial,onEnter,groups:baseGroups}:{initial:List;onEn
   {manage&&<><HubProfile onSaved={()=>{setOffset(0);setRetry(x=>x+1);}}/><HubDevices onRevoked={()=>{
    setDeviceRevision(x=>x+1);refreshPublicationVisibility();
   }}/><HubPublications key={deviceRevision} onVisibilityChange={refreshPublicationVisibility}/></>}
+  {list.cachedAt&&<p role="status">正在显示 {new Date(list.cachedAt).toLocaleString()} 的缓存，克隆时需联网核验。</p>}
+  {initial.stage!==undefined&&<p className="hub-stage">{initial.stage?
+    <>预发布 · {initial.stage.day??'待结算'} 已收到 {initial.stage.received}/{initial.stage.active} 份官方模拟盘日结，已核验 {initial.stage.verified} 份。仅展示通过核验的业绩。{!initial.stage.verified&&initial.stage.received>0&&'发行前的交易须补齐当时的策略与成交凭证才能计入排名。'}</>:
+    '预发布 · 暂时无法读取官方模拟盘同步状态'}</p>}
   <input type="search" placeholder="搜索 Bot、作者或策略" value={query} onChange={e=>{setOffset(0);setQuery(e.target.value);}}/>
   <div className="hub-tabs hub-actions">
    <button aria-pressed={onlySaved} onClick={()=>{setOffset(0);setOnlySaved(!onlySaved);}}>我的收藏 · {saved.length}</button>

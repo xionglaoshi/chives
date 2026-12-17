@@ -1,5 +1,6 @@
 import {archiveRequestId,readFundArchive} from './fund-archive.js';
-import {createPublicKey} from 'node:crypto';
+import {join} from 'node:path';
+import {createHash,createPublicKey} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {z} from 'zod';
 import {fundPackageDigest,fundPackageSchema} from './fund-package.js';
@@ -11,12 +12,42 @@ const settings=z.strictObject({
   ownerId:z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/),publicKey:z.string(),
 });
 
-export function hubClient(file:string){
-  const config=settings.parse(JSON.parse(readFileSync(file,'utf8')));
+export function hubClient(file?:string){
+  const config=file?settings.parse(JSON.parse(readFileSync(file,'utf8'))):{
+    origin:'https://masoncapital.cn',ownerId:'local_guest',privateSync:false,token:undefined,renewal:undefined,
+    publicKey:`-----BEGIN PUBLIC KEY-----
+MCowBQYDK2VwAyEAMjV1xeET5RwHZ0IzpWNJatvgeQgrfTY0OHS42v/YG28=
+-----END PUBLIC KEY-----`
+  };
+  const snapshots=new Map<string,{at:string;data:unknown}>();
+  async function anonymous(path:string,input?:unknown):Promise<any>{
+    let route=path;
+    const download=['clone','entitlement','zip'].includes(path);
+    const cmd=download?z.object({offerId:z.uuid(),requestId:z.uuid(),pricingVersion:z.literal('free-v1')}).parse(input):undefined;
+    if(cmd)route=(path==='zip'?'zip':'release')+'?id='+cmd.offerId;
+    else if(!/^(browse|detail|resolve)\?/.test(path))throw Error('请先登录市场');
+    const response=await fetch(new URL('/api/v1/market/'+route,origin),{redirect:'error',signal:AbortSignal.timeout(15000)});
+    if(!response.ok)throw Error('市场读取失败 '+response.status);
+    if(path==='zip'){
+      const bytes=Buffer.from(await response.arrayBuffer());
+      const pkg=readFundArchive(bytes,createPublicKey(config.publicKey));
+      if(pkg.releaseId!==cmd?.offerId)throw Error('发行版本不匹配');
+      return {data:bytes.toString('base64')};
+    }
+    const result=await response.json();
+    if(!cmd)return result;    const release=z.looseObject({workId:z.uuid(),source:z.unknown()}).parse(result);
+    // Anonymous downloads never create a remote order or send the local account ID.
+    const {requestId,offerId,pricingVersion}=cmd;
+    const approval={requestId,offerId,pricingVersion,orderId:requestId,entitlementId:requestId,ownerId:config.ownerId,
+      workId:release.workId,releaseId:offerId,source:release.source,rights:{use:true,modify:true,republish:false},
+      amount:0,creatorAmount:0,platformAmount:0};
+    return path==='clone'?{approval,release}:approval;
+  }
   const origin=new URL(config.origin);
   if(origin.protocol!=='https:'&&!(origin.protocol==='http:'&&origin.hostname==='127.0.0.1'))
     throw Error('官方服务需要 HTTPS');
   async function call(path:string,input?:unknown,method=input?'POST':'GET'){
+    if(!file)return anonymous(path,input);
     const response=await fetch(new URL('/v1/'+path,origin),{
       method,headers:{authorization:'Bearer '+config.token,'content-type':'application/json'},
       ...(input?{body:JSON.stringify(input)}:{}),signal:AbortSignal.timeout(20000),redirect:'error',
@@ -165,9 +196,21 @@ export function hubClient(file:string){
     send:(item:unknown)=>call('sync',item),
     browse:async(query:string,offset:string,params=new URLSearchParams())=>{
       params.set('q',query);params.set('offset',offset);
-      const data=z.object({generation:z.string().nullish(),asOf:z.iso.date().nullish(),total:z.int().nonnegative(),eligible:z.int().nonnegative(),
-        rows:z.array(z.unknown()),titles:z.record(z.string(),z.string())}).parse(await call('browse?'+params));
-      return {...data,viewer:config.ownerId};
+      const schema=z.object({generation:z.string().nullish(),asOf:z.iso.date().nullish(),total:z.int().nonnegative(),eligible:z.int().nonnegative(),
+        rows:z.array(z.unknown()),titles:z.record(z.string(),z.string())});
+      const key='browse?'+params;
+      try{
+        const data=schema.parse(await call(key));
+        if(!file){
+          if(snapshots.size>=12)snapshots.delete(snapshots.keys().next().value!);
+          snapshots.set(key,{at:new Date().toISOString(),data});
+        }
+        return {...data,viewer:config.ownerId};
+      }catch(error){
+        const last=snapshots.get(key);
+        if(!last)throw error;
+        return {...schema.parse(last.data),viewer:config.ownerId,cachedAt:last.at};
+      }
     },
     detail:(id:string)=>call('detail?id='+encodeURIComponent(id)),
     zip:(request:unknown)=>call('zip',request),
@@ -192,4 +235,28 @@ export function installationReceipts(
     pending.set(id,task);
     return task;
   };
+}
+
+
+// Separate official ledger device. The browsing identity never receives publishing authority.
+export function stageLedger(dir:string){
+  const file=join(dir,'profile.json');
+  const config=settings.parse(JSON.parse(readFileSync(file,'utf8')));
+  if(config.ownerId!=='chives'||config.privateSync||config.origin!=='http://127.0.0.1:18647')
+    throw Error('预发布账本设备配置无效');
+  const bindings=z.record(z.string(),z.hash('sha256')).parse(JSON.parse(readFileSync(join(dir,'bindings.json'),'utf8')));
+  const client=hubClient(file);
+  return {client,dir:join(dir,'ledger'),
+    allowed(id:string,identity?:{ownerId:string|null;accountId?:string;legacy?:unknown;parent?:unknown;market?:unknown}){
+      return !!identity?.legacy&&identity.ownerId==='chives'&&!identity.parent&&!identity.market&&!!identity.accountId&&
+        bindings[id]===createHash('sha256').update(JSON.stringify(['chives',id,identity.accountId])).digest('hex');
+    },
+    async status(){
+      const {mine}=await client.publications();
+      const active=mine.filter(w=>w.ledger_here&&Object.hasOwn(bindings,w.slug));
+      const rows=active.map(w=>z.object({day:z.string().nullable(),received:z.boolean(),verified:z.boolean()})
+        .nullable().parse(w.activity));
+      return {active:rows.length,day:rows[0]?.day,received:rows.filter(x=>x?.received).length,
+        verified:rows.filter(x=>x?.verified).length};
+    }};
 }

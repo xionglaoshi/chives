@@ -14,7 +14,7 @@ bash check-restore.sh 以测试账号创建 PostgreSQL 压缩备份，在新库�
 
 Casdoor 单独创建 OIDC public client。只启用 WeChat Web 和 Phone only 验证码注册。授权码 S256 和回环地址 http://127.0.0.1/callback 使用随机端口。/etc/chives-hub/stage.conf 分别配置 OIDC_CLIENT_ID、OIDC_ISSUER、OIDC_TOKEN、OIDC_JWKS，实际元数据、RS256、nonce 和扫码及手机端须联调。login-preview.html 仅为未接通渠道的布局，login-panel.mjs 需身份服务注入微信组件和短信请求、校验接口。严禁在客户端放供应商密钥。资质未齐时不开放公网登录和强制登录。
 
-market/identity.mjs 接收可信配置文件和私有输出路径，字段为 issuer、clientId、hub、publicKey、stage（布尔值）。只在授权测试设备使用，公钥须独立校对。CHIVES_HUB_PROFILE 指向私有输出文件。只在设置了该变量时挂载远端客户端。默认私有同步自建作品，旧配置 ledgerBots 不再作为授权依据。仅在“我的发行”逐个确认后同步模拟明细。禁止在现有 MacBook 试用进程启用测试配置。发行前用 publish.mjs 预览格式2包，指定凭证文件、预览摘要和父摘要时提交。官方手动发行，用户提交先待审核。
+market/identity.mjs 接收可信配置文件和私有输出路径，字段为 issuer、clientId、hub、publicKey、stage（布尔值）。只在授权测试设备使用，公钥须独立校对。CHIVES_HUB_PROFILE 指向私有输出文件。只在设置了该变量时挂载远端客户端。默认私有同步自建作品，旧配置 ledgerBots 不再作为授权依据。仅在“我的发行”逐个确认后同步模拟明细。MacBook 常驻开发环境仅允许下述独立预发布配置，禁用验收脚本的测试账户。发行前用 publish.mjs 预览格式2包，指定凭证文件、预览摘要和父摘要时提交。官方手动发行，用户提交先待审核。
 
 ## 核验
 
@@ -373,3 +373,13 @@ Mac 既有任务执行 node market/archive-sync.mjs xiong stage 时依次处理 
 2026-12-17 第三、四阶段。市场服务在私仓入库、发行和审批重新入库时校验桌面端完整格式 2 规则，解析后摘要变化也拒绝。部署前在源码根目录运行 node market/build-schema.mjs "$BUILD"（已安装工作区依赖，BUILD 为独立输出目录），将生成的 package-schema.mjs 和 market 下的 validate-package.mjs、repository.mjs、service.mjs 一起部署至服务目录。原生参数更新后必须重新构建。预发布同目录以服务用户运行 node package-stage-test.mjs，只读核验 20 个官方版本、拒绝 60 个异常包，模拟审批拒绝摘要匹配的残缺包。57 个文件一致，双设备恢复回归通过。
 
 2026-12-17 第六、八阶段。预发布服务器北京时间 09:31:15 定时抽样 100 个证券代码，86 个有效五档成功写入临时表并读回。同一数据库连接改为顺序核验后，09:32:48 和 09:33:12 使用 node --throw-deprecation probe-opening.mjs 2026-12-17 分别读回 89 个，无警告，临时表已回滚。无成交、档位数量不完整的报价仍拒绝。这是当日真实盘口抽样，未补历史缺档、未写正式账本、未产生排名。隔离 execution-test.mjs 通过。部署仅替换 opening-books.mjs，盘口采集和核验进程下次启动加载。Git 追踪源码在隔离目录复用工作区依赖重建 package-schema.mjs，与预发布 SHA256 一致。
+
+### 常驻开发工作台的预发布接入
+
+仅开发仓库启用本地 Git 设置 chives.development=true、chives.stageDir 指向仓库外私有目录。先建立仅监听 127.0.0.1:18647 的 SSH 转发到预发布服务，分别配置个人浏览设备 client.json 与官方账本设备 profile.json，关闭两者 privateSync。凭证到期后独立续签，禁止将文件打包或提交。撤销时停用本地 stageDir、撤销两台设备并关闭转发。
+官方上传需逐户授权，bindings.json 按 Bot ID 保存 JSON.stringify(['chives',id,accountId]) 的 SHA-256 十六进制摘要，仅绑定原始官方账户，不含克隆。更换账户必须重新授权。ledger 目录保存同步进度。发行仍需手动操作。8888 打开 Bot 市场，分别检查全部作品、最新日结收件数、核验数与榜单。发行前记录缺少独立证据时保留空榜，不用本机净值填充市场排名。
+
+### 匿名读取服务的部署及恢复
+
+在已有 stage 数据库和签名发行库的主机上，先备份 Caddyfile 和旧模块。将 anonymous.mjs、public.mjs 放在 /opt/chives-hub/stage（沿用 pg、fflate 以及现有市场模块），chives-public-market.service 放到 /etc/systemd/system。执行 systemctl daemon-reload 和 systemctl enable --now chives-public-market。更新模块时只重启这个单元。它以只读事务连接 Unix socket，屏蔽签名私钥及数据库目录，仅监听回环 18650。公开目录限免费官方发行。每 IP 每分钟最多 180 次，目录缓存 30 秒。需要扩容时迁移到专用只读库。
+将 market.caddy 安装为 /etc/caddy/chives-market.caddy，在 masoncapital.cn 站点的兜底规则之前 import 该文件。先 caddy validate --config /etc/caddy/Caddyfile，再 systemctl reload caddy。仅代理 /api/v1/market/*，不转发用户凭证。不要暴露 18647、18648、18650 或数据库。验证 browse、detail、release、zip，检查设备和私有包路径 404，POST 405。撤销时移除本次 import、验证重载、关闭新增单元即可，不操作账本。轮换签名密钥前先升级客户端信任公钥。

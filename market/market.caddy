@@ -1,0 +1,7 @@
+handle_path /api/v1/market/* {
+ reverse_proxy 127.0.0.1:18650 {
+  header_up X-Market-IP {remote_host}
+  header_up -Authorization
+  header_up -Cookie
+ }
+}

@@ -285,6 +285,17 @@ def check(work, target, archive=None):
         recovered, = (root / "runtime").glob("user-reset-*/workspace/bots/advisor/prior-report.md")
         assert recovered.read_text(encoding="utf-8") == "prior user deliverable"
         assert cache.read_text(encoding="utf-8") == "public data"
+        # The final smoke test runs only on this disposable factory-reset install.
+        assert not env.get("CHIVES_HUB_PROFILE")
+        hub = read("/api/settings/desk/fund-hub")
+        assert hub["viewer"] == "local_guest" and len(hub["titles"]) == 12 and hub["total"] >= 20
+        offer = next(r for r in hub["rows"] if r["source"]["id"] == "ma_fund" and r["source"]["publisherId"] == "chives")
+        assert read("/api/settings/desk/fund-hub?id=" + offer["offerId"])["versions"]
+        cmd = dict(requestId=str(uuid.uuid4()), offerId=offer["offerId"], pricingVersion="free-v1")
+        assert read("/api/settings/desk/fund-hub", "POST", cmd)["data"]
+        clone = read("/api/settings/desk/fund-market", "POST", cmd)
+        assert clone["fullId"].endswith("@local_guest")
+        print("Anonymous HTTPS market, signed ZIP and local clone passed.")
         print("Factory reset starts a new browser generation and empty workspace while preserving public cache.")
 
 

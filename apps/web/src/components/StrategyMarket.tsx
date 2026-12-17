@@ -90,17 +90,25 @@ export function StrategyMarket({bots,market,detail,onEnter,onRoster,open,...info
   const strategy=rows.find(row=>row.botId===detail);
   const bot=bots.find(item=>item.id===detail);
   const isListing=market&&!detail;
-  const [retry,setRetry]=useState(0),[hubError,setHubError]=useState(false);
+  const [retry,setRetry]=useState(0),[hubError,setHubError]=useState('');
   const [hub,setHub]=useState<Parameters<typeof HubMarket>[0]['initial']>();
   useEffect(()=>{
     let alive=true;
-    setHubError(false);
-    if(isListing)void desk<Parameters<typeof HubMarket>[0]['initial']>('fund-hub').then(x=>{
+    setHubError('');
+    let timer:number|undefined;
+    const delays=[1000,3000,8000];
+    const load=()=>void desk<Parameters<typeof HubMarket>[0]['initial']>('fund-hub').then(x=>{
       if(alive&&Array.isArray(x?.rows)&&x.titles)setHub(x);
-    }).catch(()=>{if(alive)setHubError(true);});
-    return ()=>{alive=false;};
+    }).catch(error=>{
+      if(!alive)return;
+      const delay=delays.shift();
+      if(delay!==undefined){timer=window.setTimeout(load,delay);return;}
+      setHubError(error instanceof Error&&error.message==='没有此设置操作'?
+      '本机后台尚未加载市场接口，请更新后台服务。':error instanceof Error?error.message:'市场连接失败');});
+    if(isListing)load();
+    return ()=>{alive=false;window.clearTimeout(timer);};
   },[isListing,retry]);
-  if(isListing&&hubError)return <section className="fund-market strategy-market"><h1>Bot市场</h1><button onClick={()=>setRetry(x=>x+1)}>重新读取市场</button></section>;
+  if(isListing&&hubError)return <section className="fund-market strategy-market"><h1>Bot市场</h1><p role="alert">{hubError}</p><button onClick={()=>setRetry(x=>x+1)}>重新读取市场</button></section>;
   if(isListing&&hub)return <section className="fund-market strategy-market"><HubMarket initial={hub} groups={marketFilters} onEnter={onEnter}/></section>;
   const selectedStrategies=filter.strategies;
   const filteredRows=selectedStrategies?rows.filter(row=>selectedStrategies.has(row.id)):rows;

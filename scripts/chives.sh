@@ -48,6 +48,16 @@ export DSH_FINANCE_OVERLAY="${DSH_FINANCE_OVERLAY:-}"
 export CHIVES_DEFAULT_ROUTE="${CHIVES_DEFAULT_ROUTE:-huosan/deepseek-v4.1-flash}"
 export CHIVES_PORT="$SERVER_PORT"
 export CHIVES_ENVIRONMENT="${CHIVES_ENVIRONMENT:-development}"
+# Only the explicitly opted-in developer checkout uses these external device profiles.
+if [[ "$CHIVES_ENVIRONMENT" == development && -z "${CHIVES_HUB_CONFIG:-}" &&
+      -z "${CHIVES_HUB_PROFILE:-}" && ! -f "$ROOT/config/official-hub.json" &&
+      -d "$ROOT/.git" ]] && [[ "$(git -C "$ROOT" config --local --get chives.development)" == true ]]; then
+  hub_dir="$(git -C "$ROOT" config --local --get chives.stageDir || true)"
+  if [[ "$hub_dir" == /* && -f "$hub_dir/client.json" ]]; then
+    export CHIVES_HUB_PROFILE="$hub_dir/client.json"
+    export CHIVES_STAGE_LEDGER_DIR="$hub_dir"
+  fi
+fi
 export CALENDAR_PYTHON="${CALENDAR_PYTHON:-$ROOT/.venv/bin/python}"
 
 ENGINES=0

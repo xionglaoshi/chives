@@ -1,0 +1,20 @@
+[Unit]
+Description=Chives read-only market
+After=chives-hub-db@stage.service
+[Service]
+User=chives-hub-stage
+WorkingDirectory=/opt/chives-hub/stage
+ExecStart=/usr/bin/node anonymous.mjs
+Restart=on-failure
+RestartSec=5
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+InaccessiblePaths=/var/lib/chives-hub-stage/signing.pem /var/lib/chives-hub-stage/db -/etc/chives-hub
+RestrictAddressFamilies=AF_UNIX AF_INET
+IPAddressDeny=any
+IPAddressAllow=localhost
+MemoryMax=256M
+[Install]
+WantedBy=multi-user.target

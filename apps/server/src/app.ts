@@ -1,6 +1,6 @@
 import {upgrade as upgradeHubFund} from './bots/hub-upgrade.js';
 import {pathToFileURL} from 'node:url';
-import {hubClient,installationReceipts} from './bots/hub-client.js';
+import {hubClient,installationReceipts,stageLedger} from './bots/hub-client.js';
 import {hypothesis,rulesOnly,evolutionVerdict} from './strategies/fund-evolution.js';
 import {FundLab,verifiedEdit} from './strategies/fund-lab.js';
 import {canonicalPortraitId} from './bots/portrait-ids.js';
@@ -531,6 +531,13 @@ export function createApp(options: CreateAppOptions): ChivesApp {
     try{return hubClient(process.env.CHIVES_HUB_PROFILE);}
     catch{console.warn('[hub] 登录配置不可用，保持本地经营');return;}
   })();
+  const reader=remoteMarket??hubClient();
+  const stage=(()=>{
+    if(!remoteMarket||process.env.CHIVES_ENVIRONMENT!=='development'||!process.env.CHIVES_STAGE_LEDGER_DIR)return;
+    try{return stageLedger(process.env.CHIVES_STAGE_LEDGER_DIR);}
+    catch{console.warn('[hub] 预发布账本配置不可用');return;}
+  })();
+  const stageAllowed=(id:string)=>stage?.allowed(id,localFunds.get(id)?.identity)===true;
   let marketProvider=options.fundMarket??remoteMarket;
   if(!marketProvider&&config.developerFundDrafts){
     try{
@@ -1576,6 +1583,11 @@ export function createApp(options: CreateAppOptions): ChivesApp {
     },
     finished:(spec,fund)=>{
       const local=localFunds.get(spec.botId);
+      if(stage&&local&&stageAllowed(spec.botId)&&fund.report().last?.trades.some(t=>t.shares>0)){
+        void import(pathToFileURL(joinPath(config.repoRoot,'market','upload.mjs')).href)
+          .then(module=>module.sendExecutions(local,'chives',stage.dir,stage.client.send))
+          .catch(()=>console.warn('[hub] 官方成交留证待重试',spec.botId));
+      }
       if(remoteMarket&&local&&authorizedLedger(spec.botId)&&fund.report().last?.trades.some(t=>t.shares>0)){
         void import(pathToFileURL(joinPath(config.repoRoot,'market','upload.mjs')).href)
           .then(module=>module.sendExecutions(local,remoteMarket.ownerId,config.dataDir,(item:unknown)=>{
@@ -2080,6 +2092,9 @@ export function createApp(options: CreateAppOptions): ChivesApp {
   const confirmInstalled=remoteMarket&&installationReceipts(remoteMarket.installed,
     id=>store.settings.get(receiptKey(id))===true,id=>store.settings.set(receiptKey(id),true));
   const dataSync = new BackgroundService(config.repoRoot, 'data-sync', 60_000, async () => {
+    if(stage)void import(pathToFileURL(joinPath(config.repoRoot,'market','upload.mjs')).href)
+      .then(async module=>module.syncFunds(localFunds,await stage.client.syncOptions(stageAllowed),stage.dir,now(),stage.client.send))
+      .catch(()=>console.warn('[hub] 官方账本同步待重试'));
     if(remoteMarket&&confirmInstalled){
       for(const {identity} of localFunds.values()){
         if(identity.market&&identity.ownerId===remoteMarket.ownerId)
@@ -3503,24 +3518,33 @@ export function createApp(options: CreateAppOptions): ChivesApp {
             throw new AppError(403,'local_only','仅本机可用');
           const id=url.searchParams.get('id');
           if(!remoteMarket&&process.env.CHIVES_HUB_PROFILE)throw new AppError(503,'fund_hub','登录配置不可用');
-          result=!remoteMarket?null:method==='POST'?await remoteMarket.zip(await readJsonObject(request)):
-            id?await remoteMarket.detail(id):await remoteMarket.browse(url.searchParams.get('q')??'',url.searchParams.get('offset')??'0',new URLSearchParams(url.searchParams));
+          if(method==='POST')result=await reader.zip(await readJsonObject(request));
+          else if(id)result=await reader.detail(id);
+          else{
+            try{
+              const list=await reader.browse(url.searchParams.get('q')??'',url.searchParams.get('offset')??'0',new URLSearchParams(url.searchParams));
+              result=stage&&!url.search?{...list,stage:await stage.status().catch(()=>null)}:list;
+            }catch(error){
+              throw new AppError(503,'fund_hub',error instanceof Error&&error.message.endsWith(' 401')?
+                '市场登录已失效，请重新登录。':'暂时无法连接市场服务，请检查连接后重试。');
+            }
+          }
         } else if(section==='fund-market'&&(method==='GET'||method==='POST')){
           if(fromPublicGateway(request)||request.headers['x-chives-public-auth']||request.headers['x-chives-market-origin'])
             throw new AppError(403,'local_only','基金市场交付仅在本机开放');
-          const market=marketProvider;
+          const market=marketProvider??reader;
           if(method==='GET'){
-            result=market?await market.service.list(now()):{status:'unconfigured',offers:[],asOf:null};
+            result=marketProvider?await marketProvider.service.list(now()):{status:'unconfigured',offers:[],asOf:null};
           }else{
             if(!market)throw new AppError(503,'fund_market','基金市场尚未接入');
             const importing=url.searchParams.get('source')==='zip';
             const advisorInstall=url.searchParams.get('source')==='advisor';
-            if((importing||advisorInstall)&&!remoteMarket)throw new AppError(503,'fund_market','请先登录官方市场');
+            const useReader=market===reader;
             const input=await readJsonObject(request,importing?19*1024*1024:undefined);
             let delivery:Awaited<ReturnType<FundMarket['fetch']>>;
             try{
-              delivery=advisorInstall&&remoteMarket?await remoteMarket.fromAdvisor(input,now()):
-                remoteMarket?(importing?await remoteMarket.fromZip(input,now()):await remoteMarket.fromButton(input,now())):
+              delivery=advisorInstall&&useReader?await reader.fromAdvisor(input,now()):
+                useReader?(importing?await reader.fromZip(input,now()):await reader.fromButton(input,now())):
                 await market.service.fetch(input,market.ownerId,now());
             }catch(error){
               throw new AppError(409,'fund_market',error instanceof Error?error.message:String(error));
