@@ -90,6 +90,8 @@ Tab 或左右键切换「选 Bot」「工作台」「设置」，上下键选择
 
 ## 安装位置与排错
 
+Windows 1.15.0 如果在第 6 步退出，且 `server.log` 同时出现 `EPERM`、`symlink` 和 `syncBotSkills`，可在原用户下将 [修复入口](deploy/installer/repair-windows.cmd) 和 [修复程序](deploy/installer/repair_windows_1150.py) 放在同一目录，运行 `repair-windows.cmd`。它只处理默认目录内 639eef5 构建，备份原文件后改用目录联接，重新启动并注册命令，版本号仍为 1.15.0。新装使用 1.15.1 或更高版本。
+
 新安装的根目录为 macOS、Linux、WSL2 下的 `$HOME/.chives` 或 Windows 下的 `$HOME\.chives`。其中 `releases/` 存放本机从源码构建的版本，`tools/` 存放补装的工具，`data/` 存放用户数据。
 
 - **提示已有源码检出。** 以前用 `git clone` 安装过的用户，请按下方 macOS 手动安装说明更新已有仓库。要另选目录试装，可在运行向导前把 `CHIVES_INSTALL_HOME` 设成独立的绝对路径。两套安装使用相同服务端口，切换前先停止正在运行的一套。

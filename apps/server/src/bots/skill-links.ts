@@ -106,7 +106,7 @@ export function syncBotSkills(bot: BotManifest, options: SkillSyncOptions): stri
 
   for (const [name, target] of desired) {
     if (linked.has(name)) continue;
-    symlinkSync(target, join(dir, name), 'dir');
+    symlinkSync(resolve(target), join(dir, name), process.platform === 'win32' ? 'junction' : 'dir');
   }
   return dir;
 }

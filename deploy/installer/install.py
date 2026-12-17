@@ -281,6 +281,22 @@ def supervise(root, release):
         (root / "running").unlink(missing_ok=True)
 
 
+def startup_error(log, offset=0):
+    """Only read this launch. Do not dump full logs or environment values."""
+    try:
+        with log.open("rb") as stream:
+            stream.seek(max(offset, stream.seek(0, os.SEEK_END) - 16384))
+            lines = stream.read().decode("utf-8", errors="replace").splitlines()
+    except OSError:
+        return ""
+    for line in reversed(lines):
+        if "EPERM" in line and "symlink" in line:
+            return "Windows 拒绝创建符号链接（EPERM symlink），请更新 Chives 或检查目录权限。"
+        if re.match(r"^(?:[\w.]*Error|[\w.]*Exception):", line):
+            return line[:400]
+    return ""
+
+
 def supervise_cycle(root, release, shutdown, restart):
     node, python, env = runtime(root, release)
     logs = root / "logs"
@@ -291,11 +307,13 @@ def supervise_cycle(root, release, shutdown, restart):
     specs = service_specs(release, node, python, data)
     children = {}
     failures = dict.fromkeys(specs, 0)
+    offsets = {}
 
     def start_component(name):
         cwd, args = specs[name]
         component_env = {**env, "CHIVES_SUPERVISOR_RESTART_FILE": str(restart)} if name == "server" else env
         with (logs / f"{name}.log").open("ab") as stream:
+            offsets[name] = stream.tell()
             children[name] = subprocess.Popen(
                 [str(arg) for arg in args], cwd=cwd, env=component_env,
                 stdin=subprocess.DEVNULL, stdout=stream, stderr=stream,
@@ -307,7 +325,9 @@ def supervise_cycle(root, release, shutdown, restart):
             start_component(name)
             for _ in range(330 if name == "server" and market_configured(release) else 120):
                 if children[name].poll() is not None or shutdown.exists():
-                    raise RuntimeError(f"{name} 启动失败，请检查 {logs / (name + '.log')}")
+                    log = logs / (name + ".log")
+                    reason = startup_error(log, offsets[name])
+                    raise RuntimeError(f"{name} 启动失败（退出码 {children[name].returncode}） {reason} 日志 {log}")
                 if healthy(name):
                     break
                 time.sleep(1)
@@ -531,7 +551,7 @@ def start(root, release):
     try:
         with log.open("wb") as handle:
             launch_env = {k:v for k,v in os.environ.items() if k not in ("CHIVES_INSTALL_CODE", "CHIVES_SETUP_PROXY")}
-            child = subprocess.Popen([str(python), str(runner), str(root), str(release)], cwd=release, env=launch_env,
+            child = subprocess.Popen([str(python), "-X", "utf8", str(runner), str(root), str(release)], cwd=release, env=launch_env,
                                      stdin=subprocess.DEVNULL, stdout=handle, stderr=handle, **options)
     except BaseException:
         running.unlink(missing_ok=True)
@@ -540,7 +560,14 @@ def start(root, release):
         if elapsed % 8 == 0:
             print(f"    等待本地服务就绪 · {elapsed} 秒",flush=True)
         if child.poll() is not None:
-            raise RuntimeError(f"启动失败，请检查 {log} 及同目录组件日志")
+            try:
+                with log.open("rb") as stream:
+                    stream.seek(max(0, stream.seek(0, os.SEEK_END) - 4096))
+                    lines = stream.read().decode("utf-8", errors="replace").strip().splitlines()
+            except OSError:
+                lines = []
+            detail = lines[-1][:700] if lines else f"监控进程退出码 {child.returncode}"
+            raise RuntimeError(f"启动失败 · {detail}\n监控日志 {log}")
         if (root / "ready").exists() and all(healthy(name) for name in PORTS):
             return
         time.sleep(1)
@@ -921,6 +948,7 @@ def install(root, tag, platform_id):
 if __name__ == "__main__":
     try:
         if len(sys.argv) == 3:
+            CURRENT = "启动本地服务"
             supervise(Path(sys.argv[1]), Path(sys.argv[2]))
         elif len(sys.argv) == 5 and sys.argv[1] == "install":
             install(Path(sys.argv[2]).resolve(), sys.argv[3], sys.argv[4])
