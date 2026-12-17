@@ -1,5 +1,6 @@
 """Validate the two distribution lists without importing Linux-only server modules."""
 import ast
+import io
 import json
 import os
 from pathlib import Path
@@ -70,7 +71,7 @@ console.log(JSON.stringify(calls))
 
             def run(phase, owner="trial"):
                 result = subprocess.run(["node", "--input-type=module", "-", phase, owner],
-                                        input=script, text=True, capture_output=True,
+                                        input=script, encoding="utf-8", capture_output=True,
                                         check=True, timeout=20, cwd=root, env=env)
                 return json.loads(result.stdout)
 
@@ -93,8 +94,10 @@ console.log(JSON.stringify(calls))
                  patch.object(install.subprocess, "run", side_effect=subprocess.CalledProcessError(1, "node")) as run, \
                  patch.object(install, "stop_service") as stop, \
                  patch.object(install, "migrate_release_engine_state") as migrate:
-                with self.assertRaises(install.MarketLoginError):
+                stream = io.TextIOWrapper(io.BytesIO(), encoding="cp1252")
+                with patch("sys.stdout", stream), self.assertRaises(install.MarketLoginError):
                     install.control(root, release, "restart")
+                self.assertIn(b"Chives", stream.buffer.getvalue())
                 stop.assert_not_called()
                 migrate.assert_not_called()
                 self.assertEqual(run.call_args.args[0][1], str(release / "market/bootstrap.mjs"))

@@ -3,40 +3,6 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths:
-      - '.github/workflows/source-install.yml'
-      - 'VERSION'
-      - 'package.json'
-      - 'CHANGELOG.md'
-      - 'scripts/version.py'
-      - 'deploy/installer/install.py'
-      - 'deploy/installer/build_release.py'
-      - 'deploy/installer/server.py'
-      - 'deploy/installer/test_market_install.py'
-      - 'market/**'
-      - 'featured-data/**'
-      - 'apps/server/src/settings/feature-updates.ts'
-      - 'deploy/installer/source.py'
-      - 'deploy/installer/check_source_install.py'
-      - 'deploy/installer/check_initialization_browser.py'
-      - 'scripts/install-chives.sh'
-      - 'scripts/install-browser.sh'
-      - 'apps/server/src/settings/channels.ts'
-      - 'apps/server/src/app.ts'
-      - 'apps/server/src/bots/**'
-      - 'apps/server/src/routines/**'
-      - 'apps/server/src/strategies/**'
-      - 'apps/server/src/store/**'
-      - 'apps/web/src/components/Hub*'
-      - 'apps/web/src/components/StrategyMarket.tsx'
-      - 'apps/web/src/App.tsx'
-      - 'apps/web/src/components/DockInitialization.tsx'
-      - 'apps/web/public/bot-portraits/**'
-      - 'apps/web/vite.config.ts'
-      - 'bots/**'
-      - 'config/fund-strategies.json'
-      - 'config/fund-native-parameters.json'
-      - 'config/fund-operating-texts.json'
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -51,10 +17,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: ${{ matrix.node }}
       - run: npm ci --ignore-scripts --no-audit --no-fund
@@ -71,18 +37,36 @@ jobs:
           - { runner: macos-15, target: macos-arm64 }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 35
+    env:
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: utf-8
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: '26.9.0'
       - run: python scripts/version.py check
       - name: Verify desktop market package, sync recovery and login cancellation
         run: python deploy/installer/test_market_install.py
+      - name: Install CJK fonts for screenshots
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y fonts-noto-cjk
       - name: Install and boot isolated Chives
+        env:
+          CHIVES_CI_REPORT: ${{ runner.temp }}/chives-ui
         run: python deploy/installer/check_source_install.py ${{ matrix.target }}
+
+      - name: Verify browser evidence
+        run: python scripts/check_release_ui.py "${{ runner.temp }}/chives-ui" --target ${{ matrix.target }}
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: chives-ui-${{ matrix.target }}
+          path: ${{ runner.temp }}/chives-ui/
+          if-no-files-found: error
+          retention-days: 14

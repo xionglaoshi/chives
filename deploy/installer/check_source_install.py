@@ -155,7 +155,7 @@ def check(work, target, archive=None):
                 browser_env = {**env, "PYTHONPATH": str(release / "runtime/ms-playwright/python")}
                 subprocess.run(
                     [env["CALENDAR_PYTHON"], "-s", "-u", str(Path(__file__).with_name("check_initialization_browser.py")), web_url],
-                    env=browser_env, check=True, timeout=90,
+                    env=browser_env, check=True, timeout=180,
                 )
             except BaseException:
                 print(web_log.read_text(encoding="utf-8", errors="replace")[-3000:], file=sys.stderr)

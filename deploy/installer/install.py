@@ -460,7 +460,11 @@ def market_configured(release):
 def market_preflight(root, release):
     if not market_configured(release):
         return
-    print("    请在系统浏览器完成 Chives 登录，验证后再切换服务。", flush=True)
+    message = "    请在系统浏览器完成 Chives 登录，验证后再切换服务。"
+    try:
+        print(message, flush=True)
+    except UnicodeEncodeError:
+        print("    Complete Chives sign-in in your browser before switching services.", flush=True)
     try:
         node, _, env = runtime(root, release)
         subprocess.run([str(node), str(release / "market/bootstrap.mjs"), str(release)],
