@@ -21,7 +21,7 @@ function readInstallRequest(value:unknown):InstallRequest {
 }
 
 export function FundBotInstall(){
-  const [visible,setVisible]=useState(false);
+  const [visible,setVisible]=useState(()=>new URLSearchParams(window.location.hash.split('?')[1]).get('create')==='fund');
   const [request,setRequest]=useState<InstallRequest>();
   const [preview,setPreview]=useState<Preview>();
   const [installed,setInstalled]=useState<string>();

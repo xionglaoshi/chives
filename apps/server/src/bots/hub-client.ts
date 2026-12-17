@@ -146,6 +146,11 @@ MCowBQYDK2VwAyEAMjV1xeET5RwHZ0IzpWNJatvgeQgrfTY0OHS42v/YG28=
       }
       return call(action,body);
     },
+    async publishSelected(command:unknown){
+      const hash=z.hash('sha256');
+      return z.union([z.object({hash,pending:z.literal(true),botId:z.uuid()}),
+        z.object({hash,id:z.uuid()})]).parse(await call('publish',command));
+    },
     async verifiedOwner(){
       const {userId}=z.object({userId:z.string()}).parse(await call('me'));
       if(userId!==config.ownerId||userId==='chives')throw Error('请使用本人账号创建用户作品');

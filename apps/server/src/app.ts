@@ -88,7 +88,7 @@ import {
 } from './bots/index.js';
 import { applyScheduledFundRules, approveInstalledFundRules, bindFundOwner, installFundPackage, installedFundIds, previewFundPackage, readInstalledFund, verifyInstallHistoryCases } from './bots/fund-install.js';
 import {prepareFundInstanceFiles, readFundCards} from './bots/fund-instance-files.js';
-import { canExportFund, fundFullId, fundPackageSchema } from './bots/fund-package.js';
+import { canExportFund, fundFullId, fundPackageSchema, fundPackageDigest } from './bots/fund-package.js';
 import { fundInstallationRoot } from './bots/fund-paths.js';
 import { fundVideoBounds,prepareFundIntroVideo,readFundIntroVideo } from './bots/fund-intro-video.js';
 import { fundCreationLimits } from './api/protocol.js';
@@ -3445,6 +3445,31 @@ export function createApp(options: CreateAppOptions): ChivesApp {
           }else{
             const identity=await installRequestedFund(requestBody,{ownerId});
             result={...identity,fullId:fundFullId(identity)};
+          }
+        } else if(section==='fund-publish'&&(method==='GET'||method==='POST')){
+          if(fromPublicGateway(request)||request.headers['x-chives-public-auth']||request.headers['x-chives-market-origin']
+             ||request.headers['x-chives-kernel-manager']!=='local')throw new AppError(403,'local_only','仅本机可用');
+          if(method==='GET'){
+            const owner=remoteMarket?.ownerId??config.developerFundAuthor??null;
+            const rows=[...localFunds.values()].flatMap(f=>{
+              const i=f.identity;
+              if(i.legacy||i.parent||i.market||i.ownerId!==owner||owner==='chives')return [];
+              const pkg=f.revisions.active();
+              return [{id:i.id,name:pkg.name,release:pkg.release,digest:fundPackageDigest(pkg),ready:pkg.format===2}];
+            });
+            result={signedIn:!!remoteMarket&&owner!=='chives',rows};
+          }else{
+            if(!remoteMarket)throw new AppError(403,'fund_publish','请先登录市场');
+            try{
+              const cmd=z.strictObject({id:z.string(),digest:z.hash('sha256')}).parse(await readJsonObject(request));
+              const owner=await remoteMarket.verifiedOwner();
+              const {publishSelected}=await import(pathToFileURL(joinPath(config.repoRoot,'market','upload.mjs')).href);
+              result=await publishSelected(localFunds.get(cmd.id),owner,config.dataDir,cmd.digest,remoteMarket.publishSelected,fundPackageDigest);
+            }catch(error){
+              const message=error instanceof Error?error.message:'';
+              throw new AppError(409,'fund_publish',/^(只能发布|正在同步|版本已变化|私仓还有)/.test(message)?message:
+                message.endsWith(' 400')?'服务器拒绝发布，请检查发布权限和版本冲突':'未确认发布结果，请检查登录和网络后重试');
+            }
           }
         } else if((section==='fund-publications'||section==='hub-devices'||section==='hub-profile'||section==='hub-closure')&&(method==='GET'||method==='POST')){
           if(fromPublicGateway(request)||request.headers['x-chives-public-auth']||request.headers['x-chives-market-origin']

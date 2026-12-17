@@ -140,3 +140,26 @@ export async function syncFunds(funds,config,dir,now,send,usage){
   }
  }finally{running.delete(dir)}
 }
+
+// Manual publication shares the weekly sync lock and optimistic version head.
+export async function publishSelected(fund,owner,dir,expected,send,digest){
+ const identity=fund?.identity,id=identity?.id
+ if(!owner||owner==='chives'||identity?.ownerId!==owner||identity.legacy||identity.market||identity.parent||
+   !/^[a-z][a-z0-9_]{1,31}$/.test(id)||!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(owner))throw Error('只能发布本人创建的 Bot')
+ if(running.has(dir))throw Error('正在同步，请稍后再试')
+ running.add(dir)
+ try{
+  const pkg=fund.revisions.active()
+  if(pkg.format!==2||pkg.id!==id||digest(pkg)!==expected)throw Error('版本已变化，请重新打开清单')
+  const path=join(dir,'hub-'+owner+'-'+id)
+  if(new SyncQueue(path+'.queue').pendingVersion(owner,id))throw Error('私仓还有未完成的同步，请先处理版本冲突')
+  const file=path+'.state'
+  const state=existsSync(file)?JSON.parse(readFileSync(file,'utf8')):{}
+  const receipt=await send({pkg,digest:expected,base:state.head??(identity.restoredPrivate?identity.packageDigest:null),auto:false})
+  state.head=receipt.hash
+  state.lastPackage=fingerprint(pkg)
+  writeFileSync(file+'.tmp',JSON.stringify(state),{mode:0o600,flush:true})
+  renameSync(file+'.tmp',file)
+  return {status:receipt.pending?'pending':'published'}
+ }finally{running.delete(dir)}
+}

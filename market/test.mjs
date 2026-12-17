@@ -9,10 +9,10 @@ test('到账只计一次，缺证、资金和持仓不符拒绝',()=>{
  for(const patch of [{incomplete:true},{cash:1},{actions:[...day.actions,paid]},{positions:[{code:'x'}]}])assert.throws(()=>audit([{...day,...patch}]))
  assert(!JSON.stringify(project({cash:1,equity:1,trades:[],positions:[],gaps:[],pending:['private']})).includes('private'))
 })
-test('短样本不进年榜、负年化、克隆人数破同分',()=>{
+test('短样本成立前按零收益、负年化、克隆人数破同分',()=>{
  const date='2026-12-16'
  const m=metrics([{date,nav:.99,assets:99000000}],date)
- assert(m.annual<0);assert.equal(m.year,null)
+ assert(m.annual<0);for(const k of ['year','quarter','month','week','day'])assert.equal(m[k],.99-1)
  const a={id:'a',verified:true,year:.2,clones:1}
  assert.equal(rank([a,{...a,id:'b',clones:2},{...a,verified:false,year:2}])[0].id,'b')
 })
@@ -358,7 +358,7 @@ test('首发前盈亏仅用于核对期初资产，不能增加参榜天数或�
  const run=()=>verifySeries(days,{sessions})
  assert.equal(run().nav,109990000/110000000)
  assert(run().history<0&&run().annual<0&&run().drawdown>0)
- assert.equal(verifySeries(days.slice(0,5),{sessions:sessions.slice(0,5)}).week,null)
+ assert.equal(verifySeries(days.slice(0,5),{sessions:sessions.slice(0,5)}).week,run().nav-1)
  assert.throws(()=>verifySeries(days.slice(0,1),{sessions:sessions.slice(0,1)}),/连续/)
  sessions[3].prelaunch=true
  assert.throws(run,/连续/)
@@ -509,4 +509,30 @@ test('独立核验目录包含沪市 689 存托凭证，不扩至其他品种',(
   ['688001','CDR',false],['689009','基金',false],['68909','CDR',false],
   ['6890090','CDR',false],[689009,'CDR',false],['','A股',false],
  ])assert.equal(supportedIssuer({code,category}),expected)
+})
+
+test('手动发布只发送本人当前版本，拒绝克隆、官方、跨账号及过期选择',async()=>{
+ const {publishSelected}=await import('./upload.mjs')
+ const {mkdtempSync,rmSync}=await import('node:fs')
+ const {tmpdir}=await import('node:os')
+ const {join}=await import('node:path')
+ const dir=mkdtempSync(join(tmpdir(),'publish-'))
+ try{
+  const identity={id:'my_fund',ownerId:'author'}
+  const pkg={id:'my_fund',format:2}
+  const fund={identity,revisions:{active:()=>pkg},privateAccount:{cash:100}}
+  const requests=[]
+  const publish=(f,hash='abc')=>publishSelected(f,'author',dir,hash,async command=>{
+   requests.push(command)
+   return {pending:true,hash:'accepted'}
+  },()=> 'abc')
+  for(const change of [{legacy:true},{parent:{}},{market:{}},{ownerId:'other'}])
+   await assert.rejects(publish({...fund,identity:{...identity,...change}}))
+  await assert.rejects(publish(fund,'old'))
+  assert.equal(requests.length,0)
+  assert.deepEqual(await publish(fund),{status:'pending'})
+  assert.deepEqual(requests,[{pkg,base:null,digest:'abc',auto:false}])
+  await publish(fund)
+  assert.equal(requests[1].base,'accepted')
+ }finally{rmSync(dir,{recursive:true,force:true})}
 })

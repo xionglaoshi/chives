@@ -100,3 +100,20 @@
 .hub-grid:not(:empty){margin-top:12px}
 .hub-reference{font-size:13px;color:#60646c}
 @media(max-width:480px){.hub-card .hub-title{gap:6px;flex-wrap:wrap}.hub-card .hub-title span{min-width:105px}.hub-card .hub-title>strong{margin-left:auto}}
+.hub-publish{width:min(510px,90vw);max-height:80dvh;box-sizing:border-box;padding:22px;border:1px solid #8884;border-radius:18px;color:inherit;background:Canvas;box-shadow:0 18px 65px #0002}
+.hub-publish::backdrop{background:#0005}
+.hub-publish header,.hub-publish-row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.hub-publish h2{margin:0}
+.hub-publish header button{border:0;font-size:20px;padding:0 6px}
+.hub-publish-row,.hub-publish details{padding:14px 0;border-top:1px solid #8884}
+.hub-publish-row small{display:block;opacity:.7;overflow-wrap:anywhere}
+.hub-publish-row button{flex:none;font-size:13px}
+.hub-publish summary{cursor:pointer;font-size:14px}
+.hub-publish [role=alert]{color:#bb322c}
+.hub-management{margin-top:24px;font-size:14px}
+.hub-management summary{cursor:pointer}
+.hub-empty{text-align:center;padding:12px 0 6px}
+.hub-empty p{margin:6px 0 18px;color:var(--color-text-secondary)}
+.hub-empty a{display:inline-block;padding:9px 18px;background:#18181b;color:white;border-radius:9px;text-decoration:none;font-size:14px}
+.hub-publish-row>div{min-width:0;overflow-wrap:anywhere}
+.hub-publish-row small{margin-top:4px}

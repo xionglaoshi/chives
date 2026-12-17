@@ -39,7 +39,6 @@ export function HubPublications({onVisibilityChange}:{onVisibilityChange?:()=>vo
   return <button disabled={busy} onClick={()=>{notify('');confirm({label:subject+' · '+label,command});}}>{label}</button>;
  }
  return <section className="hub-publications">
-  <h2>我的发行</h2>
   <p>私有同步只备份到本人仓库。送审会向审核员提供策略包，通过后其他用户可免费克隆、下载和修改。公开模拟盘明细需另行授权。</p>
   <button disabled={busy} onClick={()=>{notify('');reload();}}>刷新发行状态</button>
   <p role="status">{message}</p>

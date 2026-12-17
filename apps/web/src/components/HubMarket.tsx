@@ -5,7 +5,7 @@ import {HubCost,type UsageReport} from './HubCost';
 import {HubHistory,type ReleaseEntry} from './HubHistory';
 import {HubPublications} from './HubPublications';
 import {HubRecords,type Day} from './HubRecords';
-import {useEffect,useMemo,useState} from 'react';
+import {useEffect,useMemo,useRef,useState} from 'react';
 import {desk,installMarketFund} from './deskApi';
 import {botPortraitUrl} from './BotPortraitPicker';
 import './HubMarket.css';
@@ -29,18 +29,41 @@ const rules:Record<string,string>={
  clones:'按成功克隆的用户人数从多到少排名，每位用户只计一次',
  newcomer:'核验记录不足三个月且近5个交易日盈利的 Bot，按这5个交易日的收益率从高到低排名',
 };
-const labels:Record<string,string>={year:'年度盈利',history:'历史盈利',quarter:'季度盈利',month:'近30日盈利',week:'近5日盈利',day:'当日盈利',limits:'涨停股数',defense:'最大回撤',income:'年度分红',alpha:'超额收益',steady:'盈利月数',clones:'克隆人数',newcomer:'近5日盈利'};
+const labels:Record<string,string>={year:'年度盈利',history:'历史盈利',quarter:'季度盈利',month:'近30日盈利',week:'近5日盈利',day:'当日盈利',limits:'5日涨停数',defense:'近90日回撤',income:'近一年分红总额',alpha:'近一年超额收益',steady:'近12月盈利月数',clones:'克隆人数',newcomer:'新星五日盈利'};
 const full=(r:Row)=>r.source.id+'@'+r.source.publisherId;
 const pct=(v?:number)=>v==null?'—':(v>0?'+':'')+(v*100).toFixed(2)+'%';
 const filters=[['nav','最低净值'],['annual','最低年化 %'],['ytd','今年最低 %'],['mtd','本月最低 %'],['drawdown','最大回撤上限 %'],
  ['year','近一年最低 %'],['quarter','近三月最低 %'],['month','近30天最低 %'],['week','近5个交易日最低 %'],['day','最近交易日最低 %'],['alpha','近一年超额最低 %']] as const;
 const value=(r:Row,k:string)=>k==='clones'?r.clones:r.metrics?.[k==='newcomer'?'week':k];
-const score=(r:Row,k:string)=>{const n=value(r,k);return n==null?'—':['history','income'].includes(k)?n.toFixed(2)+' 元':['limits','steady','clones'].includes(k)?String(n):pct(n);};
+function score(r:Row,k:string){
+ const raw=value(r,k);
+ const m=r.metrics;
+ const missing=!Number.isFinite(raw);
+ // Never feed display-only values into eligibility, filtering or ranking.
+ if(missing&&m&&['year','quarter','month','week','newcomer'].includes(k)&&Number.isFinite(m.history))
+  return <span>{m.history!.toFixed(2)} 元<small>成立以来</small></span>;
+ if(missing&&k==='defense'&&Number.isFinite(m?.drawdown)&&m?.month==null)
+  return <span>{(m!.drawdown!*100).toFixed(2)}%<small>成立以来</small></span>;
+ const n=missing?0:raw!;
+ const formatted=()=>{
+ switch(k){
+  case 'history':case 'income':return n.toFixed(2)+' 元';
+  case 'limits':return n+'只';
+  case 'defense':return (n*100).toFixed(2)+'%';
+  case 'steady':return n+'个月';
+  case 'clones':return n+'人';
+  case 'alpha':return (n>0?'+':'')+(n*100).toFixed(2)+'个百分点';
+  default:return pct(n);
+ }
+ };
+ return missing?<span title="暂无核验数据，0 仅占位，不计入排名">{formatted()}<small>待核验</small></span>:formatted();
+}
 type Preset={query:string;board:string;group:number;limits:Record<string,string>};
 function readSaved<T>(key:string):T[]{
  try{const rows=JSON.parse(localStorage.getItem(key)??'[]');return Array.isArray(rows)?rows:[];}catch{return [];}
 }
 export function HubMarket({initial,onEnter,groups:baseGroups}:{initial:List;onEnter:(id:string)=>void;groups:readonly {label:string;strategies:Set<string>|null}[]}){
+ const [advanced,setAdvanced]=useState(false);
  const [deviceRevision,setDeviceRevision]=useState(0);
  const [manage,setManage]=useState(false);
  const [list,setList]=useState(initial),[query,setQuery]=useState(''),[board,setBoard]=useState('year'),[all,setAll]=useState(false);
@@ -98,12 +121,20 @@ export function HubMarket({initial,onEnter,groups:baseGroups}:{initial:List;onEn
   if(focus)void desk<Details>('fund-hub?id='+focus.offerId).then(d=>{if(current)setDetail(d);}).catch(()=>{if(current)setMsg('资料读取失败');});
   return ()=>{current=false;};
  },[focus]);
- const filtered=list.rows.filter(r=>(!groups[group]?.strategies||groups[group]?.strategies?.has(r.family??r.strategy))&&filters.every(([k])=>{
+ // Older market snapshots omit periods longer than the life of the fund.
+ const periods=['year','quarter','month','week','day'];
+ const filtered=list.rows.map(r=>{
+  const m=r.metrics;
+  if(!m||!Number.isFinite(m.nav))return r;
+  const metrics={...m};
+  for(const k of periods)if(metrics[k]==null)metrics[k]=m.nav!-1;
+  return {...r,metrics};
+ }).filter(r=>(!groups[group]?.strategies||groups[group]?.strategies?.has(r.family??r.strategy))&&filters.every(([k])=>{
   if(!limits[k])return true;
   const n=r.metrics?.[k],threshold=Number(limits[k])/(k==='nav'?1:100);
   return n!=null&&(k==='drawdown'?n<=threshold:n>=threshold);
  }));
- const reference=list.eligible===0&&board!=='clones'&&filtered.some(r=>Number.isFinite(r.metrics?.history));
+ const reference=list.eligible===0&&!filtered.some(r=>Number.isFinite(value(r,board)))&&board!=='clones'&&filtered.some(r=>Number.isFinite(r.metrics?.history));
  const key=reference?'history':board;
  const ordered=[...filtered].sort((a,b)=>{
   const x=value(a,key),y=value(b,key);
@@ -113,23 +144,6 @@ export function HubMarket({initial,onEnter,groups:baseGroups}:{initial:List;onEn
   return (key==='defense'?x-y:y-x)||tie;
  });
  const ranked=reference?[]:ordered.filter(r=>value(r,board)!=null);
- const [file,setFile]=useState<File>(),[localName,setLocalName]=useState('');
- async function importArchive(){
-  if(!file||busy)return;
-  if(file.size>13*1024*1024){setMsg('发行包不能超过 13 MiB');return;}
-  setBusy(true);setMsg('正在核验签名和克隆授权…');
-  try{
-   const archive=await new Promise<string>((resolve,reject)=>{
-    const reader=new FileReader();
-    reader.onload=()=>resolve(String(reader.result).split(',')[1]??'');
-    reader.onerror=()=>reject(Error('无法读取发行包'));
-    reader.readAsDataURL(file);
-   });
-   const {id}=await desk<{id:string}>('fund-market?source=zip','POST',
-    {archive,...(localName.trim()?{name:localName.trim()}:{})});
-   setMsg('已安装');onEnter(id);
-  }catch(e){setMsg(e instanceof Error?e.message:'导入未完成');}finally{setBusy(false);}
- }
  async function action(r:Row,mode:'clone'|'zip'|'copy'){
   setBusy(true);setMsg('');
   try{
@@ -156,7 +170,7 @@ export function HubMarket({initial,onEnter,groups:baseGroups}:{initial:List;onEn
   return <article key={r.offerId} className="hub-card">
    <button className="hub-title" onClick={()=>setFocus(r)}>{place!==undefined&&<b className="hub-place" data-place={place} data-gold={place>0&&place<=10}>{place?'第'+place+'名':'未上榜'}</b>}<img src={botPortraitUrl(r.portrait)} alt=""/>
     <span><strong>{r.name}</strong> {r.source.publisherId==='chives'?'官方':r.nickname?.trim()||r.source.publisherId}<small>{full(r)}</small></span>
-    {place!==undefined&&place>0&&<strong className="hub-score"><small>{labels[key]}</small>{score(r,key)}</strong>}</button>
+    {place!==undefined&&<strong className="hub-score"><small>{labels[board]}</small>{score(r,board)}</strong>}</button>
    <div className="hub-stats"><span>基金净值<b>{r.metrics?.nav?.toFixed(4)??'—'}</b></span><span>平均年化<b>{pct(r.metrics?.annual)}</b></span><span>今年累计<b>{pct(r.metrics?.ytd)}</b></span></div>
    <footer><button aria-pressed={saved.includes(r.bot_id)} onClick={()=>favorite(r.bot_id)}>{saved.includes(r.bot_id)?'已收藏':'收藏'}</button><button aria-pressed={selected} disabled={!selected&&compare.length>=4} onClick={()=>setCompare(selected?compare.filter(x=>x.bot_id!==r.bot_id):[...compare,r])}>对比</button><span>{r.clones} 人克隆 · 0 韭菜币</span><button className="hub-primary" disabled={busy} onClick={()=>void action(r,'clone')}>一键克隆</button></footer>
   </article>;
@@ -181,19 +195,10 @@ export function HubMarket({initial,onEnter,groups:baseGroups}:{initial:List;onEn
  </section>;
  return <section className="hub">
   <div className="hub-tools">
-  <h1>Bot市场</h1>{initial.viewer!=='local_guest'&&<button aria-expanded={manage} onClick={()=>setManage(!manage)}>{manage?'收起发行管理':'我的发行'}</button>}
-  <details><summary>导入 Bot ZIP</summary>
-   <p>只接受官方签名的发行包。导入时联网确认克隆权限，新账户从 100 万元空仓开始。</p>
-   <input type="file" aria-label="选择 Bot ZIP" accept=".zip,application/zip" disabled={busy}
-    onChange={e=>{setFile(e.target.files?.[0]);setMsg('');}}/>
-   <input aria-label="本地名称" placeholder="重名时填写三个汉字" maxLength={3} value={localName}
-    onChange={e=>setLocalName(e.target.value)}/>
-   <button className="hub-primary" disabled={!file||busy} onClick={()=>void importArchive()}>核验并安装</button>
-  </details>
+  <h1>Bot市场</h1>
+  <button className="hub-primary" onClick={()=>setManage(true)}>发布Bot</button>
   </div>
-  {manage&&<><HubProfile onSaved={()=>{setOffset(0);setRetry(x=>x+1);}}/><HubDevices onRevoked={()=>{
-   setDeviceRevision(x=>x+1);refreshPublicationVisibility();
-  }}/><HubPublications key={deviceRevision} onVisibilityChange={refreshPublicationVisibility}/></>}
+  {manage&&<PublishDialog close={()=>setManage(false)} refresh={refreshPublicationVisibility}/>}
   {list.cachedAt&&<p role="status">正在显示 {new Date(list.cachedAt).toLocaleString()} 的缓存，克隆时需联网核验。</p>}
   {initial.stage!==undefined&&<p className="hub-stage">{initial.stage?
     <>预发布 · {initial.stage.day??'待结算'} 已收到 {initial.stage.received}/{initial.stage.active} 份官方模拟盘日结，发行策略独立核验通过 {initial.stage.verified} 份。</>:
@@ -217,14 +222,22 @@ export function HubMarket({initial,onEnter,groups:baseGroups}:{initial:List;onEn
   {compare.length>0&&<HubCompare key={JSON.stringify([list.asOf,...compare.map(r=>r.offerId)])} items={compare}
    remove={id=>setCompare(compare.filter(r=>r.bot_id!==id))} clear={()=>setCompare([])}/>}
   {msg==='目录读取失败'?<button onClick={()=>setRetry(retry+1)}>重试读取目录</button>:loading&&!offset?<p>正在读取市场…</p>:<>
-  <p className="hub-reference" aria-live="polite">{rules[board]}{reference&&!all?'，暂无符合条件的 Bot，下方仅展示成立以来净盈利参考排名':''}。</p>
+  <p className="hub-reference" aria-live="polite">{rules[board]}{periods.includes(board)?'，成立前按零收益计算':''}{reference&&!all?'，暂无符合条件的 Bot，下方仅展示成立以来净盈利参考排名':''}。</p>
   {!ranked.length&&all&&<button onClick={()=>setAll(false)}>返回作品列表</button>}
   {ranked.length>0&&<><div className="hub-grid">{ranked.slice(0,all?undefined:10).map(card)}</div>
    {all&&more&&ranked.length<list.eligible&&<button disabled={loading} onClick={()=>setOffset(list.rows.length)}>继续查看排名 · {ranked.length}/{list.eligible}</button>}
-   {(all||list.eligible>10)&&<button onClick={()=>setAll(!all)}>{all?'收起':'查看全部排名'}</button>}</>}
+   {(all||Math.max(list.eligible,ranked.length)>10)&&<button onClick={()=>setAll(!all)}>{all?'收起':'查看全部排名'}</button>}</>}
   {!all&&<>
   <div className="hub-grid">{ordered.filter(r=>reference||value(r,board)==null).map(card)}</div>
   {more&&<button disabled={loading} onClick={()=>setOffset(list.rows.length)}>加载更多作品</button>}</>}</>}
+  {initial.viewer!=='local_guest'&&<details className="hub-management" onToggle={e=>setAdvanced(e.currentTarget.open)}>
+   <summary>账号与审核管理</summary>
+   {advanced&&<>
+      <HubProfile onSaved={refreshPublicationVisibility}/><HubDevices onRevoked={()=>{
+       setDeviceRevision(x=>x+1);refreshPublicationVisibility();
+      }}/><HubPublications key={deviceRevision} onVisibilityChange={refreshPublicationVisibility}/>
+    </>}
+  </details>}
  </section>;
 }
 
@@ -258,4 +271,47 @@ export function HubUpgrade({offerId}:{offerId:string}){
     <button onClick={()=>void check(preview.botId,preview.proof)}>提交回测验证</button></>}
   </>}
  </section>;
+}
+
+type PublishRow={id:string;name:string;release:string;digest:string;ready:boolean};
+function PublishDialog({close,refresh}:{close:()=>void;refresh:()=>void}){
+ const dialog=useRef<HTMLDialogElement>(null);
+ const [data,setData]=useState<{signedIn:boolean;rows:PublishRow[]}>();
+ const [pending,setPending]=useState('');
+ const [status,setStatus]=useState<Record<string,string>>({});
+ const [error,setError]=useState('');
+
+ useEffect(()=>{
+  const el=dialog.current!;
+  if(el.showModal)el.showModal();else el.open=true;
+  let active=true;
+  void desk<{signedIn:boolean;rows:PublishRow[]}>('fund-publish').then(x=>{if(active)setData(x);})
+   .catch(e=>{if(active)setError(e.message);});
+  return ()=>{active=false;el.close?.();};
+ },[]);
+ async function submit(row:PublishRow){
+  setError('');setPending(row.id);
+  try{
+   const reply=await desk<{status:string}>('fund-publish','POST',{id:row.id,digest:row.digest});
+   if(!['pending','published'].includes(reply.status))throw Error('未收到有效发布回执');
+   setStatus(s=>({...s,[row.id]:reply.status==='pending'?'已提交，待审核':'已发布'}));
+   refresh();
+  }catch(e){setError(e instanceof Error?e.message:'发布未完成');}finally{setPending('');}
+ }
+ return <dialog className="hub-publish" aria-label="发布Bot" ref={dialog}
+  onCancel={e=>{e.preventDefault();if(!pending)close();}}>
+  <header><h2>发布Bot</h2><button aria-label="关闭" disabled={!!pending} onClick={close}>×</button></header>
+  {!data&&!error&&<p>正在读取自创 Bot…</p>}
+  {data&&!data.rows.length&&<div className="hub-empty">
+   <p>这台设备上还没有你创建的 Bot</p>
+   <a href="#/settings?tab=strategies&create=fund" onClick={close}>创建基金 Bot</a>
+  </div>}
+  {data&&data.rows.length>0&&<p>{data.signedIn?'选择一个 Bot 送审。通过后，其他人可克隆它的策略和运行规则。':'请先登录有发布权限的市场账号。'}</p>}
+  {data?.rows.map(row=><div key={row.id} className="hub-publish-row">
+   <div><strong>{row.name}</strong><small>{row.release} · {row.id}</small></div>
+   <button className="hub-primary" disabled={!data.signedIn||!row.ready||!!pending||!!status[row.id]} onClick={()=>void submit(row)}>
+    {!data.signedIn?'需登录':pending===row.id?'正在提交…':status[row.id]??(row.ready?'发布到Bot市场':'需升级版本')}</button>
+  </div>)}
+  {error&&<p role="alert">{error}</p>}
+ </dialog>;
 }

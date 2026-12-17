@@ -17,7 +17,7 @@ export async function browse(pool,url,officialOnly=false){
  if([...bounds,...minima].some(v=>v!==null&&(!v.trim()||!Number.isFinite(Number(v)))))throw Error('无效业绩条件')
  const newcomer=url.searchParams.get('newcomer')==='1'
  // Narrow the ranking pass. Full scorecards and artwork are read only for the selected page.
- const needed=[board,'history',...periods.filter((_,i)=>minima[i]!==null),...fields.filter((_,i)=>bounds[i]!==null),...newcomer?['quarter','week']:[]]
+ const needed=[board,'history','nav','shortQuarter',...periods.filter((_,i)=>minima[i]!==null),...fields.filter((_,i)=>bounds[i]!==null),...newcomer?['quarter','week']:[]]
  const {rows:page}=await pool.query(`
  with cutoff as (select max(day) as day from benchmark_archive), current as (
   select distinct on(bot_id) bot_id,id,summary,digest from releases where withdrawn_at is null
@@ -41,14 +41,19 @@ export async function browse(pool,url,officialOnly=false){
    r.summary->>'summary',r.summary->'source'->>'id',r.summary->'source'->>'publisherId',
    v.payload->'strategy'->>'title')),lower($1))>0)
  ), results as (
-  select c.*,coalesce(p.n,0) clones,latest.metrics from candidates c
+  select c.*,coalesce(p.n,0) clones,
+  (not (latest.metrics ? 'quarter') or latest.metrics ? 'shortQuarter') as is_new,
+  case when latest.metrics ? 'nav' then
+   (select jsonb_object_agg(k,(latest.metrics->>'nav')::numeric-1)
+    from unnest(array['year','quarter','month','week','day']) as t(k)) || latest.metrics
+   else latest.metrics end metrics from candidates c
   left join popularity p using(bot_id) left join latest on latest.bot_id=c.bot_id and c.authorized
  ), selected as materialized (
  select *,count(*) over()::int total,
  bit_xor(hashtextextended(concat_ws('|',id,clones,authorized,metrics::text),0)) over()::text as generation,
  count(*) filter(where $3='clones' or metrics ? $3) over()::int eligible
  from results where true
- and (not $11::boolean or (not (metrics ? 'quarter') and (metrics->>'week')::numeric>0))
+ and (not $11::boolean or (is_new and (metrics->>'week')::numeric>0))
  and ($5::numeric is null or (metrics->>'nav')::numeric>=$5)
  and ($6::numeric is null or (metrics->>'annual')::numeric>=$6/100)
  and ($7::numeric is null or (metrics->>'ytd')::numeric>=$7/100)
@@ -70,7 +75,7 @@ export async function browse(pool,url,officialOnly=false){
  case when v.payload->'strategy'->>'composite' is not null then ':composite'
      when v.payload->'strategy'->>'mechanical' is not null then ':mechanical'
      else coalesce(v.payload->'strategy'->>'executor',v.payload->'strategy'->>'id') end family,
- case when s.authorized then full_scores.metrics end metrics
+ case when s.authorized then s.metrics || full_scores.metrics end metrics
  from cutoff left join selected s on true left join releases r on r.id=s.id
  left join versions v on v.bot_id=s.bot_id and v.digest=s.digest
  left join lateral (select jsonb_object_agg(board,score) metrics from rankings
