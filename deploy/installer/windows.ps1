@@ -127,6 +127,25 @@
         $env:PYTHONUTF8 = '1'
         & $python -X utf8 -I -u "$tempDir\chives-main\deploy\installer\source.py" $root $archive "windows-$arch"
         if ($LASTEXITCODE -ne 0) { throw "Chives 安装程序退出码 $LASTEXITCODE，请查看上方提示。" }
+
+        # Python registers the user PATH, but cannot update its parent PowerShell.
+        if ($env:CHIVES_INSTALL_BUILD_ONLY -ne '1') {
+            $binDir = Join-Path $root 'bin'
+            $launcher = Join-Path $binDir 'chives.cmd'
+            if (!(Test-Path -LiteralPath $launcher -PathType Leaf)) {
+                throw "服务已启动，但未找到命令入口 $launcher"
+            }
+            $remaining = @($env:Path -split ';' | Where-Object {
+                $_.Trim().Trim('"').TrimEnd('\') -ne $binDir
+            })
+            $env:Path = (@($binDir) + $remaining) -join ';'
+            $resolved = Get-Command -Name chives -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($resolved -and $resolved.CommandType -eq 'Application' -and $resolved.Path -eq $launcher) {
+                Write-Host '    ✓ 当前 PowerShell 已可直接运行 chives 或 chives web。'
+            } else {
+                Write-Warning ("当前窗口未解析到本次安装的 chives，请运行：& '{0}' web" -f $launcher.Replace("'", "''"))
+            }
+        }
     } finally {
         if ($installLock) { $installLock.Dispose() }
         $env:CHIVES_SETUP_PROXY = $oldProxy

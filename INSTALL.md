@@ -22,7 +22,7 @@ macOS 和 GNU/Linux 支持 x64、ARM64。WSL2 请在 Linux 终端运行第一条
 
 ## 日常启停
 
-安装完成后，**新开一个终端**。在 Windows Terminal 中，请退出应用后重新打开，让新的终端进程读取用户 PATH。
+Windows 在线安装完成后，直接在原 PowerShell 窗口运行 `chives` 或 `chives web`。安装前已打开的其他窗口若找不到命令，请完全退出 Windows Terminal 后重新打开。macOS、Linux 和 WSL2 请新开终端。
 
 | 在终端输入 | 结果 |
 | --- | --- |
