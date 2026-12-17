@@ -16,7 +16,7 @@ type List={cachedAt?:string;stage?:{active:number;day?:string;received:number;ve
 type Details={cohort?:{samples:number;average:number;start:string;end:string}|null;release?:string;usage?:UsageReport|null;guide:string;versions:ReleaseEntry[];days:Day[]};
 const rules:Record<string,string>={
  year:'按近一年收益率从高到低排名',
- history:'按成立以来的累计净盈利从高到低排名',
+ history:'按成立以来的累计净盈利从高到低排名，卡片显示累计收益率',
  quarter:'按近三个月收益率从高到低排名',
  month:'按近30个自然日收益率从高到低排名',
  week:'按近5个交易日收益率从高到低排名',
@@ -36,7 +36,7 @@ const filters=[['nav','最低净值'],['annual','最低年化 %'],['ytd','今年
  ['year','近一年最低 %'],['quarter','近三月最低 %'],['month','近30天最低 %'],['week','近5个交易日最低 %'],['day','最近交易日最低 %'],['alpha','近一年超额最低 %']] as const;
 const value=(r:Row,k:string)=>k==='clones'?r.clones:r.metrics?.[k==='newcomer'?'week':k];
 function score(r:Row,k:string){
- const raw=value(r,k);
+ const raw=k==='history'?r.metrics?.nav:value(r,k);
  const m=r.metrics;
  const missing=!Number.isFinite(raw);
  // Never feed display-only values into eligibility, filtering or ranking.
@@ -47,12 +47,12 @@ function score(r:Row,k:string){
  const n=missing?0:raw!;
  const formatted=()=>{
  switch(k){
-  case 'history':case 'income':return n.toFixed(2)+' 元';
+  case 'history':return pct(missing?0:n-1);
+  case 'income':return n.toFixed(2)+' 元';
   case 'limits':return n+'只';
   case 'defense':return (n*100).toFixed(2)+'%';
   case 'steady':return n+'个月';
   case 'clones':return n+'人';
-  case 'alpha':return (n>0?'+':'')+(n*100).toFixed(2)+'个百分点';
   default:return pct(n);
  }
  };

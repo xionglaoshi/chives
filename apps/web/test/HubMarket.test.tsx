@@ -177,9 +177,9 @@ it('年度空榜只显示净盈利参考名次，同分看克隆数，回撤越�
 });
 it('各榜单显示对应指标，用户作品显示用户名，前十金色其余灰色',async()=>{
  const labels={year:'年度盈利',history:'历史盈利',quarter:'季度盈利',month:'近30日盈利',week:'近5日盈利',day:'当日盈利',limits:'5日涨停数',defense:'近90日回撤',income:'近一年分红总额',alpha:'近一年超额收益',steady:'近12月盈利月数',clones:'克隆人数',newcomer:'新星五日盈利'};
- const scores:Record<string,string>={limits:'3只',defense:'2.50%',income:'123.45 元',history:'1.00 元',alpha:'+1.50个百分点',steady:'8个月',clones:'10人'};
+ const scores:Record<string,string>={limits:'3只',defense:'2.50%',income:'123.45 元',history:'+3.04%',alpha:'+1.50%',steady:'8个月',clones:'10人'};
  const titles=Object.fromEntries(Object.keys(labels).map(k=>[k,k]));
- const rows=Array.from({length:11},(_,i)=>({...mk(i),nickname:'小林',source:{...mk(i).source,publisherId:'lin'},metrics:{...Object.fromEntries(Object.keys(labels).map(k=>[k,1])),limits:3,defense:.025,income:123.45,steady:8,alpha:.015}}));
+ const rows=Array.from({length:11},(_,i)=>({...mk(i),nickname:'小林',source:{...mk(i).source,publisherId:'lin'},metrics:{...Object.fromEntries(Object.keys(labels).map(k=>[k,1])),nav:1.03038685,limits:3,defense:.025,income:123.45,steady:8,alpha:.015}}));
  const data={...list,total:11,rows,titles};
  vi.stubGlobal('fetch',vi.fn(async()=>Response.json(data)));
  const {container}=render(<HubMarket initial={data} groups={groups} onEnter={()=>{}}/>);
