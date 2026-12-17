@@ -9,18 +9,6 @@ concurrency:
 permissions:
   contents: read
 jobs:
-  source-package:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - run: python3 deploy/installer/pack_source.py "$RUNNER_TEMP/Chives-CN"
-      - uses: actions/upload-artifact@v6
-        with:
-          name: Chives-CN
-          path: ${{ runner.temp }}/Chives-CN/
-          if-no-files-found: error
   market-rules:
     strategy:
       fail-fast: false
@@ -48,7 +36,7 @@ jobs:
           - { runner: windows-2025, target: windows-x64 }
           - { runner: macos-15, target: macos-arm64 }
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 35
+    timeout-minutes: 55
     env:
       PYTHONUTF8: "1"
       PYTHONIOENCODING: utf-8
@@ -63,6 +51,17 @@ jobs:
         with:
           node-version: '26.9.0'
       - run: python scripts/version.py check
+      - name: Verify mirror rotation
+        run: python deploy/installer/test_mirrors.py
+      - name: Package pinned CPython and browser assets
+        run: python deploy/installer/pack_source.py "${{ runner.temp }}/Chives-CN" ${{ matrix.target }}
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Chives-CN-${{ matrix.target }}
+          path: ${{ runner.temp }}/Chives-CN/
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
       - name: Verify desktop market package, sync recovery and login cancellation
         run: python deploy/installer/test_market_install.py
       - name: Install CJK fonts for screenshots
@@ -70,6 +69,7 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y fonts-noto-cjk
       - name: Install and boot isolated Chives
         env:
+          CHIVES_CI_PACKAGE: ${{ runner.temp }}/Chives-CN
           CHIVES_CI_REPORT: ${{ runner.temp }}/chives-ui
         run: python deploy/installer/check_source_install.py ${{ matrix.target }}
 

@@ -2,13 +2,13 @@
 # The browser, Python bindings and Node driver are private to this installation.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+source scripts/install-sources.sh
 runtime="$PWD/runtime/ms-playwright"
 python="$PWD/.venv/bin/python"
-export HTTPS_PROXY="${HTTPS_PROXY:-http://127.0.0.1:7897}"
 export PLAYWRIGHT_BROWSERS_PATH="$runtime/browsers"
 export PLAYWRIGHT_NODEJS_PATH="$runtime/python/playwright/driver/node"
 mkdir -p "$runtime/python" "$PLAYWRIGHT_BROWSERS_PATH"
-uv pip install --python "$python" --link-mode=copy --target "$runtime/python" 'playwright==1.65.2'
+chives_from_mirrors python uv pip install --python "$python" --link-mode=copy --target "$runtime/python" 'playwright==1.65.2'
 # uv's --target console script otherwise searches the interpreter's normal site-packages.
 mkdir -p "$runtime/bin"
 cat > "$runtime/python/bin/playwright" <<'ENTRY'
@@ -29,7 +29,7 @@ exec "$(dirname "$0")/../python/bin/playwright" "$@"
 ENTRY
 chmod +x "$runtime/bin/playwright"
 export PYTHONPATH="$runtime/python"
-"$python" -m playwright install chromium
+chives_from_mirrors browser "$python" -m playwright install chromium
 "$python" - <<'PY'
 from pathlib import Path
 import os

@@ -2,16 +2,16 @@
 
 ## GitHub 快速安装
 
-**国内网络安装**　从可信渠道取得 `Chives-CN.zip`，也可在能访问 GitHub 的设备上从 [Actions 的 main 构建](https://github.com/xionglaoshi/chives/actions/workflows/source-install.yml) 下载 Chives-CN 产物，转到目标电脑。解压到能看到 `main.tar.gz` 的目录，在该目录打开终端。保留内层 tar.gz 原样。
+**国内网络安装**　取得与目标电脑匹配的 Chives-CN 平台包。Windows 10/11 选 windows-x64，Apple 芯片 Mac 选 macos-arm64，Intel Mac 选 macos-x64。Linux 和 WSL2 根据处理器选 linux-x64 或 linux-arm64。解压整个 ZIP，在能看到 `assets` 和 `main.tar.gz` 的目录打开终端。不要再解压内层文件。
 
 | 系统 | 命令 |
 | --- | --- |
 | Windows PowerShell | `.\install.cmd` |
 | macOS、Linux、WSL2 | `bash ./install.sh` |
 
-安装包自带源码，跳过 GitHub 探测和下载。依赖仍需联网，使用清华、阿里云和 npmmirror。Linux 缺少动态库时，请确保系统软件源在本地网络可访问。Windows 若提示脚本未签名，核实来源后在 ZIP 属性中解除锁定，再重新解压。
+平台包自带源码、Python 和浏览器组件，Windows 另含 Node.js 和 uv。其余依赖仍需联网。向导自动切换国内镜像，详见[依赖与排错](INSTALL.md#代理与依赖)。若 Windows 提示脚本未签名，请先核对 ZIP 来源，再从文件属性解除锁定并重新解压。
 
-**可访问 GitHub 时**　也可直接运行以下命令获取 main 最新源码，依赖同样使用国内镜像。默认安装到用户主目录的 `.chives`，无需安装码。
+**可访问 GitHub 时**　也可直接运行以下命令获取 main 最新源码，此方式依赖 GitHub 和 npmmirror，网络受限时请用平台包。默认安装到用户主目录的 `.chives`，无需安装码。
 
 **Linux、macOS、WSL2**
 
@@ -74,17 +74,17 @@ Tab 或左右键切换「选 Bot」「工作台」「设置」，上下键选择
 
 ## 代理与依赖
 
-Windows 安装器使用 curl.exe 从清华或阿里云获取 uv 0.11.25，校验 SHA-256 后，用 uv 安装 Python 依赖及 Playwright，避开 pip 下载时的 SSL 错误。看到「配置 Python 依赖 · uv」即已使用新路径。旧版失败后可直接用新版重试，无需删除用户目录。macOS 和 Linux 继续使用 pip。
+平台包不需要目标电脑访问 GitHub。在线入口需要 raw.githubusercontent.com 和 codeload.github.com，代理探测仅用于在线获取源码。向导不修改系统代理、全局 pip、npm 或 APT 的软件源配置。安装后的 GitHub 更新和模型服务另需相应网络条件。
 
-
-在线入口需要访问 raw.githubusercontent.com 和 codeload.github.com。代理探测仅用于在线获取源码。国内包不依赖这些地址。依赖下载默认直连，不改系统代理或全局 pip、npm 配置。安装后的 GitHub 更新、模型服务等另需相应网络条件。
-
-| 组件 | 向导如何准备 |
+| 组件 | 来源与切换顺序 |
 | --- | --- |
-| Python 3.12 | 先检查现有解释器的版本、架构、`venv` 和 `ensurepip`。缺少兼容环境时，从 npmmirror 下载 Astral 的可迁移的 CPython，并校验 SHA-256 |
-| Node.js 26、npm 和 npx | 优先复用能运行的本机工具。缺少 Node.js 时从 npmmirror下载并校验；只有 npm 缺失时可单独补齐。Debian、Ubuntu 缺少 `libatomic.so.1` 时，向导使用 apt 补齐 `libatomic1`，可能提示输入 sudo 密码 |
-| pnpm、DSH 和应用依赖 | 按仓库指定的版本复用或从 npmmirror 下载，按锁文件构建工作台。Python 依赖由清华 PyPI 镜像提供，失败时改用阿里云，装入当前版本的专用虚拟环境 |
-| Playwright 和 Chromium | 从国内 PyPI 镜像取得 Playwright，检查已有 Chromium 是否匹配且能启动。缺少时由 Playwright 下载器从 npmmirror 安装。Linux 缺少浏览器动态库时可能提示输入 sudo 密码 |
+| 源码、CPython 3.12、Chromium、Headless Shell、FFmpeg、Windows winldd | 平台包内置。优先复用能运行的兼容环境。内置运行时和浏览器归档按 SHA-256 校验。在线命令缺少内置归档时仍依赖 npmmirror，其下载入口共用 CDN |
+| Windows uv、Python 运行和构建依赖、Playwright Python 包 | 阿里云 → 腾讯云 → 清华。Windows 优先使用包内 uv 0.11.25，macOS 和 Linux 使用 pip |
+| Node.js 26、npm、npx | 复用兼容版本，Windows 另有内置归档。缺失时按 npmmirror → 腾讯云 → 华为云下载并校验 |
+| pnpm、DSH、工作台及服务依赖 | npmmirror → 腾讯云 → 华为云，工作台按锁文件安装 |
+| Debian、Ubuntu 的 libatomic1 和浏览器系统库 | 阿里云 → 腾讯云 → 清华。使用当前发行版的签名密钥和临时源列表，可能提示输入 sudo 密码。其他发行版请提前安装所需系统库 |
+
+单次失败后自动换源。向导识别到网络中断时，整轮失败后等 5 秒再试，等待逐步增加到 60 秒。按 Ctrl+C 可以取消。版本不兼容、权限不足、校验不通过等问题请根据日志处理。Windows 旧版失败后可直接重试，看到「配置 Python 依赖 · uv」即已使用新版路径，无需删除用户目录。
 
 安装入口和各步实现可在仓库查看。 [Bash](deploy/installer.sh) · [PowerShell](deploy/installer.ps1) · [安装机制](deploy/installer/README.md)
 
@@ -175,7 +175,7 @@ cd "$HOME/.chives"
 bash scripts/install-chives.sh
 ```
 
-手动安装的浏览器脚本默认尝试 `http://127.0.0.1:7897`。若使用其他代理，请先设置 `HTTPS_PROXY`；若可直连，请将最后一行换成 `NO_PROXY='*' no_proxy='*' bash scripts/install-chives.sh`。安装后新开终端运行 `chives`。要在仓库内查看服务状态，运行 `./start status`；启动超时先查看 `runtime/workbench.log`。若本机已有 `~/Library/LaunchAgents/local.chives.workbench.plist`，请核对它指向当前检出。
+手动安装也使用国内镜像，浏览器和托管 Python 仍依赖 npmmirror。安装后新开终端运行 `chives`。要在仓库内查看服务状态，运行 `./start status`；启动超时先查看 `runtime/workbench.log`。若本机已有 `~/Library/LaunchAgents/local.chives.workbench.plist`，请核对它指向当前检出。
 
 **更新已有 Git 检出**时，先进入仓库运行 `git status --short --branch`，确认在 `main` 分支并保存好自己的改动，再执行以下命令。
 

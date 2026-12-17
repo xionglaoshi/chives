@@ -1,18 +1,19 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+source scripts/install-sources.sh
 env_dir="$PWD/.venv"
 legacy_env="$HOME/.agents/venvs/chives"
 store="$PWD/.pnpm-store"
 mkdir -p "$PWD/runtime/tmp"
 export TMPDIR="$PWD/runtime/tmp/" UV_CACHE_DIR="$PWD/runtime/uv-cache" UV_PYTHON_INSTALL_DIR="$PWD/runtime/python"
-[ -x "$env_dir/bin/python" ] || uv venv --managed-python --python 3.12 "$env_dir"
+[ -x "$env_dir/bin/python" ] || chives_from_mirrors runtime uv venv --managed-python --python 3.12 "$env_dir"
 "$env_dir/bin/python" scripts/version.py check
 packages=()
 for manifest in packages/*/pyproject.toml; do packages+=("${manifest%/pyproject.toml}"); done
 editable=()
 for package in "${packages[@]}"; do editable+=(-e "$package"); done
-uv pip install --python "$env_dir/bin/python" 'qrcode[pil]' 'cryptography>=42' 'websockets>=15,<17' "${editable[@]}"
+chives_from_mirrors python uv pip install --python "$env_dir/bin/python" 'qrcode[pil]' 'cryptography>=42' 'websockets>=15,<17' "${editable[@]}"
 bash scripts/install-browser.sh
 for package in "${packages[@]}"; do
     link="$package/.venv"
@@ -32,7 +33,7 @@ if [[ -d "$PWD/data" && ! -d "$default_user_dir" ]] &&
     default_user_dir="$PWD/data"
 fi
 "$env_dir/bin/python" scripts/user_archive.py --data "${CHIVES_DATA_DIR:-$default_user_dir}" init
-pnpm install --frozen-lockfile --store-dir "$store"
+chives_from_mirrors npm pnpm install --frozen-lockfile --store-dir "$store"
 pnpm build
-bash scripts/run-dsh.sh --version
+chives_from_mirrors npm bash scripts/run-dsh.sh --version
 "$env_dir/bin/python" scripts/chives_cli.py source --register

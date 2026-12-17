@@ -54,7 +54,7 @@ proxy_candidates() {
 }
 download() {
     printf '    下载 %s（已收字节 / 当前速率）\n' "$3"
-    "${fetch[@]}" -fL --retry 2 --speed-time 90 --speed-limit 1 -o "$2" -w '\n    已接收 %{size_download} 字节 · 平均 %{speed_download} B/s\n' "$1" || fail "$3 下载失败"
+    "${fetch[@]}" -fL --retry 2 --speed-time 90 --speed-limit 1 -o "$2" -w '\n    已接收 %{size_download} 字节 · 平均 %{speed_download} B/s\n' "$1"
 }
 main() {
     banner
@@ -123,11 +123,24 @@ main() {
             linux-arm64) target=aarch64-unknown-linux-gnu; hash=8e2907baca8b08ae43f366e65f09fda6337d3543f322c399d8800cf689c79973;;
             linux-x64) target=x86_64-unknown-linux-gnu; hash=d480f5d5878910ecbae212bf23bd7c25d7b209eb8cf5e98823c977384d272e88;;
         esac
-        url="https://registry.npmmirror.com/-/binary/python-build-standalone/20260510/cpython-3.12.13%2B20260510-$target-install_only_stripped.tar.gz"
-        download "$url" "$work/python.tar.gz" 'CPython 3.12'
-        actual=$("${digest[@]}" < "$work/python.tar.gz")
-        [[ ${actual%% *} == "$hash" ]] || fail 'CPython 的 SHA-256 不匹配'
-        tar -xzf "$work/python.tar.gz" -C "$work"
+        relative="python-build-standalone/20260510/cpython-3.12.13%2B20260510-$target-install_only_stripped.tar.gz"
+        py_archive=
+        if [[ -n "$archive" ]]; then
+            bundled="$(dirname "$archive")/assets/python-$platform.tar.gz"
+            if [[ -f "$bundled" ]]; then
+                actual=$("${digest[@]}" < "$bundled")
+                if [[ ${actual%% *} == "$hash" ]]; then py_archive="$bundled"; fi
+            fi
+        fi
+        for base in https://registry.npmmirror.com/-/binary https://cdn.npmmirror.com/binaries; do
+            [[ -z "$py_archive" ]] || break
+            if download "$base/$relative" "$work/python.tar.gz" "CPython 3.12 · $base"; then
+                actual=$("${digest[@]}" < "$work/python.tar.gz")
+                if [[ ${actual%% *} == "$hash" ]]; then py_archive="$work/python.tar.gz"; fi
+            fi
+        done
+        [[ -n "$py_archive" ]] || fail 'CPython 下载或校验失败，请使用含运行环境的国内安装包重试。'
+        tar -xzf "$py_archive" -C "$work"
         [[ ! -e "$py_dir" ]] || fail "已有无法使用的 Python 目录，请检查 $py_dir"
         mv "$work/python" "$py_dir"
         python="$py_dir/bin/python3"

@@ -93,8 +93,11 @@ def check(work, target, archive=None):
     env = dict(os.environ, CHIVES_INSTALL_BUILD_ONLY="1", CHIVES_INSTALL_HOME=str(root))
     if archive is None:
         from pack_source import pack
-        directory = work / "Chives-CN"
-        pack(directory)
+        if env.get("CHIVES_CI_PACKAGE"):
+            directory = Path(env["CHIVES_CI_PACKAGE"])
+        else:
+            directory = work / "Chives-CN"
+            pack(directory, target)
         command = ["cmd.exe", "/d", "/c", "install.cmd"] if os.name == "nt" else ["bash", "./install.sh"]
         subprocess.run(command, cwd=directory, env=env, check=True)
     else:

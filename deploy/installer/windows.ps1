@@ -98,10 +98,25 @@
         Write-Host '    ✓ 源码和安装引擎已就绪'
         Show-Step 4 '准备 Python、Node.js 和 npm'
         if (!$python) {
-            $url = 'https://registry.npmmirror.com/-/binary/python-build-standalone/20260510/cpython-3.12.13%2B20260510-x86_64-pc-windows-msvc-install_only_stripped.tar.gz'
+            $relative = 'python-build-standalone/20260510/cpython-3.12.13%2B20260510-x86_64-pc-windows-msvc-install_only_stripped.tar.gz'
+            $hash = '24168aff2e7d93784c6a436124c4ebb79b076a4e289bde4902c08333507b71d0'
             $pyArchive = Join-Path $tempDir 'python.tar.gz'
-            Get-Download $url $pyArchive 'CPython 3.12'
-            if ((Get-FileHash -LiteralPath $pyArchive -Algorithm SHA256).Hash -ne '24168aff2e7d93784c6a436124c4ebb79b076a4e289bde4902c08333507b71d0') { throw 'CPython 的 SHA-256 不匹配' }
+            $valid = $false
+            if ($env:CHIVES_SOURCE_ARCHIVE) {
+                $localPy = Join-Path (Split-Path -Parent $env:CHIVES_SOURCE_ARCHIVE) 'assets/python-windows-x64.tar.gz'
+                if ((Test-Path -LiteralPath $localPy) -and ((Get-FileHash -LiteralPath $localPy -Algorithm SHA256).Hash -eq $hash)) {
+                    $pyArchive = $localPy
+                    $valid = $true
+                }
+            }
+            foreach ($base in @('https://registry.npmmirror.com/-/binary', 'https://cdn.npmmirror.com/binaries')) {
+                if ($valid) { break }
+                try {
+                    Get-Download "$base/$relative" $pyArchive "CPython 3.12 · $base"
+                    $valid = (Get-FileHash -LiteralPath $pyArchive -Algorithm SHA256).Hash -eq $hash
+                } catch { Write-Warning $_.Exception.Message }
+            }
+            if (!$valid) { throw 'CPython 下载或校验失败，请使用含运行环境的国内安装包重试。' }
             & tar.exe -xzf $pyArchive -C $tempDir
             if ($LASTEXITCODE -ne 0) { throw 'Python 解包失败' }
             if (Test-Path -LiteralPath $pyDir) { throw "已有无法使用的 Python 目录，请检查 $pyDir" }

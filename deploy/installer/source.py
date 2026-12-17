@@ -14,6 +14,7 @@ import sys
 import tarfile
 import tempfile
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import unquote, urlsplit
 import zipfile
@@ -23,7 +24,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import install as core
 
 NPM_REGISTRY = "https://registry.npmmirror.com"
-PYPI = "https://pypi.tuna.tsinghua.edu.cn/simple"
+NPM_SOURCES = (NPM_REGISTRY, "https://mirrors.cloud.tencent.com/npm",
+               "https://mirrors.huaweicloud.com/repository/npm")
+NODE_SOURCES = (NPM_REGISTRY + "/-/binary/node", "https://mirrors.cloud.tencent.com/nodejs-release",
+                "https://mirrors.huaweicloud.com/nodejs")
+PYTHON_SOURCES = ("https://mirrors.aliyun.com/pypi", "https://mirrors.cloud.tencent.com/pypi",
+                  "https://pypi.tuna.tsinghua.edu.cn")
+PYPI = PYTHON_SOURCES[0] + "/simple"
+BROWSERS = (NPM_REGISTRY + "/-/binary/playwright", "https://cdn.npmmirror.com/binaries/playwright",
+            "https://npmmirror.com/mirrors/playwright")
 NPM_SHA256 = "9f58bff01604cb1b14008fef14dceb14d836a49225e45c6c2e37de3be3e707f0"  # npm 11.19.1
 NODE_HASHES = {  # nodejs.org/dist/v26.9.0/SHASUMS256.txt
     "macos-arm64": "6f3de7ed853ee283b4bf24b6e426618f1d357401ce5815db1866eb85eb4b05d9",
@@ -34,6 +43,106 @@ NODE_HASHES = {  # nodejs.org/dist/v26.9.0/SHASUMS256.txt
 }
 
 
+# Playwright 1.65.2. Serve only verified browser archives, never the user's directory.
+BROWSER_HASHES = {
+    "chrome-headless-shell-linux-arm64.zip": "e1262e9f4f244c441dcb54aa0e9abe4cf7b266ab02dc666fd975bd55aba9b3dc",
+    "chrome-headless-shell-linux64.zip": "77a6442fd3c8acd3bef9e1067fc26f5ef464277d22f0e8cb58dc3e4077a3e458",
+    "chrome-headless-shell-mac-arm64.zip": "b08e7beaf02a19e2ee5ed6955f9c3853ab9176cd5bb57ba87afbb82e9f81cc29",
+    "chrome-headless-shell-mac-x64.zip": "89c56fb080ab4e9ba76656d5669af2b2dfc313c11434871e8f4e351c08a5ffca",
+    "chrome-headless-shell-win64.zip": "5db6a6948e6d1299ea3bc87c420d467bf343feae186a316921c930ce02056af5",
+    "chrome-linux-arm64.zip": "4a9ea5f9422e268fff9df19908365b6d1e92da154607d0f90c7138cf6c42ce38",
+    "chrome-linux64.zip": "370601106c1b5619aae5f06f7a3fdc60836486135934779461e2a208d777f596",
+    "chrome-mac-arm64.zip": "43609676a41e29d1c7667935eb914a422eca98b2e49dcbfd6f3e9794202de12a",
+    "chrome-mac-x64.zip": "6864109aa423785d5d5d52fd06bc1138e02b002fcd400955a2011358c5a8321f",
+    "chrome-win64.zip": "3e2514fddb71f6727e2079369e03a6a4e105adcb28f05a6bfd875b782bddc431",
+    "ffmpeg-linux-arm64.zip": "457360e803a7d8d5f8f7f5ecf562b2d338f6b4f7f86339d0c31938a451e8878b",
+    "ffmpeg-linux.zip": "ee986434d158f74fb5d9c5ff1092026ceedb63f324fe90b5be89460926b7b679",
+    "ffmpeg-mac-arm64.zip": "63e48ce8d4a6d9d496383e5ac557b26466e719fa29126bbbd5f5f7016ac9229c",
+    "ffmpeg-mac.zip": "ffdf08ab13def2b63e81ed9782e39debc5bd498220e8e134f9a36e984db6d9db",
+    "ffmpeg-win64.zip": "0c4ee6c694e9bffea27128ab543ae573466c5245d7d16c054e40115d7d743874",
+    "winldd-win64.zip": "0069f0d11d4ad6df068a068c003d22fe7dbec192a47bba64b2e115e9c8ce41d8"
+}
+
+
+def bundled(name, digest):
+    archive = os.environ.get("CHIVES_SOURCE_ARCHIVE")
+    if archive:
+        path = Path(archive).resolve().parent / "assets" / name
+        if path.is_file() and core.file_hash(path) == digest:
+            return path
+    return None
+
+
+@contextmanager
+def browser_sources():
+    assets = {name: path for name, digest in BROWSER_HASHES.items() if (path := bundled(name, digest))}
+    if not assets:
+        yield BROWSERS
+        return
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            file = assets.get(urlsplit(self.path).path.rsplit("/", 1)[-1])
+            if not file:
+                self.send_error(404)
+                return
+            with file.open("rb") as stream:
+                self.send_response(200)
+                self.send_header("Content-Length", str(file.stat().st_size))
+                self.end_headers()
+                shutil.copyfileobj(stream, self.wfile)
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            yield (f"http://127.0.0.1:{server.server_port}", *BROWSERS)
+        finally:
+            server.shutdown()
+            thread.join()
+
+
+class NetworkFailure(RuntimeError):
+    """A transport failure that can recover without changing packages."""
+
+
+def try_sources(label, sources, action):
+    delay = 5
+    while True:
+        failures = []
+        transient = False
+        for source in sources:
+            print(f"    {label} · {source}", flush=True)
+            try:
+                return action(source)
+            except (RuntimeError, subprocess.CalledProcessError) as exc:
+                transient |= isinstance(exc, NetworkFailure)
+                failures.append(f"{source}: {exc}")
+                print(f"    本次失败，{exc}", flush=True)
+        if not transient:
+            raise RuntimeError(f"{label} 所有来源均失败，请查看上方错误。\n" + "\n".join(failures))
+        print(f"    {label} 网络中断，{delay} 秒后重新轮换。按 Ctrl+C 取消。", flush=True)
+        time.sleep(delay)
+        delay = min(delay * 2, 60)
+
+
+def fetch_asset(sources, suffix, path, digest):
+    local = bundled(path.name, digest)
+    if local:
+        shutil.copyfile(local, path)
+        return
+    try_sources(path.name, sources, lambda host: download(host + suffix, path, digest))
+
+
+def npm_run(args, cwd, env, label):
+    def attempt(host):
+        scoped = dict(env, npm_config_registry=host + "/", npm_config_fetch_retries="2",
+                      npm_config_fetch_retry_mintimeout="1500", npm_config_fetch_timeout="45000",
+                      npm_config_update_notifier="false")
+        run(args, cwd, scoped, label)
+    try_sources(label, NPM_SOURCES, attempt)
+
+
 def download(url, path, digest):
     proxy = os.environ.get("CHIVES_SETUP_PROXY")
     route = ["--noproxy", "localhost,127.0.0.1", "--proxy", proxy] if proxy else ["--noproxy", "*"]
@@ -42,8 +151,11 @@ def download(url, path, digest):
                "--proto-redir", "=https", "-fL", "--connect-timeout", "10", "--retry", "2",
                "--speed-limit", "1", "--speed-time", "90", "-o", str(path),
                "-w", "\\n    %{size_download} bytes · %{speed_download} B/s\\n", url]
-    if subprocess.run(command).returncode:
-        raise RuntimeError(f"{path.name} 下载失败")
+    code = subprocess.run(command).returncode
+    if code in (5, 6, 7, 18, 28, 35, 52, 55, 56, 92):
+        raise NetworkFailure(f"{path.name} 网络中断 (curl {code})")
+    if code:
+        raise RuntimeError(f"{path.name} 下载失败 (curl {code})")
     if core.file_hash(path) != digest:
         raise RuntimeError(f"{path.name} 与官方 SHA-256 不匹配")
 
@@ -57,7 +169,7 @@ def package_proxy(work):
         yield proxy
         return
     wheel = work / "PySocks-1.7.1-py3-none-any.whl"
-    download("https://mirrors.aliyun.com/pypi/packages/8d/59/b4572118e098ac8e46e399a1dd0f2d85403ce8bbaad9ec79373ed6badaf9/" + wheel.name,
+    fetch_asset(PYTHON_SOURCES, "/packages/8d/59/b4572118e098ac8e46e399a1dd0f2d85403ce8bbaad9ec79373ed6badaf9/" + wheel.name,
              wheel, "2725bd0a9925919b9b51739eea5f9e2bae91e83288108a9ad338b2e3a4435ee5")
     sys.path.insert(0, str(wheel))
     import socks
@@ -106,7 +218,9 @@ def package_proxy(work):
 
 
 def package_env(env, proxy):
-    env = dict(env)
+    env = {k: v for k, v in env.items() if k.lower() not in (
+        "npm_config_registry", "npm_config_proxy", "npm_config_https_proxy",
+        "npm_config_userconfig", "npm_config_globalconfig", "npm_config_offline")}
     bypass = ",".join(filter(None, [env.get("no_proxy") or env.get("NO_PROXY"), "localhost", "127.0.0.1", "::1"]))
     for key in ("http_proxy", "https_proxy", "all_proxy", "npm_config_https_proxy", "npm_config_proxy"):
         for spelling in (key, key.upper()):
@@ -119,9 +233,9 @@ def package_env(env, proxy):
                npm_config_registry=NPM_REGISTRY, npm_config_audit="false", npm_config_fund="false",
                npm_config_offline="false", COREPACK_ENABLE_NETWORK="0", CI="true",
                PIP_CONFIG_FILE=os.devnull, PIP_INDEX_URL=PYPI, PIP_DISABLE_PIP_VERSION_CHECK="1",
-               PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT="120000")
+               PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT="45000")
     for key in ("PIP_NO_INDEX", "PIP_EXTRA_INDEX_URL", "PIP_FIND_LINKS", "PLAYWRIGHT_DOWNLOAD_HOST",
-                "PLAYWRIGHT_CHROMIUM_DOWNLOAD_HOST", "PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD"):
+                "PLAYWRIGHT_CHROMIUM_DOWNLOAD_HOST", "PLAYWRIGHT_FFMPEG_DOWNLOAD_HOST", "PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD"):
         env.pop(key, None)
     env.update(PLAYWRIGHT_DOWNLOAD_HOST="https://registry.npmmirror.com/-/binary/playwright",
                PIP_DEFAULT_TIMEOUT="25", PIP_RETRIES="3")
@@ -138,11 +252,19 @@ def run(args, cwd, env, label, *, interactive=False):
         with core.LOG.open("ab") as log:
             log.write(("\n"+label+"\n").encode())
             with subprocess.Popen(args, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as child:
+                tail = b""
                 while block := child.stdout.read1(8192):
+                    tail = (tail + block)[-16384:]
                     log.write(block)
                     sys.stdout.buffer.write(block)
                     sys.stdout.buffer.flush()
                 if child.wait():
+                    if re.search(rb"ETIMEDOUT|ECONNRESET|ECONNREFUSED|EAI_AGAIN|ENOTFOUND|"
+                                 rb"timed? out|timeout error|record layer failure|connection reset|"
+                                 rb"temporary failure|failed to fetch|network is unreachable|"
+                                 rb"connection aborted|unexpected eof|dns error|socket hang up|"
+                                 rb"failed to download|HTTP (?:429|50[0234])", tail, re.I):
+                        raise NetworkFailure(f"{label} 网络中断，详见 {core.LOG}")
                     raise RuntimeError(f"{label}失败，详见 {core.LOG}")
     print("    ✓ "+label, flush=True)
 
@@ -163,6 +285,65 @@ def npm_pair(node):
     return None
 
 
+APT_SOURCES = ("https://mirrors.aliyun.com", "https://mirrors.cloud.tencent.com",
+               "https://mirrors.tuna.tsinghua.edu.cn")
+
+
+def apt_lines(host, distro, suite, arch):
+    if not re.fullmatch("[a-z]+", suite) or arch not in ("amd64", "arm64"):
+        raise RuntimeError("请通过系统软件源安装所需动态库")
+    if distro == "ubuntu":
+        repo = "ubuntu-ports" if arch == "arm64" else "ubuntu"
+        entries = [(repo, suite + suffix, "main universe") for suffix in ("", "-updates", "-security")]
+    elif distro == "debian":
+        entries = [("debian", suite, "main"), ("debian", suite + "-updates", "main"),
+                   ("debian-security", suite + "-security", "main")]
+    else:
+        raise RuntimeError("请使用本发行版的包管理器安装所需动态库")
+    key = f"/usr/share/keyrings/{distro}-archive-keyring.gpg"
+    return "".join(f"deb [signed-by={key}] {host}/{repo} {release} {parts}\n"
+                   for repo, release, parts in entries)
+
+
+def linux_packages(packages, work):
+    import platform
+    osinfo = platform.freedesktop_os_release()
+    arch = subprocess.check_output(["dpkg", "--print-architecture"], text=True).strip()
+    sudo = ["sudo"] if os.geteuid() else []
+    if not packages or not all(re.fullmatch("[a-z0-9][a-z0-9.+-]+", p) for p in packages):
+        raise RuntimeError("未能识别 Linux 动态库包名")
+    with tempfile.TemporaryDirectory() as tmp:
+        listing = Path(tmp) / "chives.list"
+        def attempt(host):
+            listing.write_text(apt_lines(host, osinfo["ID"], osinfo.get("VERSION_CODENAME", ""), arch))
+            apt = [*sudo, "apt-get", "-o", f"Dir::Etc::sourcelist={listing}",
+                   "-o", "Dir::Etc::sourceparts=-", "-o", "APT::Get::List-Cleanup=0",
+                   "-o", "APT::Update::Error-Mode=any", "-o", "Acquire::Retries=2",
+                   "-o", "Acquire::https::Timeout=20"]
+            if sudo:
+                run(["sudo", "-v"], work, os.environ, "确认安装系统依赖的权限", interactive=True)
+            for args in (["update"], ["install", "--no-install-recommends", "-y", *packages]):
+                run([*apt, *args], work, os.environ, "安装系统依赖")
+        try_sources("Linux 系统依赖", APT_SOURCES, attempt)
+
+
+def chromium_packages(python, env):
+    # Capture the exact list selected by this Playwright build without changing
+    # system state. Only the dry-run subprocess sees this apt-get replacement.
+    with tempfile.TemporaryDirectory() as tmp:
+        probe = Path(tmp) / "apt-get"
+        probe.write_text("""#!/bin/sh
+[ "$1" = install ] && [ "$2" = -s ] && [ "$3" = --no-install-recommends ] || exit 2
+shift 3
+printf '%s\\n' "$@" > "$CHIVES_APT_PACKAGES"
+""")
+        probe.chmod(0o700)
+        result = Path(tmp) / "packages"
+        subprocess.run([python, "-m", "playwright", "install-deps", "--dry-run", "chromium"],
+                       env=dict(env, PATH=tmp + os.pathsep + env["PATH"], CHIVES_APT_PACKAGES=str(result)), check=True)
+        return result.read_text().splitlines()
+
+
 def ensure_linux_node(node, work):
     result = subprocess.run([node, "--version"], capture_output=True, text=True, timeout=10)
     if result.returncode == 0:
@@ -173,11 +354,7 @@ def ensure_linux_node(node, work):
     sudo = shutil.which("sudo") if os.geteuid() != 0 else None
     if not apt or (os.geteuid() != 0 and not sudo):
         raise RuntimeError("Node.js 缺少 libatomic.so.1，请使用系统包管理器安装 libatomic 后重试")
-    prefix = [sudo] if sudo else []
-    interactive = bool(sudo and sys.stdin.isatty())
-    run([*prefix, apt, "update"], work, os.environ, "更新系统软件包索引", interactive=interactive)
-    run([*prefix, apt, "install", "-y", "libatomic1"], work, os.environ, "补齐 Node.js 动态库 libatomic1",
-        interactive=interactive)
+    linux_packages(["libatomic1"], work)
     result = subprocess.run([node, "--version"], capture_output=True, text=True, timeout=10)
     if result.returncode:
         raise RuntimeError("安装 libatomic1 后 Node.js 仍无法启动：" + result.stderr.strip())
@@ -205,13 +382,13 @@ def get_node(root, work, platform):
             npm_dir = root / "tools/npm-11.19.1"
             if not npm_dir.exists():
                 tar = work / "npm-11.19.1.tgz"
-                download(NPM_REGISTRY+"/npm/-/"+tar.name, tar, NPM_SHA256)
+                fetch_asset(NPM_SOURCES, "/npm/-/"+tar.name, tar, NPM_SHA256)
                 core.extract_tar(tar, work)
                 (work / "package").rename(npm_dir)
             return node, npm_dir / "bin/npm-cli.js", npm_dir / "bin/npx-cli.js"
     archive = name + (".zip" if core.WINDOWS else ".tar.gz" if system=="macos" else ".tar.xz")
     file = work / archive
-    download(f"https://registry.npmmirror.com/-/binary/node/v{core.NODE_VERSION}/{archive}", file, NODE_HASHES[platform])
+    fetch_asset(NODE_SOURCES, f"/v{core.NODE_VERSION}/{archive}", file, NODE_HASHES[platform])
     if core.WINDOWS:
         with zipfile.ZipFile(file) as bundle:
             bundle.extractall(work)
@@ -236,7 +413,7 @@ def npm_install(node, npm, root, package, version, env):
     (root / "tools").mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=root / "tools") as tmp:
         staging = Path(tmp) / "prefix"
-        run([node, npm, "install", "--prefix", staging, "--no-save", "--no-package-lock",
+        npm_run([node, npm, "install", "--prefix", staging, "--no-save", "--no-package-lock",
              f"{package}@{version}"], root, env, "从 npm 安装 "+package+" "+version)
         if prefix.exists():
             raise RuntimeError(f"工具目录已存在，请检查 {prefix}")
@@ -259,18 +436,17 @@ def bin_entry(manifest, version, name):
     return None
 
 
+UV_NAME = "uv-0.11.25-py3-none-win_amd64.whl"
+UV_PATH = "/packages/64/66/784f9fb457b640dbb96cdd175f4902235b42ffe740dbaee9ea5fc649d8b2/" + UV_NAME
+UV_HASH = "560b0fbaa6356af533923a349658c21d4f410d16e835787d8a05da451d4ee859"
+
+
 def windows_uv(python):
     # Bootstrap independently of Python's SSL stack. Verify before extraction.
-    name = "uv-0.11.25-py3-none-win_amd64.whl"
-    asset = "/packages/64/66/784f9fb457b640dbb96cdd175f4902235b42ffe740dbaee9ea5fc649d8b2/" + name
-    digest = "560b0fbaa6356af533923a349658c21d4f410d16e835787d8a05da451d4ee859"
     executable = python.parent / "uv.exe"
     with tempfile.TemporaryDirectory(dir=python.parent) as tmp:
-        wheel = Path(tmp) / name
-        try:
-            download("https://pypi.tuna.tsinghua.edu.cn" + asset, wheel, digest)
-        except RuntimeError:
-            download("https://mirrors.aliyun.com/pypi" + asset, wheel, digest)
+        wheel = Path(tmp) / UV_NAME
+        fetch_asset(PYTHON_SOURCES, UV_PATH, wheel, UV_HASH)
         with zipfile.ZipFile(wheel) as bundle:
             executable.write_bytes(bundle.read("uv-0.11.25.data/scripts/uv.exe"))
     return executable
@@ -282,32 +458,33 @@ def configure(root, release, node, npm, npx, proxy):
     paths.write_text(json.dumps(config), encoding="utf-8")
     _, python, env = core.runtime(root, release)
     env = package_env(env, proxy)
+    # Do not inherit user-level scoped registries or tokens for public packages.
+    for key, name in (("npm_config_userconfig", "user.npmrc"), ("npm_config_globalconfig", "global.npmrc")):
+        env[key] = str(release / ".venv" / name)
     projects = sorted(p.parent for p in (release / "packages").glob("*/pyproject.toml"))
     run([sys.executable, "-I", "-m", "venv", release/".venv"], release, env, "创建专用 Python 环境")
 
+    for name in ("user.npmrc", "global.npmrc"):
+        (release / ".venv" / name).write_text("")
     package_env_vars = env.copy()
     if core.WINDOWS:
         uv = windows_uv(python)
         package_env_vars = {k: v for k, v in env.items() if not k.upper().startswith("UV_")}
-        package_env_vars.update(UV_CACHE_DIR=str(root / "cache/uv"), UV_HTTP_TIMEOUT="90",
-                                UV_HTTP_RETRIES="5", UV_CONCURRENT_DOWNLOADS="3")
+        package_env_vars.update(UV_CACHE_DIR=str(root / "cache/uv"), UV_HTTP_TIMEOUT="45",
+                                UV_HTTP_RETRIES="3", UV_CONCURRENT_DOWNLOADS="3")
 
     def install_python(label, *args):
-        for index in (PYPI, "https://mirrors.aliyun.com/pypi/simple"):
-            try:
-                if core.WINDOWS:
-                    command = [uv, "pip", "install", "--no-config", "--no-python-downloads",
-                               "--python", python, "--default-index", index]
-                else:
-                    command = [python, "-I", "-m", "pip", "install", "--index-url", index]
-                tool = "uv" if core.WINDOWS else "pip"
-                run([*command, *args], release, dict(package_env_vars, PIP_INDEX_URL=index),
-                    f"{label} · {tool} · {index}")
-                return
-            except RuntimeError:
-                if index != PYPI:
-                    raise
-                print("    清华源安装失败，改用阿里云重试", flush=True)
+        def attempt(host):
+            index = host + "/simple"
+            if core.WINDOWS:
+                command = [uv, "pip", "install", "--no-config", "--no-python-downloads",
+                           "--python", python, "--default-index", index]
+            else:
+                command = [python, "-I", "-m", "pip", "install", "--index-url", index]
+            tool = "uv" if core.WINDOWS else "pip"
+            run([*command, *args], release, dict(package_env_vars, PIP_INDEX_URL=index),
+                f"{label} · {tool} · {index}")
+        try_sources(label, PYTHON_SOURCES, attempt)
 
     install_python("配置 Python 依赖", "qrcode[pil]", "cryptography>=42", "websockets>=15,<17",
                 *(x for p in projects for x in ("-e", p)))
@@ -323,7 +500,7 @@ def configure(root, release, node, npm, npx, proxy):
         if not entry:
             raise RuntimeError("pnpm 包缺少启动文件")
         command = [node, entry]
-    run([*command, "install", "--frozen-lockfile", "--store-dir", root/"cache/pnpm"], release, env, "按锁文件安装工作台依赖")
+    npm_run([*command, "install", "--frozen-lockfile", "--store-dir", root/"cache/pnpm"], release, env, "按锁文件安装工作台依赖")
     run([*command, "-r", "--filter", "./apps/*", "--filter", "./packages/acp-client", "--filter", "./packages/chives-mcp",
          "run", "build"], release, env, "构建工作台和服务")
     user,_=core.storage_directories(root)
@@ -355,14 +532,16 @@ def configure(root, release, node, npm, npx, proxy):
         if old and Path(old).name == old:
             earlier.append(root/"releases"/old/"runtime/ms-playwright/browsers")
     if not core.reuse_browser(release, earlier):
-        run([python, "-m", "playwright", "install", "chromium"], release, browser_env, "从国内镜像下载 Chromium")
+        with browser_sources() as sources:
+            try_sources("Chromium、Headless Shell 和 FFmpeg", sources, lambda host: run(
+                [python, "-m", "playwright", "install", "chromium"], release,
+                dict(browser_env, PLAYWRIGHT_DOWNLOAD_HOST=host), "准备浏览器组件"))
     probe = subprocess.run([python, "-s", "-c", core.BROWSER_CHECK], env=browser_env, capture_output=True)
     if probe.returncode:
         details = probe.stderr.decode(errors="replace")
         if not sys.platform.startswith("linux") or not any(msg in details for msg in ("Missing libraries", "install-deps", "shared libraries")):
             raise RuntimeError("Chromium 启动失败："+details[-3000:])
-        run([python, "-m", "playwright", "install-deps", "chromium"], release, browser_env, "通过系统包管理器补齐 Chromium 动态库",
-            interactive=os.geteuid() != 0)
+        linux_packages(chromium_packages(python, browser_env), release)
         run([python, "-s", "-c", core.BROWSER_CHECK], release, browser_env, "检查 Chromium 运行环境")
     if (release / "scripts/user_archive.py").is_file():
         run([python, "scripts/user_archive.py", "--data", env["CHIVES_DATA_DIR"], "init"], release, env, "初始化共享用户档案")
