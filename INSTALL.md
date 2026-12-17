@@ -2,16 +2,7 @@
 
 ## GitHub 快速安装
 
-**国内网络安装**　取得与目标电脑匹配的 Chives-CN 平台包。Windows 10/11 选 windows-x64，Apple 芯片 Mac 选 macos-arm64，Intel Mac 选 macos-x64。Linux 和 WSL2 根据处理器选 linux-x64 或 linux-arm64。解压整个 ZIP，在能看到 `assets` 和 `main.tar.gz` 的目录打开终端。不要再解压内层文件。
-
-| 系统 | 命令 |
-| --- | --- |
-| Windows PowerShell | `.\install.cmd` |
-| macOS、Linux、WSL2 | `bash ./install.sh` |
-
-平台包自带源码、Python 和浏览器组件，Windows 另含 Node.js 和 uv。其余依赖仍需联网。向导自动切换国内镜像，详见[依赖与排错](INSTALL.md#代理与依赖)。若 Windows 提示脚本未签名，请先核对 ZIP 来源，再从文件属性解除锁定并重新解压。
-
-**可访问 GitHub 时**　也可直接运行以下命令获取 main 最新源码，此方式依赖 GitHub 和 npmmirror，网络受限时请用平台包。默认安装到用户主目录的 `.chives`，无需安装码。
+运行对应系统的在线命令，从 GitHub 获取 main 最新源码。依赖使用国内镜像，详见[依赖与排错](INSTALL.md#代理与依赖)。默认安装到用户主目录的 `.chives`，无需安装码。
 
 **Linux、macOS、WSL2**
 
@@ -74,13 +65,13 @@ Tab 或左右键切换「选 Bot」「工作台」「设置」，上下键选择
 
 ## 代理与依赖
 
-平台包不需要目标电脑访问 GitHub。在线入口需要 raw.githubusercontent.com 和 codeload.github.com，代理探测仅用于在线获取源码。向导不修改系统代理、全局 pip、npm 或 APT 的软件源配置。安装后的 GitHub 更新和模型服务另需相应网络条件。
+在线入口需要 raw.githubusercontent.com 和 codeload.github.com，代理探测仅用于在线获取源码。向导不修改系统代理、全局 pip、npm 或 APT 的软件源配置。安装后的 GitHub 更新和模型服务另需相应网络条件。
 
 | 组件 | 来源与切换顺序 |
 | --- | --- |
-| 源码、CPython 3.12、Chromium、Headless Shell、FFmpeg、Windows winldd | 平台包内置。优先复用能运行的兼容环境。内置运行时和浏览器归档按 SHA-256 校验。在线命令缺少内置归档时仍依赖 npmmirror，其下载入口共用 CDN |
-| Windows uv、Python 运行和构建依赖、Playwright Python 包 | 阿里云 → 腾讯云 → 清华。Windows 优先使用包内 uv 0.11.25，macOS 和 Linux 使用 pip |
-| Node.js 26、npm、npx | 复用兼容版本，Windows 另有内置归档。缺失时按 npmmirror → 腾讯云 → 华为云下载并校验 |
+| CPython 3.12、Chromium、Headless Shell、FFmpeg、Windows winldd | 优先复用兼容环境。缺失时从 npmmirror 下载，CPython 校验 SHA-256。多个入口共用 CDN |
+| Windows uv、Python 运行和构建依赖、Playwright Python 包 | 阿里云 → 腾讯云 → 清华。Windows 下载并校验 uv 0.11.25，macOS 和 Linux 使用 pip |
+| Node.js 26、npm、npx | 复用兼容版本。缺失时按 npmmirror → 腾讯云 → 华为云下载并校验 |
 | pnpm、DSH、工作台及服务依赖 | npmmirror → 腾讯云 → 华为云，工作台按锁文件安装 |
 | Debian、Ubuntu 的 libatomic1 和浏览器系统库 | 阿里云 → 腾讯云 → 清华。使用当前发行版的签名密钥和临时源列表，可能提示输入 sudo 密码。其他发行版请提前安装所需系统库 |
 

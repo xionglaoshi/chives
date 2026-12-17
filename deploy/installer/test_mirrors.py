@@ -5,7 +5,6 @@ import unittest
 from unittest.mock import patch
 
 import source
-from pack_source import PLATFORMS, PYTHON_HASHES
 
 
 class Mirrors(unittest.TestCase):
@@ -43,11 +42,7 @@ class Mirrors(unittest.TestCase):
                 source.fetch_asset(source.NODE_SOURCES, "/test", path, digest)
             self.assertEqual(path.read_bytes(), b"expected")
 
-    def test_platforms_and_apt(self):
-        self.assertEqual(set(PLATFORMS), set(PYTHON_HASHES))
-        for _, chrome, ffmpeg in PLATFORMS.values():
-            for name in ("chrome-" + chrome, "chrome-headless-shell-" + chrome, "ffmpeg-" + ffmpeg):
-                self.assertRegex(source.BROWSER_HASHES[name + ".zip"], "^[0-9a-f]{64}$")
+    def test_apt(self):
         for host in source.APT_SOURCES:
             self.assertIn("/ubuntu-ports noble", source.apt_lines(host, "ubuntu", "noble", "arm64"))
             self.assertIn("debian-security bookworm-security", source.apt_lines(host, "debian", "bookworm", "amd64"))

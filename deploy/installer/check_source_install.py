@@ -90,21 +90,16 @@ try {
 def check(work, target, archive=None):
     root = work / ".chives"
     root.mkdir()
-    env = dict(os.environ, CHIVES_INSTALL_BUILD_ONLY="1", CHIVES_INSTALL_HOME=str(root))
+    snapshot = work / "source.tar.gz"
     if archive is None:
-        from pack_source import pack
-        if env.get("CHIVES_CI_PACKAGE"):
-            directory = Path(env["CHIVES_CI_PACKAGE"])
-        else:
-            directory = work / "Chives-CN"
-            pack(directory, target)
-        command = ["cmd.exe", "/d", "/c", "install.cmd"] if os.name == "nt" else ["bash", "./install.sh"]
-        subprocess.run(command, cwd=directory, env=env, check=True)
+        with snapshot.open("wb") as stream:
+            subprocess.run(["git", "archive", "--format=tar.gz", "--prefix=chives-main/", "HEAD"],
+                           cwd=REPO, stdout=stream, check=True)
     else:
-        snapshot = work / "source.tar.gz"
         shutil.copyfile(archive, snapshot)
-        subprocess.run([sys.executable, "-X", "utf8", "-I", "-u", str(REPO / "deploy/installer/source.py"),
-                        str(root), str(snapshot), target], env=env, check=True)
+    subprocess.run([sys.executable, "-X", "utf8", "-I", "-u", str(REPO / "deploy/installer/source.py"),
+                    str(root), str(snapshot), target],
+                   env={**os.environ, "CHIVES_INSTALL_BUILD_ONLY": "1"}, check=True)
     release, = (root / "releases").iterdir()
     assert (release / ".installed").is_file()
     node, python, env = installer.runtime(root, release)

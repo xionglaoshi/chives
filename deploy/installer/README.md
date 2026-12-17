@@ -6,9 +6,7 @@ Windows 一行命令的入口只含 ASCII 字节。它按 UTF-8 读取实际的 
 
 入口负责代理探测、下载进度、CPython 探测和缺失时的下载校验。源码安装程序检查 Node.js 和 npm，按项目指定版本取得 pnpm、DSH 和 Playwright，用 PyPI 配置独立虚拟环境，用 pnpm 锁文件构建工作台。源码快照标识用于识别已构建版本，用户数据位于独立的 data 目录。工作台命令与服务健康检查共用现有的本地运行逻辑。
 
-从干净、已提交的仓库运行 `python3 deploy/installer/pack_source.py /tmp/Chives-CN windows-x64`，将输出目录内容整体压为 ZIP。输出目录须不存在，可选平台还包括 macos-x64、macos-arm64、linux-x64、linux-arm64。打包机可设置 CHIVES_PACK_CACHE 指向预先下载的文件夹，只有摘要一致的文件会被采用。GitHub 构建机可先从上游取得固定归档，目标电脑直接从包内读取。省略平台时只打源码，不适合受限网络。
-
-启动器通过 CHIVES_SOURCE_ARCHIVE 传递 main.tar.gz。按平台内置 CPython 和浏览器归档，Windows 同时包含 Node.js、uv 和 winldd。安装时只在回环地址临时提供已校验的浏览器 ZIP，供 Playwright 解包，完成后关闭。网络来源和重试规则见[安装说明](../../INSTALL.md#代理与依赖)。在线入口依赖 GitHub，npmmirror 的多个入口共用 CDN，不能当作独立镜像。修改版本时同步更新 pack_source.py、source.py、Windows 和 Bash 入口的归档路径和摘要。
+仅提供在线安装。网络来源和重试规则见[安装说明](../../INSTALL.md#代理与依赖)。源码验收只在临时目录读取仓库快照，不生成或上传离线安装包。
 
 更新依赖版本时，同步维护源码包的包管理器版本、config/dsh-version、Python/Node 平台对应的归档和摘要。Node 包来自 [Node.js 官方分发](https://nodejs.org/dist/)，缺少 Python 时采用 [Astral 可迁移 CPython 构建](https://github.com/astral-sh/python-build-standalone)。Python 库使用 [PyPI](https://pypi.org/)，Node 库使用 [npm registry](https://registry.npmjs.org/)，Chromium 使用 [Playwright 浏览器下载器](https://playwright.dev/python/docs/browsers)。
 
@@ -18,7 +16,7 @@ Windows 一行命令的入口只含 ASCII 字节。它按 UTF-8 读取实际的 
 
 ## 历史离线包工具
 
-build_release.py、check_release.py、channel 和手动 Actions 工作流属于早期的加密离线包方案。README 的快速安装入口直接使用仓库源码。旧服务器相关文件保留供历史部署维护。
+build_release.py、check_release.py、channel 和已停用的手动 Actions 工作流属于早期的加密离线包方案。README 的快速安装入口直接使用仓库源码。旧服务器相关文件保留供历史部署维护。
 
 ## 后台服务守护
 

@@ -53,15 +53,6 @@ jobs:
       - run: python scripts/version.py check
       - name: Verify mirror rotation
         run: python deploy/installer/test_mirrors.py
-      - name: Package pinned CPython and browser assets
-        run: python deploy/installer/pack_source.py "${{ runner.temp }}/Chives-CN" ${{ matrix.target }}
-      - uses: actions/upload-artifact@v6
-        with:
-          name: Chives-CN-${{ matrix.target }}
-          path: ${{ runner.temp }}/Chives-CN/
-          compression-level: 0
-          retention-days: 7
-          if-no-files-found: error
       - name: Verify desktop market package, sync recovery and login cancellation
         run: python deploy/installer/test_market_install.py
       - name: Install CJK fonts for screenshots
@@ -69,7 +60,6 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y fonts-noto-cjk
       - name: Install and boot isolated Chives
         env:
-          CHIVES_CI_PACKAGE: ${{ runner.temp }}/Chives-CN
           CHIVES_CI_REPORT: ${{ runner.temp }}/chives-ui
         run: python deploy/installer/check_source_install.py ${{ matrix.target }}
 

@@ -116,7 +116,7 @@
                     $valid = (Get-FileHash -LiteralPath $pyArchive -Algorithm SHA256).Hash -eq $hash
                 } catch { Write-Warning $_.Exception.Message }
             }
-            if (!$valid) { throw 'CPython 下载或校验失败，请使用含运行环境的国内安装包重试。' }
+            if (!$valid) { throw 'CPython 下载或校验失败，请检查网络或安装兼容的 Python 3.12 后重试。' }
             & tar.exe -xzf $pyArchive -C $tempDir
             if ($LASTEXITCODE -ne 0) { throw 'Python 解包失败' }
             if (Test-Path -LiteralPath $pyDir) { throw "已有无法使用的 Python 目录，请检查 $pyDir" }

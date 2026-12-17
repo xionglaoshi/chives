@@ -156,16 +156,7 @@ Chives 目前没有商业化计划。我们把它作为公开源码、供个人�
 
 #### 1、安装 Chives
 
-**国内网络安装**　取得与目标电脑匹配的 Chives-CN 平台包。Windows 10/11 选 windows-x64，Apple 芯片 Mac 选 macos-arm64，Intel Mac 选 macos-x64。Linux 和 WSL2 根据处理器选 linux-x64 或 linux-arm64。解压整个 ZIP，在能看到 `assets` 和 `main.tar.gz` 的目录打开终端。不要再解压内层文件。
-
-| 系统 | 命令 |
-| --- | --- |
-| Windows PowerShell | `.\install.cmd` |
-| macOS、Linux、WSL2 | `bash ./install.sh` |
-
-平台包自带源码、Python 和浏览器组件，Windows 另含 Node.js 和 uv。其余依赖仍需联网。向导自动切换国内镜像，详见[依赖与排错](INSTALL.md#代理与依赖)。若 Windows 提示脚本未签名，请先核对 ZIP 来源，再从文件属性解除锁定并重新解压。
-
-**可访问 GitHub 时**　也可直接运行以下命令获取 main 最新源码，此方式依赖 GitHub 和 npmmirror，网络受限时请用平台包。默认安装到用户主目录的 `.chives`，无需安装码。
+运行对应系统的在线命令，从 GitHub 获取 main 最新源码。依赖使用国内镜像，详见[依赖与排错](INSTALL.md#代理与依赖)。默认安装到用户主目录的 `.chives`，无需安装码。
 
 ##### （1）Linux、macOS、WSL2
 

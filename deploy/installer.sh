@@ -139,7 +139,7 @@ main() {
                 if [[ ${actual%% *} == "$hash" ]]; then py_archive="$work/python.tar.gz"; fi
             fi
         done
-        [[ -n "$py_archive" ]] || fail 'CPython 下载或校验失败，请使用含运行环境的国内安装包重试。'
+        [[ -n "$py_archive" ]] || fail 'CPython 下载或校验失败，请检查网络或安装兼容的 Python 3.12 后重试。'
         tar -xzf "$py_archive" -C "$work"
         [[ ! -e "$py_dir" ]] || fail "已有无法使用的 Python 目录，请检查 $py_dir"
         mv "$work/python" "$py_dir"
