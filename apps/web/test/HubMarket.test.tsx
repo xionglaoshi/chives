@@ -11,7 +11,8 @@ it('年度前十、空样本、全榜和版本资料',async()=>{
  const {container}=render(<HubMarket initial={list} groups={groups} onEnter={()=>{}}/>);
  await screen.findByText('查看全部排名');
  expect(screen.queryByText(/业绩截至/)).toBeNull();
- expect(screen.getAllByText('年度盈利')).toHaveLength(10);
+ expect(screen.getAllByText('年度盈利')).toHaveLength(11);
+ expect(container.querySelectorAll('.hub-grid')[1]?.querySelector('.hub-score')?.textContent).toBe('年度盈利0.00%待核验');
  expect(container.querySelectorAll('[data-gold="true"]')).toHaveLength(10);
  expect(container.querySelectorAll('.hub-grid')[0]?.children).toHaveLength(10);
  fireEvent.click(screen.getByText('查看全部排名'));
@@ -21,16 +22,20 @@ it('年度前十、空样本、全榜和版本资料',async()=>{
  await waitFor(()=>expect(screen.getByText('尚无已核验的结算记录')).toBeTruthy());
  expect(screen.getByText('1.0.0 · 2026-12-16')).toBeTruthy();
 });
-it('ZIP 导入经本机服务校验后才进入新 Bot',async()=>{
- const open=vi.fn(),request=vi.fn(async(url:string)=>Response.json(url.includes('source=zip')?{id:'installed_fund'}:list));
+it('发布弹窗只提交选中作品，待审核不显示已发布',async()=>{
+ const rows=['甲','乙'].map(id=>({id,name:id,release:'1.0.0',digest:'digest'+id,ready:true}));
+ const request=vi.fn(async(url:string,options?:RequestInit)=>Response.json(url.endsWith('fund-publish')?
+  options?.method==='POST'?{status:'pending'}:{signedIn:true,rows}:list));
  vi.stubGlobal('fetch',request);
- render(<HubMarket initial={list} groups={groups} onEnter={open}/>);
- fireEvent.click(screen.getByText('导入 Bot ZIP'));
- fireEvent.change(screen.getByLabelText('选择 Bot ZIP'),{target:{files:[new File(['zip'],'test.zip')]}});
- expect(open).not.toHaveBeenCalled();
- fireEvent.click(screen.getByText('核验并安装'));
- await waitFor(()=>expect(open).toHaveBeenCalledWith('installed_fund'));
- expect(request).toHaveBeenCalledWith('/api/settings/desk/fund-market?source=zip',expect.objectContaining({method:'POST',body:JSON.stringify({archive:'emlw'})}));
+ render(<HubMarket initial={list} groups={groups} onEnter={()=>{}}/>);
+ expect(screen.queryByText('导入 Bot ZIP')).toBeNull();
+ expect(screen.queryByText('我的发行')).toBeNull();
+ fireEvent.click(screen.getByText('发布Bot'));
+ fireEvent.click((await screen.findAllByText('发布到Bot市场'))[1]!);
+ await screen.findByText('已提交，待审核');
+ expect(request).toHaveBeenCalledWith('/api/settings/desk/fund-publish',expect.objectContaining({method:'POST',body:JSON.stringify({id:'乙',digest:'digest乙'})}));
+ fireEvent.click(screen.getByLabelText('关闭'));
+ expect(screen.queryByRole('dialog')).toBeNull();
 });
 it('全榜可追加后页，按作品收藏，保存条件仅归当前用户',async()=>{
  const first={...list,total:103,eligible:103,rows:Array.from({length:100},(_,i)=>mk(103-i))};
@@ -163,16 +168,18 @@ it('年度空榜只显示净盈利参考名次，同分看克隆数，回撤越�
  vi.stubGlobal('fetch',vi.fn(async(url:string)=>Response.json({...sample,eligible:url.includes('board=defense')?3:0})));
  const {container}=render(<HubMarket initial={sample} groups={groups} onEnter={()=>{}}/>);
  await screen.findByText(/按近一年收益率从高到低排名.*净盈利参考排名/);
+ expect(container.querySelector(".hub-score")?.textContent).toBe("年度盈利10.00 元成立以来");
  const cards=()=>Array.from(container.querySelector('.hub-grid')!.querySelectorAll('.hub-title'),n=>n.textContent);
  expect(cards().map(x=>x?.slice(0,6))).toEqual(['第1名作品3','第2名作品2','第3名作品1','未上榜作品0']);
  fireEvent.click(screen.getByRole('button',{name:'攻守兼备'}));
- await screen.findAllByText('最大回撤');
+ await screen.findAllByText('近90日回撤');
  expect(cards().map(x=>x?.slice(0,6))).toEqual(['第1名作品1','第2名作品2','第3名作品3']);
 });
 it('各榜单显示对应指标，用户作品显示用户名，前十金色其余灰色',async()=>{
- const labels={year:'年度盈利',history:'历史盈利',quarter:'季度盈利',month:'近30日盈利',week:'近5日盈利',day:'当日盈利',limits:'涨停股数',defense:'最大回撤',income:'年度分红',alpha:'超额收益',steady:'盈利月数',clones:'克隆人数',newcomer:'近5日盈利'};
+ const labels={year:'年度盈利',history:'历史盈利',quarter:'季度盈利',month:'近30日盈利',week:'近5日盈利',day:'当日盈利',limits:'5日涨停数',defense:'近90日回撤',income:'近一年分红总额',alpha:'近一年超额收益',steady:'近12月盈利月数',clones:'克隆人数',newcomer:'新星五日盈利'};
+ const scores:Record<string,string>={limits:'3只',defense:'2.50%',income:'123.45 元',history:'1.00 元',alpha:'+1.50个百分点',steady:'8个月',clones:'10人'};
  const titles=Object.fromEntries(Object.keys(labels).map(k=>[k,k]));
- const rows=Array.from({length:11},(_,i)=>({...mk(i),nickname:'小林',source:{...mk(i).source,publisherId:'lin'},metrics:Object.fromEntries(Object.keys(labels).map(k=>[k,1]))}));
+ const rows=Array.from({length:11},(_,i)=>({...mk(i),nickname:'小林',source:{...mk(i).source,publisherId:'lin'},metrics:{...Object.fromEntries(Object.keys(labels).map(k=>[k,1])),limits:3,defense:.025,income:123.45,steady:8,alpha:.015}}));
  const data={...list,total:11,rows,titles};
  vi.stubGlobal('fetch',vi.fn(async()=>Response.json(data)));
  const {container}=render(<HubMarket initial={data} groups={groups} onEnter={()=>{}}/>);
@@ -182,7 +189,7 @@ it('各榜单显示对应指标，用户作品显示用户名，前十金色其�
   const intro=container.querySelectorAll('.hub-reference');
   expect(intro).toHaveLength(1);
   expect(intro[0]?.textContent).toMatch(/排名.*。$/);
-  expect(container.querySelector('.hub-score small')?.textContent).toBe(label);
+  expect(container.querySelector('.hub-score')?.textContent).toBe(label+(scores[id]??'+100.00%'));
   expect(container.querySelector('.hub-title span')?.textContent).toContain('作品10 小林');
   expect(container.querySelector('.hub-card > small')).toBeNull();
  }
@@ -190,3 +197,10 @@ it('各榜单显示对应指标，用户作品显示用户名，前十金色其�
  expect(container.querySelectorAll('[data-gold="true"]')).toHaveLength(10);
  expect(container.querySelector('[data-place="11"]')?.getAttribute('data-gold')).toBe('false');
 },15000);
+it('没有自创作品时直接提供创建入口，管理不在弹窗内',async()=>{
+ vi.stubGlobal('fetch',vi.fn(async(url:string)=>Response.json(url.includes('fund-publish')?{signedIn:true,rows:[]}:list)));
+ render(<HubMarket initial={list} groups={groups} onEnter={()=>{}}/>);
+ fireEvent.click(screen.getByText('发布Bot'));
+ expect((await screen.findByText('创建基金 Bot')).getAttribute('href')).toBe('#/settings?tab=strategies&create=fund');
+ expect(screen.getByRole('dialog').textContent).not.toContain('账号与审核管理');
+});
