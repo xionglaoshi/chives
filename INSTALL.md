@@ -81,6 +81,8 @@ Tab 或左右键切换「选 Bot」「工作台」「设置」，上下键选择
 
 ## 安装位置与排错
 
+Windows 安装 pnpm 或 DeepSeek Harness 时，若需要下载，会显示「Windows curl.exe」。向导通过 Windows curl 从国内镜像获取包信息和压缩包，再交由 npm 校验安装。单个请求失败先换源，整批重试使用新的临时目录。旧版若在 DSH 安装时报 `ERR_SSL_DECRYPTION_FAILED_OR_BAD_RECORD_MAC` 或 `ERR_SSL_CIPHER_OPERATION_FAILED`，直接重新运行在线命令，不必删除 `.chives` 或关闭证书校验。
+
 Windows 1.15.0 如果在第 6 步退出，且 `server.log` 同时出现 `EPERM`、`symlink` 和 `syncBotSkills`，可在原用户下将 [修复入口](deploy/installer/repair-windows.cmd) 和 [修复程序](deploy/installer/repair_windows_1150.py) 放在同一目录，运行 `repair-windows.cmd`。它只处理默认目录内 639eef5 构建，备份原文件后改用目录联接，重新启动并注册命令，版本号仍为 1.15.0。新装使用 1.15.1 或更高版本。
 
 新安装的根目录为 macOS、Linux、WSL2 下的 `$HOME/.chives` 或 Windows 下的 `$HOME\.chives`。其中 `releases/` 存放本机从源码构建的版本，`tools/` 存放补装的工具，`data/` 存放用户数据。

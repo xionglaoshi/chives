@@ -1,7 +1,7 @@
 """Install a GitHub source snapshot using the upstream projects' distributions."""
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import hashlib
 import json
 import os
@@ -134,13 +134,111 @@ def fetch_asset(sources, suffix, path, digest):
     try_sources(path.name, sources, lambda host: download(host + suffix, path, digest))
 
 
+@contextmanager
+def windows_registry(host):
+    """Hand npm public package metadata and tarballs via Windows curl, not Node TLS."""
+    # Restrict requests to registry package names. Never follow a client-supplied URL.
+    package = r"(?:@[a-zA-Z0-9_~-][\w.~-]*/)?[a-zA-Z0-9_~-][\w.~-]*"
+    slots = threading.BoundedSemaphore(3)
+    interrupted = threading.Event()
+    sources = (host, *(other for other in NPM_SOURCES if other != host))
+    served = 0
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            nonlocal served
+            path = unquote(urlsplit(self.path).path)
+            match = re.fullmatch(rf"/({package})(?:/-/([\w.+~-]+\.tgz))?", path, re.ASCII)
+            if not match or self.headers.get("Host") != address:
+                self.send_error(404)
+                return
+            name, tarball = match.groups()
+            suffix = path if tarball else "/" + name.replace("/", "%2f")
+            command = ["curl.exe", "-q", "--noproxy", "*", "--proto", "=https", "--proto-redir", "=https",
+                       "-fsSL", "--connect-timeout", "8", "--max-time", "90", "--max-redirs", "5"]
+            if not tarball:
+                command += ["--compressed", "-H", "Accept: application/vnd.npm.install-v1+json"]
+            with slots:
+                transient = False
+                for mirror in sources:
+                    result = subprocess.run([*command, mirror + suffix], capture_output=True,
+                                            creationflags=subprocess.CREATE_NO_WINDOW)
+                    if result.returncode:
+                        detail = result.stderr.decode(errors="replace")[-300:]
+                        print(f"    {mirror}{suffix} · curl {result.returncode} {detail}", flush=True)
+                        transient |= result.returncode in (5, 6, 7, 18, 28, 35, 52, 55, 56, 92) or bool(
+                            re.search(r"\b(429|50[0234])\b", detail))
+                        continue
+                    body = result.stdout
+                    try:
+                        if tarball:
+                            if not body.startswith(b"\x1f\x8b"):
+                                raise ValueError("invalid archive")
+                        else:
+                            metadata = json.loads(body)
+                            for version in metadata["versions"].values():
+                                dist = version.get("dist", {})
+                                if "tarball" in dist:
+                                    filename = urlsplit(dist["tarball"]).path.rsplit("/", 1)[-1]
+                                    # Keep integrity and shasum unchanged for npm verification.
+                                    dist["tarball"] = f"http://{address}/{name}/-/{filename}"
+                            body = json.dumps(metadata, separators=(",", ":")).encode()
+                    except (ValueError, KeyError, TypeError, AttributeError):
+                        print(f"    {mirror}{suffix} 返回的包格式异常，尝试其他镜像", flush=True)
+                        continue
+                    break
+                else:
+                    if transient:
+                        interrupted.set()
+                    self.send_error(502 if transient else 404)
+                    return
+                served += 1
+                if served % 50 == 0:
+                    print(f"    Windows curl.exe 已完成 {served} 次依赖请求", flush=True)
+                self.send_response(200)
+                self.send_header("Content-Type", "application/octet-stream" if tarball else "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        address = f"127.0.0.1:{server.server_port}"
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            yield "http://" + address
+        except RuntimeError as exc:
+            if interrupted.is_set():
+                raise NetworkFailure(f"{host} 下载中断") from exc
+            raise
+        finally:
+            server.shutdown()
+            thread.join()
+
+
+def discard_staging(path):
+    """Do not let Windows long paths or locked files obscure the install failure."""
+    target = str(path.absolute())
+    if core.WINDOWS and not target.startswith("\\\\?\\"):
+        target = "\\\\?\\UNC\\" + target[2:] if target.startswith("\\\\") else "\\\\?\\" + target
+    try:
+        shutil.rmtree(target)
+    except OSError as exc:
+        print(f"    临时目录清理未完成，保留原始错误：{exc}", flush=True)
+
+
+def npm_command(args, cwd, env, label, host):
+    scoped = dict(env, npm_config_registry=host + "/", npm_config_fetch_retries="2",
+                  npm_config_fetch_retry_mintimeout="1500", npm_config_fetch_timeout="300000" if host.startswith("http://127.0.0.1:") else "45000",
+                  npm_config_update_notifier="false")
+    run(args, cwd, scoped, label)
+
+
 def npm_run(args, cwd, env, label):
-    def attempt(host):
-        scoped = dict(env, npm_config_registry=host + "/", npm_config_fetch_retries="2",
-                      npm_config_fetch_retry_mintimeout="1500", npm_config_fetch_timeout="45000",
-                      npm_config_update_notifier="false")
-        run(args, cwd, scoped, label)
-    try_sources(label, NPM_SOURCES, attempt)
+    try_sources(label, NPM_SOURCES, lambda host: npm_command(args, cwd, env, label, host))
 
 
 def download(url, path, digest):
@@ -260,6 +358,7 @@ def run(args, cwd, env, label, *, interactive=False):
                     sys.stdout.buffer.flush()
                 if child.wait():
                     if re.search(rb"ETIMEDOUT|ECONNRESET|ECONNREFUSED|EAI_AGAIN|ENOTFOUND|"
+                                 rb"ERR_SSL_DECRYPTION_FAILED_OR_BAD_RECORD_MAC|ERR_SSL_CIPHER_OPERATION_FAILED|"
                                  rb"timed? out|timeout error|record layer failure|connection reset|"
                                  rb"temporary failure|failed to fetch|network is unreachable|"
                                  rb"connection aborted|unexpected eof|dns error|socket hang up|"
@@ -411,13 +510,25 @@ def npm_install(node, npm, root, package, version, env):
         return manifest
     # Install into a new prefix, so a failed npm run cannot leave a reusable partial tree.
     (root / "tools").mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=root / "tools") as tmp:
-        staging = Path(tmp) / "prefix"
-        npm_run([node, npm, "install", "--prefix", staging, "--no-save", "--no-package-lock",
-             f"{package}@{version}"], root, env, "从 npm 安装 "+package+" "+version)
-        if prefix.exists():
-            raise RuntimeError(f"工具目录已存在，请检查 {prefix}")
-        staging.rename(prefix)
+    label = f"安装 {package} {version}" + (" · Windows curl.exe" if core.WINDOWS else "")
+
+    def attempt(host):
+        tmp = Path(tempfile.mkdtemp(dir=root / "tools"))
+        staging = tmp / "prefix"
+        try:
+            with (windows_registry(host) if core.WINDOWS else nullcontext(host)) as registry:
+                options = ["--maxsockets=3", "--replace-registry-host=never"] if core.WINDOWS else []
+                npm_command([node, npm, "install", "--prefix", staging, "--no-save", "--no-package-lock",
+                             *options, f"{package}@{version}"], root, env, label, registry)
+            if not bin_entry(staging / manifest.relative_to(prefix), version, package.split("/")[-1]):
+                raise RuntimeError(f"{package} 缺少匹配版本的启动文件")
+            if prefix.exists():
+                raise FileExistsError(f"工具目录已存在，请检查 {prefix}")
+            staging.rename(prefix)
+        finally:
+            discard_staging(tmp)
+
+    try_sources(label, NPM_SOURCES, attempt)
     return manifest
 
 
@@ -595,7 +706,7 @@ def install(root, archive, platform, expected=None, rebuild=False):
                 if manifest_tools:manifest_tools["manifest"](release,commit,original)
                 (release/".installed").touch()
             except BaseException:
-                shutil.rmtree(release)
+                discard_staging(release)
                 raise
         else:
             node, python, _ = core.runtime(root, release)
