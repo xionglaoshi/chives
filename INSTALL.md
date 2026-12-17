@@ -74,6 +74,9 @@ Tab 或左右键切换「选 Bot」「工作台」「设置」，上下键选择
 
 ## 代理与依赖
 
+Windows 安装器使用 curl.exe 从清华或阿里云获取 uv 0.11.25，校验 SHA-256 后，用 uv 安装 Python 依赖及 Playwright，避开 pip 下载时的 SSL 错误。看到「配置 Python 依赖 · uv」即已使用新路径。旧版失败后可直接用新版重试，无需删除用户目录。macOS 和 Linux 继续使用 pip。
+
+
 在线入口需要访问 raw.githubusercontent.com 和 codeload.github.com。代理探测仅用于在线获取源码。国内包不依赖这些地址。依赖下载默认直连，不改系统代理或全局 pip、npm 配置。安装后的 GitHub 更新、模型服务等另需相应网络条件。
 
 | 组件 | 向导如何准备 |

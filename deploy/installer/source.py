@@ -259,6 +259,23 @@ def bin_entry(manifest, version, name):
     return None
 
 
+def windows_uv(python):
+    # Bootstrap independently of Python's SSL stack. Verify before extraction.
+    name = "uv-0.11.25-py3-none-win_amd64.whl"
+    asset = "/packages/64/66/784f9fb457b640dbb96cdd175f4902235b42ffe740dbaee9ea5fc649d8b2/" + name
+    digest = "560b0fbaa6356af533923a349658c21d4f410d16e835787d8a05da451d4ee859"
+    executable = python.parent / "uv.exe"
+    with tempfile.TemporaryDirectory(dir=python.parent) as tmp:
+        wheel = Path(tmp) / name
+        try:
+            download("https://pypi.tuna.tsinghua.edu.cn" + asset, wheel, digest)
+        except RuntimeError:
+            download("https://mirrors.aliyun.com/pypi" + asset, wheel, digest)
+        with zipfile.ZipFile(wheel) as bundle:
+            executable.write_bytes(bundle.read("uv-0.11.25.data/scripts/uv.exe"))
+    return executable
+
+
 def configure(root, release, node, npm, npx, proxy):
     config = {"node":str(node), "npx":str(npx), "npm_cache":str(root / "cache/npm")}
     paths = release / "runtime-paths.json"
@@ -268,18 +285,31 @@ def configure(root, release, node, npm, npx, proxy):
     projects = sorted(p.parent for p in (release / "packages").glob("*/pyproject.toml"))
     run([sys.executable, "-I", "-m", "venv", release/".venv"], release, env, "创建专用 Python 环境")
 
-    def pip_install(label, *args):
+    package_env_vars = env.copy()
+    if core.WINDOWS:
+        uv = windows_uv(python)
+        package_env_vars = {k: v for k, v in env.items() if not k.upper().startswith("UV_")}
+        package_env_vars.update(UV_CACHE_DIR=str(root / "cache/uv"), UV_HTTP_TIMEOUT="90",
+                                UV_HTTP_RETRIES="5", UV_CONCURRENT_DOWNLOADS="3")
+
+    def install_python(label, *args):
         for index in (PYPI, "https://mirrors.aliyun.com/pypi/simple"):
             try:
-                run([python, "-I", "-m", "pip", "install", "--index-url", index, *args],
-                    release, dict(env, PIP_INDEX_URL=index), f"{label} · {index}")
+                if core.WINDOWS:
+                    command = [uv, "pip", "install", "--no-config", "--no-python-downloads",
+                               "--python", python, "--default-index", index]
+                else:
+                    command = [python, "-I", "-m", "pip", "install", "--index-url", index]
+                tool = "uv" if core.WINDOWS else "pip"
+                run([*command, *args], release, dict(package_env_vars, PIP_INDEX_URL=index),
+                    f"{label} · {tool} · {index}")
                 return
             except RuntimeError:
                 if index != PYPI:
                     raise
                 print("    清华源安装失败，改用阿里云重试", flush=True)
 
-    pip_install("配置 Python 依赖", "qrcode[pil]", "cryptography>=42", "websockets>=15,<17",
+    install_python("配置 Python 依赖", "qrcode[pil]", "cryptography>=42", "websockets>=15,<17",
                 *(x for p in projects for x in ("-e", p)))
     core.link_projects(projects, release, env)
     manager = json.loads((release / "package.json").read_text())["packageManager"].split("@")[1].split("+")[0]
@@ -316,7 +346,7 @@ def configure(root, release, node, npm, npx, proxy):
     core.portable_paths(release, python, direct_dsh=True)
     runtime_dir = release/"runtime/ms-playwright"
     runtime_dir.mkdir(parents=True, exist_ok=True)
-    pip_install("配置 Playwright", "--target", runtime_dir/"python", "playwright==1.65.2")
+    install_python("配置 Playwright", "--target", runtime_dir/"python", "playwright==1.65.2")
     browser_env = {**env, "PYTHONPATH":str(runtime_dir/"python")}
     previous = root / "ready"
     earlier = []

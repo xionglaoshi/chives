@@ -8,6 +8,9 @@ Windows 一行命令的入口只含 ASCII 字节。它按 UTF-8 读取实际的 
 
 国内包由 CI 运行 `python3 deploy/installer/pack_source.py /tmp/Chives-CN` 生成目录，再将目录内容打包为 Chives-CN.zip，输出目录须不存在。包内启动器设置 CHIVES_SOURCE_ARCHIVE 指向 main.tar.gz，直接使用同一提交的脚本与源码。安装进程通过清华或阿里云安装 Python 包（含隔离构建），其他下载走 npmmirror。更新版本需确认对应镜像已同步。
 
+
+Windows 安装器使用 curl.exe 从清华或阿里云获取 uv 0.11.25，校验 SHA-256 后，用 uv 安装 Python 依赖及 Playwright，避开 pip 下载时的 SSL 错误。看到「配置 Python 依赖 · uv」即已使用新路径。旧版失败后可直接用新版重试，无需删除用户目录。macOS 和 Linux 继续使用 pip。
+
 更新依赖版本时，同步维护源码包的包管理器版本、config/dsh-version、Python/Node 平台对应的归档和摘要。Node 包来自 [Node.js 官方分发](https://nodejs.org/dist/)，缺少 Python 时采用 [Astral 可迁移 CPython 构建](https://github.com/astral-sh/python-build-standalone)。Python 库使用 [PyPI](https://pypi.org/)，Node 库使用 [npm registry](https://registry.npmjs.org/)，Chromium 使用 [Playwright 浏览器下载器](https://playwright.dev/python/docs/browsers)。
 
 ## 终端卸载
