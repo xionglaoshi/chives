@@ -92,3 +92,9 @@
 @media(max-width:720px){
  .hub-records .hub-stats:has(>span:nth-child(4)){grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+.hub-card .hub-title>b.hub-place{flex:none;font-size:12px;line-height:22px;padding:0 5px;white-space:nowrap;border-radius:6px;background:#f0f1f3;color:#414652;font-variant-numeric:tabular-nums}
+.hub-card .hub-title>b[data-place="1"]{background:#fff0c6;color:#805000}
+.hub-card .hub-title>b[data-place="2"]{background:#e4eaf2;color:#394960}
+.hub-card .hub-title>b[data-place="3"]{background:#f9e5d7;color:#843e19}
+.hub-reference{font-size:13px;color:#60646c}
+@media(max-width:480px){.hub-card .hub-title{gap:6px;flex-wrap:wrap}.hub-card .hub-title span{min-width:105px}.hub-card .hub-title>strong{margin-left:auto}}

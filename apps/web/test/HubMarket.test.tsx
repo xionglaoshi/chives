@@ -155,3 +155,15 @@ it('同日榜单变化时重新读取首页，不混用两个版本',async()=>{
  expect(screen.queryByText('作品1')).toBeNull();
  expect(view.container.querySelectorAll('article')).toHaveLength(100);
 });
+it('年度空榜只显示净盈利参考名次，同分看克隆数，回撤越小越靠前',async()=>{
+ const rows=[{...mk(1),metrics:{history:-3,defense:.01}},{...mk(2),metrics:{history:10,defense:.02}},{...mk(3),metrics:{history:10,defense:.03}},mk(0)];
+ const sample={...list,total:4,eligible:0,rows,titles:{year:'年度王者',defense:'攻守兼备'}};
+ vi.stubGlobal('fetch',vi.fn(async(url:string)=>Response.json({...sample,eligible:url.includes('board=defense')?3:0})));
+ const {container}=render(<HubMarket initial={sample} groups={groups} onEnter={()=>{}}/>);
+ await screen.findByText(/净盈利参考排名/);
+ const cards=()=>Array.from(container.querySelector('.hub-grid')!.querySelectorAll('.hub-title'),n=>n.textContent);
+ expect(cards().map(x=>x?.slice(0,6))).toEqual(['第1名作品3','第2名作品2','第3名作品1','未上榜作品0']);
+ fireEvent.click(screen.getByRole('button',{name:'攻守兼备'}));
+ await screen.findByText('攻守兼备榜 · 3 个上榜');
+ expect(cards().map(x=>x?.slice(0,6))).toEqual(['第1名作品1','第2名作品2','第3名作品3']);
+});

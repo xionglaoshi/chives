@@ -90,7 +90,16 @@ export function HubMarket({initial,onEnter,groups:baseGroups}:{initial:List;onEn
   const n=r.metrics?.[k],threshold=Number(limits[k])/(k==='nav'?1:100);
   return n!=null&&(k==='drawdown'?n<=threshold:n>=threshold);
  }));
- const ranked=filtered.filter(r=>value(r,board)!=null).sort((a,b)=>(board==='defense'?-1:1)*(value(b,board)!-value(a,board)!)||b.clones-a.clones);
+ const reference=list.eligible===0&&board!=='clones'&&filtered.some(r=>Number.isFinite(r.metrics?.history));
+ const key=reference?'history':board;
+ const ordered=[...filtered].sort((a,b)=>{
+  const x=value(a,key),y=value(b,key);
+  const tie=b.clones-a.clones||a.bot_id.localeCompare(b.bot_id);
+  if(x==null&&y==null)return (b.metrics?.history??-Infinity)-(a.metrics?.history??-Infinity)||tie;
+  if(x==null||y==null)return x==null?1:-1;
+  return (key==='defense'?x-y:y-x)||tie;
+ });
+ const ranked=reference?[]:ordered.filter(r=>value(r,board)!=null);
  const [file,setFile]=useState<File>(),[localName,setLocalName]=useState('');
  async function importArchive(){
   if(!file||busy)return;
@@ -129,12 +138,13 @@ export function HubMarket({initial,onEnter,groups:baseGroups}:{initial:List;onEn
   }catch(e){setMsg(e instanceof Error?e.message:'操作失败');}finally{setBusy(false);}
  }
  function card(r:Row,index?:number){
+  const place=index===undefined?undefined:value(r,key)==null?0:index+1;
   const selected=compare.some(item=>item.bot_id===r.bot_id);
   return <article key={r.offerId} className="hub-card">
-   <button className="hub-title" onClick={()=>setFocus(r)}>{index!=null&&<b>{index+1}</b>}<img src={botPortraitUrl(r.portrait)} alt=""/>
+   <button className="hub-title" onClick={()=>setFocus(r)}>{place!==undefined&&<b className="hub-place" data-place={place}>{place?'第'+place+'名':'未上榜'}</b>}<img src={botPortraitUrl(r.portrait)} alt=""/>
     <span><strong>{r.name}</strong> {r.source.publisherId==='chives'?'官方':''}<small>{full(r)}</small></span>
-    {index!=null&&<strong>{score(r,board)}</strong>}</button>
-   <small>{r.title}{r.nickname&&' · 作者 '+r.nickname}</small>
+    {place!==undefined&&place>0&&<strong>{score(r,key)}</strong>}</button>
+   <small>{r.metrics?.officialLedger===1?'官方账本复算 · ':''}{r.title}{r.nickname&&' · 作者 '+r.nickname}</small>
    <div className="hub-stats"><span>基金净值<b>{r.metrics?.nav?.toFixed(4)??'—'}</b></span><span>平均年化<b>{pct(r.metrics?.annual)}</b></span><span>今年累计<b>{pct(r.metrics?.ytd)}</b></span></div>
    <footer><button aria-pressed={saved.includes(r.bot_id)} onClick={()=>favorite(r.bot_id)}>{saved.includes(r.bot_id)?'已收藏':'收藏'}</button><button aria-pressed={selected} disabled={!selected&&compare.length>=4} onClick={()=>setCompare(selected?compare.filter(x=>x.bot_id!==r.bot_id):[...compare,r])}>对比</button><span>{r.clones} 人克隆 · 0 韭菜币</span><button className="hub-primary" disabled={busy} onClick={()=>void action(r,'clone')}>一键克隆</button></footer>
   </article>;
@@ -146,6 +156,7 @@ export function HubMarket({initial,onEnter,groups:baseGroups}:{initial:List;onEn
   <p role="status">{msg}</p>
   {detail&&<>
    <HubUpgrade key={'upgrade-'+focus.offerId} offerId={focus.offerId}/>
+   {focus.metrics?.officialLedger===1&&<p>账户连续业绩包含发行前的模拟交易。已核对账本与历史行情，未独立验证当时的策略信号。</p>}
    <HubRecords key={focus.offerId} days={detail.days} release={detail.release}/>
    <h3>同版克隆用户 · 近 20 个交易日</h3>
    {detail.cohort?<p>{detail.cohort.start} 至 {detail.cohort.end} · {detail.cohort.samples} 人 · 平均收益 {(detail.cohort.average*100).toFixed(2)}%</p>:
@@ -173,7 +184,7 @@ export function HubMarket({initial,onEnter,groups:baseGroups}:{initial:List;onEn
   }}/><HubPublications key={deviceRevision} onVisibilityChange={refreshPublicationVisibility}/></>}
   {list.cachedAt&&<p role="status">正在显示 {new Date(list.cachedAt).toLocaleString()} 的缓存，克隆时需联网核验。</p>}
   {initial.stage!==undefined&&<p className="hub-stage">{initial.stage?
-    <>预发布 · {initial.stage.day??'待结算'} 已收到 {initial.stage.received}/{initial.stage.active} 份官方模拟盘日结，已核验 {initial.stage.verified} 份。仅展示通过核验的业绩。{!initial.stage.verified&&initial.stage.received>0&&'发行前的交易须补齐当时的策略与成交凭证才能计入排名。'}</>:
+    <>预发布 · {initial.stage.day??'待结算'} 已收到 {initial.stage.received}/{initial.stage.active} 份官方模拟盘日结，发行策略独立核验通过 {initial.stage.verified} 份。</>:
     '预发布 · 暂时无法读取官方模拟盘同步状态'}</p>}
   <input type="search" placeholder="搜索 Bot、作者或策略" value={query} onChange={e=>{setOffset(0);setQuery(e.target.value);}}/>
   <div className="hub-tabs hub-actions">
@@ -194,13 +205,15 @@ export function HubMarket({initial,onEnter,groups:baseGroups}:{initial:List;onEn
   {compare.length>0&&<HubCompare key={JSON.stringify([list.asOf,...compare.map(r=>r.offerId)])} items={compare}
    remove={id=>setCompare(compare.filter(r=>r.bot_id!==id))} clear={()=>setCompare([])}/>}
   {msg==='目录读取失败'?<button onClick={()=>setRetry(retry+1)}>重试读取目录</button>:loading&&!offset?<p>正在读取市场…</p>:<>
-  <h2 className="hub-heading">{board==='newcomer'?'新星观察':list.titles[board]+'榜'} · {list.eligible} 个上榜</h2><p>{rules[board]} · 同分按克隆人数排序</p>
-  {board!=='clones'&&<p>{list.asOf?'业绩截至 '+list.asOf+' · 仅计入当日已核验的模拟仓':'等待交易日基准更新'}</p>}
+  <h2 className="hub-heading">{board==='newcomer'?'新星观察':list.titles[board]+'榜'} · {list.eligible} 个上榜</h2><p>{rules[board]} · {board==='defense'?'回撤从小到大':board==='clones'?'克隆人数从多到少':'成绩从高到低'}{board!=='clones'&&'，同分按克隆人数从多到少'}</p>
+  {board!=='clones'&&<p>{list.asOf?'业绩截至 '+list.asOf+' · 按当日已核对的模拟盘结算':'等待交易日基准更新'}</p>}
   {!ranked.length&&all&&<button onClick={()=>setAll(false)}>返回作品列表</button>}
   {!ranked.length?<p>尚无符合入榜条件的作品</p>:<><div className="hub-grid">{ranked.slice(0,all?undefined:10).map(card)}</div>
    {all&&more&&ranked.length<list.eligible&&<button disabled={loading} onClick={()=>setOffset(list.rows.length)}>继续查看排名 · {ranked.length}/{list.eligible}</button>}
    {(all||list.eligible>10)&&<button onClick={()=>setAll(!all)}>{all?'收起':'查看全部排名'}</button>}</>}
-  {!all&&<><h2>{onlySaved?'我的收藏':'全部作品'} · {list.total}</h2><div className="hub-grid">{filtered.map(r=>card(r))}</div>
+  {!all&&<><h2>{onlySaved?'我的收藏':'全部作品'} · {list.total}</h2>
+  {reference&&<p className="hub-reference">成立以来净盈利参考排名 · 不计入当前榜单</p>}
+  <div className="hub-grid">{ordered.map(card)}</div>
   {more&&<button disabled={loading} onClick={()=>setOffset(list.rows.length)}>加载更多作品</button>}</>}</>}
  </section>;
 }

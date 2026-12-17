@@ -17,7 +17,7 @@ export async function browse(pool,url,officialOnly=false){
  if([...bounds,...minima].some(v=>v!==null&&(!v.trim()||!Number.isFinite(Number(v)))))throw Error('无效业绩条件')
  const newcomer=url.searchParams.get('newcomer')==='1'
  // Narrow the ranking pass. Full scorecards and artwork are read only for the selected page.
- const needed=[board,...periods.filter((_,i)=>minima[i]!==null),...fields.filter((_,i)=>bounds[i]!==null),...newcomer?['quarter','week']:[]]
+ const needed=[board,'history',...periods.filter((_,i)=>minima[i]!==null),...fields.filter((_,i)=>bounds[i]!==null),...newcomer?['quarter','week']:[]]
  const {rows:page}=await pool.query(`
  with cutoff as (select max(day) as day from benchmark_archive), current as (
   select distinct on(bot_id) bot_id,id,summary,digest from releases where withdrawn_at is null
@@ -61,6 +61,7 @@ export async function browse(pool,url,officialOnly=false){
  and ($17::numeric is null or (metrics->>'day')::numeric>=$17/100)
  and ($18::numeric is null or (metrics->>'alpha')::numeric>=$18/100)
  order by (case when $3='clones' then clones else (metrics->>$3)::numeric end) * (case when $3='defense' then -1 else 1 end) desc nulls last,
+ case when $3<>'clones' and (metrics->>$3) is null then (metrics->>'history')::numeric end desc nulls last,
  clones desc,bot_id limit 100 offset $2
  )
  select cutoff.day::text as as_of,s.generation,r.summary,s.bot_id,s.nickname,s.clones,s.total,s.eligible,
@@ -75,7 +76,9 @@ export async function browse(pool,url,officialOnly=false){
  left join lateral (select jsonb_object_agg(board,score) metrics from rankings
    where bot_id=s.bot_id and as_of=cutoff.day and s.authorized) full_scores on true
  order by (case when $3='clones' then s.clones else (s.metrics->>$3)::numeric end) *
- (case when $3='defense' then -1 else 1 end) desc nulls last,s.clones desc,s.bot_id`,
+ (case when $3='defense' then -1 else 1 end) desc nulls last,
+ case when $3<>'clones' and (s.metrics->>$3) is null then (s.metrics->>'history')::numeric end desc nulls last,
+ s.clones desc,s.bot_id`,
  [q,offset,board,strategies,...bounds,favorites,newcomer,needed,...minima])
  const rows=page.filter(x=>x.bot_id)
  return {generation:page[0]?.generation??null,asOf:page[0]?.as_of??null,titles,total:rows[0]?.total??0,eligible:rows[0]?.eligible??0,rows:rows.map(({summary,total,eligible,as_of,generation,...extra})=>({...summary,...extra}))}
@@ -96,13 +99,17 @@ export async function detail(pool,id){
   const study=studies.rows.find(({result})=>result.strategy===hash&&result.effectiveDay<=new Date(+published_at+28800000).toISOString().slice(0,10))?.result
   return {version,published_at,executor:strategy.executor??strategy.id,changes:changes(versions.rows[i-1]?.strategy,strategy),study}
  }).reverse()
- const days=await pool.query(`select day::text,coalesce(evidence->>'verifiedRelease'=$2,false) as "inRelease", coalesce(evidence->'verifiedNav',evidence->'nav') nav,coalesce(evidence->'verifiedBenchmark',evidence->'benchmark') benchmark,evidence->'positions' positions,
+ const days=await pool.query(`select day::text,coalesce(evidence->>'verifiedRelease'=$2,false) as "inRelease", coalesce(evidence->'verifiedNav',evidence->'nav') nav,coalesce(evidence->'verifiedBenchmark',evidence->'benchmark',
+ (select to_jsonb(q.close) from benchmark_archive q where q.day=settlements.day)) benchmark,evidence->'positions' positions,
  evidence->'cash' cash,evidence->'assets' assets,evidence->'due' due,
  case when jsonb_typeof(evidence->'actions')='array' then
   (select coalesce(jsonb_agg(jsonb_build_object('stage',a->'stage','code',a->'code','amount',a->'amount','shares',a->'shares') order by n),'[]'::jsonb)
    from jsonb_array_elements(evidence->'actions') with ordinality as events(a,n)) end actions,
  evidence->'trades' trades,evidence->'rebalance' rebalance from settlements join accounts on accounts.id=account_id
- where bot_id=$1 and verified and evidence->>'prelaunch' is distinct from 'true' and exists(select 1 from bots where id=$1 and ledger_device is not null) order by day`,[record.bot_id,record.digest])
+ where bot_id=$1 and ((verified and evidence->>'prelaunch' is distinct from 'true') or
+ (accounts.sample_grant is null and exists(select 1 from rankings h join bots b on b.id=h.bot_id
+  join users u on u.id=b.owner_id where h.bot_id=$1 and h.as_of=settlements.day and h.board='officialLedger'
+  and u.handle='chives' and not u.disabled and b.ledger_binding is not null))) and exists(select 1 from bots where id=$1 and ledger_device is not null) order by day`,[record.bot_id,record.digest])
  if(days.rows.length){
   const first=days.rows[0]
   const {rows:[prior]}=await pool.query(`select close::float8 as value from benchmark_archive

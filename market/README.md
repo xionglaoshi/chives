@@ -383,3 +383,9 @@ Mac 既有任务执行 node market/archive-sync.mjs xiong stage 时依次处理 
 
 在已有 stage 数据库和签名发行库的主机上，先备份 Caddyfile 和旧模块。将 anonymous.mjs、public.mjs 放在 /opt/chives-hub/stage（沿用 pg、fflate 以及现有市场模块），chives-public-market.service 放到 /etc/systemd/system。执行 systemctl daemon-reload 和 systemctl enable --now chives-public-market。更新模块时只重启这个单元。它以只读事务连接 Unix socket，屏蔽签名私钥及数据库目录，仅监听回环 18650。公开目录限免费官方发行。每 IP 每分钟最多 180 次，目录缓存 30 秒。需要扩容时迁移到专用只读库。
 将 market.caddy 安装为 /etc/caddy/chives-market.caddy，在 masoncapital.cn 站点的兜底规则之前 import 该文件。先 caddy validate --config /etc/caddy/Caddyfile，再 systemctl reload caddy。仅代理 /api/v1/market/*，不转发用户凭证。不要暴露 18647、18648、18650 或数据库。验证 browse、detail、release、zip，检查设备和私有包路径 404，POST 405。撤销时移除本次 import、验证重载、关闭新增单元即可，不操作账本。轮换签名密钥前先升级客户端信任公钥。
+
+### 1.12.0 官方原账户连续业绩
+
+仅在已授权的开发 Mac 上使用。先备份 20 个账户、服务模块和 stage 库。部署 public.mjs、official-reconcile.mjs、official-limits.mjs 到 /opt/chives-hub/stage，保持 root 所有且服务用户可读，更新查询模块后重启 chives-public-market 和 chives-hub@stage。无需重启本机基金进程。开发机需安装 market 依赖并能以 xiong 别名访问该服务器。
+先在仓库根运行 node market/official-history.mjs 试算，核对日结、成交和基准截止日，再追加 --apply。将 local.chives.official-history.plist 装入本人 Library/LaunchAgents 并以 launchctl bootstrap 加载，每日 08:15、17:45、21:15、23:45 核对。查看 ~/Library/Logs/chives-official-history.log 和同名 .err。Mac 离线或任一账户缺日结、摘要冲突、行情缺失时整批不写，补齐后重跑。
+原账户哈希、授权绑定、日结原文及复算摘要须一致。只发送摘要及相关日线，不传原账户文件。12 月 16 日起另要求成交逐笔收件匹配。更早成交以完整日结为准，不补造时间戳。服务端校验现金、权益、持仓、交易日、价格范围、估值及沪深 300 基准。rankings 中 officialLedger=1 仅代表官方模拟账本复算。保持 settlements.verified、发行时间和原始证据不变。详情仅按有标记的官方原账户日期开放。独立验证与账本复算结果冲突时禁止覆盖。回退先停用任务，按写入前快照及带标记的账户日期核对恢复 rankings，不删除日结或交易。
