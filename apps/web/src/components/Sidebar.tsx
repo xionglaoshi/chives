@@ -81,6 +81,8 @@ export interface SidebarProps {
   onHome?: () => void;
   /** True while the all-bots overview is the current route. */
   allBotsActive?: boolean;
+  marketActive?: boolean;
+  onShowMarket: () => void;
   /** True while the settings page is the current route. */
   settingsActive?: boolean;
   onSelect: (botId: string) => void;
@@ -110,6 +112,7 @@ export function Sidebar({
   compact: previewOpen = false,
   phone = false, onHome,
   allBotsActive = false,
+  marketActive = false, onShowMarket,
   settingsActive = false,
   activeTool, onTool,
   onSelect,
@@ -242,6 +245,12 @@ export function Sidebar({
             <BoardIcon board="surge" /><span>AI大逃杀</span>
           </button>
         </div>
+        <button type="button" aria-label="Bot市场" title="Bot市场" aria-current={marketActive?'page':undefined} onClick={onShowMarket}>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 11v10h16V11M3 8l2-5h14l2 5M3 8v1a3 3 0 0 0 6 0V8m0 0v1a3 3 0 0 0 6 0V8m0 0v1a3 3 0 0 0 6 0V8M9 21v-6h6v6"/>
+          </svg>
+          <span>Bot市场</span>
+        </button>
         {personalTools.map(({id, icon}) => (
           <button key={id} type="button" aria-label={workbenchTools[id]} title={workbenchTools[id]}
             aria-current={activeTool === id ? 'page' : undefined}

@@ -18,7 +18,10 @@ from install import assert_blank_application_archive
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 WINDOWS = os.name == "nt"
-SOURCE = ("deploy/public", "deploy/installer/source.py", "deploy/installer/install.py", "INSTALL.md",
+SOURCE = (
+    "market/bootstrap.mjs", "market/login.mjs", "market/upload.mjs", "market/sync.mjs",
+    "market/ledger.mjs", "market/history.mjs", "market/seals.mjs",
+    "deploy/public", "deploy/installer/source.py", "deploy/installer/install.py", "INSTALL.md",
           "docs/设置中心.md", "docs/专家内核与配置.md", "docs/投研工具.md", "docs/基金型Bot创建规范.md", "docs/基金型Bot验收规范.md",
           "docs/策略开发规范.md", "docs/strategy/guides", "apps", "bots", "config", "featured-data", "gateways", "overlays", "packages", "patches", "presets",
           "scripts", "skills", "VERSION", "CHANGELOG.md", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml",

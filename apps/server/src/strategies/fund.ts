@@ -697,6 +697,12 @@ export class WaveFund {
     }
   }
   usageIdentity(){return {id:this.state?.id,version:this.version};}
+  marketReview(){
+    const d=this.state?.days.at(-1),review=d?.closeReview;
+    if(!d||!review||review.date!==d.date)return;
+    const complete=['数据覆盖','策略快照'].every(label=>review.checks.some(c=>c.label===label&&c.state==='已核对'));
+    return {date:d.date,complete:complete&&!d.gaps.length};
+  }
   closeDataIssue(){
     const state=this.state;
     if(!state||state.status!=='running')return;

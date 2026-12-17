@@ -305,7 +305,7 @@ def supervise_cycle(root, release, shutdown, restart):
     try:
         for name in specs:
             start_component(name)
-            for _ in range(120):
+            for _ in range(330 if name == "server" and market_configured(release) else 120):
                 if children[name].poll() is not None or shutdown.exists():
                     raise RuntimeError(f"{name} 启动失败，请检查 {logs / (name + '.log')}")
                 if healthy(name):
@@ -449,12 +449,34 @@ def remember_service_release(root, name):
     temporary.replace(marker)
 
 
+class MarketLoginError(RuntimeError):
+    pass
+
+
+def market_configured(release):
+    return bool(os.environ.get("CHIVES_HUB_CONFIG") or (release / "config/official-hub.json").is_file())
+
+
+def market_preflight(root, release):
+    if not market_configured(release):
+        return
+    print("    请在系统浏览器完成 Chives 登录，验证后再切换服务。", flush=True)
+    try:
+        node, _, env = runtime(root, release)
+        subprocess.run([str(node), str(release / "market/bootstrap.mjs"), str(release)],
+                       cwd=release, env=env, check=True, timeout=300)
+    except (OSError, subprocess.SubprocessError, RuntimeError, KeyboardInterrupt) as error:
+        raise MarketLoginError("市场登录未完成，未切换工作台") from error
+
+
 def control(root, release, action):
     with command_lock(root):
         ready = root / "ready"
         if action == "open" and (root / "running").exists() and ready.exists():
             if healthy("server") and healthy("web"):
                 return
+        if action != "stop":
+            market_preflight(root, release)
         previous = prior_service_release(root)
         if previous:
             remember_service_release(root, previous)
@@ -510,7 +532,7 @@ def start(root, release):
     except BaseException:
         running.unlink(missing_ok=True)
         raise
-    for elapsed in range(240):
+    for elapsed in range(540 if market_configured(release) else 240):
         if elapsed % 8 == 0:
             print(f"    等待本地服务就绪 · {elapsed} 秒",flush=True)
         if child.poll() is not None:
@@ -807,6 +829,8 @@ def activate(root, release):
         control(root, release, "restart")
         _, python, _ = runtime(root, release)
         subprocess.run([python, release / "scripts/chives_cli.py", "release", "--register"], check=True)
+    except MarketLoginError:
+        raise
     except BaseException:
         # An upgrade may have stopped a working version. Use its own supervisor to restore it.
         if previous and Path(previous).name == previous and previous != release.name:

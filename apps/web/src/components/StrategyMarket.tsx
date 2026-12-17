@@ -1,3 +1,4 @@
+import {HubMarket} from './HubMarket';
 import {FundMarketListings} from './FundMarketListings';
 import {FundBotInstall} from './FundBotInstall';
 import {useEffect,useRef,useState} from 'react';
@@ -89,11 +90,23 @@ export function StrategyMarket({bots,market,detail,onEnter,onRoster,open,...info
   const strategy=rows.find(row=>row.botId===detail);
   const bot=bots.find(item=>item.id===detail);
   const isListing=market&&!detail;
+  const [retry,setRetry]=useState(0),[hubError,setHubError]=useState(false);
+  const [hub,setHub]=useState<Parameters<typeof HubMarket>[0]['initial']>();
+  useEffect(()=>{
+    let alive=true;
+    setHubError(false);
+    if(isListing)void desk<Parameters<typeof HubMarket>[0]['initial']>('fund-hub').then(x=>{
+      if(alive&&Array.isArray(x?.rows)&&x.titles)setHub(x);
+    }).catch(()=>{if(alive)setHubError(true);});
+    return ()=>{alive=false;};
+  },[isListing,retry]);
+  if(isListing&&hubError)return <section className="fund-market strategy-market"><h1>Bot市场</h1><button onClick={()=>setRetry(x=>x+1)}>重新读取市场</button></section>;
+  if(isListing&&hub)return <section className="fund-market strategy-market"><HubMarket initial={hub} groups={marketFilters} onEnter={onEnter}/></section>;
   const selectedStrategies=filter.strategies;
   const filteredRows=selectedStrategies?rows.filter(row=>selectedStrategies.has(row.id)):rows;
   return <section className={'fund-market strategy-market'+(isListing?' strategy-market--directory':'')}>
     <header className="strategy-market__head"><h1>{market?'Bot市场':'AI大逃杀'}</h1>
-      <a className={market?undefined:'strategy-market__primary'} href={market?'#/bots':marketPath()}>{market?'返回 AI大逃杀':'Bot市场'}</a></header>
+    </header>
     {market&&error&&<p role="alert">{error}</p>}
     {market&&detail&&!error&&(strategy&&bot?<div className="strategy-market__detail">
       <a href={marketPath()}>‹ 全部基金经理</a>

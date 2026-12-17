@@ -37,9 +37,9 @@ export function FundMarketListings({onEnter}:{onEnter:(id:string)=>void}){
 
   if(!catalog?.status)return null;
   if(catalog.status==='unconfigured')return <p role="status">远程 Bot 市场尚未接入。</p>;
-  return <section aria-label="可领取的发行版本">
-    <h2>可领取的发行版本</h2>
-    {catalog.status==='offline'&&<p role="status">市场暂时离线。{catalog.asOf&&'以下是上次读取的目录。'}</p>}
+  if(!catalog.offers.length)return null;
+  return <section aria-label="市场作品">
+    {catalog.status==="offline"&&catalog.asOf&&<small>缓存更新于 {catalog.asOf}</small>}
     <div className="strategy-market__grid">
       {catalog.offers.map(offer=><article className="strategy-market__card" key={offer.offerId}>
         <h3>{offer.name}</h3>

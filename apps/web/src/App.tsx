@@ -16,7 +16,7 @@ import {UserPortrait} from './components/UserPortrait';
 import {portraitDescription} from './components/SettingsNav';
 import {InvestmentWatchlist} from './components/InvestmentWatchlist';
 import { workbenchTools } from './utils/routes';
-import {desk,applyDesk,type Preferences} from './components/deskApi';
+import {installMarketFund,desk,applyDesk,type Preferences} from './components/deskApi';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { isFundBot } from '@chives/server/protocol';
 import type { DragEvent, ReactElement } from 'react';
@@ -748,6 +748,17 @@ export function App(): ReactElement {
     (text: string): void => {
       if (selectedBot === null || selectedBot.hired === false || askFile !== null) return;
       if (text.trim() === '' && attachments.length === 0) return;
+      if(selectedBot.id==='advisor'&&!attachments.length&&!reference&&!continuation&&
+        window.location.hash==='#/bot/advisor'&&/^请从 Chives 官方市场安装 ([a-z0-9_-]{1,64})@([a-z0-9_-]{1,64}) 版本 ([0-9]+\.[0-9]+\.[0-9]+)，核验签名并创建独立模拟账户。$/.test(text.trim())){
+        setNotice('正在核验发行版本和签名…');
+        void installMarketFund('advisor',{prompt:text.trim()}).then(({id})=>{
+          setComposerText(previous=>previous===text?'':previous);
+          setNotice(null);
+          reload();
+          if(window.location.hash==='#/bot/advisor')navigate({name:'conversation',botId:id});
+        }).catch(error=>setNotice(error instanceof Error&&['已取消安装','本地名称须为三个汉字'].includes(error.message)?error.message:'安装未完成，请检查市场登录、发行版本和本地重名情况。'));
+        return;
+      }
       const outgoing = [...attachments];
       setComposerText('');
       setAttachments([]);
@@ -757,7 +768,7 @@ export function App(): ReactElement {
       setReference('');
       void send(selectedBot.id, message, undefined, outgoing);
     },
-    [askFile, attachments, selectedBot, send, manager, reference]
+    [askFile, attachments, selectedBot, send, manager, reference, continuation, navigate, reload]
   );
 
   const handleSearchReopen = useCallback(async (group: SearchTaskGroup): Promise<void> => {
@@ -986,7 +997,9 @@ export function App(): ReactElement {
               compact={preview !== null} phone={phone}
               activeTool={route.name === 'workspace' ? (route.tool === 'holdings' ? 'watchlist' : route.tool) : null}
               onTool={tool => { close(); if(tool==='meeting'&&route.name==='workspace'&&route.tool==='meeting')window.dispatchEvent(new Event('chives-start-meeting'));navigate({name: 'workspace', tool}); }}
-              allBotsActive={route.name === 'overview'}
+              allBotsActive={route.name === 'overview' && !route.market}
+              marketActive={route.name === 'overview' && !!route.market}
+              onShowMarket={() => { close(); navigate({name:'overview',market:true}); }}
               settingsActive={false}
               onSelect={botId => { close(); navigate({name: 'conversation', botId}); }}
               onShowAll={() => { close(); navigate({name: 'overview'}); }}
@@ -1097,7 +1110,7 @@ export function App(): ReactElement {
                 ) : (<>
                 {selectedBot.hired === false ? (
                   <div className="bots-overview__quiet" role="status">这位 Bot 待聘，历史记录可继续查看。
-                    <button type="button" className="bots-overview__action" onClick={() => navigate({name:'overview'})}>去Bot市场聘用</button>
+                    <button type="button" className="bots-overview__action" onClick={() => navigate({name:'overview',market:true})}>去Bot市场聘用</button>
                   </div>
                 ) : null}
                 {selectedBot.status === 'error' && selectedBot.hired !== false ? (

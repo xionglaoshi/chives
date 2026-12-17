@@ -1,0 +1,15 @@
+{
+  "organizations": [{
+    "owner": "admin", "name": "chives-stage", "displayName": "Chives 预发布",
+    "countryCodes": ["CN"], "languages": ["zh"], "defaultCountryCode": "CN"
+  }],
+  "applications": [{
+    "owner": "admin", "name": "chives-desktop-stage", "displayName": "Chives",
+    "organization": "chives-stage", "clientId": "chives-desktop-stage",
+    "enableSignUp": false, "disableSignin": true, "enableGuestSignin": false,
+    "signinMethods": [{"name":"Verification code","displayName":"手机验证码","rule":"Phone only"}],
+    "signupItems": [{"name":"Phone","required":true,"visible":true},{"name":"Agreement","required":true,"visible":true}],
+    "grantTypes": ["authorization_code"], "redirectUris": ["http://127.0.0.1/callback"],
+    "tokenFormat": "JWT", "providers": []
+  }]
+}

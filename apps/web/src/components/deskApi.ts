@@ -18,3 +18,18 @@ export function applyDesk(p:Preferences){
  for(const k of ['fontSize','density','timezone','locale','busyMode','showTools','showProcess'] as const)el.dataset[k]=String(p[k]);
  el.lang=p.locale;
 }
+
+export async function installMarketFund(source:'advisor'|'button',body:Record<string,unknown>){
+ const endpoint=source==='advisor'?'fund-market?source=advisor':'fund-market';
+ let request=body;
+ for(;;){
+  try{return await desk<{id:string}>(endpoint,'POST',request);}
+  catch(error){
+   if(!(error instanceof Error)||error.message!=='基金 Bot 中文名已被占用，请换一个名称')throw error;
+   const name=window.prompt('本地已有同名 Bot。请输入三个汉字作为新名称，原账户不受影响。')?.trim().normalize();
+   if(name===undefined)throw Error('已取消安装');
+   if(!/^\p{Script=Han}{3}$/u.test(name))throw Error('本地名称须为三个汉字');
+   request={...body,name};
+  }
+ }
+}

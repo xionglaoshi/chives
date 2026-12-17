@@ -23,6 +23,7 @@ const requestSchema=z.strictObject({
   changes,
 });
 const proposalSource=z.discriminatedUnion('kind',[
+  z.strictObject({kind:z.literal('market-update'),releaseId:z.uuid(),release:z.string(),digest:digestSchema}),
   z.strictObject({kind:z.literal('autonomous'),round:z.number().int().positive()}),
   z.strictObject({kind:z.literal('conversation'),taskId:z.uuid(),messageId:z.uuid()}),
   z.strictObject({kind:z.literal('historical-study'),from:z.iso.date(),through:z.iso.date(),evidence:digestSchema}),

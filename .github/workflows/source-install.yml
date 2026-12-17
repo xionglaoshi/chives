@@ -5,7 +5,15 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/source-install.yml'
+      - 'VERSION'
+      - 'package.json'
+      - 'CHANGELOG.md'
+      - 'scripts/version.py'
       - 'deploy/installer/install.py'
+      - 'deploy/installer/build_release.py'
+      - 'deploy/installer/server.py'
+      - 'deploy/installer/test_market_install.py'
+      - 'market/**'
       - 'featured-data/**'
       - 'apps/server/src/settings/feature-updates.ts'
       - 'deploy/installer/source.py'
@@ -19,18 +27,40 @@ on:
       - 'apps/server/src/routines/**'
       - 'apps/server/src/strategies/**'
       - 'apps/server/src/store/**'
+      - 'apps/web/src/components/Hub*'
+      - 'apps/web/src/components/StrategyMarket.tsx'
       - 'apps/web/src/App.tsx'
       - 'apps/web/src/components/DockInitialization.tsx'
       - 'apps/web/public/bot-portraits/**'
       - 'apps/web/vite.config.ts'
       - 'bots/**'
       - 'config/fund-strategies.json'
+      - 'config/fund-native-parameters.json'
+      - 'config/fund-operating-texts.json'
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 permissions:
   contents: read
 jobs:
+  market-rules:
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['24', '26.9.0']
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+        working-directory: market
+      - run: npm test
+        working-directory: market
   source-install:
     strategy:
       fail-fast: false
@@ -48,5 +78,11 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.9.0'
+      - run: python scripts/version.py check
+      - name: Verify desktop market package, sync recovery and login cancellation
+        run: python deploy/installer/test_market_install.py
       - name: Install and boot isolated Chives
         run: python deploy/installer/check_source_install.py ${{ matrix.target }}

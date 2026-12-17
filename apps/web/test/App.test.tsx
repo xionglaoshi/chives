@@ -244,7 +244,14 @@ describe('App', () => {
     render(<App />);
 
     expect(await screen.findByRole('heading', { name: /AI大逃杀/ })).toBeTruthy();
-    expect(await screen.findByRole('link', { name: 'Bot市场' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Bot市场' })).toBeNull();
+    const market = screen.getByRole('button', {name:'Bot市场'});
+    fireEvent.click(market);
+    expect(await screen.findByRole('heading',{name:'Bot市场'})).toBeTruthy();
+    expect(window.location.hash).toBe('#/bots/market');
+    expect(market.getAttribute('aria-current')).toBe('page');
+    expect(screen.getByRole('button',{name:'AI大逃杀'}).hasAttribute('aria-current')).toBe(false);
+    fireEvent.click(screen.getByRole('button',{name:'AI大逃杀'}));
     expect(screen.queryByRole('button', { name: /进入Bot/ })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Bot 数据' })).toBeNull();
     fireEvent.click(screen.getByRole('button',{name:/^投资专家，/}));

@@ -50,3 +50,21 @@ it('records a shared quote provider batch once while retaining all beneficiaries
     expect(new Set([first,second,third].map(member=>usage.summary(member.instanceId,at).events[0]?.usageId)).size).toBe(1);
   }finally{db.close();}
 });
+
+it('市场只读30个完整北京时间自然日，去重共享任务并保留缺失用量',()=>{
+ const db=new DatabaseSync(':memory:');
+ try{
+  const usage=new FundUsage(db),first=context('instance','task'),now=new Date('2026-12-16T01:00:00Z');
+  expect(usage.marketSummary('instance',now)).toBeNull();
+  for(const stamp of ['2026-11-15T15:59:59Z','2026-11-15T16:00:00Z','2026-12-15T16:00:00Z']){
+   const key=usage.reserveModel(first,new Date(stamp));
+   usage.finishModel(key,{id:stamp,model:'private',tokens:100});
+  }
+  usage.finishModel(usage.reserveModel(first,at));
+  usage.recordQuotes('q',at,[first,context('instance','second')],true);
+  usage.recordShared('s',at,[first],true,'strategy-scan');
+  expect(usage.marketSummary('instance',now)).toEqual({from:'2026-11-16',through:'2026-12-15',
+   calls:2,measured:1,tokens:100,quotes:1,scans:1});
+  expect(usage.marketSummary('other',now)).toBeNull();
+ }finally{db.close();}
+});

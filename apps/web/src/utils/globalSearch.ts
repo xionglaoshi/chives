@@ -20,7 +20,7 @@ export interface SearchEntry {
 }
 
 const settingTerms: Record<string, string> = {
-  account: '头像 姓名 邮箱 电话', risk: '问卷 用户画像 风险承受能力',
+  account: '头像 姓名 邮箱 手机号码 电话', risk: '问卷 用户画像 风险承受能力',
   models: '思考强度 推理强度 快速模式 处理速度 默认模型 DeepSeek OpenAI Codex GPT API Key reasoning effort fast',
   history: '历史记录 记忆 股票', messages: '通知 提醒 勿扰', channels: '微信 企业微信 飞书 Telegram Slack Discord',
   appearance: '主题 字体 字号 时区 语言 颜色 涨跌配色', chat: '思考摘要 工具调用 排队 消息中断',

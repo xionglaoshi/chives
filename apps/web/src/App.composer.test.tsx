@@ -46,3 +46,28 @@ it('keeps the same editable input through loading, history errors, retry and the
   expect(input.value).toBe('断网时的草稿');
   expect((app.getByRole('button',{name:'发送'}) as HTMLButtonElement).disabled).toBe(false);
 });
+
+it('routes a pinned market prompt to the local installer only on send',()=>{
+  const bot:BotSummary={id:'advisor',name:'总顾问',role:'',avatar:{emblem:'',tone:''},skills:[],mcp:[],model:'default',
+    canDelegateTo:[],background:false,status:'idle',runningTaskId:null,pendingApprovals:0,panels:[]};
+  vi.stubGlobal('fetch',vi.fn(()=>new Promise(()=>{})));
+  vi.stubGlobal('matchMedia',()=>({matches:false,addEventListener(){},removeEventListener(){}}));
+  vi.spyOn(events,'useEventStream').mockReturnValue('open');
+  const rosterData:roster.BotsState={bots:[],loading:true,error:null,setBots:vi.fn(),setBotStatus:vi.fn(),reload:vi.fn()};
+  vi.spyOn(roster,'useBots').mockImplementation(()=>rosterData);
+  const data={state:{...timeline.initialTimelineState,botId:'advisor',status:'loading' as timeline.TimelineState['status']},
+    reload:vi.fn(),applyEvent:vi.fn(),loadOlder:vi.fn()};
+  vi.spyOn(timeline,'useTimeline').mockImplementation(()=>data);
+  history.replaceState(null,'','#/bot/advisor');
+
+  rosterData.bots=[bot];rosterData.loading=false;data.state.status='ready';
+  const app=render(<App/>);
+  const input=app.getByRole('textbox',{name:'给 Bot 发消息'});
+  const prompt='请从 Chives 官方市场安装 ma_fund@chives 版本 1.0.0，核验签名并创建独立模拟账户。';
+  fireEvent.change(input,{target:{value:prompt}});
+  const installs=()=>vi.mocked(fetch).mock.calls.filter(([url])=>String(url).endsWith('/fund-market?source=advisor'));
+  expect(installs()).toHaveLength(0);
+  fireEvent.click(app.getByRole('button',{name:'发送'}));
+  expect(installs()).toHaveLength(1);
+  expect(installs()[0]?.[1]?.body).toBe(JSON.stringify({prompt}));
+});

@@ -1,0 +1,15 @@
+[Unit]
+Description=Chives Bot repository database %i
+After=local-fs.target
+[Service]
+User=chives-hub-%i
+WorkingDirectory=/var/lib/chives-hub-%i
+Environment=LD_LIBRARY_PATH=/opt/chives-hub/pg/usr/lib/x86_64-linux-gnu
+ExecStart=/opt/chives-hub/pg/usr/lib/postgresql/16/bin/postgres -D db -k /var/lib/chives-hub-%i -h "" -c shared_buffers=32MB -c max_connections=24 -c jit=off
+Restart=on-failure
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/chives-hub-%i
+[Install]
+WantedBy=multi-user.target

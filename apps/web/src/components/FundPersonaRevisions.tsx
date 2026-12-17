@@ -4,7 +4,7 @@ import {desk} from './deskApi';
 type RuleFields=Record<string,unknown>;
 type CaseFields={ruleCases?:unknown;historyCases?:unknown};
 type Draft={id:string;reason:string;package:{persona:string;strategy?:RuleFields}&CaseFields;
-  source?:{kind:'autonomous';round:number}|{kind:'conversation'}|{kind:'settlement-review'|'historical-study';from:string;through:string}};
+  source?:{kind:'market-update';release:string}|{kind:'autonomous';round:number}|{kind:'conversation'}|{kind:'settlement-review'|'historical-study';from:string;through:string}};
 type History={digest:string;revisions:{id:string;at:string;effectiveDay?:string}[];
   scheduled?:{id:string};drafts?:{id:string;reason:string}[];strategy?:RuleFields;ruleTemplate?:RuleFields}&CaseFields;
 type ReplayRun={settledDays:number;requestedDays:number;trades:{price:number|null;side:string;cost?:number}[];
@@ -93,7 +93,7 @@ export function FundPersonaRevisions({botId,persona,onChange}:{
     </form>}
     {draft&&<>
       <dl>
-        {draft.source&&<><dt>提案来源</dt><dd>{draft.source.kind==='conversation'?'用户建议':draft.source.kind==='autonomous'?'自主研究第 '+draft.source.round+' 轮':
+        {draft.source&&<><dt>提案来源</dt><dd>{draft.source.kind==='market-update'?'市场策略升级 '+draft.source.release:draft.source.kind==='conversation'?'用户建议':draft.source.kind==='autonomous'?'自主研究第 '+draft.source.round+' 轮':
           `${draft.source.kind==='historical-study'?'历史研究':'本机模拟经营复盘'} · ${draft.source.from} 至 ${draft.source.through}`}</dd></>}
         <dt>修改理由</dt><dd>{draft.reason}</dd>
         <dt>当前人格</dt><dd className="bot-info__persona-text">{persona}</dd>

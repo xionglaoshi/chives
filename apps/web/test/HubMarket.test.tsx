@@ -1,0 +1,157 @@
+import {cleanup,render,screen,fireEvent,waitFor} from '@testing-library/react';
+import {afterEach,it,expect,vi} from 'vitest';
+import {HubMarket} from '../src/components/HubMarket';
+const mk=(n:number)=>({bot_id:'b'+n,name:'作品'+n,source:{id:'a'+n,publisherId:'chives',release:'1.0.0'},portrait:'man-01',strategy:'ma',
+ offerId:String(n),pricingVersion:'free-v1',title:'动量',summary:'简介',clones:n,metrics:n?{nav:1,year:n/100}:null});
+const list={asOf:'2026-12-16',viewer:'trial',total:12,eligible:11,rows:Array.from({length:12},(_,i)=>mk(i)),titles:{year:'年度王者',clones:'人气之王'}};
+const groups=[{label:'全部',strategies:null}];
+afterEach(()=>{cleanup();localStorage.clear();vi.unstubAllGlobals();});
+it('年度前十、空样本、全榜和版本资料',async()=>{
+ vi.stubGlobal('fetch',vi.fn(async(url:string)=>Response.json(url.includes('?id=')?{days:[],versions:[{version:'1.0.0',published_at:'2026-12-16'}],guide:'策略说明'}:list)));
+ const {container}=render(<HubMarket initial={list} groups={groups} onEnter={()=>{}}/>);
+ await screen.findByText('查看全部排名');
+ expect(screen.getByText(/业绩截至 2026-12-16/)).toBeTruthy();
+ expect(container.querySelectorAll('.hub-grid')[0]?.children).toHaveLength(10);
+ fireEvent.click(screen.getByText('查看全部排名'));
+ expect(container.querySelectorAll('.hub-grid')[0]?.children).toHaveLength(11);
+ fireEvent.click(screen.getByText('人气之王'));
+ fireEvent.click((await screen.findAllByText('作品11'))[0]!);
+ await waitFor(()=>expect(screen.getByText('尚无已核验的结算记录')).toBeTruthy());
+ expect(screen.getByText('1.0.0 · 2026-12-16')).toBeTruthy();
+});
+it('ZIP 导入经本机服务校验后才进入新 Bot',async()=>{
+ const open=vi.fn(),request=vi.fn(async(url:string)=>Response.json(url.includes('source=zip')?{id:'installed_fund'}:list));
+ vi.stubGlobal('fetch',request);
+ render(<HubMarket initial={list} groups={groups} onEnter={open}/>);
+ fireEvent.click(screen.getByText('导入 Bot ZIP'));
+ fireEvent.change(screen.getByLabelText('选择 Bot ZIP'),{target:{files:[new File(['zip'],'test.zip')]}});
+ expect(open).not.toHaveBeenCalled();
+ fireEvent.click(screen.getByText('核验并安装'));
+ await waitFor(()=>expect(open).toHaveBeenCalledWith('installed_fund'));
+ expect(request).toHaveBeenCalledWith('/api/settings/desk/fund-market?source=zip',expect.objectContaining({method:'POST',body:JSON.stringify({archive:'emlw'})}));
+});
+it('全榜可追加后页，按作品收藏，保存条件仅归当前用户',async()=>{
+ const first={...list,total:103,eligible:103,rows:Array.from({length:100},(_,i)=>mk(103-i))};
+ const request=vi.fn(async(url:string)=>{
+  const query=new URL(url,'http://test').searchParams;
+  return Response.json(query.has('saved')?{...list,total:1,eligible:1,rows:[mk(1)]}:
+   query.get('offset')==='100'?{...first,rows:[mk(3),mk(2),mk(1)]}:first);
+ });
+ vi.stubGlobal('fetch',request);
+ const view=render(<HubMarket initial={first} groups={groups} onEnter={()=>{}}/>);
+ fireEvent.click(await screen.findByText('查看全部排名'));
+ fireEvent.click(screen.getByText('继续查看排名 · 100/103'));
+ await screen.findByText('作品1');
+ expect(view.container.querySelectorAll('article')).toHaveLength(103);
+ fireEvent.click(screen.getAllByText('收藏')[102]!);
+ fireEvent.click(screen.getByText('我的收藏 · 1'));
+ await screen.findByText('年度王者榜 · 1 个上榜');
+ expect(request.mock.calls.at(-1)?.[0]).toContain('saved=b1');
+ fireEvent.change(screen.getByRole('searchbox'),{target:{value:'动量'}});
+ fireEvent.click(screen.getByText('保存筛选'));
+ expect(localStorage.getItem('hub/trial/filters')).toContain('动量');
+ view.unmount();
+ render(<HubMarket initial={{...list,viewer:'other'}} groups={groups} onEnter={()=>{}}/>);
+ expect(screen.getByText('我的收藏 · 0')).toBeTruthy();
+ expect(screen.queryByText('已保存 · 1')).toBeNull();
+});
+it('自建策略按实际执行规则分类，按百分数提交区间下限',async()=>{
+ const request=vi.fn(async(_url:string)=>Response.json({...list,rows:[{...mk(11),strategy:'private',family:'ma'}]}));
+ vi.stubGlobal('fetch',request);
+ render(<HubMarket initial={list} groups={[...groups,{label:'趋势跟随',strategies:new Set(['ma'])}]} onEnter={()=>{}}/>);
+ fireEvent.click(screen.getByText('趋势跟随'));
+ fireEvent.change(screen.getByLabelText('近一年最低 %'),{target:{value:'11'}});
+ await screen.findAllByText('作品11');
+ const url=new URL(request.mock.calls.at(-1)![0],'http://test');
+ expect(url.searchParams.get('strategy')).toBe('ma');
+ expect(url.searchParams.get('year')).toBe('11');
+ fireEvent.click(screen.getByText('复合策略'));
+ await waitFor(()=>expect(request.mock.calls.at(-1)![0]).toContain('strategy=%3Acomposite'));
+ expect(screen.queryByText('作品11')).toBeNull();
+});
+it('重名后保留原安装请求和版本，仅新增本地名称',async()=>{
+ const open=vi.fn(),bodies:Record<string,string>[]=[];
+ vi.stubGlobal('prompt',vi.fn(()=> '试验田'));
+ vi.stubGlobal('fetch',vi.fn(async(_url:string,opts:RequestInit)=>{
+  if(opts.method!=='POST')return Response.json(list);
+  bodies.push(JSON.parse(String(opts.body)));
+  return bodies.length===1?Response.json({error:{message:'基金 Bot 中文名已被占用，请换一个名称'}},{status:400}):Response.json({id:'alias_fund'});
+ }));
+ render(<HubMarket initial={list} groups={groups} onEnter={open}/>);
+ fireEvent.click((await screen.findAllByText('一键克隆'))[0]!);
+ await waitFor(()=>expect(open).toHaveBeenCalledWith('alias_fund'));
+ expect(bodies).toHaveLength(2);
+ expect(bodies[1]).toEqual({...bodies[0],name:'试验田'});
+});
+
+import {compareDays} from '../src/components/HubCompare';
+const close=(day:string,nav:number,benchmark=100)=>({day,nav,benchmark,positions:[],trades:[],rebalance:null});
+it('统一起止收盘，排除较早回撤和较晚盈利',()=>{
+ const result=compareDays([[close('2025-12-31',4),close('2026-01-05',2),close('2026-01-06',1.8,102)],
+ [close('2026-01-05',1),close('2026-01-06',1.12,102),close('2026-01-07',1.3)]],1)!;
+ expect(result.short).toBe(true);
+ expect(result.start).toBe('2026-01-05');
+ expect(result.end).toBe('2026-01-06');
+ expect(result.values[0]!.drawdown).toBeCloseTo(.1);
+ expect(result.values[0]!.annual).toBeLessThan(0);
+ expect(result.values[1]!.gain).toBeCloseTo(.12);
+ expect(result.benchmark).toBeCloseTo(.02);
+});
+it('同日成立支持首日，拒绝错位和中间缺日，指数冲突仅隐藏基准',()=>{
+ const a=close('2026-01-05',1),b=close('2026-01-06',1.1),c=close('2026-01-07',1.2);
+ expect(compareDays([[a],[a,b]],0)?.values[0]!.gain).toBe(0);
+ expect(compareDays([[a,b],[b]],0)).toBeNull();
+ expect(compareDays([[a,c],[a,b,c]],0)).toBeNull();
+ expect(compareDays([[a,c],[b,c]],0)).toBeNull();
+ expect(compareDays([[a,c],[a,{...c,benchmark:110}]],0)?.benchmark).toBeNull();
+});
+it('榜单与全部作品共享勾选，按相同区间重算',async()=>{
+ vi.stubGlobal('fetch',vi.fn(async(url:string)=>Response.json(url.includes('?id=')?
+ {days:[{...close('2026-01-05',1),previousBenchmark:100},close('2026-01-06',1.05,102)]}:list)));
+ render(<HubMarket initial={list} groups={groups} onEnter={()=>{}}/>);
+ const buttons=await screen.findAllByText('对比');
+ fireEvent.click(buttons[0]!);
+ expect(buttons.filter(b=>b.getAttribute('aria-pressed')==='true')).toHaveLength(2);
+ fireEvent.click(buttons[1]!);
+ await screen.findByText(/含首日盈亏/);
+ expect(screen.getAllByText('3.00%')).toHaveLength(2);
+ fireEvent.click(screen.getByLabelText('移除 a11@chives'));
+ screen.getByText(/再选一个作品/);
+});
+
+it('同日起算时包含首日盈亏、首日回撤和同期指数，区间完整时改用窗口基准',()=>{
+ const a={...close('2026-01-05',.98,101),previousBenchmark:100};
+ const b={...close('2026-01-05',1.01,101),previousBenchmark:100};
+ const end=close('2026-01-06',1.02,103);
+ const opening=compareDays([[a],[b]],4)!;
+ expect(opening.values[0]!.annual).toBeCloseTo(.98**365.25-1,10);
+ expect(opening.values[1]!.gain).toBeCloseTo(.01,10);
+ expect(opening.benchmark).toBeCloseTo(.01,10);
+ const result=compareDays([[a,end],[b,end]],0)!;
+ expect(result.values[0]!.gain).toBeCloseTo(.02);
+ expect(result.values[0]!.drawdown).toBeCloseTo(.02);
+ expect(result.benchmark).toBeCloseTo(.03);
+ expect(compareDays([[a,end],[{...b,previousBenchmark:99},end]],0)?.benchmark).toBeNull();
+ const last=close('2026-02-04',1.1,110);
+ const month=compareDays([[a,end,last],[b,end,last]],3)!;
+ expect(month.values[0]!.gain).toBeCloseTo(1.1/.98-1);
+ expect(month.benchmark).toBeCloseTo(110/101-1);
+});
+
+it('同日榜单变化时重新读取首页，不混用两个版本',async()=>{
+ const first={...list,generation:'v1',total:101,eligible:101,rows:Array.from({length:100},(_,i)=>mk(101-i))};
+ let changed=false;
+ vi.stubGlobal('fetch',vi.fn(async(url:string)=>{
+  if(new URL(url,'http://test').searchParams.get('offset')==='100'){
+   changed=true;
+   return Response.json({...first,generation:'v2',rows:[mk(1)]});
+  }
+  return Response.json(changed?{...first,generation:'v2',rows:[mk(102),...first.rows.slice(0,99)]}:first);
+ }));
+ const view=render(<HubMarket initial={first} groups={groups} onEnter={()=>{}}/>);
+ fireEvent.click(await screen.findByText('查看全部排名'));
+ fireEvent.click(screen.getByText('继续查看排名 · 100/101'));
+ await screen.findByText('作品102',{},{timeout:3000});
+ expect(screen.queryByText('作品1')).toBeNull();
+ expect(view.container.querySelectorAll('article')).toHaveLength(100);
+});

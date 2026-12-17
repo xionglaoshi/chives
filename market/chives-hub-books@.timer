@@ -1,0 +1,8 @@
+[Unit]
+Description=Collect independent five-level opening books (%i)
+[Timer]
+OnCalendar=Mon..Fri *-*-* 09:30:00 Asia/Shanghai
+AccuracySec=1s
+Persistent=false
+[Install]
+WantedBy=timers.target

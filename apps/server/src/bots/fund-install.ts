@@ -22,7 +22,7 @@ const ownerId = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/).nullable();
 const nameSchema = z.string().trim().normalize().regex(/^\p{Script=Han}{3}$/u);
 const requestSchema = z.strictObject({requestId:z.uuid(),name:nameSchema.optional(),package:z.unknown()});
 const reservationSchema=fundIdentitySchema.pick({
-  requestId:true,id:true,name:true,ownerId:true,packageDigest:true,market:true,origin:true,parent:true,
+  requestId:true,id:true,name:true,ownerId:true,packageDigest:true,restoredPrivate:true,market:true,origin:true,parent:true,
 });
 type FundReservation=z.infer<typeof reservationSchema>;
 const draftPrefix='_fund-install-';
@@ -41,6 +41,7 @@ export interface FundInstallContext {
   reservedIds: readonly string[];
   /** A verified catalog or entitlement provider supplies these. */
   provenance?: {origin:unknown;parent:unknown};
+  restoredPrivate?:true;
   market?:unknown;
   now: Date;
 }
@@ -190,6 +191,7 @@ function prepareFundInstall(raw:unknown,context:FundInstallContext){
     origin:fundSourceSchema.parse(context.provenance.origin),
     parent:fundSourceSchema.parse(context.provenance.parent),
   };
+  if(context.restoredPrivate&&(!owner||owner==='chives'||market||provenance))throw Error('私仓恢复归属不符');
   if(market&&(!owner||!provenance))throw Error('市场安装缺少归属或来源');
   if (provenance && (provenance.parent.digest!==digest ||
     provenance.parent.id!==pkg.id || provenance.parent.release!==pkg.release)) {
@@ -200,14 +202,16 @@ function prepareFundInstall(raw:unknown,context:FundInstallContext){
   const directoryStat=lstatSync(directory,{throwIfNoEntry:false});
   if(directoryStat&&!directoryStat.isDirectory())throw Error('Bot 目录必须是实体目录');
   const installed = directoryStat?readIdentities(directory):[];
-  const name=request.name??pkg.name;
+
   const existing = installed.find(row=>row.requestId===request.requestId);
   const reservations=directoryStat?readFundReservations(directory,installed):[];
   const pending=reservations.find(row=>row.requestId===request.requestId);
   const allocated=existing??pending;
+  // A cross-channel retry may omit the alias chosen on first installation.
+  const name=request.name??(market?allocated?.name:undefined)??pkg.name;
   if(allocated){
     const originalOwner=existing?.ownerBinding?null:allocated.ownerId;
-    if(allocated.packageDigest!==digest||originalOwner!==owner||allocated.name!==name||
+    if(allocated.restoredPrivate!==context.restoredPrivate||allocated.packageDigest!==digest||originalOwner!==owner||allocated.name!==name||
       !isDeepStrictEqual(allocated.parent,provenance?.parent)||!isDeepStrictEqual(allocated.origin,provenance?.origin)||
       !isDeepStrictEqual(allocated.market,market)){
       throw Error('请求编号已用于另一项操作');
@@ -343,7 +347,7 @@ function commitFundInstall(prepared:ReturnType<typeof prepareFundInstall>,contex
     if(interrupted)rmSync(scratch,{recursive:true});
     mkdirSync(scratch,{mode:0o700});
     const reservation:FundReservation=reservationSchema.parse({
-      requestId:request.requestId,id,name,packageDigest:digest,ownerId:owner,...provenance,...(market?{market}:{}),
+      requestId:request.requestId,id,name,packageDigest:digest,ownerId:owner,restoredPrivate:context.restoredPrivate,...provenance,...(market?{market}:{}),
     });
     const temporary=join(scratch,'reservation.tmp');
     writeFileSync(temporary,JSON.stringify(reservation)+'\n',{flag:'wx',mode:0o600,flush:true});
@@ -381,7 +385,7 @@ function commitFundInstall(prepared:ReturnType<typeof prepareFundInstall>,contex
     const accountId=account.report().id;
     const identity=fundIdentitySchema.parse({
       format:1,id,name,ownerId:owner,instanceId:randomUUID(),requestId:request.requestId,
-      accountId,installedAt:context.now.toISOString(),packageDigest:digest,release:pkg.release,...provenance,...(market?{market}:{}),
+      accountId,installedAt:context.now.toISOString(),packageDigest:digest,release:pkg.release,restoredPrivate:context.restoredPrivate,...provenance,...(market?{market}:{}),
     });
     write('identity.json',JSON.stringify(identity,null,2)+'\n');
     prepareFundInstanceFiles(staging,identity,pkg.cards);

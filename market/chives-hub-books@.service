@@ -1,0 +1,14 @@
+[Unit]
+Description=Chives independent opening book capture (%i)
+After=chives-hub-db@%i.service network-online.target
+Requires=chives-hub-db@%i.service
+[Service]
+Type=oneshot
+User=chives-hub-%i
+WorkingDirectory=/opt/chives-hub/%i
+ExecStart=/usr/bin/node opening-books.mjs
+TimeoutStartSec=6min
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true

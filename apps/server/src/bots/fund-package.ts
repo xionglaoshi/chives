@@ -89,6 +89,7 @@ export const fundIdentitySchema = z.strictObject({
   origin: fundSourceSchema.optional(),
   parent: fundSourceSchema.optional(),
   market:fundMarketReferenceSchema.optional(),
+  restoredPrivate:z.literal(true).optional(),
   legacy:z.literal(true).optional(),
   ownerBinding:z.strictObject({
     receiptId:z.uuid(),ownerId:owner,at:z.iso.datetime(),

@@ -177,6 +177,9 @@ case "${1:-status}" in
     (cd "$ROOT" && pnpm --filter @chives/chives-mcp build >"$RUN/build.log" 2>&1) || { echo "chives-mcp 构建失败，见 $RUN/build.log"; exit 2; }
     if ! alive server && up "http://127.0.0.1:$SERVER_PORT/api/health"; then echo "端口 $SERVER_PORT 已被占用，未启动"; exit 1; fi
     if ! up "http://127.0.0.1:$SERVER_PORT/api/health"; then
+      if [ -n "${CHIVES_HUB_CONFIG:-}" ] || [ -f "$ROOT/config/official-hub.json" ]; then
+        node "$ROOT/market/bootstrap.mjs" "$ROOT" || exit 2
+      fi
       backup_data="${CHIVES_DATA_DIR:-$ROOT/user-data}"
       if [ -d "$(dirname "$backup_data")/.chives-backup-$(basename "$backup_data")/pending" ]; then
         "${CALENDAR_PYTHON:-$ROOT/.venv/bin/python}" "$ROOT/scripts/workbench-backup.py" "$ROOT" "$backup_data" apply || exit 2

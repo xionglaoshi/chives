@@ -2,7 +2,7 @@
 import {existsSync,lstatSync,mkdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {dirname,isAbsolute,join,relative,resolve,sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {fundCatalog} from '../apps/server/dist/strategies/catalog.js';
+import {fundCatalog,fundRuleTemplate} from '../apps/server/dist/strategies/catalog.js';
 import {currentFundPackageFormat,fundPackageDigest,fundPackageSchema} from '../apps/server/dist/bots/fund-package.js';
 import {readInstalledFund} from '../apps/server/dist/bots/fund-install.js';
 import {expandLegacyFundOperatingText,expandLegacyFundPersona,expandLegacyFundReviewFocus,loadFundOperatingTexts} from '../apps/server/dist/bots/fund-operating-texts.js';
@@ -32,7 +32,7 @@ function stage(destination){
   function enrich(pkg,template,originalPersona=pkg.persona){
     return fundPackageSchema.parse({...pkg,format:currentFundPackageFormat,...expandLegacyFundOperatingText(pkg,template),
       persona:expandLegacyFundPersona(pkg.persona,originalPersona,template),
-      strategy:{...pkg.strategy,reviewFocus:expandLegacyFundReviewFocus(pkg.strategy.reviewFocus,template)}});
+      strategy:{...fundRuleTemplate(pkg.strategy),reviewFocus:expandLegacyFundReviewFocus(pkg.strategy.reviewFocus,template)}});
   }
   const packages=fundCatalog(repo).map(strategy=>{
     const id=strategy.botId;

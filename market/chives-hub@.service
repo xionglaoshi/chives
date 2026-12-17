@@ -1,0 +1,16 @@
+[Unit]
+Description=Chives hub %i
+After=chives-hub-db@%i.service
+Requires=chives-hub-db@%i.service
+[Service]
+User=chives-hub-%i
+WorkingDirectory=/opt/chives-hub/%i
+EnvironmentFile=-/etc/chives-hub/%i.conf
+ExecStart=/usr/bin/node service.mjs
+Restart=on-failure
+RestartSec=10
+ProtectSystem=strict
+PrivateTmp=true
+NoNewPrivileges=true
+[Install]
+WantedBy=multi-user.target

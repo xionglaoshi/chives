@@ -118,6 +118,21 @@ export class FundUsage {
     }catch(error){this.db.exec('ROLLBACK');throw error;}
   }
 
+  marketSummary(id:string,at:Date){
+    const from=periods(new Date(+at-30*86400000)).day,through=periods(new Date(+at-86400000)).day;
+    const row=this.db.prepare(`SELECT COUNT(*) events,
+      COUNT(CASE WHEN service='model' THEN 1 END) calls,
+      COUNT(CASE WHEN service='model' AND status='known' AND quantity IS NOT NULL THEN 1 END) measured,
+      SUM(CASE WHEN service='model' AND status='known' THEN quantity END) tokens,
+      COUNT(CASE WHEN service='quote' THEN 1 END) quotes,
+      COUNT(CASE WHEN service='strategy-scan' THEN 1 END) scans
+      FROM fund_usage_event WHERE day BETWEEN ? AND ? AND usage_id IN
+        (SELECT usage_id FROM fund_usage_beneficiary WHERE instance_id=?)`).get(from,through,id);
+    if(!row?.events)return null;
+    return {from,through,calls:Number(row.calls),measured:Number(row.measured),
+      tokens:row.tokens===null?null:Number(row.tokens),quotes:Number(row.quotes),scans:Number(row.scans)};
+  }
+
   summary(id:string,at:Date){
     const calls=this.modelCalls(id,at);
     const events=this.db.prepare(`SELECT DISTINCT e.usage_id AS usageId,e.service,e.trigger,e.at,e.unit,

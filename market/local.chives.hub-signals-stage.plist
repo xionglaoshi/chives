@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>Label</key><string>local.chives.hub-signals-stage</string>
+<key>WorkingDirectory</key><string>/Users/xiong/.chives</string>
+<key>ProgramArguments</key><array>
+<string>/usr/bin/nice</string><string>-n</string><string>15</string>
+<string>/opt/homebrew/bin/node</string><string>market/archive-sync.mjs</string>
+<string>xiong</string><string>stage</string></array>
+<key>ProcessType</key><string>Background</string>
+<key>LowPriorityIO</key><true/>
+<key>EnvironmentVariables</key><dict>
+<key>PATH</key><string>/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+<key>OPENBLAS_NUM_THREADS</key><string>1</string>
+<key>OMP_NUM_THREADS</key><string>1</string>
+<key>VECLIB_MAXIMUM_THREADS</key><string>1</string>
+</dict>
+<key>StartCalendarInterval</key><array>
+<dict><key>Hour</key><integer>19</integer><key>Minute</key><integer>35</integer></dict>
+<dict><key>Hour</key><integer>22</integer><key>Minute</key><integer>35</integer></dict>
+</array>
+<key>StandardOutPath</key><string>/Users/xiong/Library/Logs/chives-hub-signals-stage.log</string>
+<key>StandardErrorPath</key><string>/Users/xiong/Library/Logs/chives-hub-signals-stage.err</string>
+</dict></plist>

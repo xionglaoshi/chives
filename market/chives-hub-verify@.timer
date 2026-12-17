@@ -1,0 +1,7 @@
+[Unit]
+Description=Check Chives settlement evidence after market data refresh (%i)
+[Timer]
+OnCalendar=*-*-* 17,20,23:10:00 Asia/Shanghai
+Persistent=true
+[Install]
+WantedBy=timers.target

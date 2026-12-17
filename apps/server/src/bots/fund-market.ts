@@ -42,7 +42,7 @@ export const fundPurchaseSchema=z.strictObject({
 });
 export type FundPurchase=z.infer<typeof fundPurchaseSchema>;
 
-const signedPackageSchema=z.strictObject({
+export const signedPackageSchema=z.strictObject({
   workId:key,releaseId:key,source:fundSourceSchema,origin:fundSourceSchema,
   package:fundPackageSchema,signature:z.string().regex(/^[A-Za-z0-9+/]{86}==$/),
 });

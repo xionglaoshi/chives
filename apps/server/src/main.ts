@@ -1,9 +1,16 @@
+import {existsSync} from 'node:fs';
+import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
 import { createApp } from './app.js';
 import { loadConfig } from './config.js';
 import { WorkbenchBackup } from './settings/workbench-backup.js';
 import { CHIVES_SERVER_HOST } from './index.js';
 
 const config = loadConfig();
+if(process.env.CHIVES_HUB_CONFIG||existsSync(join(config.repoRoot,'config','official-hub.json'))){
+  const {bootstrap}=await import(pathToFileURL(join(config.repoRoot,'market','bootstrap.mjs')).href);
+  await bootstrap(config.repoRoot);
+}
 const restored = await new WorkbenchBackup(config).applyPending();
 if(restored)console.log('workbench import:',restored.status);
 const app = createApp({ config });

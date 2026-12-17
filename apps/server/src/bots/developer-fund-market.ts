@@ -8,7 +8,7 @@ import {isLocalFundId} from './fund-paths.js';
 
 const inventory=z.strictObject({
   format:z.literal(1),kind:z.literal('developer-drafts'),
-  rows:z.array(z.strictObject({id:z.string().refine(isLocalFundId),strategy:z.string(),
+  rows:z.array(z.strictObject({id:z.string().refine(isLocalFundId),strategy:z.string(),packageFormat:z.union([z.literal(1),z.literal(2)]).optional(),
     sha256:z.string().regex(/^[a-f0-9]{64}$/),validated:z.literal(true)})).max(500),
 });
 function jsonFile(path:string){
@@ -37,7 +37,7 @@ export function developerFundMarket(repoRoot:string,root:string){
       const directory=join(root,row.id);
       if(!lstatSync(directory).isDirectory())throw Error('开发制品目录无效');
       const pkg=fundPackageSchema.parse(jsonFile(join(directory,'package.json')));
-      if(pkg.id!==row.id||pkg.strategy.id!==row.strategy||fundPackageDigest(pkg)!==row.sha256)
+      if((row.packageFormat!==undefined&&row.packageFormat!==pkg.format)||pkg.id!==row.id||pkg.strategy.id!==row.strategy||fundPackageDigest(pkg)!==row.sha256)
         throw Error('开发发行包摘要不一致 '+row.id);
       const source={id:row.id,publisherId:'chives',release:pkg.release,digest:row.sha256};
       const releaseId=row.sha256,offerId='dev-'+row.sha256;
