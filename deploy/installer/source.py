@@ -22,8 +22,8 @@ import zipfile
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import install as core
 
-NPM_REGISTRY = "https://registry.npmjs.org"
-PYPI = "https://pypi.org/simple"
+NPM_REGISTRY = "https://registry.npmmirror.com"
+PYPI = "https://pypi.tuna.tsinghua.edu.cn/simple"
 NPM_SHA256 = "9f58bff01604cb1b14008fef14dceb14d836a49225e45c6c2e37de3be3e707f0"  # npm 11.19.1
 NODE_HASHES = {  # nodejs.org/dist/v26.9.0/SHASUMS256.txt
     "macos-arm64": "6f3de7ed853ee283b4bf24b6e426618f1d357401ce5815db1866eb85eb4b05d9",
@@ -57,7 +57,7 @@ def package_proxy(work):
         yield proxy
         return
     wheel = work / "PySocks-1.7.1-py3-none-any.whl"
-    download("https://files.pythonhosted.org/packages/8d/59/b4572118e098ac8e46e399a1dd0f2d85403ce8bbaad9ec79373ed6badaf9/" + wheel.name,
+    download("https://mirrors.aliyun.com/pypi/packages/8d/59/b4572118e098ac8e46e399a1dd0f2d85403ce8bbaad9ec79373ed6badaf9/" + wheel.name,
              wheel, "2725bd0a9925919b9b51739eea5f9e2bae91e83288108a9ad338b2e3a4435ee5")
     sys.path.insert(0, str(wheel))
     import socks
@@ -123,6 +123,8 @@ def package_env(env, proxy):
     for key in ("PIP_NO_INDEX", "PIP_EXTRA_INDEX_URL", "PIP_FIND_LINKS", "PLAYWRIGHT_DOWNLOAD_HOST",
                 "PLAYWRIGHT_CHROMIUM_DOWNLOAD_HOST", "PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD"):
         env.pop(key, None)
+    env.update(PLAYWRIGHT_DOWNLOAD_HOST="https://registry.npmmirror.com/-/binary/playwright",
+               PIP_DEFAULT_TIMEOUT="25", PIP_RETRIES="3")
     return env
 
 
@@ -209,7 +211,7 @@ def get_node(root, work, platform):
             return node, npm_dir / "bin/npm-cli.js", npm_dir / "bin/npx-cli.js"
     archive = name + (".zip" if core.WINDOWS else ".tar.gz" if system=="macos" else ".tar.xz")
     file = work / archive
-    download(f"https://nodejs.org/dist/v{core.NODE_VERSION}/{archive}", file, NODE_HASHES[platform])
+    download(f"https://registry.npmmirror.com/-/binary/node/v{core.NODE_VERSION}/{archive}", file, NODE_HASHES[platform])
     if core.WINDOWS:
         with zipfile.ZipFile(file) as bundle:
             bundle.extractall(work)
@@ -265,9 +267,20 @@ def configure(root, release, node, npm, npx, proxy):
     env = package_env(env, proxy)
     projects = sorted(p.parent for p in (release / "packages").glob("*/pyproject.toml"))
     run([sys.executable, "-I", "-m", "venv", release/".venv"], release, env, "创建专用 Python 环境")
-    pip = [python, "-I", "-m", "pip", "install", "--index-url", PYPI]
-    run([*pip, "qrcode[pil]", "cryptography>=42", "websockets>=15,<17", *(x for p in projects for x in ("-e", p))],
-        release, env, "从 PyPI 配置 Python 依赖")
+
+    def pip_install(label, *args):
+        for index in (PYPI, "https://mirrors.aliyun.com/pypi/simple"):
+            try:
+                run([python, "-I", "-m", "pip", "install", "--index-url", index, *args],
+                    release, dict(env, PIP_INDEX_URL=index), f"{label} · {index}")
+                return
+            except RuntimeError:
+                if index != PYPI:
+                    raise
+                print("    清华源安装失败，改用阿里云重试", flush=True)
+
+    pip_install("配置 Python 依赖", "qrcode[pil]", "cryptography>=42", "websockets>=15,<17",
+                *(x for p in projects for x in ("-e", p)))
     core.link_projects(projects, release, env)
     manager = json.loads((release / "package.json").read_text())["packageManager"].split("@")[1].split("+")[0]
     pnpm = shutil.which("pnpm.cmd" if core.WINDOWS else "pnpm")
@@ -303,7 +316,7 @@ def configure(root, release, node, npm, npx, proxy):
     core.portable_paths(release, python, direct_dsh=True)
     runtime_dir = release/"runtime/ms-playwright"
     runtime_dir.mkdir(parents=True, exist_ok=True)
-    run([*pip, "--target", runtime_dir/"python", "playwright==1.65.2"], release, env, "从 PyPI 配置 Playwright")
+    pip_install("配置 Playwright", "--target", runtime_dir/"python", "playwright==1.65.2")
     browser_env = {**env, "PYTHONPATH":str(runtime_dir/"python")}
     previous = root / "ready"
     earlier = []
@@ -312,7 +325,7 @@ def configure(root, release, node, npm, npx, proxy):
         if old and Path(old).name == old:
             earlier.append(root/"releases"/old/"runtime/ms-playwright/browsers")
     if not core.reuse_browser(release, earlier):
-        run([python, "-m", "playwright", "install", "chromium"], release, browser_env, "从 Playwright 官方下载 Chromium")
+        run([python, "-m", "playwright", "install", "chromium"], release, browser_env, "从国内镜像下载 Chromium")
     probe = subprocess.run([python, "-s", "-c", core.BROWSER_CHECK], env=browser_env, capture_output=True)
     if probe.returncode:
         details = probe.stderr.decode(errors="replace")

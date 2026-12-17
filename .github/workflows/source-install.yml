@@ -9,6 +9,18 @@ concurrency:
 permissions:
   contents: read
 jobs:
+  source-package:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: python3 deploy/installer/pack_source.py "$RUNNER_TEMP/Chives-CN"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Chives-CN
+          path: ${{ runner.temp }}/Chives-CN/
+          if-no-files-found: error
   market-rules:
     strategy:
       fail-fast: false

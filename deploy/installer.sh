@@ -28,7 +28,7 @@ banner() {
    ███ █ █ ███  █  ███ ███
 BANNER
     if [[ -t 1 && -z ${NO_COLOR+x} ]]; then printf '\033[0m'; fi
-    printf '\n  老韭菜 · 本地安装向导\n  从仓库取得 Chives 源码，复用本机工具，缺少的组件从官方来源下载。\n  共六步：检查本机 → 选择网络 → 下载源码 → 准备运行环境 → 安装依赖并构建 → 启动工作台\n'
+    printf '\n  老韭菜 · 本地安装向导\n  从仓库取得 Chives 源码，复用本机工具，缺少的组件从国内镜像下载。\n  共六步：检查本机 → 检查来源 → 读取源码 → 准备运行环境 → 安装依赖并构建 → 启动工作台\n'
 }
 proxy_candidates() {
     printf '%s\n' "${https_proxy:-}" "${HTTPS_PROXY:-}" "${all_proxy:-}" "${ALL_PROXY:-}" "${http_proxy:-}" "${HTTP_PROXY:-}"
@@ -76,7 +76,7 @@ main() {
         fi
     done
     done_step "$os/$arch · $root"
-    if [[ -n "$python" ]]; then done_step "复用 $("$python" -V) · $python"; else printf '    缺少兼容的 Python 3.12，将从 Astral 的 CPython 分发下载。\n'; fi
+    if [[ -n "$python" ]]; then done_step "复用 $("$python" -V) · $python"; else printf '    缺少兼容的 Python 3.12，将从国内镜像获取 Astral 的 CPython 分发。\n'; fi
     local tool info
     for tool in node npm pnpm; do
         if command -v "$tool" >/dev/null && info=$(COREPACK_ENABLE_NETWORK=0 npm_config_manage_package_manager_versions=false "$tool" --version 2>/dev/null); then
@@ -85,25 +85,34 @@ main() {
             printf '    %s 未就绪，将按仓库要求补齐。\n' "$tool"
         fi
     done
-    stage 2 '验证通往 GitHub 的网络'
-    # Force each probe to use its candidate, including when NO_PROXY contains github.com.
+    stage 2 '检查源码来源'
+    local archive=${CHIVES_SOURCE_ARCHIVE:-}
     fetch=(curl -q --proto '=https' --proto-redir '=https' --connect-timeout 8)
     local candidate route=直连
     local via=(--noproxy '*')
-    while IFS= read -r candidate; do
-        if "${fetch[@]}" --proxy "$candidate" --noproxy '' --connect-timeout 2 --max-time 4 -fsIL "https://github.com/$repo" >/dev/null 2>&1; then
-            via=(--proxy "$candidate" --noproxy ''); route=代理; break
-        fi
-    done < <(proxy_candidates | awk 'NF && !seen[$0]++')
-    fetch+=("${via[@]}")
-    if [[ "$route" == 代理 ]]; then export CHIVES_SETUP_PROXY="$candidate"; else export CHIVES_SETUP_PROXY=; fi
+    if [[ -n "$archive" ]]; then
+        [[ -f "$archive" ]] || fail '找不到本地源码包'
+        route=本地
+    else
+        while IFS= read -r candidate; do
+            if "${fetch[@]}" --proxy "$candidate" --noproxy '' --connect-timeout 2 --max-time 4 -fsIL "https://github.com/$repo" >/dev/null 2>&1; then
+                via=(--proxy "$candidate" --noproxy ''); route=代理; break
+            fi
+        done < <(proxy_candidates | awk 'NF && !seen[$0]++')
+    fi
     done_step "已选择$route"
-    stage 3 '下载 GitHub main 分支源码'
+    stage 3 '读取 Chives 源码'
     mkdir -p "$root/tools"
     mkdir "$root/.installing" 2>/dev/null || fail "已有安装任务；若上次被强制终止，请确认后移走 $root/.installing"
     lock="$root/.installing"
     work=$(mktemp -d "$root/.setup.XXXXXXXX")
-    download "$source_url" "$work/main.tar.gz" 'Chives 源码'
+    if [[ -n "$archive" ]]; then
+        cp "$archive" "$work/main.tar.gz"
+    else
+        (fetch+=("${via[@]}"); download "$source_url" "$work/main.tar.gz" 'Chives 源码')
+    fi
+    fetch+=(--noproxy '*')
+    export CHIVES_SETUP_PROXY=''
     tar -xzf "$work/main.tar.gz" -C "$work" chives-main/deploy/installer/source.py chives-main/deploy/installer/install.py
     done_step '源码和安装引擎已就绪'
     stage 4 '准备 Python、Node.js 和 npm'
@@ -114,7 +123,7 @@ main() {
             linux-arm64) target=aarch64-unknown-linux-gnu; hash=8e2907baca8b08ae43f366e65f09fda6337d3543f322c399d8800cf689c79973;;
             linux-x64) target=x86_64-unknown-linux-gnu; hash=d480f5d5878910ecbae212bf23bd7c25d7b209eb8cf5e98823c977384d272e88;;
         esac
-        url="https://github.com/astral-sh/python-build-standalone/releases/download/20260510/cpython-3.12.13%2B20260510-$target-install_only_stripped.tar.gz"
+        url="https://registry.npmmirror.com/-/binary/python-build-standalone/20260510/cpython-3.12.13%2B20260510-$target-install_only_stripped.tar.gz"
         download "$url" "$work/python.tar.gz" 'CPython 3.12'
         actual=$("${digest[@]}" < "$work/python.tar.gz")
         [[ ${actual%% *} == "$hash" ]] || fail 'CPython 的 SHA-256 不匹配'

@@ -156,7 +156,16 @@ Chives 目前没有商业化计划。我们把它作为公开源码、供个人�
 
 #### 1、安装 Chives
 
-复制对应的一行即可开始安装。向导从本仓库的 `main` 获取源码，先检查本机的 Python、Node.js 和 npm，再按需从项目官方来源下载依赖并在本机构建。终端会显示六步进度、下载速率和当前任务，自动探测可用代理。新安装默认位于用户主目录的 `.chives`，全程无需安装码。 [详细安装文档](INSTALL.md#github-快速安装)
+**国内网络安装**　从可信渠道取得 `Chives-CN.zip`，也可在能访问 GitHub 的设备上从 [Actions 的 main 构建](https://github.com/xionglaoshi/chives/actions/workflows/source-install.yml) 下载 Chives-CN 产物，转到目标电脑。解压到能看到 `main.tar.gz` 的目录，在该目录打开终端。保留内层 tar.gz 原样。
+
+| 系统 | 命令 |
+| --- | --- |
+| Windows PowerShell | `.\install.cmd` |
+| macOS、Linux、WSL2 | `bash ./install.sh` |
+
+安装包自带源码，跳过 GitHub 探测和下载。依赖仍需联网，使用清华、阿里云和 npmmirror。Linux 缺少动态库时，请确保系统软件源在本地网络可访问。Windows 若提示脚本未签名，核实来源后在 ZIP 属性中解除锁定，再重新解压。
+
+**可访问 GitHub 时**　也可直接运行以下命令获取 main 最新源码，依赖同样使用国内镜像。默认安装到用户主目录的 `.chives`，无需安装码。
 
 ##### （1）Linux、macOS、WSL2
 

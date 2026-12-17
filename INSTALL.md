@@ -2,7 +2,16 @@
 
 ## GitHub 快速安装
 
-在终端复制与你的系统对应的一行。向导会从本仓库的 `main` 分支下载源码，在你的电脑上构建工作台。默认安装在用户主目录下的 `.chives`，无需安装码。
+**国内网络安装**　从可信渠道取得 `Chives-CN.zip`，也可在能访问 GitHub 的设备上从 [Actions 的 main 构建](https://github.com/xionglaoshi/chives/actions/workflows/source-install.yml) 下载 Chives-CN 产物，转到目标电脑。解压到能看到 `main.tar.gz` 的目录，在该目录打开终端。保留内层 tar.gz 原样。
+
+| 系统 | 命令 |
+| --- | --- |
+| Windows PowerShell | `.\install.cmd` |
+| macOS、Linux、WSL2 | `bash ./install.sh` |
+
+安装包自带源码，跳过 GitHub 探测和下载。依赖仍需联网，使用清华、阿里云和 npmmirror。Linux 缺少动态库时，请确保系统软件源在本地网络可访问。Windows 若提示脚本未签名，核实来源后在 ZIP 属性中解除锁定，再重新解压。
+
+**可访问 GitHub 时**　也可直接运行以下命令获取 main 最新源码，依赖同样使用国内镜像。默认安装到用户主目录的 `.chives`，无需安装码。
 
 **Linux、macOS、WSL2**
 
@@ -18,7 +27,7 @@ iex (irm https://raw.githubusercontent.com/xionglaoshi/chives/main/deploy/instal
 
 macOS 和 GNU/Linux 支持 x64、ARM64。WSL2 请在 Linux 终端运行第一条命令；原生 Windows 10/11 请在 PowerShell 运行第二条命令，并确保系统提供 `curl.exe` 和 `tar.exe`。Windows 11 ARM 使用 x64 兼容环境。
 
-终端会分六步显示进度，依次是检查本机、选择网络、下载源码、准备运行环境、安装依赖并构建、启动工作台。下载时可看已收字节和速率。向导会启动本地服务，等健康检查通过并注册 `chives` 命令后，再显示 **100%**。
+终端会分六步显示进度，依次是检查本机、检查来源、读取源码、准备运行环境、安装依赖并构建、启动工作台。下载时可看已收字节和速率。向导会启动本地服务，等健康检查通过并注册 `chives` 命令后，再显示 **100%**。
 
 ## 日常启停
 
@@ -65,14 +74,14 @@ Tab 或左右键切换「选 Bot」「工作台」「设置」，上下键选择
 
 ## 代理与依赖
 
-向导用实际的 GitHub HTTPS 请求探测环境变量、系统代理和常见本机代理端口。找到可用代理后，后续下载沿用该代理；没有可用代理时走直连。**若第一行命令本身就下载失败**，此时向导还没启动，需要先让终端能访问 `raw.githubusercontent.com`。Unix 的 curl 可读取 `HTTPS_PROXY`，Windows PowerShell 可使用系统代理。
+在线入口需要访问 raw.githubusercontent.com 和 codeload.github.com。代理探测仅用于在线获取源码。国内包不依赖这些地址。依赖下载默认直连，不改系统代理或全局 pip、npm 配置。安装后的 GitHub 更新、模型服务等另需相应网络条件。
 
 | 组件 | 向导如何准备 |
 | --- | --- |
-| Python 3.12 | 先检查现有解释器的版本、架构、`venv` 和 `ensurepip`。缺少兼容环境时，从 Astral 下载可迁移的 CPython，并校验 SHA-256 |
-| Node.js 26、npm 和 npx | 优先复用能运行的本机工具。缺少 Node.js 时从 Node.js 官网下载并校验；只有 npm 缺失时可单独补齐。Debian、Ubuntu 缺少 `libatomic.so.1` 时，向导使用 apt 补齐 `libatomic1`，可能提示输入 sudo 密码 |
-| pnpm、DSH 和应用依赖 | 按仓库指定的版本复用或从 npm 下载，按锁文件构建工作台。Python 依赖从 PyPI 装入当前版本的专用虚拟环境 |
-| Playwright 和 Chromium | 从 PyPI 取得 Playwright，检查已有 Chromium 是否匹配且能启动。缺少时由 Playwright 官方下载器安装。Linux 缺少浏览器动态库时可能提示输入 sudo 密码 |
+| Python 3.12 | 先检查现有解释器的版本、架构、`venv` 和 `ensurepip`。缺少兼容环境时，从 npmmirror 下载 Astral 的可迁移的 CPython，并校验 SHA-256 |
+| Node.js 26、npm 和 npx | 优先复用能运行的本机工具。缺少 Node.js 时从 npmmirror下载并校验；只有 npm 缺失时可单独补齐。Debian、Ubuntu 缺少 `libatomic.so.1` 时，向导使用 apt 补齐 `libatomic1`，可能提示输入 sudo 密码 |
+| pnpm、DSH 和应用依赖 | 按仓库指定的版本复用或从 npmmirror 下载，按锁文件构建工作台。Python 依赖由清华 PyPI 镜像提供，失败时改用阿里云，装入当前版本的专用虚拟环境 |
+| Playwright 和 Chromium | 从国内 PyPI 镜像取得 Playwright，检查已有 Chromium 是否匹配且能启动。缺少时由 Playwright 下载器从 npmmirror 安装。Linux 缺少浏览器动态库时可能提示输入 sudo 密码 |
 
 安装入口和各步实现可在仓库查看。 [Bash](deploy/installer.sh) · [PowerShell](deploy/installer.ps1) · [安装机制](deploy/installer/README.md)
 

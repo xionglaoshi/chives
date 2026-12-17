@@ -26,8 +26,8 @@
    ███ █ █ ███  █  ███ ███
 '@
         if ([Console]::IsOutputRedirected -or (Test-Path Env:NO_COLOR)) { Write-Host $banner } else { Write-Host $banner -ForegroundColor Green -BackgroundColor Black }
-        Write-Host "`n  老韭菜 · 本地安装向导`n  从仓库取得 Chives 源码，复用本机工具，缺少的组件从官方来源下载。"
-        Write-Host '  共六步：检查本机 → 选择网络 → 下载源码 → 准备运行环境 → 安装依赖并构建 → 启动工作台'
+        Write-Host "`n  老韭菜 · 本地安装向导`n  从仓库取得 Chives 源码，复用本机工具，缺少的组件从国内镜像下载。"
+        Write-Host '  共六步：检查本机 → 检查来源 → 读取源码 → 准备运行环境 → 安装依赖并构建 → 启动工作台'
         Show-Step 1 '检查平台和安装目录'
         if ($env:OS -ne 'Windows_NT') { throw 'Linux、macOS 和 WSL2 请运行 installer.sh' }
         $arch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
@@ -52,29 +52,33 @@
             $result = & $exe.Source @argsPy
             if ($LASTEXITCODE -eq 0 -and $result -and (Test-Path -LiteralPath $result)) { $python = $result; break }
         }
-        if ($python) { Write-Host "    ✓ 复用 Python 3.12 · $python" } else { Write-Host '    缺少兼容的 Python 3.12，将从 Astral 的 CPython 分发下载。' }
+        if ($python) { Write-Host "    ✓ 复用 Python 3.12 · $python" } else { Write-Host '    缺少兼容的 Python 3.12，将从国内镜像获取 Astral 的 CPython 分发。' }
         foreach ($tool in @('node.exe', 'npm.cmd', 'pnpm.cmd')) {
             $found = Get-Command $tool -ErrorAction SilentlyContinue | Select-Object -First 1
             if ($found) { Write-Host "    已检测到 $tool · $($found.Source)" }
             else { Write-Host "    $tool 未就绪，将按仓库要求补齐。" }
         }
-        Show-Step 2 '验证通往 GitHub 的网络'
-        $probe = "https://github.com/$repo"
-        $systemProxy = $null
-        try {
-            $uri = [Net.WebRequest]::GetSystemWebProxy().GetProxy([uri]$probe)
-            if ($uri.AbsoluteUri -ne $probe) { $systemProxy = $uri.AbsoluteUri }
-        } catch {}
-        $candidates = @($env:HTTPS_PROXY, $env:ALL_PROXY, $env:HTTP_PROXY, $systemProxy, 'http://127.0.0.1:7897', 'http://127.0.0.1:7890', 'http://127.0.0.1:10809', 'socks5h://127.0.0.1:1080')
-        $route = '直连'
-        foreach ($candidate in ($candidates | Where-Object { $_ } | Select-Object -Unique)) {
-            # A non-matching NO_PROXY entry also works with legacy PowerShell's empty-argument handling.
-            $via = @('--proxy', $candidate, '--noproxy', 'localhost,127.0.0.1')
-            & curl.exe @networkArgs @via --connect-timeout 2 --max-time 4 -fILs -o NUL $probe
-            if ($LASTEXITCODE -eq 0) { $routeArgs = $via; $route = '代理'; break }
+        Show-Step 2 '检查源码来源'
+        if ($env:CHIVES_SOURCE_ARCHIVE) {
+            $route = '本地'
+        } else {
+            $probe = "https://github.com/$repo"
+            $systemProxy = $null
+            try {
+                $uri = [Net.WebRequest]::GetSystemWebProxy().GetProxy([uri]$probe)
+                if ($uri.AbsoluteUri -ne $probe) { $systemProxy = $uri.AbsoluteUri }
+            } catch {}
+            $candidates = @($env:HTTPS_PROXY, $env:ALL_PROXY, $env:HTTP_PROXY, $systemProxy, 'http://127.0.0.1:7897', 'http://127.0.0.1:7890', 'http://127.0.0.1:10809', 'socks5h://127.0.0.1:1080')
+            $route = '直连'
+            foreach ($candidate in ($candidates | Where-Object { $_ } | Select-Object -Unique)) {
+                # A non-matching NO_PROXY entry also works with legacy PowerShell's empty-argument handling.
+                $via = @('--proxy', $candidate, '--noproxy', 'localhost,127.0.0.1')
+                & curl.exe @networkArgs @via --connect-timeout 2 --max-time 4 -fILs -o NUL $probe
+                if ($LASTEXITCODE -eq 0) { $routeArgs = $via; $route = '代理'; break }
+            }
         }
         Write-Host "    ✓ 已选择$route"
-        Show-Step 3 '下载 GitHub main 分支源码'
+        Show-Step 3 '读取 Chives 源码'
         $tempDir = Join-Path $root ('.setup.' + [Guid]::NewGuid().ToString('N'))
         [IO.Directory]::CreateDirectory((Join-Path $root 'tools')) | Out-Null
         try {
@@ -83,13 +87,18 @@
         if (Test-Path -LiteralPath (Join-Path $root '.uninstall-pending')) { throw '卸载尚未完成，请先完成当前卸载。' }
         [IO.Directory]::CreateDirectory($tempDir) | Out-Null
         $archive = Join-Path $tempDir 'main.tar.gz'
-        Get-Download "https://codeload.github.com/$repo/tar.gz/refs/heads/main" $archive 'Chives 源码'
+        if ($env:CHIVES_SOURCE_ARCHIVE) {
+            Copy-Item -LiteralPath $env:CHIVES_SOURCE_ARCHIVE -Destination $archive
+        } else {
+            Get-Download "https://codeload.github.com/$repo/tar.gz/refs/heads/main" $archive 'Chives 源码'
+            $routeArgs = @('--noproxy', '*')
+        }
         & tar.exe -xzf $archive -C $tempDir chives-main/deploy/installer/source.py chives-main/deploy/installer/install.py
         if ($LASTEXITCODE -ne 0) { throw '仓库安装引擎解包失败' }
         Write-Host '    ✓ 源码和安装引擎已就绪'
         Show-Step 4 '准备 Python、Node.js 和 npm'
         if (!$python) {
-            $url = 'https://github.com/astral-sh/python-build-standalone/releases/download/20260510/cpython-3.12.13%2B20260510-x86_64-pc-windows-msvc-install_only_stripped.tar.gz'
+            $url = 'https://registry.npmmirror.com/-/binary/python-build-standalone/20260510/cpython-3.12.13%2B20260510-x86_64-pc-windows-msvc-install_only_stripped.tar.gz'
             $pyArchive = Join-Path $tempDir 'python.tar.gz'
             Get-Download $url $pyArchive 'CPython 3.12'
             if ((Get-FileHash -LiteralPath $pyArchive -Algorithm SHA256).Hash -ne '24168aff2e7d93784c6a436124c4ebb79b076a4e289bde4902c08333507b71d0') { throw 'CPython 的 SHA-256 不匹配' }
@@ -99,7 +108,7 @@
             [IO.Directory]::Move("$tempDir\python", $pyDir)
             $python = "$pyDir\python.exe"
         }
-        $env:CHIVES_SETUP_PROXY = if ($route -eq '代理') { $candidate } else { $null }
+        $env:CHIVES_SETUP_PROXY = $null
         $env:PYTHONUTF8 = '1'
         & $python -X utf8 -I -u "$tempDir\chives-main\deploy\installer\source.py" $root $archive "windows-$arch"
         if ($LASTEXITCODE -ne 0) { throw "Chives 安装程序退出码 $LASTEXITCODE，请查看上方提示。" }
