@@ -7,7 +7,7 @@ import {spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import {connect} from '../settings/mcp-client.js';
 import {AgentBridge,type HostUsage} from './agent-bridge.js';
-import {mkdirSync, readFileSync, unlinkSync, existsSync, writeFileSync, renameSync} from 'node:fs';
+import {mkdtempSync, rmSync, mkdirSync, readFileSync, unlinkSync, existsSync, writeFileSync, renameSync} from 'node:fs';
 import {join, resolve, sep} from 'node:path';
 import {createInterface} from 'node:readline';
 import {CallReceipt,type ModelCallOptions} from '../settings/billing.js';
@@ -25,7 +25,7 @@ const allowedAssets=new Set(['read_skill','recall_memory','inspect_database','fi
         'watch_plan_create','watch_plan_list','watch_plan_update','watch_plan_delete','notify_user',
         'handoff_request','technical_watch','preview_holdings_additions','user_watchlist','fund_revision',
         'propose_user_attribute','propose_customer_note']);
-type Context={bot:string;persona:string;tools:string[];market:boolean;env:Record<string,string>;
+type Context={workshopDir?:string;bot:string;persona:string;tools:string[];market:boolean;env:Record<string,string>;
   connections:import('@chives/acp-client').McpServer[]};
 export class HostDriver implements HarnessDriver{
   readonly stateless=true;
@@ -154,10 +154,24 @@ export class HostDriver implements HarnessDriver{
       finally{try{unlinkSync(path);}catch{/* already removed */}}
     }};
   }
-  async run(text:string,bot:string,options:ModelCallOptions={},sink?:HarnessSink,context?:Context){
+  async workshopTurn(message:string,signal:AbortSignal){
+    const base=join(this.data,'host-runs');
+    mkdirSync(base,{recursive:true,mode:0o700});
+    const workshopDir=mkdtempSync(join(base,'workshop-'));
+    try{
+      return await this.run(message,'advisor',{signal},undefined,
+        {workshopDir,bot:'advisor',persona:'',tools:[],market:false,env:{},connections:[]});
+    }finally{rmSync(workshopDir,{recursive:true,force:true});}
+  }
+  async probeEmbedded(){
+    const result=await this.run('Reply only with OK. Do not use tools.','advisor',{signal:AbortSignal.timeout(45000)},undefined,undefined,true);
+    return result.trim().toUpperCase()==='OK';
+  }
+  async run(text:string,bot:string,options:ModelCallOptions={},sink?:HarnessSink,context?:Context,probe=false){
     if(this.closed||options.signal?.aborted)throw Error('任务已取消');
-    const agent=this.choice, label=this.name, executable=this.binary(agent);
-    const embedded=this.embedded;
+    const agent=probe?'dsh':this.choice, label=probe?'DeepSeek Harness':this.name, executable=probe?embeddedBinary(this.data):this.binary(agent);
+    if(probe&&!executable)throw Error('独立宿主不可用');
+    const embedded=probe||this.embedded;
     const model=embedded?this.modelRuntime?.(bot):undefined;
     if(embedded&&!model)throw Error('请在宿主连接中配置内置宿主的模型。');
     if(!executable){
@@ -181,7 +195,7 @@ export class HostDriver implements HarnessDriver{
         }finally{await grant?.close();}
       }
     }
-    const cwd=join(this.data,'host-runs',bot.replace(/[^a-zA-Z0-9_-]/g,'_'));
+    const cwd=context?.workshopDir??join(this.data,'host-runs',bot.replace(/[^a-zA-Z0-9_-]/g,'_'));
     mkdirSync(cwd,{recursive:true,mode:0o700});
     const policy=join(cwd,randomUUID()+'.json');
     const names=context?.tools?.filter(t=>allowedAssets.has(t))??[];

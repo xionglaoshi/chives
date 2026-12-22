@@ -2,7 +2,7 @@ import {it,expect} from 'vitest';
 import {mkdtempSync,mkdirSync,writeFileSync,rmSync,readFileSync,readdirSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {embeddedBinary,installEmbedded} from '../src/harness/embedded.js';
+import {embeddedBinary,installEmbedded,manageEmbedded} from '../src/harness/embedded.js';
 import {HostDriver} from '../src/harness/host.js';
 
 it('requires confirmation, cleans failed downloads and meters only reported embedded usage',async()=>{
@@ -35,5 +35,13 @@ it('requires confirmation, cleans failed downloads and meters only reported embe
   const dir=join(data,'billing/receipts');
   expect(JSON.parse(readFileSync(join(dir,readdirSync(dir)[0]!),'utf8').trim().split('\n').at(-1)!)).toMatchObject({tokens:27,model:'local-example'});
   host.select('codex');expect(host.embedded).toBe(false);
+  const manage=(op:'test'|'remove',confirm=true)=>manageEmbedded(data,op,confirm,()=>host.probeEmbedded(),()=>{});
+  await manage('test');
+  expect(host.selected).toBe('codex');
+  await expect(manage('remove',false)).rejects.toThrow('确认');
+  expect(embeddedBinary(data)).toBeTruthy();
+  await manage('remove');
+  expect(embeddedBinary(data)).toBeUndefined();
+  await expect(manage('test')).rejects.toThrow('未找到');
  }finally{rmSync(data,{recursive:true,force:true});}
 });

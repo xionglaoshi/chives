@@ -26,6 +26,10 @@ const reservationSchema=fundIdentitySchema.pick({
 });
 type FundReservation=z.infer<typeof reservationSchema>;
 const draftPrefix='_fund-install-';
+export function discardWorkshopReservation(root:string,requestId:string){
+  const dir=join(root,'bots',draftPrefix+z.uuid().parse(requestId));
+  if(lstatSync(dir,{throwIfNoEntry:false})?.isDirectory())rmSync(dir,{recursive:true,force:true});
+}
 const ownerClaimSchema=z.strictObject({
   ownerId:z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/).refine(value=>value!=='chives','chives 归属只供官方开发版本'),
   receiptId:z.uuid(),instanceId:z.uuid(),fundId:z.string(),
@@ -48,6 +52,27 @@ export interface FundInstallContext {
   restoredPrivate?:true;
   market?:unknown;
   now: Date;
+}
+
+// These two working files follow the verified instance history, never the source catalog.
+function publishStrategyFile(directory:string,name:string,content:string){
+  const file=join(directory,name);
+  const stat=lstatSync(file,{throwIfNoEntry:false});
+  if(stat&&!stat.isFile())throw Error('Bot 策略文件必须为普通文件');
+  if(stat&&readFileSync(file,'utf8')===content)return;
+  const temporary=file+'.'+randomUUID()+'.tmp';
+  try{
+    writeFileSync(temporary,content,{flag:'wx',mode:0o600,flush:true});
+    renameSync(temporary,file);
+  }finally{rmSync(temporary,{force:true});}
+}
+
+export function readBotGuide(fund:ReturnType<typeof readInstalledFund>){
+  const {root,strategy}=fund.paths;
+  const file=join(strategy,'strategy.md');
+  if(!lstatSync(root).isDirectory()||!lstatSync(strategy).isDirectory()||!lstatSync(file).isFile())
+    throw Error('本机策略文件无效');
+  return readFileSync(file,'utf8');
 }
 
 export function readInstalledFund(installationRoot: string, id: string) {
@@ -77,6 +102,14 @@ export function readInstalledFund(installationRoot: string, id: string) {
   if(strategy.botId!==id||manifest.id!==id||manifest.name!==identity.name||
      manifest.strategies?.length!==1||manifest.strategies[0]!==strategy.id)
     throw Error('基金 Bot、策略及账户登记不一致');
+  const rules=JSON.stringify(strategy,null,2)+'\n';
+  const changed=!isDeepStrictEqual(strategy,configuration(pkg));
+  const parameters={execution:strategy.execution,nativeParameters:strategy.nativeParameters,
+    mechanical:strategy.mechanical,composite:strategy.composite};
+  const guide=changed?['## 当前生效的交易规则','本机策略已换版。以下参数优先于原说明中的示例和阈值。',
+    '```json\n'+JSON.stringify(parameters,null,2)+'\n```','## 策略说明',activePackage.guide].join('\n\n'):activePackage.guide;
+  publishStrategyFile(paths.strategy,'strategy.json',rules);
+  publishStrategyFile(paths.strategy,'strategy.md',guide);
   return {identity,strategy,manifest,persona:activePackage.persona,introduction:activePackage.introduction,
     duties:activePackage.duties,review:activePackage.review,introVideo:activePackage.introVideo,
     guide:activePackage.guide,originalPersona:pkg.persona,originalCards:pkg.cards,paths,revisions,configuration,activeDigest:fundPackageDigest(activePackage)};

@@ -85,3 +85,5 @@
 .bm-votes{padding:12px 14px;background:var(--tint);border-radius:10px;margin:12px 0}
 .bm-votes div{display:flex;justify-content:space-between;gap:10px;padding:4px 0}
 .bm .bm-votes p{font-size:13px;margin-bottom:0}
+.bm .bm-card footer {gap:6px}
+.desk-settings .desk-content .bm.bm .bm-card footer :is(button,a) {padding-inline:8px}

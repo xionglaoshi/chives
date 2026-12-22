@@ -34,7 +34,7 @@ def propose(url,bot):
             page=browser.new_page(viewport={'width':390,'height':844})
             page.set_default_timeout(12000)
             page.goto(url+'/#/bot/'+bot)
-            for label in ('策略与人格','修改人格或交易规则','编辑交易规则'):
+            for label in ('Bot详情','修改人格或交易规则','编辑交易规则'):
                 page.get_by_text(label,exact=True).first.click()
             panel=page.locator('.bot-info__native')
             score=panel.get_by_label('主升浪入场最低趋势评分')

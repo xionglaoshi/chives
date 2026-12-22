@@ -141,6 +141,7 @@ export function BotWorkbench({ dock, children, chatCollapsed=false, onChatCollap
 
 function taskStatus(task: ManagedTaskDto): '执行中' | '错误' | '已完成' | null {
   switch (task.kind) {
+    case 'fund-review':
     case 'advisor-service': return task.lastRunAt ? '已完成' : null;
     case 'archive':
       if (task.state === '整理中') return '执行中';

@@ -588,7 +588,9 @@ export interface ActiveRoutineDto extends RoutineDto {
 }
 
 export type ManagedTaskDto =
-  | {kind:'advisor-service';id:string;botId:string;botName:string;botAvatar:BotAvatar;title:string;enabled:boolean;
+  | {kind:'fund-review';id:string;botId:string;botName:string;botAvatar:BotAvatar;title:string;enabled:boolean;
+      canEnable:boolean;conditionText:string;lastRunAt?:string;createdAt:string;weekday:number}
+  | {kind:'advisor-service';weekdaysOnly?:boolean;id:string;botId:string;botName:string;botAvatar:BotAvatar;title:string;enabled:boolean;
       canEnable:boolean;conditionText:string;state?:string;lastRunAt?:string;createdAt:string}
   | {kind:'archive';id:string;botId:string;botName:string;botAvatar:BotAvatar;title:string;enabled:boolean;canEnable:boolean;conditionText:string;state:string;through:string|null;createdAt:string}
   | {kind:'technical';id:string;code:string;botId:string;botName:string;botAvatar:BotAvatar;title:string;enabled:boolean;

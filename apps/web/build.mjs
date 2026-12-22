@@ -30,8 +30,6 @@ if(!unsafe.test(web)&&!process.argv.includes('--staged')){
       'docs/设置中心.md','docs/Agent接入.md','docs/投研工具.md',
       'config/ask-ai-prompts.json','config/market-public.json',
       'config/fund-native-parameters.json','config/fund-strategies.json',
-      'packages/chives-terminal/chives_terminal/command-reference.json',
-      'packages/chives-terminal/chives_terminal/workbench-content.json',
     ]){
       const dest=join(stage,name);
       mkdirSync(dirname(dest),{recursive:true});

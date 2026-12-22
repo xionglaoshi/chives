@@ -87,7 +87,7 @@ import {
   syncAllBotSkills,
   syncBotSkills,
 } from './bots/index.js';
-import { applyScheduledFundRules, approveInstalledFundRules, bindFundOwner, installFundPackage, installedFundIds, previewFundPackage, readInstalledFund, verifyInstallHistoryCases } from './bots/fund-install.js';
+import { discardWorkshopReservation, applyScheduledFundRules, approveInstalledFundRules, bindFundOwner, installFundPackage, installedFundIds, previewFundPackage, readBotGuide, readInstalledFund, verifyInstallHistoryCases } from './bots/fund-install.js';
 import {prepareFundInstanceFiles, readFundCards} from './bots/fund-instance-files.js';
 import { canExportFund, fundFullId, fundPackageSchema, fundPackageDigest } from './bots/fund-package.js';
 import { fundInstallationRoot } from './bots/fund-paths.js';
@@ -176,7 +176,8 @@ import {BotWorkshop,questions} from './bots/workshop.js';
 import {MarketSync,checkPublicRules,MissingMarketRecord} from './market-sync.js';
 
 import { HttpConnector } from './harness/http-connector.js';
-import {installEmbedded} from './harness/embedded.js';
+import {serviceControls} from './inspiration/service-controls.js';
+import {installEmbedded,manageEmbedded} from './harness/embedded.js';
 import { HostDriver } from './harness/host.js';
 import { FakeDriver } from './harness/fake.js';
 import type { HarnessDriver } from './harness/types.js';
@@ -502,6 +503,15 @@ export function createApp(options: CreateAppOptions): ChivesApp {
   const fundRoot=fundInstallationRoot(config.dataDir);
   const localIds=installedFundIds(fundRoot);
   const localFunds=new Map<string,ReturnType<typeof readInstalledFund>>();
+  type LocalFund=ReturnType<typeof readInstalledFund>;
+  type ReviewSettings={title?:string;enabled?:boolean;deleted?:boolean;weekday?:number};
+  const reviewKey=(fund:LocalFund)=>'fund.weekly/'+fund.identity.instanceId;
+  const reviewSettings=(fund:LocalFund)=>store.settings.get<ReviewSettings>(reviewKey(fund))??{};
+  const reviewEnabled=(fund:LocalFund)=>{
+    const setting=reviewSettings(fund);
+    return !setting.deleted&&setting.enabled!==false&&registry.isHired(fund.identity.id)&&
+      !!accounts.get(fund.identity.id)?.running&&automaticEnabled(fund.strategy)&&!center.disabled().has('tools/fund_revision');
+  };
   const localFundCards=new Map<string,ReturnType<typeof readFundCards>>();
   function loadFundCards(fund:ReturnType<typeof readInstalledFund>){
     const id=fund.identity.id;
@@ -525,7 +535,10 @@ export function createApp(options: CreateAppOptions): ChivesApp {
     }
   });
   const migrated=new Set(candidates.filter(fund=>fund.identity.legacy).map(fund=>fund.identity.id));
-  const excluded=new Set(config.botsDir===joinPath(fundRoot,'bots')?[...migrated,...localIds]:migrated);
+  // A separate data home may use this checkout's shared advisor, never its private funds.
+  const instanceDirectories=config.botsDir===joinPath(fundRoot,'bots')?localIds:
+    config.botsDir===joinPath(config.repoRoot,'bots')?installedFundIds(config.repoRoot):[];
+  const excluded=new Set([...migrated,...instanceDirectories]);
   const officialStrategies=fundCatalog(config.repoRoot);
   const workshop=new BotWorkshop(officialStrategies);
   const operatingTexts=loadFundOperatingTexts(config.repoRoot);
@@ -1127,9 +1140,10 @@ export function createApp(options: CreateAppOptions): ChivesApp {
     if(preferences(store).portfolioAccess && preferences(store).databaseRead)desk.observePositions(ledger,now());
     return ledger;
   };
+  const controls=serviceControls(store,now);
   const portfolioEstimates=new PortfolioEstimates({
     data:config.dataDir,now,closedDay:at=>desk.closedDates(at).at(-1),
-    autoAllowed:()=>{const p=readProactiveSettings(store);return p.enabled&&p.autoAnalysis&&!p.observeOnly;},
+    autoAllowed:()=>{const p=readProactiveSettings(store);return controls.allowed('estimates')&&p.enabled&&p.autoAnalysis&&!p.observeOnly;},
     permitted:kind=>registry.isHired(estimateRoles[kind])&&mayReadUser(estimateRoles[kind]),
     members:async()=>{
       const followed:Stock[]=watchlist.read().map(({code,name})=>({code,name}));
@@ -1242,10 +1256,12 @@ export function createApp(options: CreateAppOptions): ChivesApp {
       },
     }));
   }
-  async function installRequestedFund(requestBody:unknown, ownership:Parameters<typeof fundInstallContext>[0]) {
+  async function installRequestedFund(requestBody:unknown, ownership:Parameters<typeof fundInstallContext>[0],signal?:AbortSignal) {
     let identity:ReturnType<typeof installFundPackage>;
     try {
-      identity=installFundPackage(requestBody,await verifyCreationContext(requestBody,ownership));
+      const context=await verifyCreationContext(requestBody,ownership);
+      signal?.throwIfAborted();
+      identity=installFundPackage(requestBody,context);
     }catch(error){
       throw new AppError(400,'fund_install',error instanceof Error?error.message:String(error));
     }
@@ -1352,7 +1368,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
   }), (target,study)=>{
     const edit=verifiedEdit(study);
     const fund=localFunds.get(target.id);
-    if(!edit||!fund||fund.identity.market?.rights.modify===false||center.disabled().has('tools/fund_revision')
+    if(!edit||!fund||!reviewEnabled(fund)||fund.identity.market?.rights.modify===false||center.disabled().has('tools/fund_revision')
       ||fund.revisions.scheduled()||fund.revisions.drafts().length)return;
     const pkg=fund.revisions.active();
     const current=fundRuleTemplate(pkg.strategy).nativeParameters?.[edit.field];
@@ -1387,6 +1403,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
           if(!eligible())continue;
           const pkg=fund.revisions.active();
           if(phase==='generate'){
+            if(!reviewEnabled(fund))continue;
             if(state.at&&+now()-Date.parse(state.at)<7*86400000)continue;
             const idea=hypothesis(pkg,state.round+1);
             const duplicate=idea&&fund.revisions.drafts().some(d=>JSON.stringify(fund.revisions.get(d.id).package.strategy)===JSON.stringify(idea.changes.strategy));
@@ -1402,6 +1419,8 @@ export function createApp(options: CreateAppOptions): ChivesApp {
             const draft=fund.revisions.pending(row.id);
             if(!rulesOnly(pkg,draft.package))continue;
             const src=row.source!;
+            const automatic=['autonomous','settlement-review','historical-study'].includes(src.kind);
+            if(automatic&&!reviewEnabled(fund))continue;
             const after='through' in src?src.through:'';
             const trialKey=key+'/'+draft.id;
             const previous=store.settings.get<{day:string;at:string;basisVersion?:number;approvalIssue?:string;days?:number;verdict?:{after?:{sales:number}}}>(trialKey);
@@ -1425,7 +1444,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
                 const board=await waves.load(day);return board&&'picks' in board?board:undefined;
               });
             if(evolutionStopped||center.disabled().has('tools/fund_revision'))return;
-            if(!eligible())break;
+            if(!eligible()||(automatic&&!reviewEnabled(fund)))break;
             const proof=fund.revisions.saveReplay(row.id,from,last,compared,now());
             const verdict=evolutionVerdict(compared);
             const numbers=verdict.before&&verdict.after?' · 原版 '+(100*verdict.before.total).toFixed(2)+'%，候选 '+
@@ -1479,17 +1498,19 @@ export function createApp(options: CreateAppOptions): ChivesApp {
     if(time<'15:10'||time>='21:00'||!desk.dates.includes(day)||!(host?.ready || modelProvider.read())
       ||center.disabled().has('tools/fund_revision'))return;
     for(const [id,fund] of localFunds){
-      if(!registry.isHired(id)||fund.identity.market?.rights.modify===false||!automaticEnabled(fund.strategy))continue;
+      if(!reviewEnabled(fund)||fund.identity.market?.rights.modify===false)continue;
+      const {weekday}=reviewSettings(fund);
+      if(weekday&&new Date(day+'T00:00:00Z').getUTCDay()!==weekday)continue;
       const key='fund.optimization/'+fund.identity.instanceId;
       const prior=store.settings.get<{at:string;message?:string}>(key);
       if(!fundUsage.reviewDue(fund.identity.instanceId,now(),prior))continue;
       try{
-        if(fund.revisions.scheduled()||fund.revisions.drafts().some(draft=>draft.source?.kind==='settlement-review'))continue;
+        if(fund.revisions.scheduled())continue;
         const spec=fund.strategy;
         if(!center.active().strategies.includes(spec.id))continue;
         const account=accounts.get(id);
         if(!account)continue;
-        const beforeDispatch=account.dispatchGuard(()=>accounts.get(id)===account&&registry.isHired(id));
+        const beforeDispatch=account.dispatchGuard(()=>accounts.get(id)===account&&localFunds.get(id)===fund&&reviewEnabled(fund));
         const evidence=account.optimizationEvidence();
         if(!evidence||evidence.through!==day)continue;
         const taskId=randomUUID();
@@ -1507,9 +1528,12 @@ export function createApp(options: CreateAppOptions): ChivesApp {
             onReceipt:receipt=>{if(usageId)fundUsage.finishModel(usageId,receipt);},
           });
           beforeDispatch();
-          const draft=reviewed.edits?fund.revisions.propose({
-            base:fund.activeDigest,reason:reviewed.finding,changes:fundOptimizationChanges(pkg,reviewed.edits),
-          },now(),{kind:'settlement-review',from:evidence.from,through:evidence.through,evidence:evidence.evidence}):undefined;
+          const changes=reviewed.edits?fundOptimizationChanges(pkg,reviewed.edits):undefined;
+          const existing=changes&&fund.revisions.drafts().find(draft=>draft.source?.kind==='settlement-review'&&
+            fund.revisions.get(draft.id).digest===fundPackageDigest({...pkg,...changes}));
+          const draft=existing??(changes?fund.revisions.propose({
+            base:fund.activeDigest,reason:reviewed.finding,changes,
+          },now(),{kind:'settlement-review',from:evidence.from,through:evidence.through,evidence:evidence.evidence}):undefined);
           store.settings.set(key,{...attempt,status:draft?'proposed':'reviewed',finding:reviewed.finding,...(draft?{proposal:draft.id}:{})});
         }catch(error){
           // A refused reservation is not a weekly review. Let other funds proceed.
@@ -2100,7 +2124,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
       return capabilityGroups.some(g=>g===group&&resources[g].includes(key));
     },cache:joinPath(publicData,'mechanical-cache'),
     repo:config.repoRoot,store,bus,notifications,now,
-    active:id=>{const p=readProactiveSettings(store);return !closingServices&&registry.isHired(id)&&customBots.permits(id,'proactive')&&mayReadUser(id)&&p.enabled&&p.autoAnalysis&&!p.observeOnly&&!store.tasks.findRunning(id);},
+    active:id=>{const p=readProactiveSettings(store);return controls.allowed('suggestions')&&!closingServices&&registry.isHired(id)&&customBots.permits(id,'proactive')&&mayReadUser(id)&&p.enabled&&p.autoAnalysis&&!p.observeOnly&&!store.tasks.findRunning(id);},
     persona:id=>registry.roleText(id),
     brief:async(bot,at)=>{
       const result = await advisorBrief(bot,at);
@@ -2119,8 +2143,8 @@ export function createApp(options: CreateAppOptions): ChivesApp {
   });
   const inspirationService=new BackgroundService(config.repoRoot,'proactive-reasoning',60000,async()=>{
     const settings=readProactiveSettings(store);
-    if(registry.isHired('advisor')&&settings.enabled&&settings.autoAnalysis&&!settings.observeOnly)await advisorDaily.tick();
-    await inspiration.tick();
+    if(registry.isHired('advisor')&&settings.enabled&&settings.autoAnalysis&&!settings.observeOnly)await advisorDaily.tick(controls.allowed);
+    if(controls.allowed('suggestions'))await inspiration.tick();
   });
   const ledgerKey=(id:string)=>'fund.hub.ledger/'+remoteMarket?.ownerId+'/'+id;
   const eligibleLedger=(id:string)=>{
@@ -2590,7 +2614,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
           ]).parse(await readJsonObject(request,128*1024));
           const pkg=fund.revisions.active();
           if(requestBody.action==='read'){
-            sendJson(response,200,{base:fund.activeDigest,persona:fundPersona(fund),guide:pkg.guide,strategy:fundRuleTemplate(pkg.strategy)});
+            sendJson(response,200,{base:fund.activeDigest,persona:fundPersona(fund),guide:readBotGuide(fund),strategy:fundRuleTemplate(pkg.strategy)});
             return;
           }
           const source=store.messages.listByTask(task.id).findLast(message=>message.role==='user');
@@ -3488,18 +3512,21 @@ export function createApp(options: CreateAppOptions): ChivesApp {
             throw new AppError(403,'local_only','请在本机连接 Agent 后创建 Bot。');
           const owner={ownerId:market.uid,catalogWorkshop:true as const};
           try{
-            result=await workshop.handle(await readJsonObject(request),{
-              ask:message=>host.run(message,'advisor',{},undefined,{bot:'advisor',persona:'',tools:[],market:false,env:{},connections:[]}),
+            const body=await readJsonObject(request);
+            result=body.action==='cancel'?workshop.cancel(body.id,id=>discardWorkshopReservation(fundRoot,id)):
+              await workshop.handle(body,{
+              ask:(message,signal)=>host.workshopTurn(message,signal),
               market,portraits:portraitCatalog().map(p=>p.id),
               preview:async value=>previewFundPackage(value,await verifyCreationContext(value,owner)),
-              install:async value=>{
+              install:async (value,signal)=>{
                 const preview=previewFundPackage(value,await verifyCreationContext(value,owner));
                 if(preview.id!==value.package.id)throw Error('此 ID 已使用，请修改英文名并重新预览。');
-                return installRequestedFund(value,owner);
+                signal.throwIfAborted();
+                return installRequestedFund(value,owner,signal);
               },
             });
           }catch(error){
-            throw new AppError(400,'workshop',error instanceof Error?error.message:'创建会议请求失败');
+            throw new AppError(400,'workshop',error instanceof Error?error.message:'创建Bot请求失败');
           }
         }else if(section==='fund-bot-usage'&&(method==='GET'||method==='PUT')){
           if(fromPublicGateway(request)||request.headers['x-chives-public-auth']||request.headers['x-chives-market-origin'])
@@ -3968,7 +3995,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
           result={role:local?fundOperatingText(local).duties:store.settings.get<{role:string}>('bot.guide/'+id)?.role??'',
             ...(local?{introduction:local.introduction,hasIntroVideo,exportable:isLocal&&canExportFund(local.identity),
               editable:local.identity.market?.rights.modify!==false,strategyGuide:{
-              id:local.strategy.id,title:local.strategy.title,markdown:local.guide,
+              id:local.strategy.id,title:local.strategy.title,markdown:readBotGuide(local),
             }}:{})};
         }else if(section==='bot-persona'){
           if(method!=='GET'){methodNotAllowed(response,'GET');return;}
@@ -4333,18 +4360,44 @@ export function createApp(options: CreateAppOptions): ChivesApp {
         }else if(section==='assessment-preview'&&method==='POST'){
           if(!preferences(store).attachmentsRead)throw new AppError(403,'attachments_disabled','请在权限设置中开启附件读取。');
           result=await previewExcerpt(config.repoRoot,await readJsonObject(request,6*1024*1024));
+        }else if(section==='desktop-shortcut'&&method==='POST'){
+          if(fromPublicGateway(request)||request.headers['x-chives-public-auth']||request.headers['x-chives-market-origin']||request.headers['x-forwarded-for']||
+             request.headers.forwarded||!['127.0.0.1','::1','::ffff:127.0.0.1'].includes(request.socket.remoteAddress??''))
+            throw new AppError(403,'local_only','请在本机创建快捷方式。');
+          await new Promise<void>((resolve,reject)=>{
+            execFile(process.env.CALENDAR_PYTHON??'python3',['-B',joinPath(config.repoRoot,'scripts','desktop_shortcut.py'),String(config.port)],
+              {cwd:config.repoRoot,timeout:16000,windowsHide:true},error=>{
+                if(!error)return resolve();
+                reject(error.code===3?new AppError(409,'shortcut_conflict','桌面已有其他同名文件，已保留。请先将它改名。'):
+                  new AppError(500,'shortcut_failed','没有完成创建，请检查桌面目录和访问权限后重试。'));
+              });
+          });
+          result={ok:true};
         }else if(section==='embedded-host'&&host&&method==='POST'){
           if(fromPublicGateway(request)||request.headers['x-chives-public-auth']||request.headers['x-chives-market-origin']||request.headers['x-forwarded-for'])
             throw new AppError(403,'local_only','只能在本机安装宿主');
           const body=await readJsonObject(request);
-          const before=host.selected;
-          await installEmbedded(config.dataDir,body.confirmed);
-          if(host.selected===before){connector?.revoke();host.select('dsh');}
+          if(body.action==='test'||body.action==='remove'){
+            await manageEmbedded(config.dataDir,body.action,body.confirmed,()=>host.probeEmbedded(),()=>{
+              if(host.selected==='dsh'){
+                const previous=store.settings.get<string>('host.beforeEmbedded');
+                connector?.revoke();
+                host.select(host.info().agents.some(a=>a.id===previous)?previous!:'mcp');
+              }
+            });
+          }else if(body.action===undefined||body.action==='install'){
+            const before=host.selected;
+            await installEmbedded(config.dataDir,body.confirmed);
+            if(host.selected===before){
+              if(before!=='dsh')store.settings.set('host.beforeEmbedded',before);
+              connector?.revoke();host.select('dsh');
+            }
+          }else throw new AppError(400,'invalid_action','未知宿主操作');
           result=host.info();
         }else if(section==='billing' && method==='GET'){
           response.setHeader('Cache-Control','no-store');
           const bill=z.object({bots:z.array(z.string())}).passthrough().parse(await billing.read());
-          const ids=[...new Set<string>([...registry.list().map(b=>b.id),...bill.bots])];
+          const ids=registry.list().map(b=>b.id).filter(id=>!accounts.get(id)?.trashed);
           result={...bill,bots:ids,botNames:Object.fromEntries(ids.map(id=>[id,id==='unassigned'?'其他':registry.nameFor(id==='trader'?'mmo':id)]))};
         }else if(section==='user-library' && method==='GET'){
           result={...await userDataDesk.run<Record<string,unknown>>('summary'),memoryTask:currentMemoryTask()};
@@ -4713,15 +4766,48 @@ export function createApp(options: CreateAppOptions): ChivesApp {
           {id:'suggestions',title:'整点请示及建议',conditionText:'每日 09:00–18:00 · 每小时最多一条',state:stats.error||`今日已提交 ${stats.sent} 条`},
           {id:'estimates',title:'持仓与自选股测算',conditionText:'交易日收盘数据就绪后 · 后台测算',state:estimateService.state==='error'?'测算服务异常':auto?'等待或处理测算队列':'自动测算已暂停'},
           {id:'review',title:'服务复盘',conditionText:'每日 18:30 · 静默登记建议与待跟进状态',lastRunAt:advisorDaily.last('advisor.daily.review')?.at},
-        ].map(task=>({...task,...advisorIdentity,kind:'advisor-service',botId:'advisor',enabled:auto,createdAt:advisorDaily.last('advisor.daily.brief')?.at??new Date(0).toISOString()})):[];
-        sendJson(response, 200, [...planned,...conditional,...technicalTasks,...advisorTasks,
+        ].filter(task=>!controls.read(task.id).deleted).map(task=>({...task,...advisorIdentity,kind:'advisor-service',botId:'advisor',
+          ...controls.read(task.id),enabled:controls.read(task.id).enabled!==false,
+          conditionText:task.conditionText+(controls.read(task.id).weekdaysOnly?' · 仅周一至周五':'')+(auto?'':' · 主动服务已暂停'),createdAt:advisorDaily.last('advisor.daily.brief')?.at??new Date(0).toISOString()})):[];
+        const reviews=Array.from(localFunds).flatMap(([id,fund])=>{
+          const pref=reviewSettings(fund);
+          if(pref.deleted||accounts.get(id)?.trashed||fund.identity.market?.rights.modify===false)return [];
+          const last=store.settings.get<{at:string;status:string}>('fund.optimization/'+fund.identity.instanceId);
+          const weekday=pref.weekday??0;
+          const timing=weekday?'周'+'日一二三四五'[weekday]+'收盘后':'每隔 7 天，交易日收盘后';
+          const status=last?.status==='proposed'?'已提出草案':last?.status==='reviewed'?'已复盘':
+            last?.status==='failed'?'上次复盘失败':last?.status==='started'?'已发起复盘':'等待有效模拟记录';
+          return [{...identity(id),kind:'fund-review',botId:id,id:fund.identity.instanceId,weekday,
+            enabled:pref.enabled!==false,title:pref.title??'每周策略微调',createdAt:fund.identity.installedAt,
+            conditionText:timing+' · '+(reviewEnabled(fund)?status:'已暂停')+' · 验证通过后换版',lastRunAt:last?.at}];
+        });
+        sendJson(response, 200, [...planned,...conditional,...technicalTasks,...advisorTasks,...reviews,
           ...(archiveTask?[{...archiveMemory.status(),...advisorIdentity}]:[])].sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id)));
         return;
       }
 
-      const managedTask = /^\/api\/settings\/tasks\/(routine|watch|technical|archive)\/([^/]+)$/.exec(path);
+      const managedTask = /^\/api\/settings\/tasks\/(routine|watch|technical|archive|advisor-service|fund-review)\/([^/]+)$/.exec(path);
       if (managedTask) {
         const id = decodeSegment(managedTask[2]!);
+        if(managedTask[1]==='fund-review'){
+          if(method!=='DELETE'&&method!=='PATCH'){methodNotAllowed(response,'PATCH, DELETE');return;}
+          const fund=Array.from(localFunds.values()).find(f=>f.identity.instanceId===id);
+          if(!fund||reviewSettings(fund).deleted||accounts.get(fund.identity.id)?.trashed||fund.identity.market?.rights.modify===false)
+            throw new AppError(404,'task_not_found','找不到这条策略任务。');
+          if(method==='DELETE')store.settings.set(reviewKey(fund),{deleted:true,enabled:false});
+          else{
+            const patch=z.strictObject({enabled:z.boolean().optional(),title:z.string().trim().min(1).max(40).optional(),
+              weekday:z.number().int().min(0).max(5).optional()}).safeParse(await readJsonObject(request));
+            if(!patch.success||!Object.keys(patch.data).length)throw new AppError(400,'task_fields','请检查任务名称和复盘日。');
+            store.settings.set(reviewKey(fund),{...reviewSettings(fund),...patch.data});
+          }
+          sendJson(response,200,{ok:true});return;
+        }
+        if(managedTask[1]==='advisor-service'){
+          if(method!=='DELETE'&&method!=='PATCH'){methodNotAllowed(response,'PATCH, DELETE');return;}
+          controls.change(id,method==='DELETE'?{enabled:false}:await readJsonObject(request),method==='DELETE');
+          sendJson(response,200,{ok:true});return;
+        }
         if(managedTask[1]==='archive'){
           if(!archiveTask || id!=='ceo-daily')throw new AppError(404,'task_not_found','找不到档案整理任务。');
           throw new AppError(403,'factory_task','每日客户档案整理是总顾问的常驻出厂任务。');

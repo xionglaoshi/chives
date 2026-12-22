@@ -47,8 +47,8 @@ type Draft={id:string;revision:number;updated:number;mode:'new'|'adapt';profile:
  messages:{role:'user'|'advisor';text:string}[];problem?:string;
  source?:{code:string;pkg:FundPackage};plan?:unknown;
  ready?:{requestId:string;package:FundPackage};busy?:boolean;created?:string};
-const opening='欢迎来到 Bot 创建会议。我是总顾问。您想改造市场上已有的 Bot，还是从自己的投资理念开始？';
-const describe='请先系统讲讲赚钱逻辑、股票池、重点信号、买卖条件和仓位。也可以从策略池选一到八个参考，我会逐项追问，直到规则能执行。';
+const opening='我是总顾问，我们一起来创建Bot。您想改造市场上已有的 Bot，还是从自己的投资理念开始？';
+const describe='请先系统讲讲赚钱逻辑、股票池、重点信号、买卖条件和仓位。也可以选择一到八个内置策略模板作为参考，我会逐项追问，直到规则能执行。';
 const askSource='请粘贴策略分享码，或发送 Bot ID + 用户 ID，例如 volume_fund@u_… 。我会先核对版本，再和您讨论怎么改。';
 const partInfo=(spec:FundStrategy)=>({id:spec.id,title:spec.title,cadence:spec.cadence,summary:spec.summary,
  rules:spec.rules,principle:spec.principle,parameters:nativeParameterDefinitions[spec.id]});
@@ -81,7 +81,7 @@ function prompt(d:Draft,catalog:FundStrategy[]){
  'plan 示例 {"title":"放量突破","kind":"native","execution":{"maxSinglePct":10,"maxTotalPct":60,"maxPositions":6},"parts":[{"id":"volume","parameters":{"volumeRatio":3}}],"layout":[{"id":"qualified","label":"放量入选"},{"id":"planned","label":"待买入"},{"id":"risk","label":"风险退出"}]}。设计3至7张有针对性的选股卡片，第一张为默认，名称各不超过十字，ID 仅限 '+fundBoardStages.join(',')+'，依次代表观察、跟踪、达标、待买、持仓、退出信号、已退出。设计完成后在 reply 说明布局和策略。',
  'native 使用目录中1至8个不同策略，parameters 只填修改项，默认沿用目录或已载入的原参数。不得虚构参数。以引擎登记的条件为准，调整参数时把实际值写入对应答案，不能靠规则文字改变执行条件。若用户提出不可执行的硬限制，务必留空该项并提出可行替代，用户同意后才能推进。多项时每项必须加 weight 整数合计100，plan 另给 cadence 日周月 daily/weekly/monthly、buy 和 sell 表决、veto 否决ID数组、可选 maxHoldingSessions 1至252。表决为 {"mode":"all"} 或 {"mode":"any"} 或 {"mode":"weighted","points":60,"matches":1} 或 {"mode":"confirmation","primary":"volume","matches":2}。独立策略周期固定。若完全沿用市场版执行条件仅修改交易上限或看板，可用 kind=reference，禁止冒充已改算法。',
  '自定义新规则用 kind=custom，cadence 日周月，给出 mechanical 和 ruleCases。mechanical 示例 {"version":"v1","metrics":{"price":{"kind":"close"},"top":{"kind":"prior_high","sessions":20},"line":{"kind":"sma","sessions":10}},"observe":[{"left":"price","op":"gte","right":"line"}],"buy":[{"left":"price","op":"gt","right":"top"}],"sell":[{"left":"price","op":"lt","right":"line"}],"rank":{"metric":"price","order":"descending"},"maxHoldingSessions":30}。指标还支持 prior_low,return,volume_ratio，允许 lag 0到30。操作 gt gte lt lte eq，right 可数字，各组内条件全部满足。ruleCases 为 {"format":1,"scenarios":[{"kind":"entry","base":[10,10,10,100],"tail":[[12,12,12,200]],"weekEnd":true,"monthEnd":true}]}，必须四例 entry/skip/exit/missing，分别触发、拒买、卖出、缺数。每根为[收,高,低,量]，前期重复base，缺数tail为[null]。先在思考中验证。',
- '本机仅模拟，初始100万，按真实盘口和交易时段撮合，不保证成交。执行规则写入 plan.execution，所有方案包括 reference 都必须给出 maxSinglePct、maxTotalPct、maxPositions。前两项为百分数值，10%写10，最多两位小数。第三项为正整数。示例不代表默认值，用户未明确也未授权你决定就把 sizing 置 null 追问。不能改动共享撮合、自动实盘或运行用户代码。策略池是候选，不能将选择等同确认。',
+ '本机仅模拟，初始100万，按真实盘口和交易时段撮合，不保证成交。执行规则写入 plan.execution，所有方案包括 reference 都必须给出 maxSinglePct、maxTotalPct、maxPositions。前两项为百分数值，10%写10，最多两位小数。第三项为正整数。示例不代表默认值，用户未明确也未授权你决定就把 sizing 置 null 追问。不能改动共享撮合、自动实盘或运行用户代码。内置策略模板是候选，不能将选择等同确认。',
  '以下是 execution 支持的全部字段。买入限制逐笔校验，退出按收盘触发、下次开盘尝试，最长持仓含建仓日。buyWeekdays 是周一至五的数字数组，清单为字符串数组，代码格式 600000.SH。目录的日线扫描自动检查非 ST 和非退市整理，未确认时不买。行业清单填申万一级两位代码，缺少当时有效的行业资料会拒买。仓位上涨被动超限只禁买。仓位按净值计算，允许少买，不能强制买满。不得把任何额外交易限制仅写进文字。保留前版所有未修改的限制。禁止承诺盘中止损、加仓、分批主动减仓或未支持的条件。无法落实须重开对应问题。单策略额外期限写入 execution。'+JSON.stringify(policyNames),
  JSON.stringify({questions,registered:catalog.map(partInfo),selected:d.pool,
   referenced:source&&{title:source.strategy.title,strategy:source.strategy,cards:source.cards},
@@ -184,17 +184,27 @@ export function compileWorkshop(d:Draft,catalog:FundStrategy[]):FundPackage{
 const request=z.object({id:z.uuid().optional(),revision:z.number().int().optional(),action:z.enum(['start','read','chat','preview','confirm']),
  mode:z.enum(['new','adapt']).optional(),profile:profileSchema.optional(),pool:z.array(z.string().max(64)).max(8).optional(),
  message:z.string().trim().max(5000).optional(),digest:z.string().optional()});
-type Callbacks={ask:(prompt:string)=>Promise<string|null>;
+type Callbacks={ask:(prompt:string,signal:AbortSignal)=>Promise<string|null>;
  market:Pick<MarketSync,'read'|'cloneSpec'>;portraits:string[];
  preview:(value:NonNullable<Draft['ready']>)=>Promise<{id:string}>;
- install:(value:NonNullable<Draft['ready']>)=>Promise<{id:string}>};
+ install:(value:NonNullable<Draft['ready']>,signal:AbortSignal)=>Promise<{id:string}>};
 function explain(error:unknown){
  if(error instanceof z.ZodError)return error.issues.slice(0,3).map(e=>e.path.join('.')+' '+e.message).join('，');
  return error instanceof Error?error.message.slice(0,350):'本轮未完成，请重试。';
 }
 export class BotWorkshop{
  private drafts=new Map<string,Draft>();
+ private running=new Map<string,AbortController>();
  constructor(private catalog:FundStrategy[]){}
+ cancel(raw:unknown,discard:(requestId:string)=>void){
+   const id=z.uuid().parse(raw);
+   const draft=this.drafts.get(id);
+   if(draft?.created)throw Error('Bot 已创建，请在 Bot 管理中查看。');
+   this.running.get(id)?.abort();
+   if(draft?.ready)discard(draft.ready.requestId);
+   this.drafts.delete(id);
+   return {cancelled:true};
+ }
  async handle(raw:unknown,callbacks:Callbacks){
    const input=request.parse(raw);
    for(const [id,d] of this.drafts)if(!d.busy&&Date.now()-d.updated>24*3600000)this.drafts.delete(id);
@@ -215,11 +225,14 @@ export class BotWorkshop{
    if(!d)throw Error('会议已过期，请重新开始。');
    if(input.action==='read')return response(d);
    if(d.busy||input.revision!==d.revision)throw Error('会议已更新或正在处理，请刷新后继续。');
+   const controller=new AbortController();
+   this.running.set(d.id,controller);
+   const {signal}=controller;
    d.busy=true;
    try{
      if(input.action==='confirm'){
        if(!d.ready||fundPackageDigest(d.ready.package)!==input.digest)throw Error('请先确认最新方案。');
-       if(!d.created)d.created=(await callbacks.install(d.ready)).id;
+       if(!d.created)d.created=(await callbacks.install(d.ready,signal)).id;
        return response(d);
      }
      if(d.created)throw Error('已完成创建。');
@@ -229,9 +242,9 @@ export class BotWorkshop{
      next.updated=Date.now();next.revision++;
      next.profile=input.profile??next.profile;
      const pool=input.pool??next.pool;
-     if(pool.some(k=>!this.catalog.some(s=>s.id===k)))throw Error('请重新选择策略池。');
+     if(pool.some(k=>!this.catalog.some(s=>s.id===k)))throw Error('请重新选择内置策略模板。');
      if(pool.join()!==next.pool.join()){
-       if(input.action!=='chat')throw Error('策略池已变更，请先发给总顾问。');
+       if(input.action!=='chat')throw Error('内置策略模板已变更，请先发给总顾问。');
        next.pool=pool;next.composite=pool.length>1;delete next.plan;
        delete next.answers.combine;
      }
@@ -247,7 +260,8 @@ export class BotWorkshop{
            this.catalog.filter(c=>c.id===(s.executor??s.id)).map(c=>c.id);
          next.messages.push({role:'advisor',text:'已核验「'+next.source.pkg.name+'」的策略《'+s.title+'》。'+s.summary+' 希望保留什么、改造什么？只引用策略，不复制持仓、成绩或授权。'});
        }else{
-         const raw=await callbacks.ask(prompt(next,this.catalog));
+         const raw=await callbacks.ask(prompt(next,this.catalog),signal);
+         signal.throwIfAborted();
          if(!raw)throw Error('本机 Agent 未返回方案，请检查 宿主连接。');
          let output;
          try{output=answerSchema.parse(JSON.parse(raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1)));}
@@ -282,14 +296,16 @@ export class BotWorkshop{
          if(!p.introduction||Array.from(p.introduction).length>100)throw Error('请填写 100 字以内的简介。');
          const pkg=compileWorkshop(next,this.catalog);
          const value={requestId:randomUUID(),package:pkg};
+         signal.throwIfAborted();
          const check=await callbacks.preview(value);
          if(check.id!==p.id)throw Error('此 ID 已使用，请修改英文名。');
          next.ready=value;delete next.problem;
        }catch(error){next.problem=explain(error);}
      }else if(input.action==='preview')throw Error('请先与总顾问谈清所有待确认项。');
+     signal.throwIfAborted();
      delete next.busy;
      this.drafts.set(d.id,next);
      return response(next);
-   }finally{delete d.busy;}
+   }finally{this.running.delete(d.id);delete d.busy;}
  }
 }

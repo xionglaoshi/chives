@@ -1,4 +1,4 @@
-import {useEffect,useState} from 'react';
+import {useEffect,useState,useRef} from 'react';
 import {appPath} from '../appPath';
 import {receivePrompt as prompt,scheduledPrompt} from './receivePrompt';
 
@@ -95,6 +95,23 @@ function WorkBuddyCheck({registration,onlyQuery}:{registration:ReturnType<typeof
 }
 
 export function HostDesk({toolsOnly=false}:{toolsOnly?:boolean} = {}){
+  const [notice,report]=useState('');
+  const timer=useRef<number | undefined>(undefined);
+  useEffect(()=>()=>window.clearTimeout(timer.current),[]);
+  async function manage(action:'install'|'test'|'remove'){
+    if(action==='install'&&!window.confirm('确认在 Chives 目录安装 DeepSeek Harness 并切换为当前宿主？将联网下载官方 npm 包，保留原 Agent。使用前需配置模型，调用可能产生费用。'))return;
+    if(action==='remove'&&!window.confirm('卸载 Chives 独立宿主？将保留模型配置、用户数据和外部 Agent。'))return;
+    window.clearTimeout(timer.current);
+    waiting(true);fail('');
+    report({install:'正在下载并校验独立宿主…',test:'正在检查程序入口、模型配置并发送一次简短对话…',remove:'正在卸载独立宿主并更新连接…'}[action]);
+    try{
+      await desk('embedded-host','POST',{action,confirmed:true});
+      await load();
+      window.dispatchEvent(new Event('chives-host-refresh'));
+      report({install:'独立宿主已安装。',test:'测试通过，Chives 已通过独立宿主收到模型回复。',remove:'独立宿主已卸载。'}[action]);
+    }catch(e){report((e as Error).message);}
+    finally{waiting(false);timer.current=window.setTimeout(()=>report(''),3000);}
+  }
   const [info,set]=useState<Info>(),[error,fail]=useState(''),[copied,copy]=useState(false);
   const [scheduledCopied,markScheduled]=useState(false);
   const [promptCopied,setPromptCopied]=useState(false);
@@ -188,15 +205,15 @@ export function HostDesk({toolsOnly=false}:{toolsOnly?:boolean} = {}){
         catch{fail('无法访问剪贴板，请手动复制定时检查提示词。');}
       }}>{scheduledCopied?'已复制定时检查提示词':'复制定时检查提示词'}</button>
     </details>}
-    {info&&!info.embedded&&<div>
-      <h3>可选宿主</h3>
-      <p>已有可用的 Agent 可跳过安装。内置宿主需要另行配置模型。</p>
-      <button type="button" style={{background:'#171717',color:'white'}} disabled={busy} onClick={async()=>{
-        if(!window.confirm('确认在本机 Chives 目录安装 DeepSeek Harness 并切换为当前宿主？将联网下载官方 npm 包，保留原 Agent。使用前需配置模型，调用可能产生费用。'))return;
-        waiting(true);fail('');
-        try{await desk('embedded-host','POST',{confirmed:true});await load();window.dispatchEvent(new Event('chives-host-refresh'));}
-        catch(e){fail((e as Error).message);}finally{waiting(false);}
-      }}>{busy?'请稍候…':'安装宿主Agent'}</button>
+    {info&&<div>
+      <h3>独立宿主</h3>
+      <p>已有 Agent 可跳过安装。测试会调用一次配置的模型，可能消耗额度。</p>
+      <div className="host-actions">
+        <button disabled={busy||info.embedded} onClick={()=>void manage('install')}>安装独立宿主Agent</button>
+        <button disabled={busy||!info.embedded} onClick={()=>void manage('test')}>测试独立宿主</button>
+        <button disabled={busy||!info.embedded} onClick={()=>void manage('remove')}>卸载独立宿主</button>
+      </div>
+      {notice&&<p role="status">{notice}</p>}
     </div>}
     {info?.embedded&&info.selected==='dsh'&&<div><h3>模型设置</h3><ModelsDesk/></div>}
 
@@ -258,6 +275,5 @@ export function HostDesk({toolsOnly=false}:{toolsOnly?:boolean} = {}){
       }}>{promptCopied?'已复制提示词':'复制接收提示词'}</button>
     </details>}
     </>}
-    <a href="#/workspace/data">查看数据市场和第三方授权 ›</a>
   </section>
 }

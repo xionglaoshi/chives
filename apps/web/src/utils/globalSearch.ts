@@ -6,8 +6,6 @@ import researchGuide from '../../../../docs/投研工具.md?raw';
 const commands = {
   shortcuts: {'/model':'使用本机 Agent，在宿主应用内选择模型','/settings':'打开工作台设置','/help':'查阅工作台技术文档',
     '/market':'打开 Bot 市场','/pk':'打开 AI 大逃杀'},
-  shell: {'python install.py status':'查看当前实例的地址与端口','python install.py doctor':'检查工作台、Agent 接入与数据服务',
-    'python install.py check':'核对本机运行条件','python install.py uninstall':'仅预览卸载范围，保留用户数据。执行前先备份。'}
 };
 import { sections } from '../components/SettingsNav';
 import { settingsEnglish } from '../components/deskLanguage';
@@ -15,7 +13,7 @@ import { helpItems } from './helpTopics';
 import { conversationHash, workbenchTools } from './routes';
 
 export type SearchGroup = '设置' | '帮助文档' | '命令' | '工作台' | 'Bot';
-type Destination = { hash: string } | { body: string; source: string } | { command: string; terminal: boolean };
+type Destination = { hash: string } | { body: string; source: string } | { command: string };
 export interface SearchEntry {
   group: SearchGroup;
   title: string;
@@ -62,10 +60,10 @@ const catalog: SearchEntry[] = [
   ...Object.entries(workbenchTools).map(([tool, title]): SearchEntry => ({group:'工作台', title, summary:'打开工作台页面', destination:{hash:'#/workspace/'+tool}})),
   {group:'工作台',title:'Bot 市场',summary:'查看公开策略、持仓和交易，创建或克隆 Bot',keywords:'Bot市场 克隆策略 创建Bot',destination:{hash:'#/bots/market'}},
   {group:'工作台',title:'AI 大逃杀',summary:'比较原模拟盘的收益与持仓涨停记录',keywords:'AI大逃杀 涨停榜 收益榜 排名 PK',destination:{hash:'#/bots'}},
-  ...[commands.shortcuts, commands.shell].flatMap((items, i) => Object.entries(items).map(([command, description]): SearchEntry => ({
-    group:'命令',title:command,summary:description, keywords: i ? '终端 shell CLI' : '快捷入口 斜杠 slash',
-    destination:{command,terminal:i === 1}
-  }))),
+  ...Object.entries(commands.shortcuts).map(([command, description]): SearchEntry => ({
+    group:'命令',title:command,summary:description, keywords: '快捷入口 斜杠 slash',
+    destination:{command}
+  })),
   ...helpItems.map(([title, body]): SearchEntry => ({group:'帮助文档',title,summary:'设置中心 · 常见问题',destination:{body,source:'设置中心 · 常见问题'}})),
   ...documentSections('INSTALL.md', installGuide),
   ...documentSections('docs/设置中心.md', settingsGuide),

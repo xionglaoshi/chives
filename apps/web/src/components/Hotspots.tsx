@@ -2,7 +2,7 @@ import {BoardIcon} from './BoardIcon';
 import {StockQuoteLink} from './StockQuoteLink';
 import { workbenchTools } from '../utils/routes';
 import { askAiPrompts, fillAskPrompt } from '../utils/askAiPrompts';
-import content from '../../../../packages/chives-terminal/chives_terminal/workbench-content.json';
+import content from '../workbench-content.json';
 import {useEffect,useRef,useState} from 'react';
 import type {AskExpert} from './askExpert';
 import {appPath} from '../appPath';

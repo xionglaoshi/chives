@@ -49,7 +49,7 @@ export function Automation(){
  </>
 }
 
-export function PublicIdentitySync(){
+export function PublicIdentitySync({profile}:{profile?:(uid:string)=>import("react").ReactNode}={}){
  const [checking,check]=useState(false);
  const [state,set]=useState<Status>(),[message,notify]=useState('');
  const [stale,markStale]=useState(false),[verified,confirm]=useState('');
@@ -96,24 +96,17 @@ export function PublicIdentitySync(){
   };
  },[]);
  return <>
+ {profile?.(state?.uid??'')}
+ <section className="host-desk sync-card">
+ <details><summary>Bot 同步详情 <small>{state?.bots.length??0} 个 Bot · {state?.pending??0} 条待传</small></summary>
  {message&&<p role="status">{message}</p>}
- <h3>公开身份与同步</h3>
- <p className="sync-id">{state?.uid}</p>
  {stale&&state&&<p role="alert">暂时无法读取本机同步状态，以下为上次读取结果。</p>}
  {verified&&verified===state?.uid&&<p role="status">服务器已确认本机写入权限。</p>}
  {state?.problem&&<p>{state.problem}</p>}
  <p>{!state?'尚未读取同步状态。':state.pending?'有 '+state.pending+' 条记录等待上传。':!state.bots.length?'暂无公开 Bot。':verified===state.uid||state.problem||stale?'本机暂无待传记录。':'本机暂无待传记录。换机后请点击“检查并同步”核对写入权限。'}</p>
- {state?.bots.map(b=><p key={b.bot}>{b.bot} · 服务端已确认 {b.ack} / {b.seq}</p>)}
+ <div className="sync-list">{state?.bots.map(b=><div key={b.bot}><code>{b.bot}</code><span>服务端已确认 {b.ack} / {b.seq}</span></div>)}</div>
  <button type="button" disabled={checking} onClick={()=>void reload(true)}>检查并同步</button>
  <p>创建或克隆会公开完整策略和后续模拟记录。私人账户、聊天和授权留在本机。身份恢复文件能接管公开身份，请离线保存。迁机还需保留本地账本。</p>
- <details><summary>备份与换机步骤</summary>
- <p>原机先暂停 Bot，检查并同步，确认待传为零。在「备份及导入」下载换机用户数据和数据资产两个 ZIP，另行导出恢复文件。三份文件均需私存。</p>
- <pre>{'python identity.py export "恢复文件.json"'}</pre>
- <p>新机首次启动前，在安装目录依次执行，文件名替换为实际路径。恢复失败请保留原文件和目录，不要跳过换机包校验。</p>
- <pre>{'python install.py build\npython identity.py restore "恢复文件.json" --backup "换机用户数据.zip"'}</pre>
- <p>确认恢复成功后，旧机失去上报权限。仅在新机执行以下命令。</p>
- <pre>{'python install.py link\npython install.py enable'}</pre>
- <p>首次启动后核对导入结果和账本，再导入数据资产 ZIP。检查宿主及写入权限，重新导出恢复文件并离线保存，最后恢复 Bot 运行。</p>
- </details>
+ </details></section>
  </>
 }

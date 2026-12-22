@@ -402,6 +402,8 @@ it.each([false,true])('approves only covered rule comparisons and reconciles act
     expect(fund.revisions.scheduled()?.id).toBe(revision.id);
     const reopened=readInstalledFund(root,identity.id);
     expect(reopened.activeDigest).toBe(revision.digest);
+    expect(JSON.parse(readFileSync(join(reopened.paths.strategy,'strategy.json'),'utf8'))).toEqual(reopened.strategy);
+    expect(readFileSync(join(reopened.paths.strategy,'strategy.md'),'utf8')).toContain('当前生效的交易规则');
     expect(reopened.revisions.scheduled()).toBeUndefined();
     expect(reopened.revisions.history()).toEqual([expect.objectContaining({receipt:accepted.receipt,effectiveDay:calendar[2]})]);
     const restarted=new WaveFund(root,root,identity.id,identity.id,true,reopened.strategy,identity.accountId,fund.paths.fund);

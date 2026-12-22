@@ -1,4 +1,4 @@
-import content from '../../../../packages/chives-terminal/chives_terminal/workbench-content.json';
+import content from '../workbench-content.json';
 import './investor-survey-comparison.css';
 
 export function InvestorSurveyComparison() {

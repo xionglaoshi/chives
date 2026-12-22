@@ -141,12 +141,6 @@ function TaskEditor({ task, close, save, busy, error }: {
   const [rules, setRules] = useState<WatchTask['rules']>(task.kind === 'watch'
     ? task.rules : { when: [], giveUp: [], market: [], match: 'any' });
   useEffect(() => { const element = dialog.current; element?.showModal(); return () => element?.close(); }, []);
-  if(task.kind==='advisor-service')return <dialog ref={dialog} className="task-editor" aria-label={task.title} onCancel={close}>
-    <h3>{task.botName} · {task.title}</h3><p>{task.conditionText}</p>
-    {task.state&&<p>{task.state}</p>}
-    {task.lastRunAt&&<p>最近完成于 {new Date(task.lastRunAt).toLocaleString('zh-CN')}</p>}
-    <button onClick={close}>完成</button>
-  </dialog>;
   if(task.kind==='archive')return <dialog ref={dialog} className="task-editor" aria-labelledby="archive-title" onCancel={close}>
     <h3 id="archive-title">{task.botName} · {task.title}</h3><p>{task.conditionText}</p>
     <p>检查持仓、关注和各岗位对话，更新用户属性、近期事项、长期档案与岗位记忆。</p>
@@ -158,7 +152,7 @@ function TaskEditor({ task, close, save, busy, error }: {
       event.preventDefault();
       const form = new FormData(event.currentTarget);
       const expires = form.get('expires');
-      save(task.kind === 'routine' ? readRoutine(form) : task.kind==='technical' ? {title:form.get('title')} : {
+      save(task.kind === 'routine' ? readRoutine(form) : task.kind==='fund-review'?{title:form.get('title'),weekday:Number(form.get('weekday'))}:task.kind==='advisor-service'?{title:form.get('title'),weekdaysOnly:form.has('weekdaysOnly')}:task.kind==='technical' ? {title:form.get('title')} : {
         label: form.get('title'), code: form.get('code'), ...rules, repeat: form.has('repeat'), note: form.get('note'),
         ...(expires ? { expiresInDays: Number(expires) } : {}),
       });
@@ -166,7 +160,12 @@ function TaskEditor({ task, close, save, busy, error }: {
       <header><h3 id="task-editor-title">编辑任务</h3><p>{task.botName}：{task.title}</p></header>
       <div className="task-editor__fields">
         <label>任务名称<input name="title" required defaultValue={task.title} maxLength={task.kind === 'routine' ? 60 : 40}/></label>
-        {task.kind === 'routine' ? <RoutineFields task={task}/> : task.kind==='technical' ? <section>
+        {task.kind === 'routine' ? <RoutineFields task={task}/> : task.kind==='fund-review'?<section>
+          <label>模拟交易复盘日<select name="weekday" defaultValue={task.weekday}>
+            {['到期后的首个交易日','周一','周二','周三','周四','周五'].map((day,i)=><option key={day} value={i}>{day}</option>)}
+          </select></label><p>每隔 7 天，交易日 15:10 至 21:00 检查。至少需要 5 个有效结算日及持仓、成交或错失记录。证据不足时保留原规则。模型调用受自动运行和额度限制。</p>
+        </section>:task.kind==='advisor-service'?<section><p>{task.conditionText.split(' · 仅周一')[0]}</p>
+          <label><input type="checkbox" name="weekdaysOnly" defaultChecked={task.weekdaysOnly}/>仅周一至周五运行</label></section>: task.kind==='technical' ? <section>
           <p>{task.code} · {task.sources.join('、')}</p><p>{task.conditionText} · {task.state}</p>
           <p>比较均线、成交量、动量与趋势指标，有新信号时在总顾问会话汇报。</p><p>{task.pending}</p>
         </section> : <WatchFields task={task} rules={rules} setRules={setRules}/>}
@@ -238,7 +237,7 @@ export function TaskManagement({onSaved}: {onSaved?: () => void} = {}) {
     {rows && (rows.length ? <ul aria-label="所有任务" className="routine-manager__list">{rows.map(task => {
       const title = `${task.botName}：${task.title}`;
       const condition = task.kind === 'routine' ? task.scheduleText + (task.tradingDaysOnly ? ' · 仅交易日' : '')
-        : task.kind==='archive' || task.kind==='advisor-service' ? task.conditionText : task.kind==='technical' ? [task.code,task.sources.join('、'),task.conditionText,task.enabled?task.state:'已暂停'].join(' · ')
+        : task.kind==='archive' || task.kind==='fund-review' || task.kind==='advisor-service' ? task.conditionText : task.kind==='technical' ? [task.code,task.sources.join('、'),task.conditionText,task.enabled?task.state:'已暂停'].join(' · ')
         : [task.conditionText, task.giveUpText, task.repeat ? '可重复触发' : '仅触发一次'].filter(Boolean).join(' · ');
       return <li key={`${task.kind}:${task.id}`}
         className={task.botId === focusedBot ? 'routine-manager__highlighted' : undefined}
@@ -248,9 +247,9 @@ export function TaskManagement({onSaved}: {onSaved?: () => void} = {}) {
           <div className="routine-manager__meta">{condition}{!task.canEnable && ' · Bot 未在岗'}</div></div>
         <div className="routine-manager__controls">
           <input type="checkbox" role="switch" aria-label={`启用 ${title}`} checked={task.enabled}
-            title={task.kind==='advisor-service' ? '由主动服务设置控制' : task.kind==='archive' ? '出厂任务，始终启用' : !task.canEnable && !task.enabled ? '请先聘用对应 Bot' : undefined}
-            disabled={pending || task.kind==='advisor-service' || task.kind==='archive' || (!task.canEnable && !task.enabled)} onChange={event => void change(task, {enabled:event.currentTarget.checked})}/>
-          <button type="button" className="routine-manager__edit" aria-label={`编辑 ${title}`} title="编辑任务"
+            title={task.kind==='archive' ? '出厂任务，始终启用' : !task.canEnable && !task.enabled ? '请先聘用对应 Bot' : undefined}
+            disabled={pending || task.kind==='archive' || (!task.canEnable && !task.enabled)} onChange={event => void change(task, {enabled:event.currentTarget.checked})}/>
+          <button type="button" className="routine-manager__edit" aria-label={task.kind==='archive'?'查看 '+title:'编辑 '+title} title={task.kind==='archive'?'查看任务':'编辑任务'}
             disabled={pending} onClick={() => {setError('');setEditing(task);}}>
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="m5 15-1 5 5-1L20 8l-4-4L5 15Zm9-9 4 4"/></svg>
           </button>

@@ -1,5 +1,5 @@
 import { askAiPrompts } from '../utils/askAiPrompts';
-import content from '../../../../packages/chives-terminal/chives_terminal/workbench-content.json';
+import content from '../workbench-content.json';
 import type {AskExpert} from './askExpert';
 import {appPath} from '../appPath';
 import {InvestorSurveyComparison} from './InvestorSurveyComparison';

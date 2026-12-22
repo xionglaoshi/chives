@@ -756,6 +756,7 @@ export class WaveFund {
     if(review?.checks.some(item=>item.label==='数据覆盖'&&item.state==='待核'))
       return review.date+' 选股数据不足，未完成全市场考察';
   }
+  get running(){return this.active&&this.state?.status==='running'&&!this.trashed;}
   get trashed(){return !!this.state?.trashedAt;}
   get active(){return !this.invalid&&!!this.state&&this.state.status!=='archived';}
   radarScope(closedDay:string|undefined,sessionDay:string){

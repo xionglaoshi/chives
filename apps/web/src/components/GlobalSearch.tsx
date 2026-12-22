@@ -106,11 +106,11 @@ export default function GlobalSearch({bots, currentBot, onClose, onTimeline, onL
         <button className="search-layer__close" onClick={onClose}>关闭</button>
       </header>
       <article className="global-search__detail">
-        <small>{detail.group} · {'source' in destination ? destination.source : 'terminal' in destination&&destination.terminal?'Chives 终端命令':'工作台快捷入口'}</small>
+        <small>{detail.group} · {'source' in destination ? destination.source : '工作台快捷入口'}</small>
         <h2>{detail.title}</h2>
         {'body' in destination && <><Markdown>{destination.body}</Markdown>
           {destination.source.endsWith('.md') && <a href={'https://github.com/xionglaoshi/chives/blob/main/'+destination.source} target="_blank" rel="noopener noreferrer">查看完整文档</a>}</>}
-        {'command' in destination && <><p>{detail.summary}</p>{destination.terminal&&<><p>在 Chives 安装目录的系统终端中运行。请使用安装时的 Python 解释器。</p><pre><code>{destination.command}</code></pre></>}
+        {'command' in destination && <><p>{detail.summary}</p>
           {webShortcut && <a href={webShortcut[1]} onClick={onClose}>{webShortcut[0]}</a>}</>}
       </article>
     </> : <>

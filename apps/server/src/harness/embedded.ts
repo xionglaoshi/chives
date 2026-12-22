@@ -1,6 +1,6 @@
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
-import {existsSync,readFileSync} from 'node:fs';
+import {existsSync,readFileSync,lstatSync} from 'node:fs';
 import {mkdir,mkdtemp,rename,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {selectedVersion} from './kernel-manager.js';
@@ -41,4 +41,22 @@ export async function installEmbedded(data:string,confirmed:unknown,run=npm){
     await rename(stage,root(data));stage=undefined;
   }catch{throw new AppError(502,'installation','安装失败，原宿主保留。请检查 Node 版本、npm 和网络。');}
   finally{pending.delete(data);if(stage)await rm(stage,{recursive:true,force:true});}
+}
+
+export async function manageEmbedded(data:string,action:'test'|'remove',confirmed:unknown,
+  probe:()=>Promise<boolean>,beforeRemove:()=>void){
+  if(pending.has(data))throw new AppError(409,'busy','正在处理独立宿主，请稍候。');
+  if(!embeddedBinary(data)||lstatSync(join(data,'harness')).isSymbolicLink()||lstatSync(root(data)).isSymbolicLink())
+    throw new AppError(409,'missing','未找到有效的本机独立宿主。');
+  pending.add(data);
+  try{
+    if(action==='test'){
+      const ok=await probe().catch(()=>false);
+      if(!ok)throw new AppError(502,'probe','入口正常，模型对话未通过。请检查模型配置、额度和网络。');
+      return;
+    }
+    if(confirmed!==true)throw new AppError(400,'confirmation','请确认卸载独立宿主。');
+    beforeRemove();
+    await rm(root(data),{recursive:true});
+  }finally{pending.delete(data);}
 }

@@ -363,3 +363,63 @@ it('normalizes daily topic punctuation and retries with the exact invalid refere
     expect(result.longTerm[0]).toMatchObject({title:'估值 仓位 跟踪',refs:['message-1']});
   }finally{rmSync(dir,{recursive:true,force:true});}
 });
+
+it('persists individual service edits, pause and deletion across restarts',async()=>{
+ const dir=temp();
+ try{
+  for(const initial of [true,false]){
+   const app=createApp({config:config(dir),driver:new FakeDriver(),startSchedulers:false});
+   try{
+    await new Promise<void>(r=>app.server.listen(0,'127.0.0.1',r));
+    const url='http://127.0.0.1:'+(app.server.address() as AddressInfo).port+'/api/settings/tasks';
+    const list=async()=> (await fetch(url).then(r=>r.json())).filter((r:{kind:string})=>r.kind==='advisor-service');
+    if(initial){
+      expect(await list()).toHaveLength(4);
+      for(const {id} of await list()){
+       const target=url+'/advisor-service/'+id;
+       for(const patch of [{enabled:false},{title:'任务'+id,weekdaysOnly:true},{enabled:true}]){
+         expect((await fetch(target,{method:'PATCH',headers:header,body:JSON.stringify(patch)})).status).toBe(200);
+         expect((await list()).find((r:{id:string})=>r.id===id)).toMatchObject(patch);
+       }
+       expect((await fetch(target,{method:'DELETE',headers:header})).status).toBe(200);
+      }
+    }
+    expect(await list()).toHaveLength(0);
+   }finally{await new Promise<void>(r=>app.server.close(()=>r()));await app.close();}
+  }
+ }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
+it('binds weekly optimization to the installed instance and serves only its local guide',async()=>{
+  const dir=temp();
+  installWaveFund(dir,root);
+  try{
+    for(const first of [true,false]){
+      const app=createApp({config:config(dir),startSchedulers:false});
+      try{
+        await new Promise<void>(r=>app.server.listen(0,'127.0.0.1',r));
+        const base='http://127.0.0.1:'+(app.server.address() as AddressInfo).port+'/api/settings/';
+        const list=async()=> (await fetch(base+'tasks').then(r=>r.json())).filter((t:{kind:string})=>t.kind==='fund-review');
+        if(first){
+          expect(await list()).toHaveLength(1);
+          const [row]=await list();
+          expect(row).toMatchObject({title:'每周策略微调',enabled:true});
+          const guide=join(dir,'bots',row.botId,'strategy','strategy.md');
+          const before=readFileSync(guide,'utf8');
+          const read=async()=> (await fetch(base+'desk/bot-guide?botId='+row.botId,{headers:header}).then(r=>r.json())).strategyGuide.markdown;
+          expect(await read()).toBe(before);
+          writeFileSync(guide,'## 本机独立说明');
+          expect(await read()).toBe('## 本机独立说明');
+          writeFileSync(guide,before);
+          const url=base+'tasks/fund-review/'+row.id;
+          for(const patch of [{enabled:false},{title:'周五复盘',weekday:5},{enabled:true}]){
+            expect((await fetch(url,{method:'PATCH',headers:header,body:JSON.stringify(patch)})).status).toBe(200);
+            expect((await list())[0]).toMatchObject(patch);
+          }
+          expect((await fetch(url,{method:'DELETE',headers:header})).status).toBe(200);
+        }
+        expect(await list()).toHaveLength(0);
+      }finally{await new Promise<void>(r=>app.server.close(()=>r()));await app.close();}
+    }
+  }finally{rmSync(dir,{recursive:true,force:true});}
+});

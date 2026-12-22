@@ -335,6 +335,9 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 208px), 1fr));
   gap: 8px;
 }
+.runtime-processes__bots { grid-auto-rows: 1fr; }
+.runtime-processes__bots .runtime-card__face { height: 100%; box-sizing: border-box; }
+.runtime-processes__bots .runtime-card__state { overflow-wrap: anywhere; text-wrap: balance; }
 .runtime-card { position: relative; min-width: 0; }
 .runtime-card__face {
   color: inherit;

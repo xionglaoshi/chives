@@ -1,7 +1,7 @@
 import type {ReactNode} from 'react';
 import type {WorldDashboardDto} from '@chives/server/protocol';
 import { askAiPrompts, fillAskPrompt } from '../utils/askAiPrompts';
-import content from '../../../../packages/chives-terminal/chives_terminal/workbench-content.json';
+import content from '../workbench-content.json';
 import {useEffect,useState} from 'react';
 import type {AskExpert} from './askExpert';
 import {appPath} from '../appPath';

@@ -3,8 +3,8 @@ import {isFundBot,type BotSummary} from '@chives/server/protocol';
 import {BotPortraitPicker, botPortraitUrl} from './BotPortraitPicker';
 import {BotProfile, type BotManagementPage, type BotProfileProps} from './BotProfile';
 import {desk} from './deskApi';
-import {bundledStrategyGuide,StrategyGuideDialog} from './StrategyGuide';
-import {useStrategyCatalog,type Strategy} from './strategyCatalog';
+import {StrategyGuideDialog} from './StrategyGuide';
+import {type Strategy} from './strategyCatalog';
 import officialIntroductions from './bot-introductions.json';
 import {FundUsagePanel} from './FundUsagePanel';
 import {FundPersonaRevisions} from './FundPersonaRevisions';
@@ -48,17 +48,30 @@ export function BotInfoPanel({bot,onUpdate,onOpenDeliverable,onOpenWorkspaceMap,
   const [error,setError]=useState('');
   const [videoError,setVideoError]=useState(false);
   const [showGuide,setShowGuide]=useState(false);
-  const bundled=strategy??bundledStrategyGuide(bot.id);
-  const {rows:strategies}=useStrategyCatalog(!bundled&&isFundBot(bot));
-  const guide=profileCopy?.strategyGuide??bundled??strategies.find(item=>item.botId===bot.id);
+  const [guideError,setGuideError]=useState('');
+  const guide=profileCopy?.strategyGuide;
+  const fund=isFundBot(bot)||!!strategy||!!guide;
+  const current=useRef(0);
+  async function openGuide(){
+    const ticket=++current.current;
+    setGuideError('');
+    try{
+      const data=await desk<NonNullable<typeof profileCopy>>('bot-guide'+query);
+      if(ticket!==current.current)return;
+      if(!data.strategyGuide?.markdown?.trim())throw Error();
+      setProfileResult({id:bot.id,data});
+      setShowGuide(true);
+    }catch{if(ticket===current.current)setGuideError('无法读取本机策略文件，请重试。');}
+  }
   const query='?botId='+encodeURIComponent(bot.id);
-  const introduction=profileCopy?.introduction??officialBotIntroduction(bot.id);
+  const introduction=profileCopy?.introduction??(fund?undefined:officialBotIntroduction(bot.id));
   useEffect(()=>{
-    let active=true;
+    const ticket=++current.current;
+    setShowGuide(false);setGuideError('');
     void desk<NonNullable<typeof profileCopy>>('bot-guide'+query).then(row=>{
-      if(active)setProfileResult({id:bot.id,data:row});
+      if(ticket===current.current)setProfileResult({id:bot.id,data:row});
     }).catch(()=>{});
-    return ()=>{active=false;};
+    return ()=>{current.current++;};
   },[bot.id,query]);
   function openManagement(target?:BotManagementPage) {
     management.current?.showModal();
@@ -70,24 +83,24 @@ export function BotInfoPanel({bot,onUpdate,onOpenDeliverable,onOpenWorkspaceMap,
       .catch(()=>setError('暂时无法读取人格设定。'));
   }
   return <><section className="bot-info" aria-label="Bot资料区">
-    <button type="button" className="bot-info__identity" onClick={()=>openManagement()}
-      aria-haspopup="dialog" aria-label={bot.name + " · Bot管理"} title="Bot管理">
+    <div className="bot-info__identity">
       <img alt="" src={botPortraitUrl(bot.portraitId??'man-01')}/>
       <strong>{bot.name}</strong>
-    </button>
+    </div>
     <div className={introduction?'bot-info__description bot-info__description--introduction':'bot-info__description'}>
       <p>{introduction??(role||bot.role)}</p>
     </div>
     <div className="bot-info__media">
-      {profileCopy?.editable&&!profileCopy.hasIntroVideo?
-        <button type="button" className="bot-info__guide" aria-haspopup="dialog" onClick={()=>openManagement('identity')}>策略与人格</button>:
+      <button type="button" className="bot-info__guide" aria-haspopup="dialog" onClick={()=>openManagement('identity')}>Bot详情</button>
+      {bot.id==='advisor'?<button type="button" className="bot-info__guide" onClick={()=>{location.hash='/settings?tab=strategies&create=fund';}}>创建Bot</button>:(!fund||profileCopy?.hasIntroVideo)&&
       <button className="bot-info__video" type="button" aria-haspopup="dialog" onClick={()=>{setVideoError(false);video.current?.showModal();}}>
         <span aria-hidden="true">▶</span><span>Bot简介</span>
       </button>}
-      {guide&&<button className="bot-info__guide" type="button" aria-haspopup="dialog" onClick={()=>setShowGuide(true)}>
+      {bot.id!=='advisor'&&fund&&<button className="bot-info__guide" type="button" aria-haspopup="dialog" onClick={()=>void openGuide()}>
         策略详解
       </button>}
     </div>
+    {guideError&&<small role="alert" style={{gridColumn:"1 / -1"}}>{guideError}</small>}
     <dialog className="bot-info__modal bot-info__video-modal" ref={video} aria-labelledby={videoTitle}
       onClose={()=>video.current?.querySelector('video')?.pause()}>
       <header><h2 id={videoTitle}>{bot.name} · Bot简介</h2><button type="button" aria-label="关闭Bot简介" onClick={()=>video.current?.close()}>×</button></header>
@@ -100,8 +113,8 @@ export function BotInfoPanel({bot,onUpdate,onOpenDeliverable,onOpenWorkspaceMap,
       aria-labelledby={managementTitle} aria-describedby={managementTitle+'-label'} onClose={()=>{setOpen(false);setPortrait(false);}}>
       <header className="bot-management__header">
         <img src={botPortraitUrl(bot.portraitId??'man-01')} alt="" />
-        <div><h2 id={managementTitle}>{bot.name}</h2><span id={managementTitle+'-label'}>Bot管理</span></div>
-        <button type="button" className="bot-management__close" aria-label="关闭 Bot管理" onClick={()=>management.current?.close()}>×</button>
+        <div><h2 id={managementTitle}>{bot.name}</h2><span id={managementTitle+'-label'}>Bot详情</span></div>
+        <button type="button" className="bot-management__close" aria-label="关闭 Bot详情" onClick={()=>management.current?.close()}>×</button>
       </header>
       <nav className={'bot-management__sections'+(marketTasks?' bot-management__sections--market':'')} aria-label="Bot管理分区">
         {(marketTasks?[...pages,['tasks','现有任务'] as const]:pages).map(([id,label])=><button key={id} type="button" aria-pressed={page===id} onClick={()=>{

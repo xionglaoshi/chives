@@ -24,7 +24,7 @@ export function StrategyGuideDialog({strategy,onClose}:{
     if(element&&!element.open)element.showModal();
   },[]);
   return <dialog className="strategy-detail strategy-guide-dialog" ref={dialog} aria-label="策略详解" onClose={onClose}>
-    <StrategyGuide id={strategy.id} title={strategyGuideTitle(strategy.id,strategy.title)}
+    <StrategyGuide id={strategy.id} title={strategy.markdown!==undefined?strategy.title:strategyGuideTitle(strategy.id,strategy.title)}
       source={strategy.markdown} close={()=>dialog.current?.close()}/>
   </dialog>;
 }
@@ -59,9 +59,10 @@ export function StrategyGuide({id,title,close,source}:{id:string;title:string;cl
   },[id,source]);
 
   const content=source??markdown;
+  const intro=content?.split(/^## /m,1)[0]?.replace(/^# [^\n]+\n?/, '').trim();
   const sections=(content??'').split(/^## /m).slice(1).map(block=>{
     const newline=block.indexOf('\n');
-    return {title:block.slice(0,newline).trim(),body:block.slice(newline+1).trim()};
+    return newline<0?{title:block.trim(),body:''}:{title:block.slice(0,newline).trim(),body:block.slice(newline+1).trim()};
   });
   const navigate=(index:number)=>{
     const header=headerRef.current;
@@ -70,7 +71,7 @@ export function StrategyGuide({id,title,close,source}:{id:string;title:string;cl
     if(!header||!section||!dialog)return;
     dialog.scrollBy({top:section.getBoundingClientRect().top-header.getBoundingClientRect().bottom-12});
   };
-  const chart=Object.hasOwn(guideCharts,id)?guideCharts[id]:undefined;
+  const chart=source===undefined&&Object.hasOwn(guideCharts,id)?guideCharts[id]:undefined;
 
   return <>
     <header className="strategy-guide__header" ref={headerRef}>
@@ -82,6 +83,7 @@ export function StrategyGuide({id,title,close,source}:{id:string;title:string;cl
         {sections.map((part,index)=><button type="button" key={part.title} onClick={()=>navigate(index)}>{part.title}</button>)}
       </nav>}
     </header>
+    {source!==undefined&&sections.length>0&&intro&&<Markdown>{intro}</Markdown>}
     {source===undefined&&failed?<p role="alert">暂时无法读取策略详解，请关闭后重试。</p>
       :!content?<p role="status">正在读取策略详解…</p>
       :sections.length===0?<Markdown>{content}</Markdown>

@@ -80,3 +80,23 @@ it('requires an explicit composite decision and rejects invalid votes, malformed
   expect(callbacks.preview).not.toHaveBeenCalled();
   expect(callbacks.install).not.toHaveBeenCalled();
 });
+
+it('cancels the active turn, ignores late replies and preserves other sessions',async()=>{
+ const workshop=new BotWorkshop(catalog);
+ let finish!:(result:string)=>void;
+ let active:AbortSignal|undefined;
+ const callbacks:Parameters<BotWorkshop['handle']>[1]={
+   ask:(_,signal)=>{active=signal;return new Promise(resolve=>{finish=resolve;});},
+   install:vi.fn(),preview:vi.fn(),market:{read:vi.fn(),cloneSpec:vi.fn()},portraits:['man-01']};
+ const a=await workshop.handle({action:'start'},callbacks);
+ const b=await workshop.handle({action:'start'},callbacks);
+ const pending=workshop.handle({action:'chat',message:'讨论动量策略',id:a.id,revision:a.revision},callbacks);
+ expect(active?.aborted).toBe(false);
+ workshop.cancel(a.id,vi.fn());
+ expect(active?.aborted).toBe(true);
+ finish('{}');
+ await expect(pending).rejects.toThrow();
+ await expect(workshop.handle({action:'read',id:a.id},callbacks)).rejects.toThrow('过期');
+ expect(await workshop.handle({action:'read',id:b.id},callbacks)).toEqual(b);
+ expect(callbacks.install).not.toHaveBeenCalled();
+});

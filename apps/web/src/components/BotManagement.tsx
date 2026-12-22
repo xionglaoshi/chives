@@ -1,5 +1,7 @@
 import {ExecutionSummary} from './ExecutionFields';
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useRef,useState,type ReactNode} from 'react';
+import {createPortal} from 'react-dom';
+import {StrategyGuideDialog} from './StrategyGuide';
 import {desk} from './deskApi';
 import {appPath} from '../appPath';
 import {botPortraitUrl} from './BotPortraitPicker';
@@ -31,9 +33,20 @@ const manage='#/settings?tab=strategies';
 const sessionKey='chives.workshop.current';
 const message=(e:unknown)=>e instanceof Error?e.message:'操作失败，请重试。';
 const canonical=(value:string)=>!value||/_fund\d*$/.test(value)?value:value+'_fund';
-export function BotManagement(){
+export function BotManagement({footer}:{footer?:ReactNode}){
  const [hash,route]=useState(location.hash),[data,setData]=useState<Data>(),[error,fail]=useState(''),[busy,wait]=useState(false);
  const [tab,select]=useState(0),[query,find]=useState('');
+ const [guide,showGuide]=useState<{id:string;title:string;markdown:string}>();
+ const [reading,read]=useState('');
+ async function preview(bot:Local){
+   read(bot.id);fail('');
+   try{
+     const result=await desk<{strategyGuide?:NonNullable<typeof guide>}>('bot-guide?botId='+encodeURIComponent(bot.id));
+     if(!result.strategyGuide?.markdown?.trim())throw Error();
+     showGuide(result.strategyGuide);
+   }catch{fail('无法读取「'+bot.name+'」的本机策略文件，请重试。');}
+   finally{read('');}
+ }
  const meeting=new URLSearchParams(hash.split('?')[1]).get('create')==='fund';
  async function refresh(){
    fail('');
@@ -55,7 +68,7 @@ export function BotManagement(){
  if(meeting)return <Workshop data={data} key={hash}/>;
  const groups=[data.bots.filter(b=>!['archived','trash'].includes(b.status)),data.bots.filter(b=>b.status==='archived'),data.bots.filter(b=>b.status==='trash')];
  const rows=groups[tab]!.filter(b=>[b.name,b.id,b.title].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
- return <div className="bm">
+ return <><div className="bm">
    <div className="bm-bar"><input type="search" value={query} placeholder="搜索名称、ID 或策略" aria-label="搜索本机 Bot" onChange={e=>find(e.target.value)}/>
      <a href="#/bots/market">Bot 市场 ↗</a><a className="bm-main" href={openMeeting}>＋ 创建 Bot</a></div>
    <nav className="bm-tabs">{tabs.map((t,i)=><button key={t} aria-pressed={tab===i} onClick={()=>{select(i);find('');}}>{t} <span>{groups[i]!.length}</span></button>)}</nav>
@@ -69,14 +82,17 @@ export function BotManagement(){
        <b>{bot.composite?'复合':'单一'}策略 · {bot.title}</b><p>{bot.intro}</p>
        <small>{bot.execution?'单票 '+bot.execution.maxSinglePct+'% · 总仓 '+bot.execution.maxTotalPct+'% · 最多 '+bot.execution.maxPositions+' 只':'沿用原规则 · 可在 Bot 资料的「编辑交易规则」补设仓位'}</small>
        <div className="bm-kpi"><div>模拟净值<strong>{bot.equity==null?'待核':(bot.equity/bot.initial).toFixed(4)}</strong></div><div>持仓<strong>{bot.holdings} 只</strong></div></div>
-       <footer>{tab===0&&<><a href={'#/bot/'+bot.id}>工作台</a>{bot.status==='paused'?action('resume','继续'):action('pause','暂停')}{action('archive','归档')}</>}
+       <footer><button type="button" className="bm-main" aria-haspopup="dialog" disabled={busy||!!reading}
+         onClick={()=>void preview(bot)}>{reading===bot.id?'读取中…':'策略详解'}</button>
+         {tab===0&&<><a href={'#/bot/'+bot.id}>工作台</a>{bot.status==='paused'?action('resume','继续'):action('pause','暂停')}{action('archive','归档')}</>}
          {tab===1&&<><a href={'#/bots/market/'+bot.id}>查看账户</a>{action('restore','恢复运行')}</>}
          {tab===2?action('untrash','移出回收站'):action('trash','删除')}</footer>
      </article>;
    })}</div>
    {!rows.length&&<div className="bm-empty">{query?'没有找到匹配的 Bot':tab===0?'暂无运行中的 Bot。与总顾问一起创建，或到市场克隆策略。':tab===1?'暂时没有归档的 Bot':'回收站为空'}</div>}
+   {guide&&createPortal(<StrategyGuideDialog strategy={guide} onClose={()=>showGuide(undefined)}/>,document.body)}
    <details className="bm-import"><summary>高级导入与策略包范本</summary><FundBotInstall/></details>
- </div>;
+ </div>{footer}</>;
 }
 function Preview({value}:{value:Proposal}){
  const {name,id,portrait,introduction,cards,strategy,guide}=value.package;
@@ -111,6 +127,8 @@ function Preview({value}:{value:Proposal}){
 }
 
 function Workshop({data}:{data:Data}){
+ const epoch=useRef(0);
+ const [cancelling,cancelBusy]=useState(false);
  const [legacy]=useState(()=>trendDraft(location.hash));
  const [state,set]=useState<Meeting>(),[pool,pick]=useState<string[]>([]);
  const [form,edit]=useState<Profile>({id:'',name:legacy?.name??'',portrait:'man-01',introduction:''});
@@ -146,30 +164,41 @@ function Workshop({data}:{data:Data}){
  const unsubmitted=!!text.trim();
  async function post(action:string,mode?:string){
    if(busy)return;
-   const msg=text.trim()||(poolChanged?'请参考我在策略池的选择，和我讨论如何使用它们。':'');
+   const turn=epoch.current;
+   const msg=text.trim()||(poolChanged?'请参考我在内置策略模板的选择，和我讨论如何使用它们。':'');
    wait(true);fail('');
    try{
      const next=await desk<Meeting>('bot-workshop','POST',{id:state?.id,revision:state?.revision,action,mode,profile,pool,
        ...(action==='chat'?{message:msg}:{}),...(action==='confirm'?{digest:current?.digest}:{})});
+     if(turn!==epoch.current)return;
      apply(next);if(action==='start'&&pool.length)pick(pool);if(action==='chat')write('');
-   }catch(e){fail(message(e));}finally{wait(false);}
+   }catch(e){if(turn===epoch.current)fail(message(e));}finally{if(turn===epoch.current)wait(false);}
  }
- function restart(){
-   if(state&&!state.created&&!window.confirm('结束当前草稿，重新开始设计？'))return;
-   try{sessionStorage.removeItem(sessionKey);}catch{/* Private browsing. */}set(undefined);write('');pick([]);fail('');sync('');edit({id:'',name:'',portrait:'man-01',introduction:''});
+ async function restart(){
+   if(!state||cancelling)return;
+   epoch.current++;
+   cancelBusy(true);wait(true);fail('');
+   try{
+     await desk('bot-workshop','POST',{action:'cancel',id:state.id});
+     try{sessionStorage.removeItem(sessionKey);}catch{/* Private browsing. */}
+     set(undefined);write('');pick([]);sync('');choose(false);
+     edit({id:'',name:'',portrait:'man-01',introduction:''});
+     if(legacy)location.replace(openMeeting);
+   }catch(e){fail(message(e));}
+   finally{cancelBusy(false);wait(false);}
  }
  if(state?.created)return <div className="bm bm-success"><h3>已创建「{state.profile.name}」</h3><p role="status">{status}</p><div className="bm-bar"><a className="bm-main" href={'#/bot/'+state.created}>打开工作台</a><a href={manage}>返回 Bot 管理</a></div></div>;
- return <section className="bm bm-workshop" aria-label="创建 Bot 会议">
-   <div className="bm-bar"><a href={manage}>‹ 本机 Bot</a><b>创建会议</b>{state&&<button onClick={restart} disabled={busy}>重新开始</button>}</div>
+ return <section className="bm bm-workshop" aria-label="创建Bot">
+   <div className="bm-bar"><a href={manage}>‹ 本机 Bot</a><b>创建Bot</b>{state&&<button onClick={()=>{if(window.confirm("结束当前草稿，重新开始设计？"))void restart();}} disabled={busy}>重新开始</button>}</div>
    <div className="bm-studio">
      <div className="bm-conversation">
        <div className="bm-person"><img src={botPortraitUrl('portrait-langley')} alt=""/><div><b>总顾问</b><small>策略设计 · 独立模拟账户</small></div></div>
        <div className="bm-talk" ref={log} role="log" aria-label="会议记录">
          {state?state.messages.map((m,i)=><div key={i} data-role={m.role}><small>{m.role==='user'?'我':'总顾问'}</small><p>{m.text}</p></div>):
-          <><p>欢迎来到 Bot 创建会议。我是总顾问。您想改造市场上已有的 Bot，还是从自己的投资理念开始？</p>
+          <><p>我是总顾问，我们一起来创建Bot。您想改造市场上已有的 Bot，还是从自己的投资理念开始？</p>
            <div className="bm-choices"><button disabled={busy} onClick={()=>void post('start','adapt')}>改造市场 Bot</button>
            <button className="bm-main" disabled={busy} onClick={()=>void post('start','new')}>全新创建</button></div>
-           <p className="bm-hint">改造时可粘贴分享码，或提供 Bot ID 和用户 ID。全新创建也可以参考策略池。确认方案之前不会建账或发布。</p></>}
+           <p className="bm-hint">改造时可粘贴分享码，或提供 Bot ID 和用户 ID。全新创建也可以参考内置策略模板。确认方案之前不会建账或发布。</p></>}
          {busy&&<p role="status">总顾问正在处理，请稍候…</p>}
        </div>
        {state?.source&&<details className="bm-source"><summary>已核验 · {state.source.name} · {state.source.title}</summary>{state.source.code}</details>}
@@ -177,7 +206,9 @@ function Workshop({data}:{data:Data}){
          <textarea rows={3} aria-label="给总顾问发消息" placeholder={state.mode==='adapt'&&!state.source?'粘贴分享码或输入 Bot ID + 用户 ID':'讲讲您的想法，或提出修改意见…'} value={text} maxLength={5000} disabled={busy} onChange={e=>write(e.target.value)}
            onKeyDown={e=>{if(e.key==='Enter'&&!e.nativeEvent.isComposing&&(e.metaKey||e.ctrlKey)){e.preventDefault();e.currentTarget.form?.requestSubmit();}}}/>
          {pool.length>0&&<p className="bm-hint">参考策略　{pool.map(k=>data.pool.find(s=>s.id===k)?.title).join('、')}</p>}
-         <div className="bm-bar"><small>仅谈公开策略，请勿填写隐私或密钥。</small><button type="submit" className="bm-main" disabled={busy||(!text.trim()&&!poolChanged)}>发送</button></div>
+         <div className="bm-bar"><small>仅谈公开策略，请勿填写隐私或密钥。</small><div className="bm-choices">
+           <button type="button" disabled={cancelling} onClick={()=>void restart()}>{cancelling?'正在取消…':'取消创建'}</button>
+           <button type="submit" className="bm-main" disabled={busy||(!text.trim()&&!poolChanged)}>发送</button></div></div>
        </form>}
        {error&&<p role="alert">{error}</p>}
        {state?.problem&&(!changed||poolChanged)&&<p role="alert">还不能创建。{state.problem}</p>}
@@ -197,7 +228,7 @@ function Workshop({data}:{data:Data}){
          <small>{profile.id?'完整 ID　'+profile.id:'小写字母开头，支持数字和下划线，自动补 _fund。'}</small>
          <label>简介 · {Array.from(form.introduction).length}/100<textarea rows={3} value={form.introduction} onChange={e=>edit({...form,introduction:Array.from(e.target.value).slice(0,100).join('')})}/></label>
        </fieldset>
-       <details className="bm-pool"><summary>策略池 · 已选 {pool.length} / {data.pool.length}</summary>
+       <details className="bm-pool"><summary>内置策略模板 · 已选 {pool.length} / {data.pool.length}</summary>
          <p>最多选 8 项。选好后发送给总顾问讨论，不会自动采用。</p>
          {data.pool.map(s=><div key={s.id}>
            <label><input type="checkbox" disabled={busy||(!pool.includes(s.id)&&pool.length>=8)} checked={pool.includes(s.id)}

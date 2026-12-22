@@ -144,10 +144,10 @@ export function UserDataLibrary({title='用户数据'}:{title?:string}={}){
             </button>
           )}
         </div></section>
-        <details className="ud-related" onToggle={e=>setRecords(e.currentTarget.open)}>
-          <summary><DeskIcon id="history"/>相关工作记录<DeskIcon id="chevron"/></summary>
-          <p>来自工作台对话和 Bot 岗位笔记，单独展示。</p>{records&&<UserHistory/>}
-        </details>
+        <div className="ud-related">
+          <button type="button" aria-expanded={records} onClick={()=>setRecords(!records)}><DeskIcon id="history"/>相关工作记录 {records?'⌃':'⌄'}</button>
+          {records&&<><p>来自工作台对话和 Bot 岗位笔记，单独展示。</p><UserHistory/></>}
+        </div>
       </>}
       {current&&<Modal title={file?.label??current.path} onClose={()=>setStack([])}>{stack.length>1&&<button className="ud-back" onClick={()=>setStack(s=>s.slice(0,-1))}><DeskIcon id="chevron"/>上一份资料</button>}
         {file?<DataReader key={file.path+'#'+current.ref} file={file} open={open} reference={current.ref??''}/>:

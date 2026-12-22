@@ -1,4 +1,4 @@
-import { helpItems } from '../utils/helpTopics';
+import './SettingsPages.css';
 import {useEffect,useRef,useState} from 'react';
 import type {ReactNode} from 'react';
 import {desk, type Preferences} from './deskApi';
@@ -12,7 +12,7 @@ export function Row({title,hint,children}:{title:string;hint?:string|undefined;c
 export function Picker({label,value,choices,onChange,disabled}:{label:string;value:string;choices:string[][];onChange:(s:string)=>void;disabled?:boolean}){
  return <select aria-label={label} value={value} disabled={disabled} onChange={e=>onChange(e.target.value)}>{choices.map(([v,n])=><option key={v} value={v}>{n}</option>)}</select>;
 }
-export function ProfileCard({p,save}:{p:Preferences;save:Save}){
+export function ProfileCard({p,save,uid}:{p:Preferences;save:Save;uid:string}){
  const [draft,set]=useState({name:p.name,email:p.email,phone:p.phone,avatar:p.avatar});const [msg,notice]=useState('');
  const avatar=async(file?:File)=>{if(!file)return;try{
   if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>6000000)throw Error('请选择 6 MB 以内的 PNG、JPEG 或 WebP 图片');
@@ -21,6 +21,7 @@ export function ProfileCard({p,save}:{p:Preferences;save:Save}){
  }catch(e){notice(String(e));}};
  return <><form onSubmit={async e=>{e.preventDefault();try{await save(draft);notice('用户资料已保存');}catch(e){notice(String(e));}}}>
  <div className="desk-profile"><div className="desk-avatar">{draft.avatar?<img alt="用户头像" src={draft.avatar}/>:<span>{draft.name.slice(0,1)||'我'}</span>}</div><div><strong>{draft.name||'本机用户'}</strong><p>您的个人资料仅用于为您提供服务，未经您的同意，Chives 不会向第三方披露。</p><label className="desk-upload" data-init-target="profile">更换头像<input type="file" accept="image/png,image/jpeg,image/webp" onChange={e=>void avatar(e.target.files?.[0])}/></label></div></div>
+ <Row title="用户 ID"><output className="public-id">{uid||'暂未获取'}</output></Row>
  {([['name','名称','text'],['email','邮箱','email'],['phone','手机号码','tel']] as const).map(([key,title,type])=><Row key={key} title={title}><input data-init-target="profile" type={type} aria-label={title} maxLength={180} value={draft[key]} onChange={e=>set({...draft,[key]:e.target.value})} placeholder={'填写'+title}/></Row>)}
  <div className="desk-actions"><span role="status">{msg}</span><button className="desk-primary">保存资料</button></div></form></>;
 }
@@ -42,20 +43,29 @@ export function Behavior({p,save,page}:{p:Preferences;save:Save;page:string}){
  {check('thirdPartyMcp','调用第三方连接','关闭后，Bot 的下一轮任务不再挂载数据市场和手动接入的 MCP。')}</>;
 }
 export function HelpDesk(){
- const [query,setQuery]=useState('');
- const terms=query.trim().toLowerCase().split(/\s+/).filter(Boolean);
- const matches=helpItems.filter(item=>{
-   const text=item.join(' ').toLowerCase();
-   return terms.every(term=>text.includes(term));
- });
- return <>
-   <input className="desk-help-search" type="search" aria-label="搜索技术文档"
-     placeholder="搜索本页问题或答案" value={query} onChange={event=>setQuery(event.target.value)}/>
-   {matches.map(([question,answer])=><details className="desk-faq" key={question}>
-     <summary>{question}</summary><p>{answer}</p>
-   </details>)}
-   {!matches.length&&<p role="status">没有找到匹配的问题，试试其他关键词。</p>}
- </>;
+ const [groups,set]=useState<{title:string;items:{id:string;title:string}[]}[]>([]);
+ const [error,fail]=useState(false);
+ const url=appPath('/manual.html');
+ useEffect(()=>{
+   const controller=new AbortController();
+   fetch(url,{cache:'no-store',signal:controller.signal}).then(async r=>{
+     if(!r.ok)throw Error();
+     const doc=new DOMParser().parseFromString(await r.text(),'text/html');
+     const result=Array.from(doc.querySelectorAll('section'),section=>({
+       title:section.querySelector('h2')?.textContent??'',
+       items:Array.from(section.querySelectorAll('article[id]'),article=>({
+         id:article.id,title:article.querySelector('h3')?.textContent??''
+       }))
+     }));
+     if(!result.length)throw Error();
+     set(result);
+   }).catch(()=>{if(!controller.signal.aborted)fail(true);});
+   return ()=>controller.abort();
+ },[url]);
+ return <div className="manual-index">{error?<p role="alert">无法读取本机说明书，请刷新重试。</p>:groups.map(group=>
+   <details open key={group.title}><summary>{group.title}</summary>
+     {group.items.map(item=><a key={item.id} href={url+'#'+encodeURIComponent(item.id)} target="_blank" rel="noopener">{item.title}</a>)}
+   </details>)}</div>;
 }
 type BackupKind='user'|'assets';
 type ImportReceipt={status:'idle'|'pending'|'restored'|'failed';files?:number;error?:string};
@@ -107,10 +117,15 @@ export function Backup(){
    if(file)choose({kind,file});
  };
  return <>
-   <details><summary>如何换机并保留模拟账本和成绩</summary>
-     <p>在旧机的 Chives 目录执行 <code>python identity.py export 恢复文件.json</code>。将恢复文件、换机用户数据 ZIP 和数据资产 ZIP 通过私密渠道移到新机。</p>
-     <p>新机先构建，在首次启动前执行 <code>python identity.py restore 恢复文件.json --backup 换机用户数据.zip</code>，替换为实际文件路径。先校验换机包，成功接管后旧机失去上报权限。首次启动自动导入用户数据，请在此核对结果，再导入数据资产 ZIP。最后重新导出恢复文件并离线保管。</p>
-   </details>
+   <details className="transfer-guide"><summary>备份与换机步骤</summary>
+ <p>原机先暂停 Bot，检查并同步，确认待传为零。在「备份及导入」下载换机用户数据和数据资产两个 ZIP，另行导出恢复文件。三份文件均需私存。</p>
+ <pre>{'python identity.py export "恢复文件.json"'}</pre>
+ <p>新机首次启动前，在安装目录依次执行，文件名替换为实际路径。恢复失败请保留原文件和目录，不要跳过换机包校验。</p>
+ <pre>{'python install.py build\npython identity.py restore "恢复文件.json" --backup "换机用户数据.zip"'}</pre>
+ <p>确认恢复成功后，旧机失去上报权限。仅在新机执行以下命令。</p>
+ <pre>{'python install.py link\npython install.py enable'}</pre>
+ <p>首次启动后核对导入结果和账本，再导入数据资产 ZIP。检查宿主及写入权限，重新导出恢复文件并离线保存，最后恢复 Bot 运行。</p>
+ </details>
    <div className="desk-backup-rows">
      <Row title="换机用户数据" hint="先暂停 Bot 并确认待传为零。保留账本、上报记录、会话和持仓，跳过旧机 Agent 选择、连接凭据目录中的其他文件及临时锁。仍含私人数据，请私存。换机后重新检查授权。">
        <a className="desk-download-link desk-backup-action" href={appPath('/api/settings/desk/zip-backup?kind=user&portable=1')} download>下载换机用户数据 ZIP</a>

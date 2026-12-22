@@ -1106,6 +1106,12 @@ def main():
         initial_agent(HOME,opt.agent)
     if opt.action in ("install","enable","disable"):
         service("disable" if opt.action=="disable" else "enable")
+    if opt.action=="install":
+        from scripts.desktop_shortcut import create
+        try:
+            print("桌面快捷方式",create(load_address()["port"]))
+        except (OSError,subprocess.SubprocessError,KeyError,ValueError):
+            print("桌面快捷方式未完成。请检查桌面权限或同名文件，在设置 → 本地服务中重新创建。",file=sys.stderr)
     if opt.action=="install" and opt.agent:
         print(host_config(opt.agent,None,opt.trae_cli,opt.hermes_assets))
     elif opt.action in ("install","link"):

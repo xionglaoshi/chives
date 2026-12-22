@@ -9,9 +9,10 @@ const types:Record<string,string>={
 };
 export function workbench(root:string){
   const version=readFileSync(resolve(root,'VERSION'),'utf8').trim();
-  const dir=resolve(root,'apps/web/dist');
+
   function serve(path:string,method:string,res:ServerResponse){
     if(path.startsWith('/api/')||!['GET','HEAD'].includes(method))return false;
+    const dir=resolve(root,path==="/manual.html"?"apps/web/public":"apps/web/dist");
     const target=resolve(dir,path==='/'?'index.html':decodeURIComponent(path.slice(1)));
     const type=types[extname(target)];
     if(!type || !target.startsWith(dir+sep)||!existsSync(target)||

@@ -20,10 +20,10 @@
   background: transparent;
   font-size: 13px;
 }
-.bot-info .bot-info__identity:hover { background: var(--color-raised); }
+.bot-info__identity strong {max-width:5em;text-align:center;overflow-wrap:anywhere}
 .bot-info__description { max-height:110px; overflow:auto; font-size:13px; line-height:1.5; }
 .bot-info__description p { margin:0; }
-.bot-info__media { align-self:stretch; display:grid; grid-template-rows:minmax(48px,1fr); gap:6px; min-width:0; }
+.bot-info__media { align-self:center; display:grid; grid-auto-rows:minmax(36px,auto); gap:6px; min-width:0; }
 .bot-info .bot-info__video { display:grid; align-content:center; justify-items:center; gap:4px; font-size:12px; padding-inline:2px; }
 .bot-info__video span:first-child { font-size:22px; }
 .bot-info .bot-info__guide { min-height:30px; padding:4px 2px; border-color:#18181a; background:#18181a; color:#fff; font-size:12px; }

@@ -288,7 +288,7 @@ export class ModelProviderStore {
     mkdirSync(join(this.dataDir, 'harness', 'dsh'), { recursive: true });
     const patch=buildModelPatch(config,botId?this.receiptFile(botId):undefined);
     const route={provider:config.api==='openai-codex-subscription'?'openai-codex':CHIVES_PROVIDER_ID,model:config.model};
-    writeFileSync(patchPath, patch+(this.host?.embedded?stringify([{id:'agent-default-model',config:route}]):''), 'utf8');
+    writeFileSync(patchPath, patch+(this.host?stringify([{id:'agent-default-model',config:route}]):''), 'utf8');
     return {
       patchPath,
       ...(config.reasoningEffort ? {reasoningEffort: config.reasoningEffort} : {}),

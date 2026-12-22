@@ -61,7 +61,7 @@ it('routes market, rankings and host searches to their actual pages',()=>{
   for(const term of ['WorkBuddy','豆包','Trae','Hermes','DeepSeek Harness','OpenCode','Codex','Claude'])
     expect(searchEntries(term,[])[0]?.destination).toEqual({hash:'#/settings?tab=models'});
   const commands=searchEntries('命令',[]).filter(x=>x.group==='命令').map(x=>x.title);
-  expect(commands).toContain('python install.py doctor');
-  expect(commands).toContain('python install.py uninstall');
+  expect(commands).toContain('/settings');
+  expect(commands.every(c=>c.startsWith('/'))).toBe(true);
   expect(commands.some(c=>/^chives( |$)/.test(c))).toBe(false);
 });

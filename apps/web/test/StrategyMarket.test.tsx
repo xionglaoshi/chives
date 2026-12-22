@@ -35,6 +35,7 @@ it('shows the full fund workbench and keeps the official catalog out of Bot mana
   const day='2026-12-09';
   const fetcher=vi.fn(async (input,init?:RequestInit)=>{
     const url=new URL(String(input),'http://localhost');
+    if(url.pathname.endsWith('/bot-guide'))return jsonResponse({strategyGuide:{id:spec.id,title:'本机放量策略',markdown:'## 参考来源\n\n独立版本'}});
     if(url.pathname.endsWith('/bot-management'))return jsonResponse({questions:{},bots:[],pool:[spec],portraits:[]});
     if(url.pathname.endsWith('/strategy-catalog')||url.pathname.endsWith('/strategy-library'))return jsonResponse([spec]);
     if(url.pathname.endsWith('/strategy-board/volume'))return jsonResponse({
@@ -72,12 +73,13 @@ it('shows the full fund workbench and keeps the official catalog out of Bot mana
   expect(within(account).getByText(/沪深300 2.00%/)).toBeTruthy();
 
   const info=within(screen.getByRole('region',{name:'Bot资料区'}));
-  const video=info.getByRole('button',{name:'Bot简介',exact:true});
+  expect(document.querySelector('.bot-info__identity')?.closest('button')).toBeNull();
+  const video=info.getByRole('button',{name:'Bot详情',exact:true});
   const guide=info.getByRole('button',{name:'策略详解',exact:true});
   expect(video.nextElementSibling).toBe(guide);
   expect(screen.queryByText('策略使用：')).toBeNull();
   fireEvent.click(guide);
-  const marketGuide=screen.getByRole('dialog',{name:'策略详解'});
+  const marketGuide=await screen.findByRole('dialog',{name:'策略详解'});
   await within(marketGuide).findByRole('heading',{name:'参考来源'});
   const marketText=marketGuide.textContent;
   market.unmount();
@@ -91,10 +93,10 @@ it('shows the full fund workbench and keeps the official catalog out of Bot mana
   fetcher.mockClear();
   render(<BotInfoPanel bot={bot} onUpdate={()=>{}} onOpenDeliverable={()=>{}}/>);
   const conversationInfo=within(screen.getByRole('region',{name:'Bot资料区'}));
-  const conversationGuide=conversationInfo.getByRole('button',{name:'策略详解',exact:true});
-  expect(conversationInfo.getByRole('button',{name:'Bot简介',exact:true}).nextElementSibling).toBe(conversationGuide);
+  const conversationGuide=await conversationInfo.findByRole('button',{name:'策略详解',exact:true});
+  expect(conversationInfo.getByRole('button',{name:'Bot详情',exact:true}).nextElementSibling).toBe(conversationGuide);
   fireEvent.click(conversationGuide);
-  expect(await screen.findByRole('heading',{name:'异常放量与强势收盘',exact:true})).toBeTruthy();
+  expect(await screen.findByRole('heading',{name:'本机放量策略',exact:true})).toBeTruthy();
   expect(fetcher.mock.calls.some(([input])=>String(input).endsWith('/strategy-catalog'))).toBe(false);
 });
 

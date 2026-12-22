@@ -154,7 +154,7 @@ export function RuntimeProcesses({ runtime, error }: { runtime: RuntimeSettingsD
       </section>
       <section aria-labelledby="runtime-bots">
         <h3 id="runtime-bots">Bot运行状态</h3>
-        <div className="runtime-processes__grid">{runtime.bots.map(bot => {
+        <div className="runtime-processes__grid runtime-processes__bots">{runtime.bots.map(bot => {
           const fund = funds.find(row => row.id === bot.id);
           const state = fund?.status === 'error' ? 'error' : fund?.hasIssue ? 'degraded'
             : fund?.status === 'running' ? 'running' : fund ? 'inactive' : bot.process;

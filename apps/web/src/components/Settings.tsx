@@ -146,6 +146,16 @@ export function Settings({ ceoPortraitId='man-01',onPortraitSaved,initializeMode
     return () => controller.abort();
   }, []);
 
+  const [creatingLink,setCreatingLink]=useState(false);
+  const [shortcutNote,setShortcutNote]=useState<{error:boolean;text:string}|null>(null);
+  async function createShortcut(){
+    setCreatingLink(true);setShortcutNote(null);
+    try{
+      await desk('desktop-shortcut','POST',{});
+      setShortcutNote({error:false,text:english?'Chives is on your desktop. Open it in your default browser.':'桌面快捷方式已就绪。双击 Chives 即可在默认浏览器中打开工作台。'});
+    }catch(e){setShortcutNote({error:true,text:errorText(e)});}
+    finally{setCreatingLink(false);}
+  }
   const [restarting, setRestarting] = useState(false);
   const [restartFeedback, setRestartFeedback] = useState<{ error: boolean; text: string } | null>(null);
 
@@ -259,21 +269,26 @@ export function Settings({ ceoPortraitId='man-01',onPortraitSaved,initializeMode
     </ResponsiveNavigation>
     <section className="desk-content" key={page}><div className="desk-page">{page!=='history'&&<header className="desk-header">{page === 'kernels' ? <div className="desk-kernel-heading">
       <h2>{english?(settingsEnglish[item[0]!]?.[0]??item[1]):item[1]}</h2>
+      <div className="desk-kernel-actions">
+      <button type="button" className="desk-restart" disabled={creatingLink} onClick={()=>void createShortcut()}>
+        {creatingLink?(english?'Creating…':'正在创建…'):(english?'Create desktop shortcut':'创建桌面快捷方式')}
+      </button>
       {runtime?.canRestartWorkbench && <button type="button" className="desk-restart" disabled={restarting}
         onClick={() => void forceRestart()}>
         {restarting ? (english ? 'Restarting…' : '正在重启…') : (english ? 'Force restart' : '强制重启')}
       </button>}
+      </div>
     </div> : <h2>{english?(settingsEnglish[item[0]!]?.[0]??item[1]):item[1]}</h2>}<p>{english?(settingsEnglish[item[0]!]?.[1]??item[2]):item[2]}</p></header>}
     {deskError&&<p role="alert">{deskError}</p>}
-    {page==='account'&&<>{prefs&&<ProfileCard p={prefs} save={save}/>}<section className="host-desk"><PublicIdentitySync/></section></>}
+    {page==='account'&&<PublicIdentitySync profile={uid=>prefs&&<ProfileCard uid={uid} p={prefs} save={save}/>}/>}
     {page==='history'&&<UserDataLibrary title={english?(settingsEnglish.history?.[0]??'用户数据'):'用户数据'}/>}
     {page==='public-entry'&&<PublicEntry/>}
     {page==='billing'&&<UsageBill/>}
     {page==='channels'&&<ChannelSettings onSaved={showSaved}/>}
     {page==='capabilities'&&<CapabilitiesDesk onSaved={showSaved}/>}
-    {page==='strategies'&&<><details className="host-desk"><summary>Bot 自动运行与调用上限</summary><Automation/></details><StrategyManagement/></>}
+    {page==='strategies'&&<StrategyManagement footer={<details className="host-desk limits-panel"><summary>Bot 自动运行与调用上限</summary><Automation/></details>}/>}
     {page==='models'&&<HostDesk/>}
-    {page==='help'&&<><HelpDesk/><HostDesk toolsOnly/></>}
+    {page==='help'&&<HelpDesk/>}
     {page==='updates'&&<div className="desk-updates"><Updates auto={prefs?.autoUpdateOnCheck} save={save}/></div>}
     {(page==='chat'||page==='permissions')&&prefs&&<Behavior p={prefs} save={save} page={page}/>}
     {page==='permissions'&&<>
@@ -380,6 +395,7 @@ export function Settings({ ceoPortraitId='man-01',onPortraitSaved,initializeMode
 
     {page==='tasks'&&<TaskManagement onSaved={showSaved}/>}
         {page === 'kernels' && <>
+          {shortcutNote&&<p role={shortcutNote.error?'alert':'status'}>{shortcutNote.text}</p>}
           {restartFeedback && <p role={restartFeedback.error ? 'alert' : 'status'}>{restartFeedback.text}</p>}
           <RuntimeProcesses runtime={runtime} error={runtimeError}/>
         </>}

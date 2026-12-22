@@ -39,7 +39,7 @@ export function UsageBill(){
  const tick=(n:number)=>unit==='tokens'?Intl.NumberFormat('zh-CN',{notation:'compact',maximumFractionDigits:1}).format(n):Number(n.toFixed(3)).toLocaleString('zh-CN');
  const change=(s:Scope)=>{setScope(s);setPoint('');};const move=(n:number)=>{setAnchor(shift(scope,key,n));setPoint('');};
  const pointText=(k:string)=>short(k)+'　'+(ms.filter(m=>v.buckets[k]?.models[m]?.calls).map(m=>m+' '+display(v.buckets[k]!.models[m]!,unit)).join('　')||'暂无已记录的用量');
- const botIds=[...new Set([...doc.bots,...Object.keys(v.bots)].map(id=>id==='trader'?'mmo':id))];
+ const botIds=[...new Set(doc.bots.map(id=>id==='trader'?'mmo':id))];
  const rows={...v.bots};
  if(rows.trader){
    const current=rows.mmo??empty, legacy=rows.trader;
