@@ -1,0 +1,17 @@
+# portfolio: local A-share holdings book (manual import, confirmed writes, valuation). Private data: read only when the user asks.
+# DSH_HOME is passed explicitly so each instance (owner/guest) keeps its own book.
+- insert:
+    - id: fin-portfolio
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: portfolio
+        transport: stdio
+        command: python
+        args:
+          - -m
+          - portfolio_mcp
+        cwd: "{CHIVES_ROOT}/packages/portfolio-mcp"
+        env:
+          DSH_HOME: !!js (process.env.DSH_HOME || (process.env.HOME + '/.dsh'))
+          CHIVES_PORTFOLIO_PR_ONLY: '1'
+        failOnStartupError: true

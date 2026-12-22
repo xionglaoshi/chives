@@ -1,0 +1,53 @@
+.public-market{height:100%;overflow:auto;scroll-padding-top:80px;min-width:0;width:min(100%,1140px);margin:auto;padding:80px clamp(16px,4vw,60px) 60px;box-sizing:border-box;color:var(--color-text);font-size:14px;line-height:1.65}
+.public-market header,.public-market .pm-toolbar,.public-market .pm-card>div,.public-market .pm-actions,.public-market nav{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.public-market header,.public-market .pm-toolbar{justify-content:space-between}
+.public-market h1{font-size:27px;margin:0;letter-spacing:-.03em}.public-market h2{font-size:18px;margin:22px 0 6px}
+.public-market input,.public-market button,.public-market select{font:inherit;font-size:13px;padding:7px 14px;border:1px solid var(--color-line);color:inherit;background:var(--color-bg);border-radius:8px;max-width:100%}
+.public-market button,.public-market summary{cursor:pointer}.public-market button:hover{background:color-mix(in srgb,var(--color-text) 5%,transparent)}
+.public-market .primary,.public-market button[aria-pressed=true]{background:var(--color-text);color:var(--color-bg)}
+.public-market button:disabled{opacity:.6;cursor:wait}.public-market .link-button{border:0;padding-left:0;color:var(--color-text-muted)}
+.public-market >.pm-note,.public-market small,.public-market .pm-id{color:var(--color-text-muted)}
+.public-market .pm-toolbar,.public-market nav{margin:20px 0 14px}.public-market .pm-toolbar input{min-width:min(270px,100%)}
+.public-market nav{padding-bottom:16px;border-bottom:1px solid var(--color-line)}
+.pm-grid,.pm-facts{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(min(285px,100%),1fr))}
+.public-market button.pm-card,.pm-facts>div,.public-market form{display:grid;gap:8px;border:1px solid var(--color-line);padding:18px;text-align:left;border-radius:12px}
+.public-market button.pm-card{font-size:14px}
+.pm-card strong{font-size:18px}.pm-card span{margin-left:auto;font-weight:600}.pm-card small{font-size:12px}
+.public-market .pm-id,.public-market pre,.public-market p{overflow-wrap:anywhere;white-space:pre-wrap}
+.public-market form{margin-top:20px;background:color-mix(in srgb,var(--color-text) 3%,transparent)}
+.public-market [role=alert]{color:#c35532}.public-market form input{margin-left:12px}
+.pm-facts{grid-template-columns:repeat(auto-fit,minmax(min(165px,100%),1fr))}.pm-facts strong{font-size:18px;font-variant-numeric:tabular-nums}
+@media(max-width:650px){.public-market{padding-top:105px;scroll-padding-top:105px}.public-market h1{font-size:24px}.public-market nav{gap:6px}.public-market nav button{padding:6px 9px}.public-market .pm-facts{grid-template-columns:1fr 1fr}.pm-facts>div{padding:12px}.pm-facts strong{font-size:15px}.public-market form input{margin-left:0}}
+
+.pm-create{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(148px,100%),1fr));gap:14px;border:1px solid var(--desk-line,#dadeda);border-radius:12px;padding:15px 18px;margin:12px 0}
+.pm-create p,.pm-create button{grid-column:1/-1}.pm-create button{justify-self:start}
+.pm-create legend{font-weight:600;font-size:14px;padding:0 6px}.pm-create label{font-size:13px;display:grid;gap:6px}
+.pm-create input{max-width:100%;width:100%;box-sizing:border-box}.fund-bot-install details{margin:15px 0}
+.fund-bot-install summary{cursor:pointer;font-size:14px}
+
+.public-market .pm-history details{border-bottom:1px solid var(--color-line);padding:14px 0;overflow-wrap:anywhere}.public-market .pm-history summary{cursor:pointer;line-height:1.8}.public-market .pm-history p{line-height:1.75}
+
+.pm-report{padding:14px 18px;border:1px solid var(--color-line);border-radius:12px}
+.pm-report>summary{font-weight:600}.pm-report .pm-duo{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:16px}
+.pm-report label{display:grid;gap:6px;min-width:0}.pm-report select{min-width:0;width:100%}.pm-report label button{justify-self:start}
+.pm-report table{width:100%;table-layout:fixed;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+.pm-report :is(th,td){border-bottom:1px solid var(--color-line);padding:9px 4px;text-align:left;overflow-wrap:anywhere}
+.pm-report tbody th{color:var(--color-text-muted);font-weight:400}.pm-report details{margin-bottom:12px}
+.pm-report thead th:first-child{width:24%}.pm-report pre{font-size:12px}
+.pm-report .pm-gap{background:var(--desk-soft,color-mix(in srgb,var(--color-text) 5%,transparent));border-left:3px solid currentColor;border-radius:0 8px 8px 0;padding:10px 14px;font-weight:600}
+.pm-report summary{scroll-margin-top:110px}
+.public-market .pm-trades .pm-actions{margin:12px 0;gap:8px}
+.public-market .pm-trades input{min-width:0;max-width:100%;flex:1 1 200px}
+.public-market .pm-trades p{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+
+.public-market .pm-rule{border:1px solid var(--color-line);border-radius:12px;padding:14px;margin:14px 0;line-height:1.6;overflow-wrap:anywhere}
+.public-market .pm-rule h3{margin:0 0 10px;font-size:15px}
+.public-market .pm-rule p{margin:5px 0}
+
+.pm-discussion summary {cursor:pointer;font-weight:600;padding:.6rem 0}
+.pm-discussion section {padding:.75rem 0;border-top:1px solid #8795a433}
+.pm-discussion .pm-actions {display:flex;flex-wrap:wrap;gap:.4rem;margin-top:.4rem}
+
+.public-market .pm-local{margin:14px 0;padding:12px 16px;border:1px solid var(--color-line);border-radius:12px;font-size:14px}
+.public-market .pm-local a{display:block;padding:10px 0;border-top:1px solid var(--color-line);overflow-wrap:anywhere}
+.public-market .pm-local a,.public-market .pm-actions a{color:var(--color-text);text-underline-offset:3px}

@@ -1,0 +1,17 @@
+# cn-market: the data gateway's MCP forwarder. All A-share data (quotes, bars, market, company,
+# research, news, announcements, convertible bonds) goes through the shared gateway daemon on
+# the configured loopback port (started by scripts/chives.sh), which owns rate limits, breakers and caches.
+- insert:
+    - id: fin-cn-market
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: cn_market
+        transport: stdio
+        command: python
+        args:
+          - -m
+          - chives_data.mcp_server
+          - --port
+          - "{GATEWAY_PORT}"
+        cwd: "{CHIVES_ROOT}/packages/chives-data"
+        failOnStartupError: true

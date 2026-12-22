@@ -1,0 +1,16 @@
+# T65 simulated paper broker: the only broker-like MCP server in this workspace.
+# Every order-like tool it exposes is gated by overlays/trading-guard.cordis.yml.
+- insert:
+    - id: fin-paper-broker
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: paper_broker
+        transport: stdio
+        command: python
+        args:
+          - -m
+          - paper_broker_mcp
+          - --state-dir
+          - "{CHIVES_ROOT}/runtime/paper"
+        cwd: "{CHIVES_ROOT}/packages/paper-broker-mcp"
+        failOnStartupError: true

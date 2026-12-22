@@ -1,0 +1,15 @@
+# chives-radar: read-only local watch engine over stdio MCP (health, state, alerts, rules).
+- insert:
+    - id: fin-cn-watch
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: cn_watch
+        transport: stdio
+        command: python
+        args:
+          - -m
+          - cn_watch_mcp
+        cwd: "{CHIVES_ROOT}/packages/cn-watch-mcp"
+        env:
+          WATCH_ENGINE: http://127.0.0.1:18975
+        failOnStartupError: true

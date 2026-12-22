@@ -1,0 +1,21 @@
+export const settingsEnglish:Record<string,[string,string]>={
+ 'public-entry':['Public access','Connect your private server to this workbench.'],
+  account:['Profile','Manage your name, picture and contact information.'],
+  risk:['Investment style assessment','Bots with profile access use your cash needs, loss tolerance and investing habits to tailor their views on opportunities, position sizes and risk.'],
+  billing:['Usage statistics','Track model and Bot usage by day, week, or month.'],
+  history:['User data','Browse, organize and export your local data.'],
+  messages:['Notifications','Choose when experts can send proactive messages.'],
+  channels:['Messaging channels','Connect a messaging platform and choose a destination for alerts.'],
+  appearance:['Appearance','Adjust language, time zone, theme and reading preferences.'],
+  chat:['Conversations','Choose what appears in a conversation and how follow-up messages are handled.'],
+  permissions:['Permissions','Set the maximum permissions available to each expert.'],
+  capabilities:['Capabilities','Connect MCP servers and manage tools for your Bots.'],
+  strategies:['Bot management','Create, archive and recover local Bots.'],
+  tasks:['Task management','Manage scheduled tasks for all Bots.'],
+  kernels:['Local service','View system, engine, and Bot runtime status.'],
+  models:['Agent connection','Connect your own Agent and check its capabilities.'],
+  help:['Documentation','Answers to common questions about your workbench.'],
+  backup:['Backup & import','Back up your local data or restore it on this device.'],
+  updates:['Updates','View version history and manage Chives updates.'],
+};
+export const groupNames:Record<string,string>={'用户信息':'User','通用设置':'General','Agent 设置':'Agent','系统维护':'Maintenance'};

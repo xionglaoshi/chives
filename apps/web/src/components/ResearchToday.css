@@ -1,0 +1,15 @@
+.research-today{width:min(720px,94vw);max-height:84dvh;box-sizing:border-box;border:1px solid #8885;border-radius:18px;padding:0 20px 16px;color:CanvasText;background:Canvas;overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere}
+.research-today::backdrop{background:#10182055}
+.research-today header,.research-today summary{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:16px 0}
+.research-today header{position:sticky;top:0;background:Canvas;font-size:18px}
+.research-today header button{margin-left:auto;font-size:22px;background:none;border:none;color:inherit;cursor:pointer}
+.research-today details,.research-today article{border-top:1px solid #8884}
+.research-today summary{cursor:pointer}
+.research-today summary:before{content:'▸'}
+.research-today details[open] summary:before{content:'▾'}
+.research-today summary span,.research-today small{font-size:13px;opacity:.75}
+.research-today summary span{margin-left:auto}
+.research-today article{padding:12px 0}
+.research-today article small,.research-today article b{display:block;margin:5px 0}
+.research-today p{white-space:pre-wrap;line-height:1.65;margin:6px 0 12px}
+.research-today .research-reason{border-left:3px solid #c57926;padding-left:10px}

@@ -1,0 +1,94 @@
+.holdings{padding:clamp(18px,4vw,48px);width:100%;min-width:0;box-sizing:border-box;overflow:auto}
+.holdings header,.holdings-totals,.holdings-actions{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.holdings h1{margin:0;font-size:1.7rem}.holdings h2{font-size:1.05rem;margin:24px 0 12px}
+.holdings button,.holdings input{border:1px solid var(--border,#a5a5a566);border-radius:7px;padding:7px 12px;color:inherit;background:transparent;font:inherit}
+.holdings button{cursor:pointer}.holdings button:disabled{opacity:.5;cursor:default}.holdings header button+button{margin-left:8px}
+.holdings .holdings-primary{color:white;background:#306551}.holdings-totals,.holdings form{margin:24px 0;padding:20px;background:color-mix(in srgb,currentColor 4%,transparent);border-radius:12px}
+.holdings-totals strong,.holdings small{display:block}.holdings-totals strong{margin-top:5px;font-size:1.25rem}.holdings-totals span,.holdings small{opacity:.75}
+.holdings fieldset{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr));gap:12px;border:0;margin:0;padding:0}.holdings label{display:grid;gap:5px}.holdings input{min-width:0}.holdings-actions{justify-content:flex-end;margin-top:15px}
+.holdings-table{overflow:auto}.holdings table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}.holdings th,.holdings td{text-align:center;vertical-align:middle;padding:12px 8px;border-bottom:1px solid #8884;white-space:nowrap}.holdings th{font-size:.85rem;font-weight:500}.holdings [role=alert]{color:var(--color-danger,#b14646)}
+
+.holdings form fieldset{display:grid;grid-template-columns:1fr;gap:16px}
+.holding-form-row,.holding-valuation{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
+.holding-form-row label,.holding-form-row>div{display:grid;gap:5px}
+.holding-form-row input,.holding-form-row output{box-sizing:border-box;width:100%;min-height:39px}
+.holding-form-row output{padding:7px 0;font-weight:600}
+.holding-valuation{grid-template-columns:repeat(3,minmax(0,1fr));border-top:1px solid var(--border,#8884);padding-top:16px}
+.holding-valuation output{display:block;font-weight:600;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.holding-gain{color:#c54240}.holding-loss{color:#297753}
+
+.holding-mobile-label { display: none; }
+
+@media (max-width: 720px), (pointer: coarse) and (max-width: 960px) and (max-height: 520px) {
+  .holdings-totals {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 12px;
+    margin: 18px 0 24px;
+    padding: 16px;
+  }
+  .holdings-totals > div:first-child { grid-column: 1 / -1; }
+  .holdings-totals > div:first-child strong { font-size: 1.6rem; overflow-wrap: anywhere; }
+  .holdings-totals button { align-self: end; }
+  .holdings-table { overflow: visible; }
+  .holdings-table table, .holdings-table tbody { display: block; }
+  .holdings-table thead { display: block; }
+  .holdings-table thead tr { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 16px; margin-bottom: 12px; }
+  .holdings-table th.estimate-column { display: block; border: 0; padding: 0; }
+  .holdings-table th:not(.estimate-column) {
+    position: absolute; width: 1px; height: 1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%);
+  }
+  .holdings-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px 8px;
+    margin-bottom: 12px;
+    padding: 14px 16px;
+    border: 1px solid var(--color-line);
+    border-radius: 14px;
+  }
+  .holdings-table td {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    padding: 0;
+    border: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .holdings-table td:first-child { grid-column: 1 / -1; padding-bottom: 6px; border-bottom: 1px solid var(--color-line); }
+  .holdings-table td:last-child { margin-top: 2px; }
+  .holding-mobile-label { display: inline; color: var(--color-text-secondary); font-size: .85em; }
+  .holdings button { min-height: 40px; }
+  .holdings form { padding: 14px; }
+  .holding-form-row { grid-template-columns: minmax(0, 1fr); }
+  .holding-valuation { grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); }
+}
+
+.holding-up { color: var(--color-price-up); }
+.holding-down { color: var(--color-price-down); }
+
+.holding-row-actions { display: inline-flex; flex-direction: column; gap: 2px; }
+.holdings .holding-row-actions button {
+  display: grid; place-items: center; padding: 0; width: 28px; height: 28px;
+  background: transparent; border-color: transparent; color: var(--color-text-secondary);
+}
+.holdings .holding-row-actions button:hover:enabled { background: var(--color-raised); }
+@media (max-width: 720px) {
+  .holdings .holding-row-actions button { width: 34px; height: 34px; }
+}
+
+.holding-current-price { display: grid; justify-items: center; gap: 3px; }
+.holding-price-pnl { font-size: .78rem; }
+.holding-price-profit { color: var(--color-up); }
+.holding-price-loss { color: var(--color-down); }
+
+.holding-security-matches{display:grid;gap:5px;max-height:15rem;overflow:auto}
+.holding-security-matches button{text-align:start;overflow-wrap:anywhere}
+
+.holdings .holding-import textarea{width:100%;box-sizing:border-box;background:transparent;color:inherit;border:1px solid currentColor;border-radius:8px;padding:12px;resize:vertical;font:inherit}
+.holdings .holding-import p{overflow-wrap:anywhere;line-height:1.6}
+.holdings .holding-import .holdings-actions{margin-top:12px;flex-wrap:wrap}

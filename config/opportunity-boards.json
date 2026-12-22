@@ -1,0 +1,74 @@
+{
+  "emerging": {
+    "title": "新晋热点榜",
+    "columns": [
+      "热度上升",
+      "五日涨跌"
+    ],
+    "url": "https://guba.eastmoney.com/rank/",
+    "rule": "比较大单资金加速、人气排名跃升与近七日券商正面评级。仅列人气排名上升且满足信号的股票，按信号数及强度排序。"
+  },
+  "private": {
+    "title": "私募增持榜",
+    "columns": [
+      "仓位增持比",
+      "五日涨跌"
+    ],
+    "url": "https://data.eastmoney.com/gdfx/HoldingAnalyse.html",
+    "rule": "从公开披露的十大流通股东中找出可比私募增持，按增持产品数与合计持股增幅排序，剔除首次进入前十的产品。"
+  },
+  "in": {
+    "title": "资金流入榜",
+    "columns": [
+      "净流入占市值",
+      "五日涨跌"
+    ],
+    "url": "https://vip.stock.finance.sina.com.cn/mkt/",
+    "rule": "从大单净额两端取样，汇总五个交易日大单净流入，按占总市值和成交额的百分位分别以六成、四成加权。"
+  },
+  "out": {
+    "title": "资金流出榜",
+    "columns": [
+      "净流出占市值",
+      "五日涨跌"
+    ],
+    "url": "https://vip.stock.finance.sina.com.cn/mkt/",
+    "rule": "从大单净额两端取样，汇总五个交易日大单净流出，按占总市值和成交额的百分位分别以六成、四成加权。"
+  },
+  "rating": {
+    "title": "券商荐买榜",
+    "columns": [
+      "荐买券商数",
+      "五日涨跌"
+    ],
+    "url": "https://data.eastmoney.com/report/stock.jshtml",
+    "rule": "统计近180天公开个股研报，每家在册券商对每只股票仅取最近一次评级，按正面评级券商数排序。"
+  },
+  "popular": {
+    "title": "散户热搜榜",
+    "columns": [
+      "百强天数",
+      "五日涨跌"
+    ],
+    "url": "https://guba.eastmoney.com/rank/",
+    "rule": "对当前人气百强股票按最近30天的每日排名积分，排名靠前且持续上榜者优先。"
+  },
+  "authors": {
+    "title": "大V热议榜",
+    "columns": [
+      "热议贴数",
+      "五日涨跌"
+    ],
+    "url": "https://www.zhihu.com/",
+    "rule": "从关注者不少于一千的投资话题作者最近30天的公开回答中匹配股票名称，按跟帖数、作者数及回答数排序。"
+  },
+  "global": {
+    "title": "全球热门板块榜",
+    "columns": [
+      "热度指数",
+      "五日涨跌"
+    ],
+    "url": "https://nextfunds.jp/",
+    "rule": "按行业 ETF 五日份额增长与五日均量相对此前20日均量的变化计算热度，两项按六四加权，仅纳入指标齐全的样本。"
+  }
+}

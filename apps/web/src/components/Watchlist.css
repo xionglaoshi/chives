@@ -1,0 +1,37 @@
+.watchlist { width: min(100%, 1200px); margin: 0 auto; padding: clamp(16px, 4vw, 40px); box-sizing: border-box; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
+.watchlist > header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 20px; }
+.watchlist h1 { margin: 0; }
+.watchlist-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.watchlist button, .watchlist input { color: var(--color-text); background: var(--color-panel); border: 1px solid var(--color-line); border-radius: 8px; padding: 8px 10px; }
+.watchlist button:hover { background: var(--color-raised); }
+.watchlist button:disabled { opacity: .55; }
+.watchlist-search { display: grid; gap: 6px; max-width: 420px; margin-bottom: 16px; }
+.watchlist-search input { width: 100%; box-sizing: border-box; margin-top: 4px; }
+.watchlist-search button { text-align: start; }
+.watchlist-heading, .watchlist-row { display: grid; grid-template-columns: 1fr 1fr 1.35fr 1fr 5.5em; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--color-line); }
+.watchlist small { display: block; color: var(--color-text-secondary); }
+.watchlist-row > * { min-width: 0; overflow-wrap: anywhere; }
+.watchlist .watchlist-mobile-label { display: none; }
+.watchlist-up { color: var(--color-up); }
+.watchlist-down { color: var(--color-down); }
+@media (max-width: 760px) {
+  .watchlist { padding-top: calc(62px + env(safe-area-inset-top, 0px)); }
+  .watchlist-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; }
+  .watchlist-heading > :not(.estimate-heading) { display: none; }
+  .watchlist-heading button { min-height: 40px; }
+  .watchlist-row { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .watchlist-row .watchlist-row-actions { grid-column: 1 / -1; justify-self: end; }
+  .watchlist .watchlist-mobile-label { display: block; }
+}
+
+
+.watchlist-heading > :last-child { text-align: center; }
+.watchlist-row-actions { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.watchlist .watchlist-row-actions button {
+  display: grid; place-items: center; width: 28px; height: 28px; padding: 0;
+  background: transparent; border-color: transparent; color: var(--color-text-secondary);
+}
+.watchlist .watchlist-row-actions button:hover:enabled { background: var(--color-raised); }
+@media (max-width: 760px) {
+  .watchlist .watchlist-row-actions button { width: 34px; height: 34px; }
+}

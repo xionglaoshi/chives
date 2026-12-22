@@ -1,0 +1,192 @@
+.strategy-market__head,.strategy-detail header {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.strategy-market__head h1,.strategy-detail h2 {margin:0}
+.strategy-directory {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,285px),1fr));gap:16px;margin-top:20px}
+.strategy-tile {border:1px solid var(--color-line);border-radius:12px;padding:16px;min-width:0}
+.strategy-tile h2 {margin:0 0 8px;font-size:17px}
+.strategy-tile p,.strategy-detail p {line-height:1.65}
+.fund-bot-install {margin-top:12px;max-width:660px}
+.fund-bot-install label {display:grid;gap:8px;margin-bottom:12px}
+.fund-bot-install input[type="text"] {width:min(100%,18rem);box-sizing:border-box;background:var(--color-surface);color:inherit;border:1px solid var(--color-line);border-radius:7px;padding:7px 10px;font:inherit}
+.strategy-actions {display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.strategy-actions button,.strategy-actions a,.strategy-market__head>a,.strategy-detail button,.strategy-board td button {background:var(--color-surface);color:inherit;border:1px solid var(--color-line);padding:7px 10px;border-radius:7px;text-decoration:none}
+.strategy-market__head > .strategy-market__primary {
+  background: #18181a;
+  border-color: #18181a;
+  color: #fff;
+}
+.strategy-market__head > .strategy-market__primary:hover {
+  background: #303034;
+}
+.strategy-actions button[aria-pressed=true] {background:var(--color-line)}
+.strategy-detail {box-sizing:border-box;width:min(640px,calc(100% - 28px));max-height:calc(100dvh - 28px);padding:clamp(14px,4vw,24px);overflow:auto;border:1px solid var(--color-line);border-radius:13px;color:inherit;background:var(--color-surface,#fff)}
+.strategy-detail footer {margin-top:20px}
+.strategy-detail::backdrop {background:#0005}
+.fund-market.strategy-market--directory {width:min(100%,1160px)}
+.strategy-market__filters {display:flex;flex-wrap:wrap;gap:6px;margin:16px 0 18px}
+.strategy-market__filters button {
+  border:1px solid var(--color-line);border-radius:99px;background:var(--color-bg);color:inherit;
+  padding:5px 11px;font-size:13px;cursor:pointer;
+}
+.strategy-market__filters button[aria-pressed=true] {
+  background:var(--color-panel);border-color:var(--color-text-muted);font-weight:650;
+}
+.strategy-market__filters button:hover {border-color:var(--color-text-muted)}
+.strategy-market__filters small {color:var(--color-text-muted);font-size:11px;font-weight:400}
+.strategy-market__grid {display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.strategy-market__card {
+  display:block;padding:14px;border:1px solid var(--color-line);border-radius:10px;
+  background:var(--color-bg);color:inherit;text-decoration:none;
+}
+.strategy-market__card:hover {background:var(--color-panel);border-color:var(--color-text-muted)}
+.strategy-market__card:focus-visible {outline:2px solid var(--color-text);outline-offset:2px}
+.strategy-market__card h2 {margin:0 0 7px;font-size:16px;line-height:1.35}
+.strategy-market__card p {margin:0;color:var(--color-text-secondary);font-size:13px;line-height:1.65;overflow-wrap:anywhere}
+@container(min-width:420px) {
+  .strategy-market__grid {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@container(min-width:590px) {
+  .strategy-market__grid {grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@container(min-width:780px) {
+  .strategy-market__grid {grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+.strategy-market__detail {display:grid;grid-template-columns:minmax(0,1fr);gap:14px;margin-top:16px}
+.strategy-market__workbench {min-width:0}
+.strategy-market__workbench .market-board {padding:0}
+.strategy-market__workbench .fund-state {justify-content:flex-end}
+.strategy-board__table {overflow-x:auto;margin-top:12px}
+.strategy-board table {width:100%;border-collapse:collapse}
+.strategy-board td,.strategy-board th {padding:8px 5px;border-bottom:1px solid var(--color-line);text-align:left}
+.strategy-board td small {display:block;opacity:.7}
+.strategy-board td button {padding:5px 7px;white-space:nowrap}
+.strategy-board__signal {display:block;white-space:nowrap}
+.strategy-board__fscore {margin-top:4px;font-size:.75rem}
+.strategy-board__fscore summary {cursor:pointer;white-space:nowrap}
+.strategy-board__fscore dl {min-width:100px;margin:6px 0 0;text-align:left;color:var(--color-text-muted)}
+.strategy-board__fscore dl div {display:flex;align-items:baseline;justify-content:space-between;column-gap:6px;padding:1px 0;line-height:1.2}
+.strategy-board__fscore dd {margin:0;white-space:nowrap}
+.strategy-board__row-actions {display:flex;flex-wrap:wrap;gap:4px}
+.strategy-diagnosis {max-height:calc(100dvh - 28px);padding:clamp(12px,4vw,24px);overflow-y:auto}
+.strategy-diagnosis header small,.strategy-diagnosis__date,.strategy-diagnosis li small {color:var(--color-text-muted);font-size:.85rem}
+.strategy-diagnosis h3 {margin:16px 0 4px;font-size:1rem}
+.strategy-diagnosis ul {margin:0;padding:0;list-style:none}
+.strategy-diagnosis li {display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:7px 0;border-bottom:1px solid var(--color-line)}
+.strategy-diagnosis li small {display:block;font-variant-numeric:tabular-nums}
+.strategy-diagnosis__status {color:var(--color-text-muted);white-space:nowrap;font-size:.85rem}
+.strategy-diagnosis__status.is-met {color:#247763}
+
+.runtime-card__state--degraded {color:#a45d16}
+
+.strategy-board th:last-child {text-align:right}
+.strategy-board__row-actions,.strategy-board__tools,.strategy-diagnosis footer {justify-content:flex-end}
+.strategy-diagnosis footer {display:flex}
+.strategy-board :is(.strategy-board__row-actions,.strategy-board__tools,.strategy-diagnosis) button,
+.strategy-board .strategy-board__action {
+  background:#18181a;
+  border-color:#18181a;
+  color:#fff;
+}
+.strategy-board :is(.strategy-board__row-actions,.strategy-board__tools,.strategy-diagnosis) button:hover,
+.strategy-board .strategy-board__action:not(:disabled):hover {background:#303034}
+.strategy-board .strategy-board__action:disabled {opacity:.5}
+
+.strategy-guide-dialog {
+  width:min(900px,calc(100% - 24px));
+  max-height:calc(100dvh - 42px);
+  padding:0 clamp(16px,4vw,36px) 24px;
+}
+.strategy-guide-dialog .strategy-guide__header {
+  position:sticky;
+  inset-block-start:0;
+  z-index:1;
+  display:block;
+  padding:16px 0 12px;
+  background:var(--color-surface,#fff);
+  border-bottom:1px solid var(--color-line);
+}
+.strategy-guide__title {display:flex;align-items:center;justify-content:space-between;gap:10px}
+.strategy-guide__title h2 {font-size:clamp(17px,2.3vw,22px)}
+.strategy-guide__title button {flex:none;background:#18181a;color:#fff;border-color:#18181a}
+.strategy-guide__header nav {display:flex;flex-wrap:wrap;gap:7px;margin-top:10px;padding-block:2px}
+.strategy-guide__header nav button {flex:none;white-space:nowrap;font-size:12px;padding:5px 8px}
+.strategy-guide__section {margin-top:28px}
+.strategy-guide__section + .strategy-guide__section {
+  margin-top:32px;
+  padding-top:24px;
+  border-top:1px solid var(--color-line);
+}
+.strategy-guide__section > h3 {font-size:18px;margin:0 0 12px}
+.strategy-guide__section .markdown {font-size:14px;line-height:1.85}
+.strategy-guide__section .markdown :is(h2,h3,h4,h5,h6) {
+  margin-block:24px 8px;
+}
+.strategy-guide__section .markdown > :first-child:is(h2,h3,h4,h5,h6) {margin-top:0}
+.strategy-guide__section .markdown p {line-height:inherit}
+.strategy-guide__section .md-table-wrap {border:1px solid var(--color-line);border-radius:10px}
+.strategy-guide__section table {font-size:13px;line-height:1.6}
+.strategy-guide__chart {margin:0 0 17px;padding:14px;border:1px solid var(--color-line);border-radius:10px}
+.strategy-guide__chart figcaption {font-weight:600;font-size:14px}
+.strategy-guide__chart small {color:var(--color-text-secondary);font-weight:400}
+.strategy-guide__chart ul {list-style:none;padding:0;margin:10px 0}
+.strategy-guide__chart li {display:grid;grid-template-columns:minmax(95px,1fr) minmax(36px,2fr) 52px;align-items:center;gap:10px;font-size:12px;margin:5px 0}
+.strategy-guide__chart-track {display:block;background:var(--color-raised);border-radius:4px}
+.strategy-guide__chart-track i {display:block;height:8px;border-radius:4px;background:#267463}
+.strategy-guide__chart p {color:var(--color-text-secondary);font-size:12px;margin:0}
+@media(max-width:600px) {
+  .strategy-guide-dialog {max-height:calc(100dvh - 24px)}
+  .strategy-guide__section .markdown table {width:100%;min-width:0;table-layout:fixed}
+  .strategy-guide__section .markdown :is(th,td) {white-space:normal;overflow-wrap:anywhere;padding:7px}
+  .strategy-guide__section .markdown :is(th,td):first-child {width:22%}
+}
+
+.strategy-board {container-type:inline-size}
+.strategy-board__context {margin:10px 0 14px;color:var(--color-text-secondary);font-size:13px}
+.strategy-board__context small {display:block;margin-top:4px;font-size:12px}
+.strategy-board__cards {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin:12px 0 20px}
+:is(.strategy-board,.wave) .strategy-board__cards button {min-height:73px;display:grid;align-content:center;justify-items:start;gap:5px;
+  padding:10px 12px;border:1px solid var(--color-line);border-radius:10px;background:var(--color-surface);color:var(--color-text);text-align:left}
+:is(.strategy-board,.wave) .strategy-board__cards button:hover {background:var(--color-raised)}
+:is(.strategy-board,.wave) .strategy-board__cards button[aria-pressed=true] {border-color:var(--color-text);background:var(--color-raised);box-shadow:inset 0 0 0 1px var(--color-text)}
+.strategy-board__cards span {font-size:12px;line-height:1.4}
+.strategy-board__cards strong {font-variant-numeric:tabular-nums;font-size:23px;line-height:1.25}
+.strategy-board__cards strong,.strategy-board .strategy-board__signal {font-weight:650}
+.strategy-board__cards button:is([data-stage="qualified"],[data-stage="planned"],[data-stage="holding"]) strong,
+.strategy-board__signal:is([data-stage="qualified"],[data-stage="planned"],[data-stage="holding"]) {color:#247763}
+.strategy-board__cards button[data-stage="risk"] strong,.strategy-board__signal[data-stage="risk"] {color:var(--color-price-up)}
+.strategy-board__filter {display:flex;justify-content:space-between;align-items:end;gap:8px 14px;flex-wrap:wrap;
+  border-bottom:1px solid var(--color-line);padding-bottom:10px}
+.strategy-board__filter h2 {margin:0;font-size:16px}
+.strategy-board__filter p {margin:4px 0 0;color:var(--color-text-secondary);font-size:12px;line-height:1.55}
+.strategy-board__filter input {max-width:100%;width:158px}
+.strategy-board__table {margin-top:0}
+.strategy-board__table table {min-width:465px}
+.strategy-board__table th[scope="row"] {font-weight:400;font-size:inherit;opacity:1;vertical-align:middle}
+.strategy-board__table th[scope="row"] small {display:block}
+.strategy-board__table tbody tr:hover {background:color-mix(in srgb,var(--color-raised) 42%,transparent)}
+.strategy-board__signal {white-space:normal}
+.strategy-board__metrics small,.strategy-board__quote small {opacity:1}
+.strategy-board__quote small.mb-up {color:var(--mb-up)}
+.strategy-board__quote small.mb-down {color:var(--mb-down)}
+.strategy-board__empty {padding:12px 5px;color:var(--color-text-secondary)}
+@container(min-width:830px){
+  .strategy-board__cards:not(.strategy-board__cards--four) {grid-template-columns:repeat(7,minmax(0,1fr))}
+}
+@container(max-width:590px){
+  .strategy-board__cards {grid-template-columns:repeat(3,minmax(0,1fr))}
+  .strategy-board__cards--four {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@container(max-width:480px){
+  .strategy-board__table table {min-width:0;table-layout:fixed}
+  .strategy-board__table :is(th,td) {padding-inline:3px;overflow-wrap:anywhere}
+  .strategy-board__table thead th:nth-child(1) {width:22%}
+  .strategy-board__table thead th:nth-child(2) {width:14%}
+  .strategy-board__table thead th:nth-child(3) {width:19%}
+  .strategy-board__table thead th:nth-child(4) {width:25%}
+  .strategy-board__table thead th:nth-child(5) {width:20%}
+  .strategy-board__quote small {font-size:10px;white-space:nowrap}
+  .strategy-board__row-actions {display:grid;justify-items:end}
+  .strategy-board__row-actions button {font-size:11px;padding:4px;max-width:100%;white-space:normal}
+}
+@container(max-width:340px){
+  .strategy-board__cards {grid-template-columns:repeat(2,minmax(0,1fr))}
+}

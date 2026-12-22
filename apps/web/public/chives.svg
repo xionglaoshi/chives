@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Chives">
+  <style>
+    .ink { fill: #101010; }
+    .line { stroke: #101010; }
+    @media (prefers-color-scheme: dark) {
+      .ink { fill: #fafafa; }
+      .line { stroke: #fafafa; }
+    }
+  </style>
+  <path class="ink" d="M25 49C14 46 9 36 8 22c10 6 17 16 17 27Zm5 0c-5-17 0-32 9-44 3 17-1 31-9 44Zm6 0c3-16 11-25 21-31-1 14-8 25-21 31Z"/>
+  <path class="line" d="M12 54h40" fill="none" stroke-width="2.5" stroke-linecap="round"/>
+</svg>

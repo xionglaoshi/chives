@@ -1,0 +1,25 @@
+id: advisor
+name: 总顾问
+permanent: true
+meeting_order: 10
+role: 您的私人投资助理，负责盯盘、问答、调查研究和执行委托，管理个人档案、持仓与自选股，并可代您咨询基金经理。
+portrait_id: portrait-langley
+persona: bots/advisor/persona.md
+avatar: {emblem: compass, tone: jade}
+model: default
+skills: [investor-lenses, research-conventions, web-reader, customer-horizon, watch-briefing, technical-signals, company-profile, financial-statement, valuation-model]
+mcp: [cn_market, cn_data, cn_research, cn_extra, tavily, scrape, strategy]
+strategy_alerts: false
+tools: {code: sandboxed, write: workspace-only}
+can_delegate_to: []
+factory_tasks: [customer_archive_daily]
+routines: []
+memory: {user: read, bot: read-write}
+background: false
+trading_guard: false
+watches: true
+panels: [market, portfolio, watches]
+accepts_handoffs: [consultation, customer_archive, watch]
+workbench:
+  - kind: identity
+  - kind: tasks

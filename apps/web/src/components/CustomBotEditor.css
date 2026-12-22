@@ -1,0 +1,17 @@
+.custom-editor{width:min(620px,94vw);max-height:90dvh;overflow:auto;border:1px solid #8885;border-radius:20px;padding:clamp(16px,4vw,30px);background:Canvas;color:CanvasText;margin:auto}
+.custom-editor::backdrop{background:#10131a55}
+.custom-editor fieldset{padding:0;border:0;min-width:0}
+.custom-editor header,.custom-editor footer{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:space-between}
+.custom-editor footer{position:sticky;bottom:0;background:Canvas;padding:12px 0}
+.custom-editor label,.custom-editor details{display:block;margin:12px 0;overflow-wrap:anywhere}
+.custom-editor summary{cursor:pointer;padding:10px 0;border-bottom:1px solid #8884}
+.custom-editor img{vertical-align:middle}
+.custom-editor textarea,.custom-editor input:not([type=checkbox]){display:block;width:100%;margin:6px 0;box-sizing:border-box;font:inherit;padding:10px;border:1px solid #8886;border-radius:10px;color:inherit;background:transparent}
+.custom-editor button,.custom-launch{border:1px solid #8885;padding:8px 12px;border-radius:10px;cursor:pointer;font:inherit}
+.custom-editor .primary,.custom-launch.primary,.custom-editor [aria-pressed=true]{background:CanvasText;color:Canvas}
+.custom-editor pre{white-space:pre-wrap}
+.custom-editor [role=alert]{color:#ca4537}
+.custom-editor :disabled{opacity:.65}
+.custom-toolbar{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 20px;justify-content:flex-end}
+
+.bot-persona-editor textarea{min-height:180px;max-height:48dvh;resize:vertical;font-family:ui-monospace,monospace;line-height:1.55}

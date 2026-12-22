@@ -1,0 +1,22 @@
+{
+  "zhushenglang": "首板整理与主升浪确认",
+  "turtle": "唐奇安通道突破",
+  "squeeze": "布林带收缩突破",
+  "pullback": "上升趋势缩量回踩",
+  "bollinger": "布林带均值回归",
+  "spring": "支撑位假跌破",
+  "gap": "放量跳空缺口",
+  "nr7": "七日最窄振幅突破（NR7）",
+  "momentum": "横截面动量",
+  "lowvol": "低波动选股",
+  "reversal": "短期超跌反转",
+  "ma": "放量收复上行均线",
+  "volume": "异常放量与强势收盘",
+  "dividend": "可持续高股息",
+  "quality": "高质量企业长期持有",
+  "fscore": "低估值财务改善（Piotroski F-Score）",
+  "earnings": "财报盈利惊喜与公告后漂移",
+  "sector": "行业相对强度轮动",
+  "cashflow": "自由现金流收益率",
+  "value": "历史低估值修复"
+}

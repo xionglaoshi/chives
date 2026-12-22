@@ -1,0 +1,30 @@
+[Unit]
+Description=ChivesMCP public simulation records
+After=network.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+StateDirectory=chivesmcp
+StateDirectoryMode=0700
+WorkingDirectory=/opt/chivesmcp
+ExecStart=/usr/bin/python3 -IB /opt/chivesmcp/server.py --db /var/lib/chivesmcp/market.sqlite --port 18973
+Restart=on-failure
+RestartSec=4
+TimeoutStopSec=15
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+UMask=0077
+MemoryMax=768M
+TasksMax=200
+
+[Install]
+WantedBy=multi-user.target

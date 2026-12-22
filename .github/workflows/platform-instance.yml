@@ -1,0 +1,104 @@
+name: Chives platform instance
+'on':
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  instance:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 55
+    env:
+      PYTHONUTF8: '1'
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: python -B tests/release_checkout.py
+      - run: python -B install.py build
+      - run: python -B install.py check
+      - run: node apps/web/build.mjs --staged
+      - name: Run workbench regression tests
+        working-directory: apps/web
+        run: node node_modules/vitest/vitest.mjs run
+      - run: python -B tests/service_paths.py
+      - run: python -B tests/calendar_extension.py
+      - run: python -B scripts/test_workbench_backup.py
+      - run: python -B tests/initial_agent.py
+      - run: python -B tests/update_state.py
+      - run: python -B tests/package_commands.py
+      - run: python -B tests/python_bootstrap.py
+      - run: python -B tests/doctor.py
+      - run: python -B tests/doctor_bridge.py
+      - run: python -B tests/preview_workbench.py
+      - run: python -B tests/utf8_host.py
+      - run: python -B tests/mcp_concurrency.py
+      - run: python -B tests/wait_cancel.py
+      - run: python -B tests/http_wait_capacity.py
+      - run: python -B tests/host_config.py
+      - run: python -B tests/external_research.py
+      - name: Prepare browser tests on the disposable runner
+        run: python -m pip install playwright==1.64.1
+      - name: Keep the browser available when tests change HOME and USERPROFILE
+        shell: python
+        run: |
+          import os
+          from pathlib import Path
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
+              print("PLAYWRIGHT_BROWSERS_PATH=" + str(Path(os.environ["RUNNER_TEMP"]) / "pw"), file=env)
+      - run: python -m playwright install chromium --only-shell
+      - name: Check WorkBuddy registration and permission switching in an isolated profile
+        run: python -B tests/workbuddy_settings.py
+      - name: Check provider recovery and Bot access in the browser
+        env:
+          CHIVES_TEST_BROWSER_PYTHON: python
+        run: python -B tests/provider_recovery.py
+      - name: Verify anonymous ranking and market rendering with 100 Bots
+        run: python -B tests/browser_rankings.py
+      - name: Build a clean ZIP and verify two starts, private exports and Bot recovery
+        run: python -Bu tests/zip_instance.py
+      - name: Test browser settings, exports, host connections and restart
+        env:
+          CHIVES_TEST_BROWSER_PYTHON: python
+        run: python -B tests/platform_instance.py
+      - name: Import private holdings, restart, edit and remove
+        env:
+          CHIVES_TEST_BROWSER_PYTHON: python
+        run: python -B tests/holding_import.py
+      - run: python -B tests/restart_service.py
+      - run: python -B tests/transfer.py
+      - run: python -B tests/market_crash.py
+      - run: python -B tests/valuation_market.py
+      - run: python -B tests/market_soak.py
+      - name: Recover multiple Bot ledgers after HTTP 503 and verify separate owners
+        env:
+          CHIVES_TEST_BROWSER_PYTHON: python
+        run: python -B tests/market_recovery.py
+      - name: Verify automatic acknowledgement recovery without overwriting unsaved limits
+        env:
+          CHIVES_TEST_BROWSER_PYTHON: python
+        run: python -B tests/sync_receipt.py
+      - run: python -B tests/large_ledger.py
+      - run: python -B tests/ledger_limit.py
+      - run: python -B tests/market_pages.py --isolated
+      - run: python -B tests/market_revisions.py
+      - run: python -B tests/share_profiles.py
+      - run: python -B tests/navigation.py
+      - run: python -B tests/account_lifecycle.py
+      - run: python -B tests/browser_discussion.py
+      - run: python -B tests/browser_upload.py
+      - run: python -B tests/host_documents.py
+      - run: python -B tests/meeting_documents.py
+      - run: python -B tests/collaboration_instance.py
+      - run: python -B tests/skill_isolation.py --all-hosts
+      - run: python -B tests/market_rules.py

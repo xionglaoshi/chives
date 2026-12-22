@@ -1,0 +1,19 @@
+# Managed Chives launchers keep all order-like tools disabled in chat.
+- insert:
+    - id: fin-trading-guard
+      name: "{CHIVES_ROOT}/overlays/trading-guard.plugin.mjs"
+      config:
+        paperPrefix: paper_
+        paperOrderPolicy: never
+        nonPaperPolicy: never
+        readOnlyTools:
+          - paper_get_account
+          - paper_list_orders
+          - paper_verify_ledger
+        orderWords:
+          - place_order
+          - submit_order
+          - create_order
+          - cancel_order
+          - transfer
+        denyReason: '模拟委托由基金经理的经营引擎执行。'

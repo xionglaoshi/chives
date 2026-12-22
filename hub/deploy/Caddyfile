@@ -1,0 +1,42 @@
+{
+    default_sni 150.158.11.154
+    admin 127.0.0.1:2019
+    servers {
+        timeouts {
+            read_header 8s
+            read_body 20s
+            idle 45s
+        }
+    }
+}
+https://150.158.11.154 {
+    tls {
+        issuer acme {
+            profile shortlived
+        }
+    }
+    encode zstd gzip
+    header {
+        X-Content-Type-Options nosniff
+        Referrer-Policy no-referrer
+        -Server
+    }
+    handle_path /chivesmcp/releases/* {
+        root * /srv/chivesmcp/releases/current
+        header Cache-Control "no-store"
+        @published path /ChivesMCP-latest.zip /ChivesMCP-latest.zip.sha256 /latest.json
+        handle @published {
+            file_server
+        }
+        handle {
+            respond 404
+        }
+    }
+    handle_path /chivesmcp/* {
+        request_body {
+            max_size 1500000
+        }
+        reverse_proxy 127.0.0.1:18973
+    }
+    respond 404
+}

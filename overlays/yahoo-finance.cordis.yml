@@ -1,0 +1,12 @@
+- insert:
+    - id: fin-yahoo-finance
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: yahoo_finance
+        transport: stdio
+        command: python
+        args:
+          - -m
+          - chives_builtin.market
+        cwd: "{CHIVES_ROOT}/packages/builtin-research"
+        failOnStartupError: true

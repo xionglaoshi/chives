@@ -1,0 +1,6 @@
+# Keep Git and ZIP text identical even when Windows Git enables core.autocrlf.
+* text=auto eol=lf
+
+# Legacy local fund templates are preserved for migration, outside clean archives.
+/bots/*_fund export-ignore
+/scripts/audit-fund-migration.mjs export-ignore

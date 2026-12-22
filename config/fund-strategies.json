@@ -1,0 +1,565 @@
+[
+  {
+    "id": "zhushenglang",
+    "botId": "wave_fund",
+    "name": "主升浪",
+    "title": "首板整理与主升浪确认",
+    "summary": "首板后观察支撑及突破。启动或优先级确认后可买，移出主升浪池则退出。",
+    "persona": "尊重趋势，耐心等待，有证据才认可启动。",
+    "rules": "按当日限价核对首次涨停，前十个交易日无涨停且有至少六根日线。前高之后回撤 3% 至 15%，最低收盘后曾收复才完成首板。随后进入双池分流。整理轮次若 45 日未启动或支撑最终破位移出。主升浪池第三次跌破 MA10，或前两次跌破后的三日修复期未站回 MA10 时移出。",
+    "history": "Chives 原创双池策略。规则 v1 将首板、整理突破、突破确认和阶段池退出依次定义为可回放事件。",
+    "cadence": "daily",
+    "example": "某股收盘跨过首板以来最高收盘价，生成启动事件。仅出现二板时先进入阶段池；该事件本身不下买入计划。",
+    "reviewFocus": {
+      "title": "双池、确认与MA10",
+      "metrics": {
+        "ma10_count": "跌破次数",
+        "ma10_obs_left": "修复观察余日",
+        "gap": "距突破线比例"
+      }
+    },
+    "principle": "首板后用黄金坑和首板低点跟踪支撑，把收盘严格突破与二板直接入池分开。进入主升浪池后用 MA10 破位与修复管理退出。",
+    "sources": [
+      {
+        "title": "Chives 主升浪双池规则 v1",
+        "url": "https://github.com/xionglaoshi/ChivesAgent/blob/main/docs/strategy/zhushenglang-spec.md"
+      }
+    ]
+  },
+  {
+    "id": "turtle",
+    "botId": "turtle_fund",
+    "name": "海龟王",
+    "title": "唐奇安通道突破",
+    "summary": "接近55日新高纳入观察，收盘突破才可以买。跌破20日低点或入场保护线卖出。",
+    "persona": "接受小亏，等待大趋势。只谈通道和风险距离。",
+    "rules": "收盘达到前 55 日最高价的 97% 纳入观察，严格突破才产生买入信号。ATR20 是近 20 日真实波幅的平均值，初始保护价为实际成交价减两倍入场 ATR。跌破前 20 日最低价或保护价后退出。",
+    "history": "唐奇安通道用历史价格极值确定上下边界。Curtis Faith 的海龟规则公开了 55 日突破系统。Chives 用 A 股收盘确认。",
+    "cadence": "daily",
+    "diagnostics": true,
+    "example": "前55根日线最高价28.50元，今日收盘29.16元，符合突破条件。若成交且ATR20为1.08元，初始保护价为成交价减2.16元。",
+    "reviewFocus": {
+      "title": "55日突破与两倍ATR保护",
+      "metrics": {
+        "anchor": "信号收盘减两倍ATR",
+        "score": "超越55日高点比例",
+        "target": "20日退出线",
+        "atr": "ATR20"
+      }
+    },
+    "principle": "前 55 个交易日的最高价用作突破线，含今日的短期高点与这一门槛分开。模拟成交后才按入场 ATR 计算保护线。",
+    "sources": [
+      {
+        "title": "Curtis Faith 海龟交易规则",
+        "url": "https://oxfordstrat.com/coasdfASD32/uploads/2016/01/turtle-rules.pdf"
+      }
+    ]
+  },
+  {
+    "id": "squeeze",
+    "botId": "squeeze_fund",
+    "name": "破晓者",
+    "title": "布林带收缩突破",
+    "summary": "跟踪低带宽股票，收缩后放量站上上轨可买。跌回突破线或中轨下方退出。",
+    "persona": "性情耐心，对没有成交量支持的异动保持怀疑。",
+    "rules": "前60日带宽分位≤20%连续3日，突破日量比≥1.5。前三日跌回信号上轨或跌破MA20退出。",
+    "history": "John Bollinger 在 1980 年代初提出布林带。带宽用于观察波动压缩。Chives 增加历史分位、量比与失败突破退出条件。",
+    "cadence": "daily",
+    "diagnostics": true,
+    "example": "带宽连续三日进入各自过去60日最低20%，收盘上穿上轨，量比1.6，达到买入资格。三日内跌回原上轨触发退出。",
+    "reviewFocus": {
+      "title": "带宽收缩及突破后回落",
+      "metrics": {
+        "anchor": "突破上轨",
+        "target": "布林中轨",
+        "volumeRatio": "量比"
+      }
+    },
+    "principle": "带宽按上下轨差额除以中轨计算。低带宽只建立观察，放量收在上轨之上才提交候选。前三个持仓交易日检验原突破线。",
+    "sources": [
+      {
+        "title": "John Bollinger 布林带规则",
+        "url": "https://www.bollingerbands.com/bollinger-band-rules"
+      }
+    ]
+  },
+  {
+    "id": "pullback",
+    "botId": "pullback_fund",
+    "name": "回马枪",
+    "title": "趋势缩量回踩",
+    "summary": "上升趋势中观察MA20回踩，缩量企稳可买。失守回踩低点或趋势变坏退出。",
+    "persona": "拒绝追涨，强调卖压是否真正减轻。",
+    "rules": "MA20高于MA60且收盘高于MA60。触及MA20后收复、收盘高于昨收且量比小于1。",
+    "history": "参考趋势线、均线和成交量相互确认的方法。Chives 把趋势中回踩后的继续上涨写成按日核对的条件。",
+    "cadence": "daily",
+    "diagnostics": true,
+    "example": "MA20为10元且高于MA60，当日最低9.95元、收盘10.12元高于昨收，量比0.7，形成缩量回踩信号。",
+    "reviewFocus": {
+      "title": "MA20回踩及信号支撑",
+      "metrics": {
+        "anchor": "信号支撑",
+        "adjusted": "复权收盘",
+        "volumeRatio": "量比"
+      }
+    },
+    "principle": "先确认 MA20 高于 MA60，再观察最低价触及 MA20 后能否缩量收回。以信号日低点和后续均线关系约束退出。",
+    "sources": [
+      {
+        "title": "Charles Schwab 技术分析",
+        "url": "https://www.schwab.com/learn/story/filtering-market-using-technical-analysis"
+      }
+    ]
+  },
+  {
+    "id": "bollinger",
+    "botId": "bollinger_fund",
+    "name": "布林客",
+    "title": "布林带均值回归",
+    "summary": "跌出下轨后次日收回可买。回到中轨、跌破信号低点或持仓满10日退出。",
+    "persona": "只赚修复这一段，回到中轨就兑现。",
+    "rules": "上下轨用20日均值和两倍总体标准差。回归买入要求收盘仍低于中轨。",
+    "history": "John Bollinger 的上下轨描述相对价格位置。Chives 把跌出下轨后次日重新进入带内写成短期均值回归规则。",
+    "cadence": "daily",
+    "diagnostics": true,
+    "example": "昨收低于昨下轨，今日收盘回到带内且仍低于中轨，形成回归候选。随后收盘到达中轨触发退出。",
+    "reviewFocus": {
+      "title": "下轨反转及中轨止盈",
+      "metrics": {
+        "anchor": "信号支撑",
+        "target": "布林中轨",
+        "adjusted": "复权收盘"
+      }
+    },
+    "principle": "以前一日下轨作为越界基准，以当日中轨作为回归目标。已经到达中轨时没有剩余的回归空间。",
+    "sources": [
+      {
+        "title": "John Bollinger 布林带规则",
+        "url": "https://www.bollingerbands.com/bollinger-band-rules"
+      }
+    ]
+  },
+  {
+    "id": "spring",
+    "botId": "spring_fund",
+    "name": "假摔王",
+    "title": "支撑假跌破",
+    "summary": "跌破20日低点后收阳收复可买。跌破信号日低点、抵达原20日高点或满15日退出。",
+    "persona": "怀疑第一次破位，要求收盘给出反证。",
+    "rules": "按收复幅度排序，以触发当日收盘确认而非盘中推断。",
+    "history": "来自支撑位与失败突破的技术分析思路。Chives 用最近 20 个交易日的低点确定支撑并机械确认收复。",
+    "cadence": "daily",
+    "diagnostics": true,
+    "example": "前20日低点10元，盘中下探9.70元后收阳并收在10.20元，形成收复信号。信号日9.70元成为保护线。",
+    "reviewFocus": {
+      "title": "假跌破收复及通道目标",
+      "metrics": {
+        "anchor": "信号低点",
+        "target": "原通道高点",
+        "adjusted": "复权收盘"
+      }
+    },
+    "principle": "盘中出现新低后，收盘重新越过旧低且高于开盘，形成失败下破。低点、原通道高点和持有期限共同约束退出。",
+    "sources": [
+      {
+        "title": "Charles Schwab 技术分析",
+        "url": "https://www.schwab.com/learn/story/filtering-market-using-technical-analysis"
+      }
+    ]
+  },
+  {
+    "id": "gap",
+    "botId": "gap_fund",
+    "name": "跳空侠",
+    "title": "放量跳空缺口",
+    "summary": "开盘跳空超过2%、缺口全天未补且量比不低于2可买。收盘补缺或趋势退化退出。",
+    "persona": "关心市场突然改变定价的证据，紧盯缺口是否守住。",
+    "rules": "连续两日收于MA10下方退出。持有5日且未超越信号高点也退出。",
+    "history": "典型向上缺口出现在相邻交易日的价格区间未重叠时。Chives 在该图形上加开盘幅度、完整日线和成交量门槛。",
+    "cadence": "daily",
+    "diagnostics": true,
+    "example": "昨高10元，今开10.24元、日低10.11元，量比2.3，缺口保持形成候选。之后收盘回到10元触发退出。",
+    "reviewFocus": {
+      "title": "跳空缺口及五日续涨",
+      "metrics": {
+        "anchor": "缺口防线",
+        "signalHigh": "信号日高点",
+        "recentHigh5": "近五日高点"
+      }
+    },
+    "principle": "以昨高为缺口底边，开盘及当日最低价共同确认。成交量帮助过滤弱跳空，回补或后续走势变弱触发退出。",
+    "sources": [
+      {
+        "title": "StockCharts ChartSchool 缺口术语",
+        "url": "https://chartschool.stockcharts.com/table-of-contents/glossary/glossary-g"
+      }
+    ]
+  },
+  {
+    "id": "nr7",
+    "botId": "nr7_fund",
+    "name": "窄幅猎",
+    "title": "NR7窄幅突破",
+    "summary": "前日是近7日最窄幅。放量突破前日高点可买。跌破前日低点、获利3倍风险或满5日退出。",
+    "persona": "要求机会很快兑现，喜欢简短明确的失效条件。",
+    "rules": "量比≥1.3，以NR7低点确定初始风险。",
+    "history": "Toby Crabel 在 1990 年出版的短线价格形态研究中探讨振幅压缩和开盘区间突破。Chives 采用日线收盘突破。",
+    "cadence": "daily",
+    "diagnostics": true,
+    "example": "上一根K线是最近七根中振幅最小的，高11元低10.80元。今日放量收于11.10元，满足突破条件。",
+    "reviewFocus": {
+      "title": "最窄幅突破及原低防线",
+      "metrics": {
+        "anchor": "信号支撑",
+        "target": "信号日高点",
+        "volumeRatio": "量比"
+      }
+    },
+    "principle": "比较截至昨日的七根日线振幅，昨日最窄才进入观察，今日收盘高过昨高并放量才确认。风险距离使用昨日低点。",
+    "sources": [
+      {
+        "title": "Toby Crabel 短期价格形态研究",
+        "url": "https://books.google.com/books/about/Day_Trading_with_Short_Term_Price_Patter.html?id=xpgbAAAACAAJ"
+      }
+    ]
+  },
+  {
+    "id": "momentum",
+    "botId": "momentum_fund",
+    "name": "强者恒",
+    "title": "横截面动量",
+    "summary": "月末选择剔除最近20日后动量排名前10%且位于MA120之上的股票。排名下滑或均线走弱退出。",
+    "persona": "用横截面排名看强弱，接受持续创新高。",
+    "rules": "20日前价格除252日前价格减1。观察前20%，月末跌出前30%或连续5日低于MA120退出。",
+    "history": "Kenneth French 数据库按过去收益分组研究动量。Chives 用 252 与 20 个交易日的窗口及 MA120 对应 A 股月末调仓。",
+    "cadence": "monthly",
+    "diagnostics": true,
+    "example": "某股票剔除近20日的动量排第8百分位且站在MA120上方。月末可入选，普通交易日显示资格及排名。",
+    "reviewFocus": {
+      "title": "中期动量及均线过滤",
+      "metrics": {
+        "score": "动量排序分",
+        "anchor": "MA120",
+        "adjusted": "复权收盘"
+      }
+    },
+    "principle": "把近期一个月从比较窗口中移除，按同一日全部合格股票排序。月末比较相对名次，持有期间检查长期均线。",
+    "sources": [
+      {
+        "title": "Kenneth French 动量组合构造",
+        "url": "https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/Data_Library/det_10_port_form_pr_12_2.html"
+      }
+    ]
+  },
+  {
+    "id": "lowvol",
+    "botId": "lowvol_fund",
+    "name": "慢牛君",
+    "title": "低波动选股",
+    "summary": "月末选择60日波动率最低10%且位于MA120之上的股票。波动放大或趋势走弱退出。",
+    "persona": "优先谈波动和回撤，愿意少参加激进上涨。",
+    "rules": "观察最低20%。月末波动率超过第40百分位，或连续5日低于MA120退出。",
+    "history": "以标普低波动指数的实现波动率筛选思路为参考。Chives 使用较短的 60 日窗口，并加入长期均线条件。",
+    "cadence": "monthly",
+    "diagnostics": true,
+    "example": "60日波动率处在最低7%，股价站在MA120上方，月末具备买入资格。波动上升到45分位，月末触发退出。",
+    "reviewFocus": {
+      "title": "低波动排序及均线过滤",
+      "metrics": {
+        "score": "低波动排序分",
+        "anchor": "MA120",
+        "adjusted": "复权收盘"
+      }
+    },
+    "principle": "以连续 60 个日收益率的标准差进行全市场低波动排序。排名进入最低一组且位于长均线上方才有月末买入资格。",
+    "sources": [
+      {
+        "title": "标普低波动指数方法",
+        "url": "https://www.spglobal.com/spdji/en/indices/dividends-factors/sp-500-low-volatility-index/"
+      }
+    ]
+  },
+  {
+    "id": "reversal",
+    "botId": "reversal_fund",
+    "name": "逆行者",
+    "title": "短期超跌反转",
+    "summary": "近5日跌幅靠后5%且收盘突破昨高可买。回到MA10、再破前低或满5日退出。",
+    "persona": "反向研究，但坚持先看到卖压改变。",
+    "rules": "超跌窗口截至前一日。观察和买入各保留当日分位。",
+    "history": "Kenneth French 数据库提供按近期收益分组的短期反转组合。Chives 缩短到五个交易日，并要求价格出现收盘反转。",
+    "cadence": "daily",
+    "diagnostics": true,
+    "example": "股票最近五日收益位于市场最低3%，当日首次收盘超过昨高，形成反转信号。达到MA10后退出。",
+    "reviewFocus": {
+      "title": "短期反转与均值修复",
+      "metrics": {
+        "anchor": "信号支撑",
+        "target": "MA10",
+        "adjusted": "复权收盘"
+      }
+    },
+    "principle": "先按截至昨日的五日跌幅排序，再等今日收盘突破昨高。回到短均线、跌破入场支撑或到期结束观察。",
+    "sources": [
+      {
+        "title": "Kenneth French 短期反转组合",
+        "url": "https://mba.tuck.dartmouth.edu/pages/faculty/Ken.french/Data_Library/det_10_port_form_pr_1_0.html"
+      }
+    ]
+  },
+  {
+    "id": "ma",
+    "botId": "ma_fund",
+    "name": "起航者",
+    "title": "上行均线重新站上",
+    "summary": "价格放量站上走高的MA20可买。收盘跌破MA20且连续两日破位或均线转弱时退出。",
+    "persona": "只研究一段趋势如何恢复和衰减。",
+    "rules": "用当日MA20相对5根有效线前的变化衡量方向。",
+    "history": "以移动平均线判断价格方向是常见的技术分析方法。Chives 把重新站上 MA20、均线方向与量能组合为独立策略。",
+    "cadence": "daily",
+    "diagnostics": true,
+    "example": "前一日价格在MA20下方，今天放量收复并且MA20较五日前抬高，符合启动条件。",
+    "reviewFocus": {
+      "title": "MA20突破及量能确认",
+      "metrics": {
+        "anchor": "MA20",
+        "adjusted": "复权收盘",
+        "volumeRatio": "量比"
+      }
+    },
+    "principle": "用价格与各日对应的 MA20 判断收复，比较当日和五个有效交易日前的 MA20 衡量方向，再用放量确认。",
+    "sources": [
+      {
+        "title": "Charles Schwab 技术分析",
+        "url": "https://www.schwab.com/learn/story/filtering-market-using-technical-analysis"
+      }
+    ]
+  },
+  {
+    "id": "volume",
+    "botId": "volume_fund",
+    "name": "量先知",
+    "title": "异常放量强收盘",
+    "summary": "量比≥3，收阳、上涨超3%且收在振幅顶部10%可买。跌破信号低点或MA10退出。",
+    "persona": "重视成交量和收盘位置，不猜交易对手。",
+    "rules": "跟踪放量日高低点。连续三日低于信号量三分之一且未创新高列为衰减。",
+    "history": "成交量常用于观察价格变化的参与度。Chives 以近 20 日均量、日内收盘位置和昨收为各自基准。",
+    "cadence": "daily",
+    "diagnostics": true,
+    "example": "当日量比3.2，收盘位于全天区间的最高5%，收阳且较昨收涨4%，符合放量强收盘。",
+    "reviewFocus": {
+      "title": "放量强收及信号低点",
+      "metrics": {
+        "volumeRatio": "量比",
+        "anchor": "信号低点",
+        "target": "信号日高点"
+      }
+    },
+    "principle": "同时核对量能、从开盘到收盘的方向和价格在当日日线内的位置。用信号日低点和 MA10 约束持仓。",
+    "sources": [
+      {
+        "title": "Charles Schwab 技术分析",
+        "url": "https://www.schwab.com/learn/story/filtering-market-using-technical-analysis"
+      }
+    ]
+  },
+  {
+    "id": "dividend",
+    "botId": "dividend_fund",
+    "name": "收息翁",
+    "title": "可持续高股息",
+    "summary": "观察连续分红股票，月末选择股息率至少5%且现金覆盖的企业。减息、转亏或持续低收益率退出。",
+    "persona": "先问股息由什么现金支持，慢于追逐价格。",
+    "rules": "五年连续分红，观察股息率3%，近三年经营现金覆盖分红。减息超30%、取消、年度亏损或两月末低于2.5%退出。",
+    "history": "参考 MSCI 高股息指数对现金分配持续性及质量的关注。Chives 加入五年分红记录、近三年现金覆盖和 A 股月末筛选。",
+    "cadence": "monthly",
+    "diagnostics": true,
+    "example": "近五年每年现金分红，股息率5.3%，三年累计经营现金覆盖现金分红，月末可入选。若公告削减分红40%，产生退出。",
+    "reviewFocus": {
+      "title": "分红连续性及经营现金覆盖",
+      "metrics": {
+        "cashYield": "股息率",
+        "dividendYears": "连续分红年数",
+        "cashFlowCoverage": "经营现金覆盖倍数"
+      }
+    },
+    "principle": "按已实施的每股现金分红与当日未复权收盘计算近 12 个月股息率，用实际经营现金流核对现金分红的持续性。",
+    "sources": [
+      {
+        "title": "MSCI 质量与高股息指数",
+        "url": "https://www.msci.com/indexes/factor-indexes/quality-and-high-dividend-yield-indexes"
+      }
+    ]
+  },
+  {
+    "id": "quality",
+    "botId": "quality_fund",
+    "name": "好生意",
+    "title": "高质量企业长期持有",
+    "summary": "筛选持续盈利、高ROE及现金转化好的企业，在合理估值买入。质量长期下滑或年度亏损退出。",
+    "persona": "愿意持有好企业数年，对盈利真实性挑剔。",
+    "rules": "五年均盈利，平均ROE≥15%、最低≥10%、经营现金累计覆盖利润。负债率低于同行业第70百分位，月末PE-TTM处于自身过去五年最低40%才可买。",
+    "history": "MSCI 质量指数参考盈利能力、负债和盈利变化。Chives 在此类质量思路上增加五年现金利润核对及个股历史估值。",
+    "cadence": "financial",
+    "diagnostics": true,
+    "example": "五年ROE均在10%以上，平均超15%，现金转化超过1且估值满足规则时产生资格。连续两个报告时点滚动ROE低于10%时退出。",
+    "reviewFocus": {
+      "title": "盈利质量、现金转化及估值",
+      "metrics": {
+        "roeMean": "平均ROE",
+        "cashConversion": "现金转化",
+        "pePct": "PE历史分位"
+      }
+    },
+    "principle": "较高 ROE 由长期盈利与现金流验证。相同行业内比较资产负债率，在个股自身估值较低的月份才纳入候选。",
+    "sources": [
+      {
+        "title": "MSCI 质量与高股息指数",
+        "url": "https://www.msci.com/indexes/factor-indexes/quality-and-high-dividend-yield-indexes"
+      }
+    ]
+  },
+  {
+    "id": "fscore",
+    "botId": "fscore_fund",
+    "name": "翻身仗",
+    "title": "Piotroski F-Score",
+    "summary": "在低PB企业中观察财务改善，九项评分达到8分可买。财报评分降至5分及以下退出。",
+    "persona": "相信逐项改善，怀疑缺少数字支持的翻身故事。",
+    "rules": "净资产正、行业PB最低30%，六分观察。ROA、现金流、盈利质量、杠杆、流动性、稀释、毛利及周转共九项。持仓满一年复核。",
+    "history": "Piotroski 将会计信息用于区分低估值股票中的强弱，后来形成 F-Score 用法。Chives 使用行业市净率分组和新财报触发。",
+    "cadence": "financial",
+    "diagnostics": true,
+    "example": "企业PB在行业底部20%，九项指标通过8项，报告首次公开后进入资格清单。下一份财报降到5分则退出。",
+    "reviewFocus": {
+      "title": "财务改善及行业内PB",
+      "metrics": {
+        "fscore": "九项评分",
+        "previousFscore": "前期九项评分",
+        "pbSectorPct": "行业内PB分位"
+      }
+    },
+    "principle": "将利润、现金流、杠杆、营运能力等拆成九项布尔判断。只有可核算项目完整时才汇总分数，再与估值和报告时点核对。",
+    "sources": [
+      {
+        "title": "Chicago Booth 的 Piotroski 财务筛选解读",
+        "url": "https://www.chicagobooth.edu/review/archive/separating-winners-losers"
+      }
+    ]
+  },
+  {
+    "id": "earnings",
+    "botId": "earnings_fund",
+    "name": "超预期",
+    "title": "盈利超预期漂移",
+    "summary": "新财报的标准化盈利变化达到2且排名靠前可买。满40日或更正后转负则退出。",
+    "persona": "在意公告时点与预期基准，增长本身说明不了预期差。",
+    "rules": "使用同比EPS变化除此前八期同比EPS变化的标准差，正盈利且公告样本前10%。",
+    "history": "Bernard 和 Thomas 研究盈利公告后价格逐步反应的现象。Chives 以正盈利、标准化惊喜、公开时点和同批公告排序构建信号。",
+    "cadence": "financial",
+    "diagnostics": true,
+    "example": "最新EPS同比增加0.20元，过去八期同比变化标准差为0.08元，SUE为2.5。盈利为正且公告样本排名前10%时具备买入资格。",
+    "reviewFocus": {
+      "title": "盈利惊喜及财报更正",
+      "metrics": {
+        "sue": "盈利惊喜SUE",
+        "announcementRank": "公告样本排名",
+        "quarterEps": "单季EPS",
+        "correctionId": "更正公告ID"
+      }
+    },
+    "principle": "以同比每股收益变化衡量本次超预期，用之前同比变化的波动进行标准化。晚于计划截止的公告进入下一轮核对。",
+    "sources": [
+      {
+        "title": "Bernard 与 Thomas 的公告后漂移研究",
+        "url": "https://deepblue.lib.umich.edu/bitstream/handle/2027.42/28288/0000041.pdf"
+      }
+    ]
+  },
+  {
+    "id": "sector",
+    "botId": "sector_fund",
+    "name": "风向标",
+    "title": "行业相对强度轮动",
+    "summary": "周末从领先行业选择强势个股。行业或个股相对名次衰退时退出。",
+    "persona": "先看同一行业是否有广度，再看个股是不是领先者。",
+    "rules": "20日、60日行业收益及成分股在MA20上方比例以50/30/20加权。行业前15%、广度超60%、个股60日收益行业前20%。",
+    "history": "Moskowitz 和 Grinblatt 在 1999 年研究行业层动量。Chives 用申万一级历史成分计算行业相对表现与参与程度。",
+    "cadence": "weekly",
+    "diagnostics": true,
+    "example": "某行业综合强度位于前12%，65%成分股高于MA20，个股在行业前10%且站上MA60。到了周度调仓可入选。",
+    "reviewFocus": {
+      "title": "行业相对强度及内部广度",
+      "metrics": {
+        "sector": "申万一级行业",
+        "sectorPct": "行业强度分位",
+        "stockPct": "个股强度分位",
+        "breadth": "行业内部广度"
+      }
+    },
+    "principle": "同一时点先对行业多窗口收益及宽度评分，再在强势行业选相对更强、站上 MA60 的个股。资格和退潮都按周末核对。",
+    "sources": [
+      {
+        "title": "Do Industries Explain Momentum?",
+        "url": "https://onlinelibrary.wiley.com/doi/10.1111/0022-1082.00146"
+      }
+    ]
+  },
+  {
+    "id": "cashflow",
+    "botId": "cashflow_fund",
+    "name": "现金牛",
+    "title": "自由现金流收益率",
+    "summary": "选择连续产生自由现金流且收益率高的非金融企业。现金流恶化或收益率持续偏低退出。",
+    "persona": "再漂亮的利润也要问能留下多少钱。",
+    "rules": "三年自由现金流为正且收益率达到 4% 时观察。月末或有新财报，收益率至少 7%、同行前 20%、累计经营现金流高于正的归母利润才可买。滚动自由现金流连续两期为负或两个月末低于 3% 时退出。",
+    "history": "自由现金流是估值中常用的现金流口径。Chives 以合并报表现金流减资本开支计算，并和当日市值、同行收益率对照。",
+    "cadence": "financial",
+    "diagnostics": true,
+    "example": "企业三年FCF为正，过去12个月经营现金流10亿元，资本开支3亿元，总市值100亿元，自由现金流收益率为7%。同行排序和其他条件通过才有资格。",
+    "reviewFocus": {
+      "title": "自由现金流收益率及兑现",
+      "metrics": {
+        "fcfYield": "自由现金流收益率",
+        "conversion": "现金转化",
+        "cashflowPeriod": "现金流报告期"
+      }
+    },
+    "principle": "经营现金流扣除维持或扩大经营所投入的资本开支后，再衡量单位市值获得的现金。连续为正及现金利润比共同过滤。",
+    "sources": [
+      {
+        "title": "Damodaran 的现金流估值讲义",
+        "url": "https://pages.stern.nyu.edu/~adamodar/New_Home_Page/lectures/approach.html"
+      }
+    ]
+  },
+  {
+    "id": "value",
+    "botId": "value_fund",
+    "name": "捡漏王",
+    "title": "历史估值修复",
+    "summary": "观察自身历史低估的盈利企业，极低估且价格企稳才买。估值回归或基本面恶化退出。",
+    "persona": "挑剔、节俭，愿意空仓等待。先辨别企业是被暂时低估，还是盈利和现金流正在恶化。回答时逐项给出安全边际、企稳证据和退出条件。",
+    "rules": "三年归母盈利、归母净资产正、最近年报经营现金流为正。个股五年PE-TTM和PB-MRQ均位于最低20%时观察。月末均处于最低10%、滚动归母净利润降幅不超过20%且连续三日站上各日MA20时可买。年报亏损、归母净资产为负或滚动利润降幅超过40%时退出。月末两项估值均修复至历史中位及以上时兑现。",
+    "history": "以格雷厄姆与多德的安全边际思想为起点。Chives 用个股自己的历史估值分位界定折价，再用财务质量和价格趋势筛选。",
+    "cadence": "monthly",
+    "diagnostics": true,
+    "example": "PE和PB都处在自身五年最低10%，净利润同比仅降10%，连续三个交易日站上MA20。月末可入选，两个估值随后均回到中位数上方退出。",
+    "reviewFocus": {
+      "title": "五年双估值及盈利修复",
+      "metrics": {
+        "pePct": "PE历史分位",
+        "pbPct": "PB历史分位",
+        "valueProfitChange": "滚动利润同比",
+        "valueTrendConfirmed": "价格企稳"
+      }
+    },
+    "principle": "用自身历史 PE 和 PB 交叉核对估值偏低。连续盈利、净资产、现金流和趋势过滤单靠倍数容易遇到的价值陷阱。",
+    "sources": [
+      {
+        "title": "McGraw Hill 的《证券分析》出版资料",
+        "url": "https://mheducation.mediaroom.com/2008-05-05-McGraw-Hill-Professional-to-Publish-75th-Anniversary-Edition-of-Graham-and-Dodds-Security-Analysis"
+      }
+    ]
+  }
+]
