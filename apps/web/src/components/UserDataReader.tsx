@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import type {ReactNode} from 'react';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
+import {MarkdownDocument} from './MarkdownDocument';
+
 import {desk} from './deskApi';
 import {DeskIcon} from './SettingsNav';
 import {display,downloadFile,names,size,time,type DataFile,type OpenFile} from './userLibraryModel';
@@ -20,7 +20,7 @@ export function ArchiveText({raw,path,open}:{raw:string;path:string;open:OpenFil
     (_m,when:string,source:string)=>'（'+when+'，[来源](sources/'+source+'.json)）');
   const headings=path==='user-index.md'?[...text.matchAll(/^## (.+)$/gm)].map(m=>m[1]!):[];
   return <div className="ud-prose" ref={article}>{headings.length>0&&<div className="ud-tools" aria-label="索引章节">{headings.map((h,i)=><button key={h+i}
-    onClick={()=>article.current?.querySelectorAll('h2')[i]?.scrollIntoView({block:'center'})}>{h}</button>)}</div>}<ReactMarkdown remarkPlugins={[remarkGfm]} components={{
+    onClick={()=>article.current?.querySelectorAll('h2')[i]?.scrollIntoView({block:'center'})}>{h}</button>)}</div>}<MarkdownDocument renderers={{
     a:({href,children})=>{
       if(!href)return <span>{children}</span>;
       if(/^https?:\/\//i.test(href))return <a href={href} target="_blank" rel="noreferrer">{children}</a>;
@@ -29,7 +29,7 @@ export function ArchiveText({raw,path,open}:{raw:string;path:string;open:OpenFil
         if(url.href.startsWith(base))return <button className="ud-link" onClick={()=>open(decodeURIComponent(url.pathname.slice(6)),url.hash.slice(1))}>{children}</button>;
       }catch{/* Source remains visible as text. */}
       return <span title={href}>{children}（库外引用）</span>;
-    },img:({alt})=><span>{alt??'图片引用'}</span>}}>{text}</ReactMarkdown></div>;
+    },img:({alt})=><span>{alt??'图片引用'}</span>}}>{text}</MarkdownDocument></div>;
 }
 
 export function JsonView({value,level=0}:{value:unknown;level?:number}){

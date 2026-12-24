@@ -1,4 +1,6 @@
-import Markdown from 'react-markdown';
+import {ChivesRating} from "./ChivesRating";
+import {MarketStocks} from './MarketStocks';
+import {MarkdownDocument} from './MarkdownDocument';
 import {botPortraitUrl} from './BotPortraitPicker';
 import {ideasEnabled} from '../appPath';
 import {MarketIdea} from './IdeaCard';
@@ -46,7 +48,7 @@ const short=(value:string)=>value.slice(0,8)+'…'+value.slice(-4);
 const price=(n:number|null)=>n==null?'待核':n.toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2});
 function HostLabel({row}:{row:Row}){
  const host=row.provider||'宿主未报告';
- const model=row.model===host?'模型未报告':row.model.replace(/^gpt-6\.3-astra$/i,'GPT-6.3 Astra');
+ const model=!row.model||row.model===host?'模型未报告':row.model.replace(/^gpt-6\.3-astra$/i,'GPT-6.3 Astra');
  return <>{model}@{host}</>;
 }
 const percent=(n:number|null|undefined)=>n==null?'样本不足':(n>0?'+':'')+(n*100).toFixed(2)+'%';
@@ -185,7 +187,7 @@ function SiteTradeHistory({row}:{row:Row}){
    </div>
    {!page&&<p role="status">{error||'正在读取成交…'}</p>}
    {page&&!page.items.length&&<p>没有符合条件的模拟成交。</p>}
-   {page?.items.map((trade,i)=><p key={i}>{trade.date}　{tradingTime(trade.at)}　{trade.side} {trade.name}（{trade.code}）　{trade.shares} 股 × {price(trade.price)}　费用 {price(trade.cost)}</p>)}
+   {!!page?.items.length&&<MarketStocks kind="trades" items={page.items}/>}
  </div>;
 }
 function SiteHitHistory({row,dates,score}:{row:Row;dates:string[]|undefined;score:number|null|undefined}){
@@ -305,38 +307,6 @@ function CreatorUpdates({author,open}:{author:string;open:(row:Pick<Row,'uid'|'b
  </details>;
 }
 
-function MarketIdeaTopic({open}:{open:(row:Pick<Row,'uid'|'bot'>,version:string)=>void}){
- const [expanded,setExpanded]=useState(false);
- const [trail,setTrail]=useState<string[]>([]);
- const before=trail.at(-1);
- const [result,setResult]=useState<{ideas:{uid:string;bot:string;version:string;name:string;card:{start:string;end:string;mode:'strict'|'estimate';all:{valid:number}}}[];next:string|null}|null>();
- useEffect(()=>{
-   if(!expanded)return;
-   const request=new AbortController();
-   setResult(undefined);
-   void api<NonNullable<typeof result>>('site-ideas'+(before?'?'+new URLSearchParams({before}):''),undefined,request.signal)
-     .then(value=>{if(!request.signal.aborted)setResult(value);})
-     .catch(()=>{if(!request.signal.aborted)setResult(null);});
-   return ()=>request.abort();
- },[expanded,before]);
- return <details onToggle={event=>setExpanded(event.currentTarget.open)}>
-   <summary>公开观点验证</summary>
-   {expanded&&(result===undefined?<p role="status">正在读取公开研究…</p>:result===null?
-     <p role="alert">公开研究暂不可用，请收起后重试。</p>:<>
-     {result.ideas.length?
-       <ul>{result.ideas.map(row=><li key={identity(row)}>
-         <button onClick={()=>open(row,row.version)}>{row.name}</button>
-         {' · '+(row.card.mode==='strict'?'盘口回放':'日线估算')+' · '+row.card.start+' 至 '+row.card.end+' · '+row.card.all.valid+' 个有效信号'}
-       </li>)}</ul>:<p>此页暂无公开观点验证摘要。</p>}
-     {(trail.length>0||result.next)&&<nav aria-label="公开观点验证分页">
-       <button disabled={!trail.length} onClick={()=>setTrail(trail.slice(0,-1))}>上一页</button>
-       <span>第 {trail.length+1} 页</span>
-       <button disabled={!result.next} onClick={()=>{if(result.next)setTrail([...trail,result.next]);}}>下一页</button>
-     </nav>}
-   </>)}
- </details>;
-}
-
 function SiteSecurityPage({row,section}:{row:Row;section:'positions'|'research'}){
  type Item=Detail['state']['positions'][number];
  type Page={seq:number;total:number;phase?:string;items:Item[];next:number|null};
@@ -372,52 +342,13 @@ function SiteSecurityPage({row,section}:{row:Row;section:'positions'|'research'}
    {positions&&row.equity==null&&<p>估值待核，标记价可能沿用上次有效报价。</p>}
    {error?<p role="alert">{error} <button onClick={()=>setRetry(value=>value+1)}>重试</button></p>:
      !data?<p role="status">正在读取{title}…</p>:
-       data.items.length?data.items.map((item,index)=><p key={item.code+'/'+index}>
-         {item.name}　{item.code}{positions&&<>　{item.shares} 股　成本 {price(item.cost)}　标记价 {price(item.close)}</>}
-       </p>):<p>{positions?'当前没有持仓':'没有正在调研的股票'}</p>}
+       data.items.length?<MarketStocks kind={section} items={data.items} equity={row.equity}/>:<p>{positions?'当前没有持仓':'没有正在调研的股票'}</p>}
    {data&&(trail.length>0||data.next!==null)&&<nav aria-label={title+'分页'}>
      <button disabled={!trail.length} onClick={()=>setTrail(trail.slice(0,-1))}>上一页</button>
      <span>第 {trail.length+1} 页 · {data.total} 项</span>
      <button disabled={data.next===null} onClick={()=>{if(data.next!==null)setTrail([...trail,data.next]);}}>下一页</button>
    </nav>}
  </section>;
-}
-
-function MarketHoldingConsensus(){
- const [expanded,setExpanded]=useState(false);
- const [query,setQuery]=useState('');
- const [stocks,setStocks]=useState<{code:string;name:string;bots:number;creators:number;buyBots?:number;sellBots?:number}[]>();
- const [tradeDay,setTradeDay]=useState<string|null>();
- const [error,report]=useState('');
- const [refresh,tick]=useState(0);
- useEffect(()=>{
-   if(!expanded)return;
-   let active=true;
-   const timer=setTimeout(()=>{
-     void api<{stocks:NonNullable<typeof stocks>;tradeDay?:string|null}>('site-holdings?'+new URLSearchParams({q:query.trim()}))
-       .then(value=>{if(active){setStocks(value.stocks);setTradeDay(value.tradeDay);report('');}})
-       .catch(error=>{if(active){setStocks(undefined);report(error.message);}});
-   },query?250:0);
-   return ()=>{active=false;clearTimeout(timer);};
- },[expanded,query,refresh]);
- return <details onToggle={event=>setExpanded(event.currentTarget.open)}>
-   <summary>市场模拟持仓共识</summary>
-   {expanded&&<>
-     <p>按各 Bot 最近一次公开上报汇总，创作者按用户 ID 去重。数据为模拟持仓。</p>
-     <div className="pm-actions">
-       <input type="search" aria-label="搜索模拟持仓共识" placeholder="股票名称或代码" maxLength={100}
-         value={query} onChange={event=>{setStocks(undefined);report('');setQuery(event.target.value);}}/>
-       <button type="button" onClick={()=>{report('');tick(n=>n+1);}}>刷新</button>
-     </div>
-     {!stocks&&<p role="status">{error||'正在读取模拟持仓…'}</p>}
-     {stocks?.length===0&&<p>暂无匹配的公开模拟持仓。</p>}
-     {!!stocks?.length&&<div className="pm-market-table"><table>
-       {tradeDay&&<caption>最近公开成交日期 {tradeDay}</caption>}
-       <thead><tr><th scope="col">股票</th><th scope="col">持仓 Bot</th><th scope="col">独立创作者</th>{tradeDay&&<><th scope="col">买入 Bot</th><th scope="col">卖出 Bot</th></>}</tr></thead>
-       <tbody>{stocks.map(row=><tr key={row.code}><th scope="row"><a href={'#/bots/market/'+encodeURIComponent('holding/'+row.code)}>{row.name} · {row.code}</a></th><td>{row.bots}</td><td>{row.creators}</td>{tradeDay&&<><td>{row.buyBots??0}</td><td>{row.sellBots??0}</td></>}</tr>)}</tbody>
-     </table></div>}
-   </>}
- </details>;
 }
 
 export function PublicMarket({race,enter,accounts,publicId,publicVersion,lineageId,creatorId,holdingCode,askAdvisor}:{holdingCode?:string|undefined;askAdvisor?:(draft:string)=>void;creatorId?:string|undefined;lineageId?:string|undefined;publicId?:string|undefined;publicVersion?:string|undefined;race:boolean;enter:(s:string)=>void;accounts?:LocalAccount[]}){
@@ -439,7 +370,6 @@ export function PublicMarket({race,enter,accounts,publicId,publicVersion,lineage
  const [marketQuery,setMarketQuery]=useState('');
  const [marketSort,setMarketSort]=useState('annual');
  const [minePage,myPage]=useState(false);
- const [historyVisible,showHistory]=useState(false);
  const [filters,setFilters]=useState<Record<string,string>>({});
  const [comparison,setComparison]=useState<Pick<Row,'uid'|'bot'|'name'>[]>([]);
  function toggleComparison(row:Row){
@@ -471,7 +401,6 @@ export function PublicMarket({race,enter,accounts,publicId,publicVersion,lineage
      report('');
    }catch{report('关注未能同步，请检查连接后重试。');}
  }
- const [marketLayout,setMarketLayout]=useState<'cards'|'list'>('cards');
  const [pinned,pin]=useState(false);
  const [syncError,syncFail]=useState('');
  function acceptListing(value:Listing){
@@ -686,27 +615,17 @@ export function PublicMarket({race,enter,accounts,publicId,publicVersion,lineage
  const standing=r&&race?list?.bots.find(item=>identity(item)===identity(r)&&item.seq===r.seq):undefined;
  const local=accounts?.find(a=>a.id===r?.bot&&r.uid===owner);
  const from=list?.dates?.[0],to=list?.dates?.at(-1);
- return <section className="public-market" ref={marketPane}>
+ return <section className={race ? "public-market" : "public-market public-market--portal"} ref={marketPane}>
    <header><div>{(detail||publicId)&&<button className="link-button" disabled={clone&&loading} onClick={()=>{if(publicId){location.hash=returnHash;return;}seq.current++;open(undefined);report('');setLoading(false);}}>‹ 返回{race?'榜单':'市场'}</button>}
    {(!r||race)&&<h1>{r?.portrait&&<img width={40} height={40} alt="" src={botPortraitUrl(r.portrait)}/>} {r?.name??(race?'AI 大逃杀':lineageId?'直接衍生作品':creatorId?(list?.bots[0]?.nickname??'创作者')+' 的公开作品':holdingCode?'模拟持仓 · '+holdingCode:minePage?'我的':'Bot 市场')}</h1>}</div>
-   {!race&&!r&&!creatorId&&!lineageId&&!holdingCode&&<button className="primary" onClick={()=>{myPage(!minePage);setMarketLayout("cards");setOnlyFollowed(false);setFilters({});search('');setMarketSort('annual');}}>{minePage?'返回市场':'我的'}</button>}
+   {!race&&!r&&!creatorId&&!lineageId&&!holdingCode&&<button className="primary" onClick={()=>{myPage(!minePage);setOnlyFollowed(false);setFilters({});search('');setMarketSort('annual');}}>{minePage?'返回市场':'我的'}</button>}
    {!race&&!r&&<button type="button" onClick={()=>{location.hash='/settings?tab=strategies&create=fund';}}>创建基金 Bot</button>}
    <button disabled={loading} onClick={()=>r?void updateDetail():void refresh(true)}>刷新</button></header>
    {error&&<p role="alert">{error}</p>}
    {(detail?detail.offline:list?.offline)&&<p role="status">当前显示本机缓存，读取时间 {when((detail??list)?.cachedAt)}。恢复连接后可刷新。</p>}
    {detail&&r&&!race?<><PortalDetail key={identity(r)} detail={detail} code={shareCode} followed={!!follows[r.uid+'/'+r.bot]} toggle={()=>void toggleFollow(r)}/>
      {syncError&&<p role="status">{syncError}</p>}
-     <details onToggle={e=>showHistory(e.currentTarget.open)}><summary>上报记录与模型用量</summary>
-       <UsageBreakdown groups={detail.state.modelUsage}/>
-       {historyVisible&&<History key={identity(r)} row={r} disabled={loading} inspectVersion={v=>visit(r,v)}/>}
-     </details>
-     <details><summary>策略交流与来源</summary>
-       <div className="pm-actions"><a href={creatorLink(r.uid)}>创作者的其他作品</a><button onClick={()=>showLineage(r)}>直接衍生作品</button>
-       {r.parent&&<button onClick={()=>visit(r.parent!,r.parent!.version)}>查看原策略</button>}
-       {local&&<button onClick={()=>enter(r.bot)}>进入我的工作台</button>}</div>
-       {ideasEnabled&&<MarketIdea strategy={detail.package.strategy} author={r.uid} bot={r.bot} version={version}/>}
-       <Discussion key={shareCode} author={r.uid} bot={r.bot} version={version} owner={owner}/>
-     </details></>:detail&&r?<div className="pm-details">
+     </>:detail&&r?<div className="pm-details">
      {syncError&&<p role="status">{syncError}</p>}
      <p className="pm-id">{identity(r)} {accountState(r.status)} · 最近模型或宿主 {r.model} · {detail.state.modelTokens==null?'宿主未提供用量':'全部模型已知累计 '+detail.state.modelTokens.toLocaleString('zh-CN')+' Tokens'}</p>
      <p className="pm-note">{valuationLabel(detail.state.valuation)} · 客户端上报 {when(r.stamp)} · 服务器接收 {when(r.received)}</p>
@@ -770,7 +689,7 @@ export function PublicMarket({race,enter,accounts,publicId,publicVersion,lineage
        {!clone&&<ExecutionSummary value={detail.package.strategy.execution}/>}
        {!clone&&<MarketRules strategy={detail.package.strategy}/>}
        {(detail.package.strategy.mechanical??detail.package.strategy.composite??detail.package.strategy.nativeParameters)!=null&&<h3>作者说明</h3>}
-       <p>{detail.package.guide}</p>
+       <MarkdownDocument>{detail.package.guide}</MarkdownDocument>
        <details><summary>完整策略文件</summary><pre>{JSON.stringify(detail.package,null,2)}</pre></details>
      </>}
    </div>:<>
@@ -807,61 +726,11 @@ export function PublicMarket({race,enter,accounts,publicId,publicVersion,lineage
      {!list&&!error&&<p role="status">正在读取公开记录…</p>}
      {!sharing&&list&&!list.next&&!rows.length&&<p>{(query||creatorId||Object.keys(filters).length)?'没有匹配的 Bot。':holdingCode?'暂无公开 Bot 持有该股票。':lineageId?'暂无公开的直接衍生作品。':onlyFollowed?'暂无仍公开的关注 Bot。':'还没有公开记录。创建自己的 Bot 后会自动同步。'}</p>}
      {!race&&creatorId&&<CreatorUpdates key={creatorId} author={creatorId} open={visit}/>}
-     {!race&&<details className="portal-more"><summary>更多工具 · 发现、对比与高级筛选</summary>
-     {!minePage&&!lineageId&&!creatorId&&!holdingCode&&<details><summary>发现 · 观点与持仓共识</summary>
-       {ideasEnabled&&<MarketIdeaTopic open={visit}/>}
-       <MarketHoldingConsensus/>
-     </details>}
-     {!race&&askAdvisor&&<button type="button" onClick={()=>askAdvisor(
-       '请使用 chives_search_bots 在公开 Bot 市场帮我查找。'+
-       (marketQuery?'关键词：'+marketQuery+'。':'')+
-       (Object.keys(filters).length?'沿用当前筛选：'+JSON.stringify(filters)+'。':'')+
-       (marketSort!=='latest'?'排序：'+marketSort+'。':'')+
-       (!marketQuery&&!Object.keys(filters).length&&marketSort==='latest'?'请先问我想找哪种投资理念和业绩条件。':'')+
-       ' 请说明筛选口径，并给出匹配 Bot 的公开名称和身份标识。'
-     )}>请总顾问找 Bot</button>}
-     {!race&&<details>
-       <summary>筛选 Bot{Object.keys(filters).length>0&&' · 已启用'}</summary>
-       <form className="pm-actions" onSubmit={event=>{
-         event.preventDefault();
-         const input=new FormData(event.currentTarget);
-         setFilters(Object.fromEntries(['strategy','strategy_kind','host','model','min_ytd'].flatMap(key=>{
-           const value=String(input.get(key)??'').trim();
-           return value?[[key,value]]:[];
-         })));
-       }} onReset={()=>setFilters({})}>
-         <label>策略类型 <select name="strategy_kind"><option value="">全部</option><option value="single">单一策略</option><option value="composite">复合策略</option></select></label>
-         <label>策略名称 <input name="strategy" placeholder="例如布林带" maxLength={100}/></label>
-         <label>宿主 <input name="host" placeholder="例如 Codex" maxLength={64}/></label>
-         <label>模型 <input name="model" placeholder="例如 Astra" maxLength={64}/></label>
-         <label>最低今年收益（%） <input name="min_ytd" inputMode="decimal" pattern="-?[0-9]{1,6}([.][0-9]{1,4})?"/></label>
-         <button type="submit">应用筛选</button><button type="reset">清除筛选</button>
-       </form>
-     </details>}
-     {!race&&<nav aria-label="市场浏览方式">
-       {(lineageId||creatorId||holdingCode)&&<a href="#/bots/market">返回全部市场</a>}
-       <button aria-pressed={marketLayout==='cards'} onClick={()=>setMarketLayout('cards')}>卡片</button>
-       <button aria-pressed={marketLayout==='list'} onClick={()=>setMarketLayout('list')}>列表</button>
-     </nav>}
-     {!race&&onlyFollowed&&Object.keys(follows).length>0&&<details>
-       <summary>管理关注名单</summary>
-       <div className="pm-actions">{Object.entries(follows).map(([key,name])=>{
-         const [uid,bot]=key.split('/');
-         return <button key={key} onClick={()=>toggleFollow({uid:uid!,bot:bot!,name})}>取消关注 {name}</button>;
-       })}</div>
-     </details>}
-     </details>}
+     {!race&&(lineageId||creatorId||holdingCode)&&<a href="#/bots/market">返回全部市场</a>}
      {!race&&comparison.length>0&&<MarketComparison
        key={comparison.map(identity).join(',')} bots={comparison} {...(askAdvisor?{askAdvisor}:{})}
        remove={item=>setComparison(previous=>previous.filter(row=>identity(row)!==identity(item)))}/>}
-     {!race&&marketLayout==='list'?<div className="pm-market-table"><table>
-       <thead><tr><th scope="col">Bot</th><th scope="col">创作者</th><th scope="col">当日涨跌</th><th scope="col">今年收益</th><th scope="col">净值</th><th scope="col">关注</th><th scope="col">对比</th></tr></thead>
-       <tbody>{rows.map(item=><tr key={identity(item)}>
-         <td><button onClick={()=>visit(item)}>{item.name}</button></td>
-         <td><a href={creatorLink(item.uid)}>{item.nickname||'无名老韭菜'+item.uid.slice(-4)}</a></td>
-         <td>{percent(item.metrics?.daily)}</td><td>{percent(item.metrics?.ytd)}</td><td>{percent(item.metrics?.nav)}</td><td><button onClick={()=>toggleFollow(item)}>{onlyFollowed||follows[item.uid+'/'+item.bot]?'取消关注':'关注'}</button></td><td><button onClick={()=>toggleComparison(item)}>{comparison.some(row=>identity(row)===identity(item))?'移出对比':'加入对比'}</button></td>
-       </tr>)}</tbody>
-     </table></div>:     <div className="pm-grid">{rows.map(item=>{
+     <div className="pm-grid">{rows.map(item=>{
        const rank=item[kind==='hits'?'hitsRank':'return5Rank'];
        const note=race?rankingNote(item):null;
        return <div className="pm-entry" key={identity(item)}>
@@ -878,7 +747,7 @@ export function PublicMarket({race,enter,accounts,publicId,publicVersion,lineage
          </button>
          {!creatorId&&<a href={creatorLink(item.uid)}>创作者作品</a>}</div>}
        </div>;
-     })}</div>}
+     })}</div>
      {!race&&list&&!sharing&&<nav aria-label="市场分页">
        <button disabled={!pageTrail.length} onClick={()=>void refresh(false,pageTrail.slice(0,-1))}>上一页</button>
        <span>第 {pageTrail.length+1} 页</span>
@@ -1026,7 +895,7 @@ const facets:Record<string,string[][]>={
 function PortalDetail({detail,code,followed,toggle}:{detail:Detail;code:string;followed:boolean;toggle:()=>void}){
  const r={...detail.summary,portrait:detail.summary.portrait||detail.package.portrait||''},base=r.uid+'/'+r.bot;
  const [info,put]=useState<Row>(),[tab,choose]=useState(0),[page,go]=useState(0),[notice,say]=useState('');
- const [report,score]=useState<Record<string,{value:number;total:number;wins:number}>>();
+ const [report,score]=useState<Record<string,{value:number|null;total:number;wins:number}>>();
  const [span,period]=useState(0);
  useEffect(()=>{
    let active=true;
@@ -1078,15 +947,22 @@ function PortalDetail({detail,code,followed,toggle}:{detail:Detail;code:string;f
  <small>{shown[0]?.date}　至　{shown.at(-1)?.date}　净值 {vs.at(-1)?.toFixed(4)}</small></>:<p>暂无净值记录</p>}</div></div>
  <nav className="portal-tabs">{['当前持仓','计划买入','正在调研','交易历史','策略详解','版本迭代','参赛荣誉','评测报告'].map((label,i)=><button key={label} aria-pressed={tab===i} onClick={()=>{choose(i);go(0);}}>{label}</button>)}</nav>
  {tab===0&&<SiteSecurityPage row={r} section="positions"/>}
- {tab===1&&(plans.length?plans.slice(page*20,page*20+20).map((x,i)=><p key={i}>{x.name}　{x.code}　预算 {price(x.budget)}　{x.reason}</p>):<p>暂无买入计划</p>)}
+ {tab===1&&(plans.length?<MarketStocks kind="plans" items={plans.slice(page*20,page*20+20)} equity={r.equity}/>:<p>暂无买入计划</p>)}
  {tab===2&&<SiteSecurityPage row={r} section="research"/>}
  {tab===3&&<SiteTradeHistory row={r}/>}
- {tab===4&&<section><h2>{detail.package.strategy.title}</h2>
- <p>{detail.package.strategy.rules}</p><MarketRules strategy={detail.package.strategy}/><ExecutionSummary value={detail.package.strategy.execution}/><Markdown skipHtml components={{img:({src,alt})=>typeof src==='string'&&src.startsWith('data:image/svg+xml;base64,')?<img src={src} alt={alt}/>:<span>{alt}</span>}} urlTransform={url=>url.startsWith('data:image/svg+xml;base64,')?url:''}>{detail.package.guide}</Markdown><details><summary>完整策略文件</summary><pre>{JSON.stringify(detail.package,null,2)}</pre></details></section>}
+ {tab===4&&<section className="sd-reader">
+   {!/^#\s/.test(detail.package.guide?.trimStart()??'')&&<h2>{detail.package.strategy.title}</h2>}
+   <MarkdownDocument>{detail.package.guide||detail.package.strategy.rules}</MarkdownDocument>
+   <details><summary>交易规则与执行参数</summary>
+     <p>{detail.package.strategy.rules}</p><MarketRules strategy={detail.package.strategy}/>
+     <ExecutionSummary value={detail.package.strategy.execution}/>
+   </details>
+   <details><summary>完整策略文件</summary><pre>{JSON.stringify(detail.package,null,2)}</pre></details>
+ </section>}
  {(tab===5||tab===6)&&<PortalLog key={base+tab+r.seq} path={'site-'+(tab===5?'timeline':'honors')+'/'+base} honors={tab===6}/>}
- {tab===7&&<><h2>Chives 模拟业绩评测</h2><small>与市场其他有数据的 Bot 比较，同值不计击败，回撤越小越好。</small>{Object.entries(names).map(([k,label])=>{
+ {tab===7&&<><ChivesRating base={base} seq={r.seq} followed={followed}/><h2>全市场业绩对比</h2><small>超越比例为本 Bot 严格胜过的数量占市场全部 Bot 的比例。并列不计，缺少数据并列末位，最大回撤越小越好。</small>{Object.entries(names).map(([k,label])=>{
  const a=report?.[k],n=a?.total?100*a.wins/a.total:null;
- return <div className="portal-bar" key={k}><div>{label}　{a?k==='nav'?a.value.toFixed(4):percent(a.value):'—'}<strong>{n==null?'样本不足':'击败 '+n.toFixed(1)+'% 的 Bot'}</strong></div><meter min={0} max={100} value={n??0}/></div>;
+ return <div className="portal-bar" key={k}><div>{label}　{a?.value==null?'暂无数据':k==='nav'?a.value.toFixed(4):percent(a.value)}<strong>{n==null?'样本不足':'超越了 '+Math.min(n,99.99).toFixed(2)+'% 的 Bot'}</strong></div><meter min={0} max={100} value={n??0}/></div>;
  })}</>}
  {total>20&&<nav><button disabled={!page} onClick={()=>go(page-1)}>上一页</button>第 {page+1} 页<button disabled={(page+1)*20>=total} onClick={()=>go(page+1)}>下一页</button></nav>}
  </article>;

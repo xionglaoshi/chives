@@ -99,10 +99,10 @@
 .public-market .portal-detail h2 img{vertical-align:middle}
 .portal-head h2{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .portal-head .pm-owner{width:30px;height:30px;border-radius:50%;object-fit:cover}
-.portal-more{margin:0 0 16px;color:var(--color-text-muted);font-size:13px}
-.portal-more>summary{width:fit-content}
 .portal-controls{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .portal-controls a{font-size:12px;margin-left:auto;color:var(--color-text-muted)}
 .public-market .portal-controls button{padding:5px 10px;font-size:12px}
 .public-market .pm-entry:has(.portal-controls) .pm-card{transition:border-color .15s,box-shadow .15s}
 .public-market .pm-entry:has(.portal-controls) .pm-card:hover{box-shadow:0 5px 20px #0000000b;border-color:var(--color-text-muted)}
+
+.public-market--portal{width:100%;margin:0}

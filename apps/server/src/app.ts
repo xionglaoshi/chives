@@ -2407,9 +2407,9 @@ export function createApp(options: CreateAppOptions): ChivesApp {
         }
         if(method!=='GET'){methodNotAllowed(response,'GET');return;}
         const before=url.searchParams.get('before');
-        const siteTrades=/^site-(trades|hits|research|positions|info|archive|report|timeline|honors)\/(u_[a-f0-9]{32})\/([a-z][a-z0-9_]{0,31})$/.exec(action);
+        const siteTrades=/^site-(trades|hits|research|positions|info|archive|report|rating|timeline|honors)\/(u_[a-f0-9]{32})\/([a-z][a-z0-9_]{0,31})$/.exec(action);
         if(siteTrades){
-          const section=siteTrades[1] as 'info'|'archive'|'report'|'timeline'|'honors'|'trades'|'hits'|'research'|'positions';
+          const section=siteTrades[1] as 'info'|'archive'|'report'|'rating'|'timeline'|'honors'|'trades'|'hits'|'research'|'positions';
           const params=z.strictObject({
             size:z.literal('20').optional(),
             before:z.string().regex(/^[0-9]{1,16}$/).optional(),
@@ -2456,6 +2456,19 @@ export function createApp(options: CreateAppOptions): ChivesApp {
           const {q}=z.strictObject({q:z.string().trim().max(100).default('')}).parse(Object.fromEntries(url.searchParams));
           try{sendJson(response,200,await market.readMarketHoldings(q));}
           catch{throw new AppError(503,'hub_unavailable','模拟持仓统计暂不可用。');}
+          return;
+        }
+        if(action==='site-quotes'){
+          const codes=z.array(z.string().regex(/^\d{6}\.(SH|SZ|BJ)$/)).min(1).max(20)
+            .parse(url.searchParams.get('codes')?.split(','));
+          try{
+            const result=await callGateway<{quotes:RadarQuote[]}>(
+              {baseUrl:config.gatewayUrl,timeoutMs:6000},'market_quote',{codes:[...new Set(codes)]});
+            const quotes=result.data.quotes.filter(q=>codes.includes(q.code)&&q.price>0&&Number.isFinite(Date.parse(q.quote_time)))
+              .map(({code,price,prev_close,volume_shares,limit_up,limit_down,quote_time,volume_ratio})=>
+                ({code,price,prev_close,volume_shares,limit_up,limit_down,quote_time,volume_ratio}));
+            sendJson(response,200,{quotes,stale:!!result.stale});
+          }catch{throw new AppError(503,'quotes_unavailable','暂时无法读取行情');}
           return;
         }
         if(action==='site-page'){

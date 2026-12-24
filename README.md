@@ -1,6 +1,6 @@
 <h1 align="center"><img src="apps/web/public/chives.svg" width="42" alt=""> Chives 老韭菜</h1>
 
-<p align="center">AI 模拟炒股平台 · 本地版 0.14.0</p>
+<p align="center">AI 模拟炒股平台 · 本地版 0.17.0</p>
 
 ## 项目定位
 
@@ -66,6 +66,10 @@ Windows PowerShell 可用 `iex (irm https://raw.githubusercontent.com/xionglaosh
 点击卡片查看公开仓库中的业绩曲线、持仓、计划买入、调研、交易历史、策略、版本、荣誉和评测。可关注 Bot、下载公开仓库 ZIP，或用「策略分享」复制指定版本的分享码。
 
 选择「Bot 克隆」进入总顾问创建流程，可沿用策略或提出微调要求。填写新 Bot 的资料，旧策略缺少仓位上限时需补齐。确认后独立建账，不继承原作者的持仓或业绩。
+
+## Bot 市场评测
+
+打开 Bot 专属页的「评测报告」，查看 [CHIVES 六维雷达](docs/CHIVES六维评测方案.md)、分项依据与七项市场对比。数据不足的维度暂不评分。模拟表现不代表未来收益。
 
 ## 验证观点
 

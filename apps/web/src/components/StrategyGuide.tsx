@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
-import {Markdown} from './Markdown';
+import {MarkdownDocument} from './MarkdownDocument';
 import charts from './strategy-guide-charts.json';
 import titles from '../../../../docs/strategy/guides/titles.json';
 import catalog from '../../../../config/fund-strategies.json';
@@ -83,15 +83,15 @@ export function StrategyGuide({id,title,close,source}:{id:string;title:string;cl
         {sections.map((part,index)=><button type="button" key={part.title} onClick={()=>navigate(index)}>{part.title}</button>)}
       </nav>}
     </header>
-    {source!==undefined&&sections.length>0&&intro&&<Markdown>{intro}</Markdown>}
+    {source!==undefined&&sections.length>0&&intro&&<MarkdownDocument>{intro}</MarkdownDocument>}
     {source===undefined&&failed?<p role="alert">暂时无法读取策略详解，请关闭后重试。</p>
       :!content?<p role="status">正在读取策略详解…</p>
-      :sections.length===0?<Markdown>{content}</Markdown>
+      :sections.length===0?<MarkdownDocument>{content}</MarkdownDocument>
       :sections.map((part,index)=><section className="strategy-guide__section" key={part.title}
         ref={element=>{sectionsRef.current[index]=element;}}>
         <h3>{part.title}</h3>
         {chart&&part.title==='案例 · 规则示意'&&<GuideChart chart={chart}/>}
-        <Markdown>{part.body}</Markdown>
+        {<MarkdownDocument>{part.body}</MarkdownDocument>}
       </section>)}
   </>;
 }

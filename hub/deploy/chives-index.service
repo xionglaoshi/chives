@@ -1,0 +1,16 @@
+[Unit]
+Description=Chives CSI 300 daily closes
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=chives-index
+StateDirectory=chives-index
+StateDirectoryMode=0755
+UMask=0022
+ExecStart=/usr/bin/python3 -IB /opt/chivesmcp/update_index.py
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+TimeoutStartSec=120

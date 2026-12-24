@@ -1,3 +1,4 @@
+import {MarkdownDocument} from './MarkdownDocument';
 import {useEffect,useRef,useState} from 'react';
 import {appPath} from '../appPath';
 import './ResearchToday.css';
@@ -27,10 +28,10 @@ export function ResearchToday({close}:{close:()=>void}){
     <h4>研究与工具调用</h4>{!r.cases.length&&<p>今日暂无新引擎研究记录</p>}
     {r.cases.map(x=><article key={x.id}><small>{time(x.at)}　{x.status}</small><p>{x.question}</p>
      {x.tools.map((t,i)=><small key={i}>{names[t.tool]??t.tool} · {t.tool} · {t.code} {t.peer} · {t.sessions} 日 · 截至 {t.asOf}</small>)}
-     {x.status!=='已提交'&&x.title&&<><b>{x.title}</b><p>{x.body}</p></>}
+     {x.status!=='已提交'&&x.title&&<><b>{x.title}</b><MarkdownDocument>{x.body}</MarkdownDocument></>}
      {x.reason&&<p className="research-reason">{x.status==='已退回'?'退回原因':'说明'}　{x.reason}</p>}</article>)}
     <h4>已提交的请示及建议</h4>{!r.reports.length&&<p>今日暂无提交</p>}
-    {r.reports.map(x=><article key={x.id}><small>{time(x.at)}{x.legacy?' · 旧机制':''}</small><b>{x.title}</b><p>{x.body}</p></article>)}
+    {r.reports.map(x=><article key={x.id}><small>{time(x.at)}{x.legacy?' · 旧机制':''}</small><b>{x.title}</b><MarkdownDocument>{x.body}</MarkdownDocument></article>)}
    </details>)}
  </dialog>;
 }

@@ -1,4 +1,10 @@
-# ChivesMCP 0.1.1 市场服务
+# Chives 市场服务
+
+## 0.17.0 六维评测部署
+
+升级前备份服务脚本和 SQLite 一致性快照，在 hub 下运行 python3 -B -m unittest test_hub test_rating。创建无登录系统用户 chives-index，安装同名 service 和 timer 后执行 systemctl daemon-reload、systemctl enable --now chives-index.timer 和 systemctl start chives-index.service。该服务独立从腾讯行情更新沪深 300 日收盘价，周一至周五北京时间 16:10、18:10、21:10 执行。systemd 创建 /var/lib/chives-index，确认市场进程可读取其中的 000300.json，无需赋予市场进程外网权限。
+
+重启 chivesmcp 后核对评测版本、结算日数、指数匹配区间和公开归档。回退时停用定时器，恢复配套脚本并重启，保留新增用户上报。仅在数据库损坏时停写并核对快照之后的增量再恢复。
 
 ## 计分说明
 
@@ -31,7 +37,7 @@ GET /v1/rankings 只在成绩不完整时附加 rankingIssue。window 表示全�
 ## 重建与验证
 
 1. 在空机确认 80、443、2019 和 18973 的占用情况。已有站点先合并路由，保留变更前配置与二进制。安装 Python 3.12 以上和签名仓库校验通过的 [Caddy](https://caddyserver.com/docs/install)。当前实例用 Caddy 2.11.9。服务端不需要客户端依赖或模型。
-2. 将本仓库 hub/server.py、config/trade_calendar.json 与 caddy 放在 /opt/chivesmcp，前两者只读，后者可执行。每年更新日历后同步到服务器并重启 chivesmcp，核对 /v1/rankings 返回的 calendarThrough。将本目录下两个 service 放到 /etc/systemd/system，将 Caddyfile 放到 /etc/chivesmcp。路径及文件由 root 管理，服务使用 systemd 动态用户。确认地址、路由前缀与客户端一致。尚未配置域名时使用 [IP 短期证书](https://letsencrypt.org/2026/01/15/6day-and-ip-general-availability/) 和 [Caddy ACME](https://caddyserver.com/docs/caddyfile/directives/tls)。保留外部验证端口。禁止用关闭证书校验代替续期。
+2. 将本仓库 hub/server.py、hub/rating.py、hub/update_index.py、config/trade_calendar.json 与 caddy 放在 /opt/chivesmcp，脚本和日历只读，后者可执行。每年更新日历后同步到服务器并重启 chivesmcp，核对 /v1/rankings 返回的 calendarThrough。将本目录下全部 service 和 timer 放到 /etc/systemd/system，将 Caddyfile 放到 /etc/chivesmcp。路径及文件由 root 管理，服务使用 systemd 动态用户。确认地址、路由前缀与客户端一致。尚未配置域名时使用 [IP 短期证书](https://letsencrypt.org/2026/01/15/6day-and-ip-general-availability/) 和 [Caddy ACME](https://caddyserver.com/docs/caddyfile/directives/tls)。保留外部验证端口。禁止用关闭证书校验代替续期。
 3. 执行下列命令。测试使用独立临时目录和测试库，磁盘余量需超过服务预留空间。正式库禁止写入测试 Bot。
 
 ```sh

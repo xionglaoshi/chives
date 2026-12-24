@@ -1,3 +1,4 @@
+import {MarkdownDocument} from './MarkdownDocument';
 import {createContext,useEffect, useId, useRef, useState, type ReactNode} from 'react';
 import {isFundBot,type BotSummary} from '@chives/server/protocol';
 import {BotPortraitPicker, botPortraitUrl} from './BotPortraitPicker';
@@ -156,7 +157,7 @@ export function BotInfoPanel({bot,onDismissDetails,onUpdate,onOpenDeliverable,on
             </section>
             <section aria-labelledby="bot-management-persona">
               <h3 id="bot-management-persona">人格设定</h3>
-              {error ? <p role="alert">{error}</p> : <p className="bot-info__persona-text">{persona??'正在读取人格设定…'}</p>}
+              {error ? <p role="alert">{error}</p> : <MarkdownDocument>{persona??'正在读取人格设定…'}</MarkdownDocument>}
               {profileCopy?.editable&&persona!==undefined&&<FundPersonaRevisions botId={bot.id} persona={persona} onChange={setPersona}/>}
             </section>
             {profileCopy?.exportable&&<FundExportPanel key={bot.id} botId={bot.id}/>}

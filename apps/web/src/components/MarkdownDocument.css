@@ -1,0 +1,82 @@
+.markdown-document{
+  --sd-tint:color-mix(in srgb,var(--color-text) 3.5%,transparent);
+  color:var(--color-text);font-size:15px;line-height:1.9;overflow-wrap:anywhere;
+  counter-reset:chapter;container-type:inline-size;
+}
+.portal-detail .sd-reader{max-width:960px;margin:28px auto 48px}
+.markdown-document h1{font-size:26px;line-height:1.4;letter-spacing:-.02em;margin:0 0 26px}
+.markdown-document h2{counter-increment:chapter;display:flex;align-items:center;gap:12px;font-size:20px;line-height:1.5;margin:36px 0 18px;padding-top:26px;border-top:1px solid var(--color-line)}
+.markdown-document h2:before{content:counter(chapter,decimal-leading-zero);font-size:13px;font-weight:600;background:var(--sd-tint);padding:5px 9px;border-radius:8px;font-variant-numeric:tabular-nums}
+.markdown-document h3{font-size:17px;margin:24px 0 12px}
+.markdown-document p{white-space:normal;line-height:1.95;margin:12px 0}
+.markdown-document p.sd-stage,.markdown-document blockquote{margin:10px 0;padding:14px 18px;background:var(--sd-tint);border-radius:0 10px 10px 0;border-inline-start:3px solid #8393a8}
+.markdown-document p.sd-stage-1{border-color:#c56549}
+.markdown-document p.sd-stage-2{border-color:#43957e}
+.markdown-document a{text-decoration:underline;text-underline-offset:4px;color:inherit}
+.markdown-document :is(pre,code){background:var(--sd-tint);border-radius:6px;font-size:.9em;padding:.15em .35em}
+.markdown-document pre{padding:16px;overflow:auto;white-space:pre}
+.markdown-document pre code{background:none;padding:0}
+.markdown-document img{display:block;max-width:100%;height:auto;margin:16px auto}
+.markdown-document figure{margin:20px 0}
+.sd-table{overflow:auto;border:1px solid var(--color-line);border-radius:12px;margin:18px 0}
+.sd-table table{border-collapse:collapse;width:100%;font-size:14px;line-height:1.75;font-variant-numeric:tabular-nums}
+.sd-table :is(th,td){padding:13px 16px;vertical-align:top;text-align:left;min-width:9em}
+.sd-table th{background:var(--sd-tint);font-size:13px}
+.sd-table td{border-top:1px solid var(--color-line)}
+.sd-table td:first-child{font-weight:600;width:21%}
+.sd-table tbody tr:hover{background:var(--sd-tint)}
+.markdown .sd-flow{display:flex;list-style:none;gap:12px;padding:18px;border-radius:12px;background:var(--sd-tint);flex-wrap:wrap}
+.markdown .sd-flow li{margin:0;display:flex;align-items:center;gap:10px;flex:1 1 130px;font-size:14px}
+.sd-flow svg{flex:none}
+.sd-flow svg:last-child{margin-left:auto;opacity:.45}
+.sd-reader>details{border-top:1px solid var(--color-line);padding:16px 0}
+.sd-reader>details>summary{font-weight:600;cursor:pointer}
+@container(max-width:650px){
+ .markdown .sd-flow{flex-direction:column;gap:5px}
+ .markdown .sd-flow li{flex:auto}
+ .sd-flow svg:last-child{transform:rotate(90deg)}
+ .sd-table :is(th,td){padding:10px;min-width:7em}
+ .sd-table :is(th,td):first-child{min-width:5em}
+}
+
+@container(max-width:520px){
+ .sd-table[data-stack] :is(table,tbody,tr,td){display:block;width:auto;min-width:0}
+ .sd-table[data-stack] thead{display:none}
+ .sd-table[data-stack] td{border:0;padding:8px 14px}
+ .sd-table[data-stack] td:first-child{background:var(--sd-tint);padding:12px 14px}
+ .sd-table[data-stack] td:not(:first-child):before{display:block;content:attr(data-column);font-size:12px;color:var(--color-text-muted)}
+ .sd-table[data-stack] td:last-child{padding-bottom:16px}
+}
+
+/* Prose stays readable inside dialogs, chat bubbles and full-size readers. */
+.markdown{
+  --sd-tint:color-mix(in srgb,var(--color-text) 4%,transparent);
+  white-space:normal;
+  text-wrap:pretty;
+}
+.markdown :is(h1,h2,h3,h4,h5,h6){text-wrap:balance;scroll-margin-top:96px}
+.markdown-document h2{border-bottom:0;padding-bottom:0}
+.markdown-document > h2:first-child{border-top:0;padding-top:0}
+.markdown :is(h5,h6){font-size:1em;font-weight:600;margin:1.2em 0 .5em}
+.markdown :is(ol,ul):not(.sd-flow){padding-inline-start:1.6em}
+.markdown li > p{margin:.35em 0}
+.markdown li.task-list-item{list-style:none}
+.markdown li.task-list-item input[type=checkbox]{width:1em;height:1em;min-width:0;margin:0 .5em 0 -1.45em;vertical-align:middle;accent-color:var(--color-text)}
+.markdown hr{border:none;border-top:1px solid var(--color-line);margin:1.75em 0}
+.markdown blockquote > :first-child{margin-top:0}
+.markdown blockquote > :last-child{margin-bottom:0}
+.markdown .md-pre{white-space:pre;tab-size:4;overflow:auto;max-width:100%;box-sizing:border-box}
+.markdown .md-pre code{white-space:inherit;overflow-wrap:normal}
+.markdown :is(img,figure){max-width:100%}
+.markdown figure img{height:auto}
+.markdown .sd-table :is(th,td){white-space:normal;overflow-wrap:anywhere}
+.markdown .sd-table table{min-width:0}
+.markdown .sd-table tr{border:0}
+.markdown .sd-table td.md-num{white-space:nowrap;text-align:right}
+.markdown .footnotes{margin-top:2em;font-size:.9em;border-top:1px solid var(--color-line)}
+.markdown .footnotes .sr-only{display:none}
+.ud .ud-snippet .markdown,.ud .ud-snippet .markdown :is(h1,h2,h3,p){font:inherit;color:inherit;margin:0;border:0;padding:0}
+@media (max-width:600px){
+ .markdown-document h1{font-size:22px}
+ .markdown-document h2{font-size:18px}
+}

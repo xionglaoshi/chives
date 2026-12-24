@@ -1,3 +1,4 @@
+import {MarkdownDocument} from './MarkdownDocument';
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import type { ReactElement, ReactNode } from 'react';
 
@@ -648,7 +649,7 @@ export function BotProfile({
                         </form>
                       ) : (
                         <>
-                          <p className="bot-profile__memory-body">{item.body}</p>
+                          <MarkdownDocument>{item.body}</MarkdownDocument>
                           {deletingMemorySlug === item.slug ? (
                             <div className="bot-profile__memory-actions">
                               <span>确定删除「{item.title}」？</span>
@@ -734,7 +735,7 @@ export function BotProfile({
           {!view && <>
           <div className="bot-profile__role">{profile?.role ?? bot.role}</div>
           {profile?.personaSummary !== undefined ? (
-            <p className="bot-profile__persona">{profile.personaSummary}</p>
+            <MarkdownDocument>{profile.personaSummary}</MarkdownDocument>
           ) : null}
           </>}
         </div>

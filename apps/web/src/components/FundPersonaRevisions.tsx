@@ -1,3 +1,4 @@
+import {MarkdownDocument} from './MarkdownDocument';
 import {RevisionLimits} from './ExecutionFields';
 import {useState} from 'react';
 import {CompositeFields,combined} from './CompositeFields';
@@ -109,8 +110,8 @@ export function FundPersonaRevisions({botId,persona,onChange}:{
         {draft.source&&<><dt>提案来源</dt><dd>{draft.source.kind==='market-update'?'市场策略升级 '+draft.source.release:draft.source.kind==='conversation'?'用户建议':draft.source.kind==='autonomous'?'自主研究第 '+draft.source.round+' 轮':
           `${draft.source.kind==='historical-study'?'历史研究':'本机模拟经营复盘'} · ${draft.source.from} 至 ${draft.source.through}`}</dd></>}
         <dt>修改理由</dt><dd>{draft.reason}</dd>
-        <dt>当前人格</dt><dd className="bot-info__persona-text">{persona}</dd>
-        <dt>拟议人格</dt><dd className="bot-info__persona-text">{draft.package.persona}</dd>
+        <dt>当前人格</dt><dd><MarkdownDocument>{persona}</MarkdownDocument></dd>
+        <dt>拟议人格</dt><dd><MarkdownDocument>{draft.package.persona}</MarkdownDocument></dd>
         {currentRules!==proposedRules&&<>
           <MechanicalChanges before={state?.strategy?.mechanical} after={draft.package.strategy?.mechanical}/>
           <dt>当前交易规则</dt><dd><pre>{currentRules}</pre></dd>

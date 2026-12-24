@@ -157,7 +157,7 @@ function PreviewBody({
   if (deliverable.kind === 'markdown') {
     return (
       <div className="preview__markdown">
-        <Markdown botId={deliverable.botId} baseDir={workspaceDirectoryOf(deliverable.path)}>
+        <Markdown document botId={deliverable.botId} baseDir={workspaceDirectoryOf(deliverable.path)}>
           {state.text}
         </Markdown>
       </div>

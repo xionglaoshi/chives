@@ -1,3 +1,4 @@
+import {MarkdownDocument} from './MarkdownDocument';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {desk} from './deskApi';
 import {DeskIcon} from './SettingsNav';
@@ -128,7 +129,7 @@ export function UserDataLibrary({title='用户数据'}:{title?:string}={}){
         <section className="ud-section"><h3>记忆与索引</h3><div className="ud-grid">
           {(['memory','index'] as const).map(g=><article className="ud-card ud-preview" key={g}>
             <div className="ud-card-heading"><span className="ud-icon"><DeskIcon id={sectionIcons[g]}/></span><h4>{groupNames[g]}</h4></div>
-            <p className="ud-snippet">{data.previews[g==='memory'?'recent-memory.md':'user-index.md']||'尚无正文。'}</p>
+            <div className="ud-snippet"><MarkdownDocument mode="conversation">{data.previews[g==='memory'?'recent-memory.md':'user-index.md']||'尚无正文。'}</MarkdownDocument></div>
             <div className="ud-card-actions">{actionButton(g)}
               <button className="ud-forward" onClick={()=>changeSection(g)}>阅读全文<DeskIcon id="chevron"/></button>
             </div>

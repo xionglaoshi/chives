@@ -1,3 +1,4 @@
+import {MarkdownDocument} from './MarkdownDocument';
 import {ExecutionFields,type Values,ExecutionSummary} from './ExecutionFields';
 import {BotDetailsContext,BotInfoPanel} from "./BotInfoPanel";
 import {useContext,useEffect,useRef,useState,type ReactNode} from 'react';
@@ -262,7 +263,7 @@ function Workshop({data}:{data:Data}){
      <div className="bm-conversation">
        <div className="bm-person"><img src={botPortraitUrl('portrait-langley')} alt=""/><div><b>总顾问</b><small>策略设计 · 独立模拟账户</small></div></div>
        <div className="bm-talk" ref={log} role="log" aria-label="会议记录">
-         {state?state.messages.map((m,i)=><div key={i} data-role={m.role}><small>{m.role==='user'?'我':'总顾问'}</small><p>{m.text}</p></div>):
+         {state?state.messages.map((m,i)=><div key={i} data-role={m.role}><small>{m.role==='user'?'我':'总顾问'}</small><MarkdownDocument mode="conversation">{m.text}</MarkdownDocument></div>):
           <><p>我是总顾问，我们一起来创建Bot。您想改造市场上已有的 Bot，还是从自己的投资理念开始？</p>
            <div className="bm-choices"><button disabled={busy} onClick={()=>void post('start','adapt')}>改造市场 Bot</button>
            <button className="bm-main" disabled={busy} onClick={()=>void post('start','new')}>全新创建</button></div>

@@ -1,14 +1,14 @@
-import { cloneElement, isValidElement } from 'react';
+import { cloneElement, isValidElement, memo } from 'react';
 import type { ReactElement, ReactNode } from 'react';
-import ReactMarkdown, { type Components } from 'react-markdown';
-import remarkCjkFriendly from 'remark-cjk-friendly';
-import remarkGfm from 'remark-gfm';
+import { type Components } from 'react-markdown';
+import {MarkdownDocument} from './MarkdownDocument';
+
 
 import type { DeliverableDto } from '@chives/server/protocol';
 
 import { fileName, normalizeDeliverablePath } from '../utils/deliverables';
 import { MarkdownImage } from './MarkdownImage';
-import './Markdown.css';
+
 import {trendDraft} from './trendPackage';
 
 const NUMERIC = /^[+\-−]?[\d,]+(?:\.\d+)?(?:\s*(?:%|％|元|倍|万|亿|股|手|天|年|份|个))?(?:\s*[▲▼]\s*[\d.,]+%?)?$/;
@@ -152,6 +152,7 @@ function FilePillIcon(): ReactElement {
 
 export interface MarkdownProps {
   children: string;
+  document?: boolean;
   /** Bot whose workspace relative image paths are read from. */
   botId?: string | undefined;
   /** Directory of the Markdown file, so images resolve next to it before the root. */
@@ -161,23 +162,19 @@ export interface MarkdownProps {
   onOpenDeliverable?: ((deliverable: DeliverableDto, trigger: HTMLElement) => void) | undefined;
 }
 
-export function Markdown({
+export const Markdown=memo(function Markdown({
   children,
+  document=false,
   botId,
   baseDir,
   deliverables = [],
   onOpenDeliverable
 }: MarkdownProps): ReactElement {
   const components: Components = {
-    table: ({ children: rows }) => (
-      <div className="md-table-wrap">
-        <table>{rows}</table>
-      </div>
-    ),
     th: ({ children: head }) => <th>{head}</th>,
-    td: ({ children: cells }) => {
+    td: ({ children: cells, node: _node, ...props }) => {
       const numeric = isNumericText(textOf(cells));
-      return <td className={numeric ? 'md-num' : undefined}>{colorizePercents(cells)}</td>;
+      return <td {...props} className={numeric ? 'md-num' : undefined}>{colorizePercents(cells)}</td>;
     },
     p: ({ node, children: content }) => {
       // Images render as <figure>, which may not sit inside <p>.
@@ -224,7 +221,8 @@ export function Markdown({
       }
       return <code className="md-link-literal">{label}</code>;
     },
-    img: ({ src, alt }) => (
+    img: ({ src, alt }) => typeof src==='string'&&src.startsWith('data:image/')?
+      <img src={src} alt={alt??''} loading="lazy"/>:(
       <MarkdownImage
         src={typeof src === 'string' ? src : ''}
         alt={alt ?? null}
@@ -234,7 +232,7 @@ export function Markdown({
         onOpenDeliverable={onOpenDeliverable}
       />
     ),
-    pre: ({ children: block }) => <pre className="md-pre">{block}</pre>,
+
     code: ({ className, children: codeText }) => (
       <code className={className === undefined ? 'md-inline-code' : `md-code ${className}`}>
         {codeText}
@@ -242,14 +240,5 @@ export function Markdown({
     )
   };
 
-  return (
-    <div className="markdown">
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm, remarkCjkFriendly]}
-        components={components}
-      >
-        {children}
-      </ReactMarkdown>
-    </div>
-  );
-}
+  return <MarkdownDocument mode={document?'document':'conversation'} renderers={components}>{children}</MarkdownDocument>;
+});

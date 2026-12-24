@@ -1,3 +1,4 @@
+import {MarkdownDocument} from './MarkdownDocument';
 import {useEffect,useRef,useState} from 'react';
 import type {BotPortraitDto,BotSummary} from '@chives/server/protocol';
 import {desk} from './deskApi';
@@ -107,7 +108,7 @@ export function CustomBotEditor({target,close,reload}:{target:BotSummary|'new'|'
       </details>
      })}</>}
     {step==='review'&&<>{overlap&&<p>{overlap}</p>}{(Object.keys(fields) as (keyof typeof fields)[]).map(input)}
-     {entry&&<details><summary>对照当前版本</summary><p>{entry.profile.role}</p><pre>{entry.profile.persona}</pre></details>}</>}
+     {entry&&<details><summary>对照当前版本</summary><p>{entry.profile.role}</p><MarkdownDocument>{entry.profile.persona}</MarkdownDocument></details>}</>}
     <footer>
      <button onClick={()=>{localStorage.setItem(draftKey,JSON.stringify({p:editing?p:inheritedProfile(p),brief}));close()}}>保存草稿</button>
      {step!=='basic'&&<button onClick={()=>go(step==='review'&&editing?'access':'basic')}>上一步</button>}

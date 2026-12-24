@@ -756,7 +756,7 @@ export class MarketSync{
     return await response.json();
   }
 
-  async readSiteLedger(uid:string,bot:string,section:'trades'|'hits'|'research'|'positions'|'info'|'archive'|'report'|'timeline'|'honors',params:URLSearchParams){
+  async readSiteLedger(uid:string,bot:string,section:'trades'|'hits'|'research'|'positions'|'info'|'archive'|'report'|'rating'|'timeline'|'honors',params:URLSearchParams){
     const response=await fetch(this.endpoint+'/v2/market/bots/'+uid+'/'+bot+'/'+section+'?'+params,{
       headers:validationHeaders(this.endpoint),redirect:'error',
       signal:AbortSignal.any([this.ctrl.signal,AbortSignal.timeout(5000)]),

@@ -1,3 +1,4 @@
+import {MarkdownDocument} from './MarkdownDocument';
 import {HubCompare} from './HubCompare';
 import {HubProfile} from './HubProfile';
 import {HubDevices} from './HubDevices';
@@ -190,7 +191,7 @@ export function HubMarket({initial,onEnter,groups:baseGroups}:{initial:List;onEn
    <small>至少 3 位授权用户，每人仅计一份连续同版样本，等权平均。此数据不参与排名。</small>
    <HubHistory versions={detail.versions}/>
    <HubCost key={'cost-'+focus.offerId} usage={detail.usage}/>
-   <details><summary>策略详解</summary><div style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{detail.guide}</div></details>
+   <details><summary>策略详解</summary><MarkdownDocument>{detail.guide}</MarkdownDocument></details>
   </>}
  </section>;
  return <section className="hub">

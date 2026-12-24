@@ -888,11 +888,11 @@ class PortalTests(unittest.TestCase):
         self.market=Market(str(Path(tmp.name)/"db"))
         self.path="/v2/market/bots"
 
-    def add(self,n,nav=1.0):
+    def add(self,n,nav=1.0,ytd=None,drawdown=.02):
         key,recovery,e=sample(n)
         auth="Bearer "+key
         self.market.write("/v1/devices",auth,dict(uid=e["uid"],recoveryHash=digest(recovery)))
-        e["state"].update(model="GPT-6.3 Astra",provider="Codex",metrics=dict(daily=0,ytd=None,annual=0.1,nav=nav,drawdown=.02,marketValue=1500))
+        e["state"].update(model="GPT-6.3 Astra",provider="Codex",metrics=dict(daily=0,ytd=ytd,annual=0.1,nav=nav,drawdown=drawdown,marketValue=1500))
         self.market.write("/v1/events",auth,e)
         return auth,e
 
@@ -907,6 +907,29 @@ class PortalTests(unittest.TestCase):
             self.assertEqual(len(first["bots"]),100)
             second=self.market.read(self.path,dict(args,before=str(first["next"]),revision=str(first["revision"])))
             self.assertEqual([x["cursor"] for x in first["bots"]+second["bots"]],list(range(1,102)))
+
+    def test_market_denominator(self):
+        _,bot=self.add(1,2)
+        def report():
+            return self.market.read(self.path+"/"+bot["uid"]+"/"+bot["bot"]+"/report",{})
+        self.assertEqual(report()["nav"],dict(value=2,total=1,wins=0))
+        for i in range(2,21):self.add(i)
+        self.assertEqual(report()["nav"],dict(value=2,total=20,wins=19))
+        self.assertEqual(report()["annual"]["wins"],0)
+        self.add(21,2)
+        self.assertEqual(report()["nav"],dict(value=2,total=21,wins=19))
+
+    def test_missing_scores_tie_below_negative_returns(self):
+        _,a=self.add(1)
+        _,b=self.add(2,ytd=-.1,drawdown=.01)
+        self.add(3,ytd=.2,drawdown=.03)
+        self.add(4)
+        def report(bot):
+            return self.market.read(self.path+"/"+bot["uid"]+"/"+bot["bot"]+"/report",{})
+        self.assertEqual(report(a)["ytd"],dict(value=None,total=4,wins=0))
+        self.assertEqual(report(b)["ytd"]["wins"],2)
+        self.assertEqual(report(a)["drawdown"]["wins"],1)
+        self.assertEqual(report(b)["drawdown"]["wins"],3)
 
     def test_follow_archive_report(self):
         import base64,zipfile,io

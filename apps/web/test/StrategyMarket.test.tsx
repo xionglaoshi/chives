@@ -167,6 +167,8 @@ it('opens a public Bot URL without loading the market index',async()=>{
  const uid='u_'+'1'.repeat(32), bot='public_fund',version='a'.repeat(64);
  const fetchMock=vi.fn(async(input:RequestInfo|URL)=>{
    const path=String(input);
+   if(path.includes('/market/site-positions/'))return jsonResponse({items:[],seq:1,total:0,next:null});
+   if(path.includes('/market/site-info/'))return jsonResponse({nickname:'测试作者'});
    if(path.includes('/market/bots/'+uid+'/'+bot))return jsonResponse({
      summary:{uid,bot,version,name:'公开测试基金',seq:1,initial:100,equity:100,cash:100},
      state:{trades:[],positions:[],research:[],curve:[]},
@@ -177,7 +179,7 @@ it('opens a public Bot URL without loading the market index',async()=>{
  });
  vi.stubGlobal('fetch',fetchMock);
  render(<StrategyMarket bots={[]} market detail={uid+'/'+bot} open={()=>{}} onEnter={()=>{}} onRoster={()=>{}} onOpenDeliverable={()=>{}}/>);
- expect(await screen.findByRole('heading',{name:'公开测试基金'})).toBeTruthy();
+ expect(await screen.findByRole('heading',{name:'公开测试基金@测试作者'})).toBeTruthy();
  expect(fetchMock.mock.calls.some(([path])=>String(path).includes('/site-page'))).toBe(false);
 });
 

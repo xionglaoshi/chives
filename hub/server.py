@@ -19,6 +19,11 @@ import threading
 import zlib
 from urllib.parse import urlsplit, parse_qs
 
+import sys
+# The isolated Hub process loads only sibling code from its deployment directory.
+sys.path.insert(0,str(Path(__file__).resolve().parent))
+import rating
+
 MAX_BYTES = 1_500_000
 MAX_EXPANDED = 8_000_000
 compressed_slots = threading.BoundedSemaphore(4)
@@ -240,7 +245,8 @@ def withdraw(c,uid,bot,seq):
     c.execute("DELETE FROM market_search WHERE rowid IN (SELECT cursor FROM bots WHERE uid=? AND bot=?)",(uid,bot))
     key=(uid,bot)
     c.execute("DELETE FROM portal_follows WHERE uid=? AND bot=?",(uid,bot))
-    for table in ("portal_honors","events","bots","market_positions","market_position_heads","market_trade_days","market_trade_heads","market_page_history","ranking_inputs","idea_cards","version_changes","packages"):
+    rating.parent(c,key)
+    for table in ("rating_exposure","rating_current","rating_jobs","rating_history","portal_honors","events","bots","market_positions","market_position_heads","market_trade_days","market_trade_heads","market_page_history","ranking_inputs","idea_cards","version_changes","packages"):
         c.execute(f"DELETE FROM {table} WHERE uid=? AND bot=?",key)
     c.execute("DELETE FROM discussions WHERE author=? AND bot=?",key)
     c.execute("INSERT OR REPLACE INTO removed VALUES(?,?,?)",(*key,seq))
@@ -299,7 +305,7 @@ class Market:
         self.market_revisions={}
         self.lock=threading.Lock()
         with closing(self.open()) as c:
-            c.executescript(SCHEMA)
+            c.executescript(SCHEMA+rating.SCHEMA)
             self.prepare_versions(c)
             for key in ("metrics.annual","metrics.nav","month","quarter","metrics.drawdown"):
                 col=f"json_extract(summary,'$.{key}')"
@@ -417,7 +423,9 @@ class Market:
                 check(c.execute("SELECT 1 FROM bots WHERE uid=? AND bot=?",target).fetchone(),"not_found",404)
                 c.execute("INSERT OR IGNORE INTO portal_follows VALUES(?,?,?)" if data["enabled"] else
                           "DELETE FROM portal_follows WHERE viewer=? AND uid=? AND bot=?",(uid,*target))
-                if c.execute("SELECT changes()").fetchone()[0]:advance(c)
+                if c.execute("SELECT changes()").fetchone()[0]:
+                    advance(c)
+                    rating.enqueue(c,target,0)
                 return {"count":c.execute("SELECT count(*) FROM portal_follows WHERE uid=? AND bot=?",target).fetchone()[0]}
             if route=="/v1/profile":return profile(c,uid,data)
             if route=="/v1/withdraw":
@@ -555,7 +563,11 @@ class Market:
                 SELECT cursor,uid,bot,?,?,summary FROM bots WHERE uid=? AND bot=?""",
                 (cursor,int(time.time())+310,uid,bot))
             c.execute("DELETE FROM market_search WHERE rowid IN (SELECT cursor FROM bots WHERE uid=? AND bot=?)",(uid,bot))
+            rating.parent(c,(uid,bot))
             c.execute("INSERT OR REPLACE INTO bots VALUES(?,?,?,?,?,?)",(uid,bot,seq,cursor,encode(summary),encode(state)))
+            rating.record_exposure(c,(uid,bot),state)
+            rating.enqueue(c,(uid,bot))
+            rating.parent(c,(uid,bot))
             index_market_search(c,summary)
             project_positions(c,uid,bot,cursor,state)
             project_trade_days(c,uid,bot,cursor,delta["trades"])
@@ -613,13 +625,17 @@ class Market:
                 return self.discussion(c,target)
             if path=="/v1/health":
                 return {"product":"ChivesMCP Hub","version":VERSION,"cursor":cursor}
-            portal=re.fullmatch(r"/v2/market/bots/(u_[a-f0-9]{32})/([a-z][a-z0-9_]{0,31})/(report|archive|info|timeline|honors)",path)
+            portal=re.fullmatch(r"/v2/market/bots/(u_[a-f0-9]{32})/([a-z][a-z0-9_]{0,31})/(rating|report|archive|info|timeline|honors)",path)
             if portal:
                 uid,bot,part=portal.groups()
                 pair=(uid,bot)
                 row=c.execute("SELECT summary FROM bots WHERE uid=? AND bot=?",pair).fetchone()
                 check(row,"not_found",404)
                 info=json.loads(row[0])
+                if part=="rating":
+                    current=c.execute("SELECT body FROM rating_current WHERE uid=? AND bot=?",pair).fetchone()
+                    pending=c.execute("SELECT 1 FROM rating_jobs WHERE uid=? AND bot=?",pair).fetchone()
+                    return dict(pending=bool(pending or not current),rating=json.loads(current[0]) if current else None)
                 if part in ("timeline","honors"):
                     offset=int(query.get("before",0))
                     check(0<=offset<2**31)
@@ -651,6 +667,11 @@ class Market:
                     import io,zipfile
                     out=io.BytesIO()
                     with zipfile.ZipFile(out,"w",zipfile.ZIP_DEFLATED) as z:
+                        rating_row=c.execute("SELECT body FROM rating_current WHERE uid=? AND bot=?",pair).fetchone()
+                        if rating_row:
+                            z.writestr("evaluation/current.json",rating_row[0])
+                            for day,version,body in c.execute("SELECT day,version,body FROM rating_history WHERE uid=? AND bot=?",pair):
+                                z.writestr(f"evaluation/history/{day}-{version}.json",body)
                         z.writestr("summary.json",row[0])
                         z.writestr("state.json",c.execute("SELECT state FROM bots WHERE uid=? AND bot=?",pair).fetchone()[0])
                         for item in c.execute("SELECT digest,payload FROM packages WHERE uid=? AND bot=?",pair):
@@ -662,16 +683,23 @@ class Market:
                         z.writestr("versions.json",encode([dict(x) for x in c.execute("SELECT seq,stamp,version FROM version_changes WHERE uid=? AND bot=? ORDER BY seq",pair)]))
                         z.writestr("manifest.json",encode(dict(uid=uid,bot=bot,version=info["version"],files=z.namelist())))
                     return {"zip":base64.b64encode(out.getvalue()).decode()}
-                result={}
+                # Count strictly worse scores in one snapshot. Missing scores tie for last.
+                values={}
+                counts=[]
+                args=[]
                 for k in ("nav","annual","ytd","daily","week","month","drawdown"):
                     period=k in ("week","month")
                     n=(info if period else info.get("metrics",{})).get(k)
-                    if n is None:continue
+                    values[k]=n
                     col="json_extract(summary,'$."+("" if period else "metrics.")+k+"')"
-                    pred=f"abs({col})>abs(?)" if k=="drawdown" else f"{col}<?"
-                    total,wins=c.execute(f"SELECT count({col})-1,sum({pred}) FROM bots",(n,)).fetchone()
-                    result[k]=dict(value=n,total=total,wins=wins)
-                return result
+                    if n is None:
+                        counts.append("0")
+                    else:
+                        worse=f"abs({col})>abs(?)" if k=="drawdown" else f"{col}<?"
+                        counts.append(f"count(CASE WHEN {col} IS NULL OR {worse} THEN 1 END)")
+                        args.append(n)
+                total,*wins=c.execute("SELECT count(*),"+",".join(counts)+" FROM bots",args).fetchone()
+                return {k:dict(value=n,total=total,wins=w) for (k,n),w in zip(values.items(),wins)}
             market_detail=re.fullmatch(
                 r"/v2/market/bots/(u_[a-f0-9]{32})/([a-z][a-z0-9_]{0,31})/(overview|trades|hits|research|positions)",path)
             if market_detail:
@@ -1280,4 +1308,6 @@ if __name__=="__main__":
     args.db.parent.mkdir(exist_ok=True,parents=True)
     with Server(args.port,args.db) as httpd:
         print("ChivesMCP Hub",VERSION,httpd.server_address,flush=True)
+        threading.Thread(target=rating.worker,daemon=True,args=(httpd.market,SESSIONS,SESSION_INDEX,
+            Path("/var/lib/chives-index/000300.json"))).start()
         httpd.serve_forever()
