@@ -1,3 +1,6 @@
+import {execFileSync} from 'node:child_process';
+import {mkdtempSync,rmSync,readdirSync,renameSync,statSync} from 'node:fs';
+import {tmpdir} from 'node:os';
 import {gzip,gzipSync,gunzipSync} from 'node:zlib';
 import {promisify} from 'node:util';
 import {createHash,randomBytes} from 'node:crypto';
@@ -23,7 +26,7 @@ function storedEvent(payload:string){
   const compressed=gzipSync(payload,{level:1});
   return compressed.length<size?compressed:payload;
 }
-type HostSource={fund:Installed;account:WaveFund;model:string;modelTokens?:number|null;modelUsage?:{model:string;calls:number;measured:number;tokens:number|null}[]};
+type HostSource={display?:{name:string;introduction:string};portrait?:string;provider?:string;fund:Installed;account:WaveFund;model:string;modelTokens?:number|null;modelUsage?:{model:string;calls:number;measured:number;tokens:number|null}[]};
 export const defaultHub='https://150.158.11.154/chivesmcp';
 // A test deployment always uses a separate path, storage and access boundary.
 function validationHeaders(endpoint:string):Record<string,string>{
@@ -54,7 +57,7 @@ const publicRows={
 };
 const markFields=new Set(['day','phase','generated']);
 const parentFields=new Set(['uid','bot','version']);
-const stateFields=new Set(['name','version','model','provider','status','initial','cash','equity','modelTokens','researchPhase']);
+const stateFields=new Set(['installedAt','name','introduction','portrait','version','model','provider','status','initial','cash','equity','modelTokens','researchPhase']);
 const eventFields=new Set(['uid','bot','seq','stamp']);
 function checkScalar(fields:Set<string>,key:string,value:unknown){
   if(!fields.has(key)||value!==null&&typeof value==='object'||typeof value==='string'&&privateContent.test(value))
@@ -71,6 +74,14 @@ function checkLedger(state:Record<string,unknown>){
       if(!Array.isArray(value))throw Error('公开账本格式异常。');
       const fields=publicRows[key as keyof typeof publicRows];
       for(const item of value)checkRow(fields,item);
+    }else if(key==='metrics')checkRow(new Set(['daily','ytd','annual','nav','drawdown','marketValue']),value);
+    else if(key==='journal'){
+      if(!value||typeof value!=='object'||privateContent.test(JSON.stringify(value))||Buffer.byteLength(JSON.stringify(value))>500000)throw Error('复盘数据异常');
+      for(const [part,rows] of Object.entries(value)){
+        const keys=({selection:'code name round price change volumeRatio category reason',orders:'code name side budget signal reason',reviews:'date lines',assessment:'phase signalDate outcome batches candidateCount',transitions:'from to effectiveDay at'} as Record<string,string>)[part];
+        if(!keys||!Array.isArray(rows))throw Error('复盘数据异常');
+        for(const row of rows)checkRow(new Set(keys.split(' ')),row);
+      }
     }else if(key==='valuation')checkRow(markFields,value);
     else if(key==='parent'){
       if(value!==null)checkRow(parentFields,value);
@@ -78,17 +89,27 @@ function checkLedger(state:Record<string,unknown>){
   }
 }
 
-function publishable(src:HostSource,parent:Parent|null){
+function publishable(src:HostSource,parent:Parent|null,r:ReturnType<WaveFund["report"]>){
   const {fund,account,model}=src;
   const pkg=fund.revisions.active();
   checkPublicRules(pkg);
-  const r=account.report();
   const day=r.last;
   const current=account.currentResearch;
   const research=new Map<string,{code:string;name:string}>();
   for(const {code,name} of current?.stocks??day?.evidence??[])research.set(code,{code,name:name||code});
+  const prev=r.curve.filter(x=>day&&x.date<day.date);
+  const rate=(base?:{equity:number|null})=>day?.equity!=null&&(!base||base.equity)?day.equity/(base?.equity??r.initial)-1:null;
   const state={
-    name:fund.identity.name,version:fundPackageDigest(pkg),model,status:account.trashed?'stopped':r.status,initial:r.initial,
+    provider:src.provider??model,
+    metrics:{daily:rate(prev.at(-1)),ytd:rate(prev.filter(x=>x.date.slice(0,4)!==day?.date.slice(0,4)).at(-1)),
+      annual:r.fundAnnualizedReturn,nav:r.fundNetAssetValue,drawdown:r.drawdown,marketValue:day?.equity!=null?day.equity-day.cash:null},
+    journal:{selection:(day?.evidence??[]).slice(0,500).map(({code,name,round,price,change,volumeRatio,category,reason})=>({code,name,round,price,change,volumeRatio,category,reason})),orders:(day?.pending??[]).map(({code,name,side,budget,signal,reason})=>({code,name,side,budget,signal,reason})),
+      reviews:(r.reviews??[]).map(({date,lines})=>({date,lines:JSON.stringify(lines)})),
+      assessment:r.lastDecision?[{phase:r.lastDecision.phase,signalDate:r.lastDecision.signalDate,outcome:r.lastDecision.outcome,batches:r.lastDecision.batches,candidateCount:r.lastDecision.candidateCount}]:[],
+      transitions:(r.ruleTransitions??[]).map(({from,to,effectiveDay,at})=>({from,to,effectiveDay,at}))},
+    ...(src.display?{introduction:src.display.introduction}:{}),...(src.portrait?{portrait:src.portrait}:{}),
+    ...(fund.identity.installedAt?{installedAt:fund.identity.installedAt}:{}),
+    name:src.display?.name??fund.identity.name,version:fundPackageDigest(pkg),model,status:account.trashed?'stopped':r.status,initial:r.initial,
     ...(day?.date&&Number.isFinite(Date.parse(day.generated))?{valuation:{
       day:day.date,phase:r.liveAsOf?'live':'settled',generated:new Date(day.generated).toISOString(),
     }}:{}),
@@ -123,7 +144,7 @@ function restoredListing(payload:unknown){
   try{
     const value=JSON.parse(String(payload)) as Page&{cachedAt:string;digest?:string};
     if(!Array.isArray(value.bots)||!Number.isSafeInteger(value.cursor)||value.cursor<0||
-       !Number.isFinite(Date.parse(value.cachedAt))||(value.bots[0]?.cursor??0)!==value.cursor)return;
+       !Number.isFinite(Date.parse(value.cachedAt))||(value.bots[0]?.cursor??0)>value.cursor)return;
     const ids=new Set<string>();
     let previous=Infinity;
     for(const row of value.bots){
@@ -132,13 +153,13 @@ function restoredListing(payload:unknown){
       previous=row.cursor;ids.add(id);
     }
     const {bots,cursor,cachedAt,digest}=value;
-    if(digest===undefined)return {bots,cursor,cachedAt,legacy:true};
+    if(digest===undefined)return (bots[0]?.cursor??0)===cursor?{bots,cursor,cachedAt,legacy:true}:undefined;
     if(digest!==hash(JSON.stringify(bots)))return;
     return {bots,cursor,cachedAt};
   }catch{return;}
 }
 
-function completeSnapshot(parts:string[],value:Record<string,unknown>){
+function completeSnapshot(parts:string[],value:Record<string,unknown>,compact:boolean|2=false){
   if(!value||typeof value!=='object')return false;
   if(parts[2]==='bots'&&parts.length>=5&&!parts[5]?.startsWith('history')){
     const summary=value.summary as Record<string,unknown>|undefined;
@@ -146,9 +167,9 @@ function completeSnapshot(parts:string[],value:Record<string,unknown>){
     return summary?.uid===parts[3]&&summary?.bot===parts[4]&&Number.isSafeInteger(summary?.seq)&&
       Number(summary?.seq)>0&&!!value.package&&!!state&&Array.isArray(value.versions)&&
       Number.isSafeInteger(summary?.cursor)&&Number(summary?.cursor)>0&&
-      Array.isArray(state.trades)&&state.trades.length===summary?.fills&&
-      Array.isArray(state.positions)&&state.positions.length===summary?.holdings&&
-      Array.isArray(state.research)&&state.research.length===summary?.researching&&
+      Array.isArray(state.trades)&&state.trades.length===(compact?0:summary?.fills)&&
+      Array.isArray(state.positions)&&state.positions.length===(compact===2?0:summary?.holdings)&&
+      Array.isArray(state.research)&&state.research.length===(compact===2?0:summary?.researching)&&
       typeof summary?.version==='string'&&summary.version===state.version;
   }
   if(!Number.isSafeInteger(value.cursor)||Number(value.cursor)<0)return false;
@@ -157,10 +178,10 @@ function completeSnapshot(parts:string[],value:Record<string,unknown>){
   return !parts[2]?.startsWith('bots')||Array.isArray(value.bots);
 }
 
-function restoredPublic(parts:string[],payload:unknown){
+function restoredPublic(parts:string[],payload:unknown,compact:boolean|2=false){
   try{
     const value=JSON.parse(String(payload));
-    if(completeSnapshot(parts,value))return value;
+    if(completeSnapshot(parts,value,compact))return value;
   }catch{/* Fetch the complete record again, without a cursor. */}
 }
 
@@ -171,10 +192,13 @@ export class MarketSync{
   private identity:Identity;
   private endpoint:string;
   private timer?:ReturnType<typeof setInterval>;
+  private bulkTimer?:ReturnType<typeof setTimeout>;
+  private deferredBulk=new Map<string,{seq:number;release:number}>();
   private syncing:Promise<void>|null=null;
   private closed=false;
   private registered=false;
   private interrupted=new Set<string>();
+  private delta=false;
   private tradeAppend=false;
   private tradeRows=false;
   private problem='';
@@ -186,6 +210,7 @@ export class MarketSync{
     const url=new URL(endpoint);
     if((url.protocol!=='https:'&&!(url.protocol==='http:'&&url.hostname==='127.0.0.1'))||url.search||url.username||url.password||url.hash)
       throw Error('市场地址必须是 HTTPS 或本机调试服务');
+    this.pageCacheDir=join(dir,'cache','market-pages');
     this.endpoint=url.href.replace(/\/$/,'');
     const secret=join(dir,'secrets','market');
     this.identity=privateIdentity(secret,this.endpoint,machineSeed);
@@ -194,6 +219,7 @@ export class MarketSync{
     this.db=new DatabaseSync(join(secret,'outbox.sqlite'));
     this.db.exec(`
       PRAGMA journal_mode=WAL;
+      CREATE TABLE IF NOT EXISTS parts(bot TEXT PRIMARY KEY,seq INTEGER,hashes TEXT);
       CREATE TABLE IF NOT EXISTS targets(bot TEXT PRIMARY KEY,seq INTEGER,version TEXT,signature TEXT,ack INTEGER DEFAULT 0,parent TEXT);
       CREATE TABLE IF NOT EXISTS confirmed_trades(bot TEXT PRIMARY KEY,seq INTEGER,fills INTEGER,digest TEXT);
       CREATE TABLE IF NOT EXISTS pending(bot TEXT,seq INTEGER,payload TEXT,PRIMARY KEY(bot,seq));
@@ -212,26 +238,35 @@ export class MarketSync{
       initial.cachedAt=checked.stamp;
     this.listing=new MarketListing(async before=>{
       const path='/v1/bots'+(before?'?before='+before:'');
-      const response=await fetch(this.endpoint+path,{headers:validationHeaders(this.endpoint),
+      const response=await fetch(this.endpoint+path,{headers:{...validationHeaders(this.endpoint),'X-Chives-Compact':'1'},
         signal:AbortSignal.any([this.ctrl.signal,AbortSignal.timeout(5000)]),redirect:'error'});
       if(!response.ok)throw Error('HTTP '+response.status);
-      return await response.json() as Page;
+      const page=await response.json() as Page&{owners?:Record<string,{nickname:string;avatar?:string;avatarVersion?:string}>};
+      for(const row of page.bots){
+        const owner=page.owners?.[row.uid];
+        if(owner)Object.assign(row,{nickname:owner.nickname,avatar:owner.avatar});
+      }
+      return page;
     },value=>{this.db.prepare('INSERT OR REPLACE INTO cache VALUES(?,?,?)').run(key,JSON.stringify({...value,digest:hash(JSON.stringify(value.bots))}),value.cachedAt);},
     initial,value=>{this.db.prepare('INSERT OR REPLACE INTO cache VALUES(?,?,?)').run(checkedKey,String(value.cursor),value.cachedAt);});
   }
   get uid(){return this.identity.uid;}
+  sync(){
+      this.capture();
+      if(this.profileSource&&!this.saving)void this.saveProfile(this.profileSource()).catch(()=>{this.problem='用户资料同步失败，请检查用户资料。';});
+  }
   start(){
-    this.capture();
-    this.timer=setInterval(()=>this.capture(),30_000);
+    this.sync();
+    this.timer=setInterval(()=>this.sync(),30_000);
     this.timer.unref();
   }
   async close(){
-    clearInterval(this.timer);this.closed=true;this.ctrl.abort();
+    clearInterval(this.timer);clearTimeout(this.bulkTimer);this.closed=true;this.ctrl.abort();
     await Promise.allSettled([this.listing.close(),this.syncing,...this.inflight.values()]);
     this.db.close();
   }
   status(){
-    const rows=this.db.prepare('SELECT bot,seq,ack FROM targets ORDER BY bot').all();
+    const rows=this.db.prepare("SELECT bot,seq,ack FROM targets WHERE signature!='withdraw' OR ack<seq ORDER BY bot").all();
     return {uid:this.uid,endpoint:this.endpoint,bots:rows,problem:[...this.captureErrors.values(),this.problem,this.readError,this.listing.unavailable?'市场列表更新失败':''].filter(Boolean).join('，'),
       pending:this.db.prepare('SELECT count(*) total FROM pending').get()?.total,active:!!this.syncing};
   }
@@ -279,11 +314,23 @@ export class MarketSync{
       const bot=src.fund.identity.id;
       try{
         const prev=this.db.prepare('SELECT * FROM targets WHERE bot=?').get(bot);
+        const report=src.account.report();
+        if(src.account.trashed||report.status==='archived'){
+          if(!prev||prev.signature==='withdraw')continue;
+          const seq=Number(prev.seq)+1;
+          this.db.exec('BEGIN IMMEDIATE');
+          try{
+            this.db.prepare('INSERT INTO pending VALUES(?,?,?)').run(bot,seq,JSON.stringify({uid:this.uid,bot,seq,withdraw:true}));
+            this.db.prepare("UPDATE targets SET seq=?,signature='withdraw',version='' WHERE bot=?").run(seq,bot);
+            this.db.exec('COMMIT');
+          }catch(e){this.db.exec('ROLLBACK');throw e;}
+          continue;
+        }
         const ancestor=src.fund.identity.parent;
         const parent=ancestor?{uid:ancestor.publisherId,bot:ancestor.id,version:ancestor.digest}:null;
         src.account.onCommitted=()=>this.capture(bot);
         src.account.onResearch=()=>this.capture(bot);
-        const {state:core,pkg}=publishable(src,parent);
+        const {state:core,pkg}=publishable(src,parent,report);
         const hits=this.db.prepare('SELECT date,code,name,at FROM hits WHERE bot=? ORDER BY date,at,code').all(bot);
         const state={...core,hits};
         checkLedger(state);
@@ -316,8 +363,12 @@ export class MarketSync{
     const encoding:Record<string,string>=typeof wire==='string'?{}:{'Content-Encoding':'gzip'};
     const res=await fetch(this.endpoint+path,{method:'POST',signal:AbortSignal.any([this.ctrl.signal,AbortSignal.timeout(9000)]),
       redirect:'error',headers:{...validationHeaders(this.endpoint),'Content-Type':'application/json','Authorization':'Bearer '+this.identity.device,...encoding},body:wire});
+    if(!res.ok&&path==='/v1/profile'){
+      const messages:Record<string,string>={nick_taken:'该昵称已被他人注册，请更换一个。',email_taken:'该邮箱已被他人注册，请更换一个。',phone_taken:'该手机号码已被他人注册，请更换一个。',phone_invalid:'请填写有效的手机号码。',email_invalid:'请填写有效的邮箱。'};
+      throw Error(messages[(await res.json() as {error:string}).error]??'服务器未确认注册，请稍后重试。');
+    }
     if(!res.ok)throw Error('同步未成功 · HTTP '+res.status);
-    return await res.json() as {ack?:number;registered?:boolean;tradeAppend?:boolean;tradeRows?:number};
+    return await res.json() as {ack?:number;registered?:boolean;tradeAppend?:boolean;tradeRows?:number;delta?:number;withdrawn?:Record<string,number>};
   }
   flush(verifyDevice=false){
     if(this.syncing)return this.syncing;
@@ -332,8 +383,24 @@ export class MarketSync{
         this.problem='服务器拒绝本机写入（HTTP 403）。如已换机，请暂停旧机 Bot，改在新机运行。否则请核对身份恢复记录。';
       }else this.problem=e instanceof Error&&e.message.startsWith('同步')?e.message:
         pending?'官方市场暂不可达，公开记录已在本地排队。':'官方市场暂不可达，未能确认本机写入权限。';
-    }).finally(()=>{this.syncing=null;});
+    }).finally(()=>{this.syncing=null;this.scheduleBulkFlush();});
     return this.syncing;
+  }
+  async ideaCard(target:{author:string;bot:string;version:string},card?:object){
+    if(card){
+      if(this.closed||this.uid!==target.author||(this.identity.endpoint??defaultHub)!==this.endpoint)throw Error('identity');
+      await this.register();
+      return this.post('/v1/ideas',JSON.stringify({uid:this.uid,bot:target.bot,version:target.version,card})) as Promise<{recorded?:string}>;
+    }
+    const response=await fetch(this.endpoint+'/v1/ideas?'+new URLSearchParams(target),{
+      headers:validationHeaders(this.endpoint),redirect:'error',signal:AbortSignal.any([this.ctrl.signal,AbortSignal.timeout(5000)])});
+    if(!response.ok)throw Error('摘要服务暂不可用');
+    return response.json() as Promise<{card:unknown}>;
+  }
+  async follow(author:string,bot:string,enabled:boolean){
+    if(this.closed||(this.identity.endpoint??defaultHub)!==this.endpoint)throw Error('identity');
+    await this.register();
+    return this.post('/v1/follow',JSON.stringify({uid:this.uid,author,bot,enabled}));
   }
   async discussion(target:{author:string;bot:string;version:string},vote?:{topic:string;choice:string}){
     if(vote){
@@ -347,15 +414,64 @@ export class MarketSync{
     if(!response.ok)throw Error('HTTP '+response.status);
     return response.json();
   }
+  private saving=false;
+  profileSource?:()=>{name:string;email:string;phone:string;avatar:string};
+  async saveProfile(p:{name:string;email:string;phone:string;avatar:string},manual=false){
+    if(this.saving)throw Error('正在同步资料，请稍后重试。');
+    if((this.identity.endpoint??defaultHub)!==this.endpoint)throw Error('身份与服务器不匹配');
+    const name=p.name.normalize('NFKC').trim()||'无名老韭菜'+this.uid.slice(-4);
+    const key='profile:'+this.uid;
+    const signature=hash(JSON.stringify([name,p.email,p.phone,p.avatar]));
+    if(this.db.prepare('SELECT payload FROM cache WHERE path=?').get(key)?.payload===signature){
+      if(manual)await this.register(true);
+      return name;
+    }
+    this.saving=true;
+    try{
+      let avatar=p.avatar;
+      if(avatar){
+        const raw=Buffer.from(avatar.split(',')[1]!,'base64');
+        if(!avatar.startsWith('data:image/png;')||raw.readUInt32BE(16)>100||raw.readUInt32BE(20)>100){
+          const dir=mkdtempSync(join(tmpdir(),'chives-avatar-'));
+          try{
+            const file=join(dir,'original'),out=join(dir,'small.png');
+            writeFileSync(file,raw,{mode:0o600});
+            execFileSync('/usr/bin/sips',['-s','format','png','-z','100','100',file,'--out',out],{timeout:5000});
+            avatar='data:image/png;base64,'+readFileSync(out).toString('base64');
+          }finally{rmSync(dir,{recursive:true,force:true});}
+        }
+      }
+      await this.register();
+      const result=await this.post('/v1/profile',JSON.stringify({uid:this.uid,name,email:p.email,phone:p.phone,avatar}));
+      if(!result.registered)throw Error('注册未确认');
+      this.db.prepare('INSERT OR REPLACE INTO cache VALUES(?,?,?)').run(key,signature,new Date().toISOString());
+      this.listing.invalidate();
+      return name;
+    }finally{this.saving=false;}
+  }
   private async register(force=false){
     if(force||!this.registered){
       const r=await this.post('/v1/devices',JSON.stringify({uid:this.uid,recoveryHash:hash(this.identity.recovery)}));
       if(!r.registered)throw Error('同步身份未确认');
+      this.delta=r.delta===1;
+      for(const [bot,seq] of Object.entries(r.withdrawn??{})){
+        if(Number.isSafeInteger(seq))this.db.prepare("UPDATE targets SET signature='withdraw',version='' WHERE bot=? AND seq=? AND ack=?").run(bot,seq,seq);
+      }
       this.tradeAppend=r.tradeAppend===true;
       this.tradeRows=r.tradeRows===1;
       this.registered=true;
     }
   }
+  private scheduleBulkFlush(){
+    clearTimeout(this.bulkTimer);
+    if(this.closed||!this.deferredBulk.size)return;
+    const now=Date.now();
+    const future=Array.from(this.deferredBulk.values(),row=>row.release).filter(release=>release>now);
+    if(!future.length)return;
+    this.bulkTimer=setTimeout(()=>void this.flush(),Math.min(...future)-now);
+    this.bulkTimer.unref();
+  }
+
   private async drain(verifyDevice=false){
     await this.register(verifyDevice);
     const failed=new Map<string,string>();
@@ -366,16 +482,17 @@ export class MarketSync{
     // first. A single ledger always remains eligible on its next flush.
     let consecutiveFailures=0;
     const deferred=new Set(this.interrupted);
+    const bulkDelayed=new Set<string>();
     const next=this.db.prepare(`SELECT bot,seq,payload FROM pending
       WHERE bot NOT IN (SELECT value FROM json_each(?))
       ORDER BY rowid LIMIT 1`);
     const other=this.db.prepare('SELECT 1 FROM pending WHERE bot<? UNION ALL SELECT 1 FROM pending WHERE bot>? LIMIT 1');
     while(!this.closed){
-      let row=next.get(JSON.stringify([...failed.keys(),...served,...deferred])) as QueueItem|undefined;
+      let row=next.get(JSON.stringify([...failed.keys(),...served,...deferred,...bulkDelayed])) as QueueItem|undefined;
       if(!row&&deferred.size){
         for(const bot of deferred)this.interrupted.delete(bot);
         deferred.clear();
-        row=next.get(JSON.stringify([...failed.keys(),...served])) as QueueItem|undefined;
+        row=next.get(JSON.stringify([...failed.keys(),...served,...bulkDelayed])) as QueueItem|undefined;
       }
       if(!row){
         if(!served.size)break;
@@ -386,6 +503,7 @@ export class MarketSync{
       // Older installations can have unsent revisions in the durable queue.
       // Never transmit a rejected package or renumber its ledger.
       let body:string;
+      let hashes='',withdraw=false,hasTrades=false;
       let confirmed:{fills:number;digest:string}|undefined;
       try{
         body=typeof row.payload==='string'?row.payload:
@@ -397,10 +515,22 @@ export class MarketSync{
       try{
         const event=JSON.parse(body);
         if(!event||typeof event!=='object'||Array.isArray(event))throw Error('invalid event');
+        withdraw=event.withdraw===true;
+        if(withdraw){
+          body=JSON.stringify({uid:this.uid,bot:row.bot,seq:row.seq});
+        }else{
         for(const [key,value] of Object.entries(event)){
           if(key==='package')checkPublicRules(value);
           else if(key==='state')checkLedger(event.state);
           else checkScalar(eventFields,key,value);
+        }
+        const current=Object.fromEntries(Object.entries(event.state??{}).map(([k,v])=>[k,hash(JSON.stringify(v))]));
+        hashes=JSON.stringify(current);
+        const prior=this.db.prepare('SELECT hashes FROM parts WHERE bot=? AND seq=?').get(row.bot,row.seq-1);
+        if(this.delta&&prior){
+          const old=JSON.parse(String(prior.hashes));
+          const same=Object.keys(current).filter(k=>k!=='trades'&&current[k]===old[k]);
+          if(same.length){event.unchanged=same;for(const k of same)delete event.state[k];}
         }
         const trades=event.state?.trades;
         if(Array.isArray(trades)&&trades.length){
@@ -426,13 +556,27 @@ export class MarketSync{
             event.state.trades=[];
           }
         }
+        hasTrades=Boolean(event.state?.trades?.length||event.tradeRows?.length);
         // Send only the checked object, never the original bytes with shadowed JSON keys.
         body=JSON.stringify(event);
+        }
       }catch{
         failed.set(row.bot,'待上报策略或账本未通过本机隐私检查，已保留原记录并暂停该 Bot 上报。');
         continue;
       }
-      try{r=await this.post('/v1/events',body);}
+      if(!verifyDevice&&!withdraw&&!hasTrades&&Buffer.byteLength(body)>=128*1024){
+        let wait=this.deferredBulk.get(row.bot);
+        if(wait?.seq!==row.seq){
+          // Distribute large research-only reports across clients, while other
+          // ledgers can continue sending trades and withdrawal events.
+          const delay=1000+Number.parseInt(hash(this.uid+'/'+row.bot+'/'+row.seq).slice(0,4),16)%7001;
+          wait={seq:row.seq,release:Date.now()+delay};
+          this.deferredBulk.set(row.bot,wait);
+        }
+        if(wait.release>Date.now()){bulkDelayed.add(row.bot);continue;}
+      }
+      this.deferredBulk.delete(row.bot);
+      try{r=await this.post(withdraw?'/v1/withdraw':'/v1/events',body);}
       catch(e){
         // Preserve ordering per bot. A single rejected record cannot block another bot.
         if(e instanceof Error&&/HTTP (400|409|413|422)$/.test(e.message)){
@@ -457,6 +601,8 @@ export class MarketSync{
       if(served.size||other.get(row.bot,row.bot))served.add(row.bot);
       this.db.exec('BEGIN IMMEDIATE');
       try{
+        if(withdraw)this.db.prepare('DELETE FROM parts WHERE bot=?').run(row.bot);
+        else this.db.prepare('INSERT OR REPLACE INTO parts VALUES(?,?,?)').run(row.bot,row.seq,hashes);
         if(confirmed)this.db.prepare('INSERT OR REPLACE INTO confirmed_trades VALUES(?,?,?,?)')
           .run(row.bot,row.seq,confirmed.fills,confirmed.digest);
         this.db.prepare('UPDATE targets SET ack=? WHERE bot=?').run(row.seq,row.bot);
@@ -531,18 +677,18 @@ export class MarketSync{
     this.browserViews.set(key,fills);
     if(this.browserViews.size>256)this.browserViews.delete(this.browserViews.keys().next().value!);
   }
-  async browserRead(path:string,refresh:boolean,known:string|null,fills:string|null,version?:string|null){
-    const result=await this.read(path,refresh) as {
+  async browserRead(path:string,refresh:boolean,known:string|null,fills:string|null,version?:string|null,compact:boolean|2=false){
+    const result=await this.read(path,refresh,compact) as {
       summary?:{cursor:number;fills:number;version:string};package?:unknown;state?:{trades:unknown[]};cachedAt?:string;offline?:boolean};
     const cursor=result.summary?.cursor;
     if(!cursor||path.split('/').length!==5)return result;
     const trades=result.state?.trades;
-    if(Array.isArray(trades)&&trades.length===result.summary?.fills){
+    if(!compact&&Array.isArray(trades)&&trades.length===result.summary?.fills){
       this.rememberPrefix(path,cursor,trades.length);
     }
     if(String(cursor)===known)return {unchanged:cursor,cachedAt:result.cachedAt,offline:!!result.offline};
     const count=known&&this.browserViews.get(path+'#'+known);
-    if(count&&String(count)===fills&&cursor>Number(known)&&Array.isArray(trades)&&
+    if(!compact&&count&&String(count)===fills&&cursor>Number(known)&&Array.isArray(trades)&&
         trades.length===result.summary?.fills&&trades.length>=count){
       const delta={...result,appendTo:Number(known),state:{...result.state,trades:trades.slice(count)}};
       if(version&&version===result.summary.version)delete delta.package;
@@ -550,12 +696,133 @@ export class MarketSync{
     }
     return result;
   }
-  async read(path:string,refresh=false):Promise<unknown>{
+  private pageCacheDir:string;
+
+  private cacheMarketPage(file:string,result:{page:Page;cachedAt:string}){
+    try{
+      const payload=JSON.stringify(result);
+      if(Buffer.byteLength(payload)>2_000_000)return;
+      mkdirSync(this.pageCacheDir,{recursive:true,mode:0o700});
+      const temp=file+'.'+randomBytes(8).toString('hex')+'.tmp';
+      try{
+        writeFileSync(temp,payload,{mode:0o600});
+        renameSync(temp,file);
+      }finally{rmSync(temp,{force:true});}
+      const entries=readdirSync(this.pageCacheDir)
+        .filter(name=>/^[a-f0-9]{64}\.json$/.test(name))
+        .map(name=>{const path=join(this.pageCacheDir,name);return {path,time:statSync(path).mtimeMs};})
+        .sort((a,b)=>b.time-a.time);
+      for(const entry of entries.slice(32))rmSync(entry.path,{force:true});
+    }catch{/* Cache failure must never interrupt an online read. */}
+  }
+
+  async readMarketAvatar(uid:string,version:string){
+    const response=await fetch(this.endpoint+'/v2/market/avatar/'+uid+'/'+version,{
+      headers:validationHeaders(this.endpoint),redirect:'error',
+      signal:AbortSignal.any([this.ctrl.signal,AbortSignal.timeout(5000)]),
+    });
+    if(response.status===404)throw new MissingMarketRecord();
+    if(!response.ok)throw Error('头像暂不可用');
+    const {avatar}=await response.json() as {avatar?:string};
+    if(typeof avatar!=='string'||avatar.length>80_000||!avatar.startsWith('data:image/png;base64,')||
+       hash(avatar)!==version)throw Error('头像响应无效');
+    return Buffer.from(avatar.slice('data:image/png;base64,'.length),'base64');
+  }
+
+  async readCreatorUpdates(author:string){
+    const response=await fetch(this.endpoint+'/v2/market/creator-updates?'+new URLSearchParams({author}),{
+      headers:validationHeaders(this.endpoint),redirect:'error',
+      signal:AbortSignal.any([this.ctrl.signal,AbortSignal.timeout(5000)]),
+    });
+    if(!response.ok)throw Error('公开策略更新暂不可用');
+    return await response.json();
+  }
+
+  async readMarketIdeas(before?:string){
+    const response=await fetch(this.endpoint+'/v2/market/ideas'+(before?'?'+new URLSearchParams({before}):''),{
+      headers:validationHeaders(this.endpoint),redirect:'error',
+      signal:AbortSignal.any([this.ctrl.signal,AbortSignal.timeout(5000)]),
+    });
+    if(!response.ok)throw Error('公开观点验证暂不可用');
+    return await response.json();
+  }
+
+  async readMarketHoldings(query:string){
+    const response=await fetch(this.endpoint+'/v2/market/holdings?'+new URLSearchParams({q:query}),{
+      headers:validationHeaders(this.endpoint),redirect:'error',
+      signal:AbortSignal.any([this.ctrl.signal,AbortSignal.timeout(5000)]),
+    });
+    if(!response.ok)throw Error('模拟持仓统计暂不可用');
+    return await response.json();
+  }
+
+  async readSiteLedger(uid:string,bot:string,section:'trades'|'hits'|'research'|'positions'|'info'|'archive'|'report'|'timeline'|'honors',params:URLSearchParams){
+    const response=await fetch(this.endpoint+'/v2/market/bots/'+uid+'/'+bot+'/'+section+'?'+params,{
+      headers:validationHeaders(this.endpoint),redirect:'error',
+      signal:AbortSignal.any([this.ctrl.signal,AbortSignal.timeout(5000)]),
+    });
+    if(response.status===404)throw new MissingMarketRecord();
+    if(response.status===409)return null;
+    if(!response.ok)throw Error('市场成交暂不可用');
+    return await response.json();
+  }
+
+  async readMarketPage(query:URLSearchParams,cacheOnly=false){
+    const privatePage=query.has('following');
+    if(privatePage){
+      if((this.identity.endpoint??defaultHub)!==this.endpoint)throw Error('identity');
+      query.delete('following');query.set('viewer',this.uid);
+    }
+    query.sort();
+    const key=query.toString();
+    const route='/v2/market/bots';
+    const file=join(this.pageCacheDir,hash(this.endpoint+route+'?avatar_refs=1&'+key)+'.json');
+    let cached:{page:Page;cachedAt:string}|undefined;
+    try{
+      if(statSync(file).size<=2_000_000){
+        const value=JSON.parse(readFileSync(file,'utf8'));
+        if(Array.isArray(value.page?.bots)&&value.page.bots.length<=100&&
+           Number.isSafeInteger(value.page.cursor)&&Number.isFinite(Date.parse(value.cachedAt))&&
+           (value.page.next===null||Number.isSafeInteger(value.page.next)))cached=value;
+      }
+    }catch{/* Missing or corrupt cache. */}
+    if(cacheOnly)return cached?{...cached.page,cachedAt:cached.cachedAt,offline:true}:null;
+    try{
+      const upstream=new URLSearchParams(query);
+      upstream.set('avatar_refs','1');
+      if(cached&&!query.has("limit"))upstream.set('known',String(cached.page.cursor));
+      const response=await fetch(this.endpoint+route+'?'+upstream,{
+        headers:{...validationHeaders(this.endpoint),...(privatePage?{Authorization:'Bearer '+this.identity.device}:{})},redirect:'error',
+        signal:AbortSignal.any([this.ctrl.signal,AbortSignal.timeout(5000)]),
+      });
+      if(response.status===409){
+        try{rmSync(file,{force:true});}catch{/* Optional cache. */}
+        return null;
+      }
+      if(!response.ok)throw Error('市场暂不可用');
+      const value=await response.json() as Omit<Page,'cursor'>&{unchanged?:number;revision:number;available?:string[];dates?:string[];calendarThrough?:string;owners?:Record<string,{nickname:string;avatar?:string;avatarVersion?:string}>};
+      if(cached&&value.unchanged===cached.page.cursor)return {...cached.page,cachedAt:cached.cachedAt};
+      if(!Number.isSafeInteger(value.revision)||!Array.isArray(value.bots)||value.bots.length>100||
+        !(value.next===null||Number.isSafeInteger(value.next)))throw Error('市场分页响应异常');
+      const bots=value.bots.map(row=>({...row,...value.owners?.[row.uid]}));
+      const result={page:{cursor:value.revision,bots,next:value.next},cachedAt:new Date().toISOString()};
+      this.cacheMarketPage(file,result);
+      return {...result.page,cachedAt:result.cachedAt};
+    }catch(error){
+      if(!cached)throw error;
+      return {...cached.page,cachedAt:cached.cachedAt,offline:true};
+    }
+  }
+
+  async read(upstreamPath:string,refresh=false,compactMode:boolean|2=false):Promise<unknown>{
+    const compact=Boolean(compactMode);
+    let path=upstreamPath;
     if(!/^\/v1\/(?:bots\?before=[1-9][0-9]{0,15}|bots(?:\/u_[a-f0-9]{32}\/[a-z][a-z0-9_]{0,31}(?:\/[0-9a-f]{64}|\/history(?:\?before=[1-9][0-9]{0,15})?)?)?|rankings|health)$/.test(path))throw Error('无效的市场查询');
     const cached=this.db.prepare('SELECT payload,stamp,fresh FROM public_cache WHERE endpoint=? AND path=?');
-    const row=cached.get(this.endpoint,path);
     const parts=path.split('/');
-    const prior=row?restoredPublic(parts,row.payload):undefined;
+    if(compact)path+='?compact='+(compactMode===2?'2':'1');
+    const row=cached.get(this.endpoint,path);
+    const prior=row?restoredPublic(parts,row.payload,compactMode):undefined;
     const age=Date.now()-Date.parse(String(row?.stamp));
     if(prior&&!refresh&&row?.fresh&&age>=0&&age<3000)return {...prior,cachedAt:row.stamp};
     if(this.inflight.has(path))return this.inflight.get(path);
@@ -565,9 +832,9 @@ export class MarketSync{
         const cursor=prior?.summary?.cursor;
         const known=parts[2]==='bots'&&parts.length===5&&Number.isSafeInteger(cursor)&&cursor>0?cursor:null;
         const previous=prior?.state?.trades;
-        const reuse=known&&Array.isArray(previous)&&previous.length>0&&previous.length===prior.summary.fills;
+        const reuse=!compact&&known&&Array.isArray(previous)&&previous.length>0&&previous.length===prior.summary.fills;
         const tail=reuse?'&fills='+previous.length+'&version='+encodeURIComponent(prior.summary.version):'';
-        const r=await fetch(this.endpoint+path+(known?'?known='+known+tail:''),{headers:validationHeaders(this.endpoint),signal:AbortSignal.any([this.ctrl.signal,AbortSignal.timeout(5000)]),redirect:'error'});
+        const r=await fetch(this.endpoint+path+(known?(compact?'&':'?')+'known='+known+tail:''),{headers:validationHeaders(this.endpoint),signal:AbortSignal.any([this.ctrl.signal,AbortSignal.timeout(5000)]),redirect:'error'});
         if(r.status===404||r.status===410){
           // A confirmed removal is distinct from an interrupted download.
           this.db.prepare('DELETE FROM public_cache WHERE endpoint=? AND (path=? OR instr(path,?)=1)')
@@ -598,7 +865,7 @@ export class MarketSync{
           }
           if(Number(summary?.seq)<Number(prior?.summary?.seq??0))throw Error('详情版本倒退');
         }else if(Number(result.cursor)<Number(prior?.cursor??0))throw Error('公开记录版本倒退');
-        if(!completeSnapshot(parts,result))throw Error('公开记录不完整');
+        if(!completeSnapshot(parts,result,compactMode))throw Error('公开记录不完整');
         const stamp=new Date().toISOString();
         this.db.prepare('INSERT OR REPLACE INTO public_cache(endpoint,path,payload,stamp,fresh) VALUES(?,?,?,?,?)')
           .run(this.endpoint,path,JSON.stringify(result),stamp,Number(generation===this.cacheGeneration));

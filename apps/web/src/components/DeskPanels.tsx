@@ -16,13 +16,13 @@ export function ProfileCard({p,save,uid}:{p:Preferences;save:Save;uid:string}){
  const [draft,set]=useState({name:p.name,email:p.email,phone:p.phone,avatar:p.avatar});const [msg,notice]=useState('');
  const avatar=async(file?:File)=>{if(!file)return;try{
   if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>6000000)throw Error('请选择 6 MB 以内的 PNG、JPEG 或 WebP 图片');
-  const image=await createImageBitmap(file);const canvas=document.createElement('canvas');canvas.width=192;canvas.height=192;
-  const side=Math.min(image.width,image.height);canvas.getContext('2d')!.drawImage(image,(image.width-side)/2,(image.height-side)/2,side,side,0,0,192,192);image.close();set({...draft,avatar:canvas.toDataURL('image/png')});notice('头像已就绪，保存后生效');
+  const image=await createImageBitmap(file);const canvas=document.createElement('canvas');canvas.width=100;canvas.height=100;
+  const side=Math.min(image.width,image.height);canvas.getContext('2d')!.drawImage(image,(image.width-side)/2,(image.height-side)/2,side,side,0,0,100,100);image.close();set({...draft,avatar:canvas.toDataURL('image/png')});notice('头像已就绪，保存后生效');
  }catch(e){notice(String(e));}};
- return <><form onSubmit={async e=>{e.preventDefault();try{await save(draft);notice('用户资料已保存');}catch(e){notice(String(e));}}}>
- <div className="desk-profile"><div className="desk-avatar">{draft.avatar?<img alt="用户头像" src={draft.avatar}/>:<span>{draft.name.slice(0,1)||'我'}</span>}</div><div><strong>{draft.name||'本机用户'}</strong><p>您的个人资料仅用于为您提供服务，未经您的同意，Chives 不会向第三方披露。</p><label className="desk-upload" data-init-target="profile">更换头像<input type="file" accept="image/png,image/jpeg,image/webp" onChange={e=>void avatar(e.target.files?.[0])}/></label></div></div>
+ return <><form onSubmit={async e=>{e.preventDefault();try{await save(draft);notice('用户资料已保存');}catch(e){notice(e instanceof Error?e.message:String(e));}}}>
+ <div className="desk-profile"><div className="desk-avatar">{draft.avatar?<img alt="用户头像" src={draft.avatar}/>:<span>{draft.name.slice(0,1)||'我'}</span>}</div><div><strong>{draft.name||'本机用户'}</strong><p>昵称和头像会在 Bot 市场公开。邮箱和手机号码仅用于服务器注册和查重。</p><label className="desk-upload" data-init-target="profile">更换头像<input type="file" accept="image/png,image/jpeg,image/webp" onChange={e=>void avatar(e.target.files?.[0])}/></label></div></div>
  <Row title="用户 ID"><output className="public-id">{uid||'暂未获取'}</output></Row>
- {([['name','名称','text'],['email','邮箱','email'],['phone','手机号码','tel']] as const).map(([key,title,type])=><Row key={key} title={title}><input data-init-target="profile" type={type} aria-label={title} maxLength={180} value={draft[key]} onChange={e=>set({...draft,[key]:e.target.value})} placeholder={'填写'+title}/></Row>)}
+ {([['name','用户昵称','text'],['email','邮箱','email'],['phone','手机号码','tel']] as const).map(([key,title,type])=><Row key={key} title={title}><input data-init-target="profile" type={type} aria-label={title} maxLength={180} value={draft[key]} onChange={e=>set({...draft,[key]:e.target.value})} placeholder={key==='name'&&uid?'无名老韭菜'+uid.slice(-4):'填写'+title}/></Row>)}
  <div className="desk-actions"><span role="status">{msg}</span><button className="desk-primary">保存资料</button></div></form></>;
 }
 type History={questions:{content:string;date:string}[];stocks:{code:string;name:string}[];memories:{bot:string;title:string;body:string}[]};
@@ -39,7 +39,6 @@ export function Behavior({p,save,page}:{p:Preferences;save:Save;page:string}){
  const check=(key:keyof Preferences,label:string,hint:string)=><Row title={label} hint={hint}><input aria-label={label} type="checkbox" role="switch" checked={!!p[key]} onChange={e=>void save({[key]:e.target.checked}).catch(()=>{})}/></Row>;
  return page==='chat'?<>{check('showProcess','显示实时思考摘要','显示宿主 Agent 主动提供的过程摘要。部分宿主仅返回最终答复。')}{check('showTools','显示工具调用','在对话中展开本轮工具执行步骤。')}<Row title="任务执行期间的新消息" hint="排队会等本轮结束。优先引导会结束当前轮次，优先处理新要求。"><Picker label="新消息方式" value={p.busyMode} onChange={v=>void save({busyMode:v}).catch(()=>{})} choices={[['queue','顺序排队'],['interrupt','优先引导']]}/></Row></>:<>
  {check('attachmentsRead','向 Bot 提供工作区附件','允许将选中的工作区文件随消息交给 Bot 阅读。')}{check('localFileWrite','本地文件读写权','开启后，Chives 可读写当前系统账号有权访问的文件。关闭后，Bot 的本地文件与命令执行切换为只读，报告保存由下方开关另行控制。')}{check('workspaceWrite','报告保存工具','控制 Chives 的报告保存工具。')}{check('databaseRead','查询本地资料库','控制 Bot 的表格抽样查询工具。')}{check('memoryWrite','写入记忆和用户档案','专岗提交 PR，总顾问经本人确认后修改用户档案。关闭后只允许读取。')}{check('portfolioAccess','访问持仓服务','关闭后下轮任务不再挂载私人持仓 MCP。')}
- {check('browserResearch','使用浏览器研究工具','允许 Bot 使用 Chives 的浏览器研究工具访问公开网页并提取内容。')}
  {check('thirdPartyMcp','调用第三方连接','关闭后，Bot 的下一轮任务不再挂载数据市场和手动接入的 MCP。')}</>;
 }
 export function HelpDesk(){

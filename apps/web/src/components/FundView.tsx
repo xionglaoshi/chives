@@ -18,6 +18,7 @@ const distributionLabel:Record<Distribution['stage'],string>={
 };
 type SimulatedPortfolio={gain:number;drawdown:number;exits:number;missingOpen:number;carriedMarks:number};
 type Fund = Partial<FundPerformanceSummary> & {
+  ideaEvidence?:{id:string;revision:number;trial:string;digest:string;mode:string};
   initial:number; days:number; drawdown:number|null; status:'new'|'running'|'paused'|'archived';note?:string;version?:string;
   lab?:LabData;
   backtestAccuracyKey?:string|null;
@@ -243,6 +244,10 @@ export function FundView({bot,enter,select,workbench=false,roster}:{
         {active?'进入Bot':fund.status==='archived'?'恢复账户':'克隆'}
       </button>}
     </header>
+    {fund?.ideaEvidence&&<details><summary>观点依据 · 材料 v{fund.ideaEvidence.revision}</summary>
+      <p>{fund.ideaEvidence.mode==='strict'?'严格回放':'日线估算'} · 记录 {fund.ideaEvidence.digest.slice(0,12)} · 仅用于研究</p>
+      <a href="#/workspace/ideas" onClick={()=>sessionStorage.setItem('chives.idea.origin',JSON.stringify({id:fund.ideaEvidence!.id,revision:fund.ideaEvidence!.revision}))}>核对原文与当时的规则</a>
+    </details>}
     {enter && <dialog ref={dialog} className="fund-confirm" aria-label={'克隆'+bot.name}>
       <img src={botPortraitUrl(bot.portraitId??'man-01')} width="56" height="56" alt=""/>
       <h2>克隆{bot.name}</h2>

@@ -5,6 +5,7 @@ import {PublicMarket,TradeHistory} from '../src/components/PublicMarket';
 vi.mock('../src/components/FundBotInstall',()=>({FundBotInstall:()=>null}));
 afterEach(()=>{vi.useRealTimers();vi.unstubAllGlobals();});
 
+// The full-ledger UI remains available through the competition route. Portal pages fetch sections independently.
 async function fixture(compact=false,skip=false){
   let seq=1,offline=false;
   const row=()=>({uid:'u_12345',bot:'example',cursor:seq,name:'测试选手',version:'v'+seq,seq,model:'fixture',initial:100,cash:50,equity:100,holdings:1,fills:1});
@@ -12,14 +13,14 @@ async function fixture(compact=false,skip=false){
     if(compact&&url.endsWith('&known='+seq))return {ok:true,json:async()=>({unchanged:seq,offline,cachedAt:'2025-04-01T00:00:00Z'})};
     const before=Number(new URL(url,'http://localhost').searchParams.get('before'));
     const report=before?before-(skip?2:1):seq;
-    const value=url.endsWith('status')?{uid:'viewer'}:url.endsWith('/bots')?{bots:[row()]}:
+    const value=url.endsWith('status')?{uid:'viewer'}:url.endsWith('/rankings')?{bots:[row()]}:
       url.includes('/history')?{items:[{seq:report,positions:[],research:[{code:'TEST',name:'调研'+report}],trades:[],version:'v'+report,cash:50,equity:100}],next:report>1?report:null,offline}:
       {summary:row(),versions:[{seq,version:'v'+seq}],offline,package:{guide:'策略'+seq,strategy:{title:'版本'+seq}},
        state:{positions:[{name:'样例',code:'TEST',shares:seq*100,cost:1,close:1}],curve:[],trades:[],research:[]}};
     return {ok:true,json:async()=>value};
   });
-  render(<PublicMarket race={false} enter={()=>{}}/>);
-  const card=await screen.findByText('测试选手');
+  render(<PublicMarket race enter={()=>{}}/>);
+  const card=await screen.findByText(/^测试选手@/);
   vi.useFakeTimers();
   await act(async()=>{fireEvent.click(card);});
   expect(screen.getByText('版本1')).toBeTruthy();
@@ -109,15 +110,15 @@ it('validates browser increments before merging and keeps the selected trade pag
   let invalid=true;
   const seen:string[]=[];
   vi.stubGlobal('fetch',async(url:string)=>{
-    const value=url.endsWith('status')?{uid:'viewer'}:url.endsWith('/bots')?{bots:[row]}:
+    const value=url.endsWith('status')?{uid:'viewer'}:url.endsWith('/rankings')?{bots:[row]}:
       url.includes('known=')?{appendTo:1,summary:{...row,seq:2,cursor:2,fills:invalid?33:32},
         versions:[],state:{...state,trades:trades.slice(31)}}:
         {summary:row,versions:[],package:{guide:'策略',strategy:{title:'策略原文'}},state};
     seen.push(url);
     return {ok:true,json:async()=>value};
   });
-  render(<PublicMarket race={false} enter={()=>{}}/>);
-  fireEvent.click(await screen.findByText('增量选手'));
+  render(<PublicMarket race enter={()=>{}}/>);
+  fireEvent.click(await screen.findByText(/^增量选手@/));
   fireEvent.click(await screen.findByText('历史成交'));
   fireEvent.click(screen.getByText('下一页'));
   const refresh=async()=>act(async()=>{fireEvent.click(screen.getByText('刷新'));});
@@ -172,22 +173,26 @@ it('opens only the shared revision with no implicit clone or external URL',async
  vi.stubGlobal('fetch',async(url:string,options:RequestInit)=>{
    expect(options.method).toBeUndefined();
    calls.push(url);
-   const value=url.endsWith('status')?{uid:'viewer'}:url.endsWith('/bots')?{bots:[],cursor:1}:
-     {summary:{uid,bot:'demo',name:'样本',version:latest,seq:2},versions:[{seq:1,version},{seq:2,version:latest}],
+   if(url.includes('site-positions'))return {ok:true,json:async()=>({items:[],next:null,total:0,seq:2})};
+   const value=url.endsWith('status')?{uid:'viewer'}:url.includes('site-page')?{bots:[],cursor:1}:
+     {summary:{uid,bot:'demo',name:'样本',model:'fixture',version:latest,seq:2},versions:[{seq:1,version},{seq:2,version:latest}],
       package:{guide:'历史策略',strategy:{}},state:{curve:[],positions:[],trades:[],research:[]}};
    return {ok:true,json:async()=>value};
  });
- render(<PublicMarket race={false} enter={vi.fn()}/>);
+ const view=render(<PublicMarket race={false} enter={vi.fn()}/>);
  const input=screen.getByRole('searchbox');
  fireEvent.change(input,{target:{value:code+'/../history'}});
  expect((screen.getByText('打开分享策略') as HTMLButtonElement).disabled).toBe(true);
  fireEvent.change(input,{target:{value:code}});
  fireEvent.click(screen.getByText('打开分享策略'));
+ await vi.waitFor(()=>expect(decodeURIComponent(location.hash)).toContain(uid+'/demo/'+version));
+ view.rerender(<PublicMarket race={false} enter={vi.fn()} publicId={uid+'/demo'} publicVersion={version}/>);
+ fireEvent.click(await screen.findByText('策略详解'));
  expect(await screen.findByText('历史策略')).toBeTruthy();
- expect((screen.getByRole('combobox') as HTMLSelectElement).value).toBe(version);
- fireEvent.click(screen.getByRole('button',{name:'复制策略分享码'}));
+ expect(screen.getByText(/正在查看分享的历史策略/)).toBeTruthy();
+ fireEvent.click(screen.getByRole('button',{name:'策略分享'}));
  expect(writeText).toHaveBeenCalledWith(code);
- expect(calls.filter(u=>u.includes('/bots/'))).toEqual(['/api/chivesmcp/market/bots/'+uid+'/demo/'+version+'?refresh=1']);
+ expect(calls.filter(u=>u.includes('/bots/'))).toEqual(['/api/chivesmcp/market/bots/'+uid+'/demo/'+version+'?refresh=1&compact=2']);
  expect(calls.some(u=>u.includes('clone'))).toBe(false);
 });
 
@@ -216,10 +221,10 @@ it('ignores a late strategy failure after returning to the market',async()=>{
   vi.stubGlobal('fetch',()=>new Promise((_,reject)=>{fail=reject;}));
   fireEvent.change(screen.getByRole('combobox'),{target:{value:'v1'}});
   vi.stubGlobal('fetch',original);
-  await act(async()=>{fireEvent.click(screen.getByText(/返回市场/));});
+  await act(async()=>{fireEvent.click(screen.getByText(/返回榜单/));});
   await act(async()=>{fail(Error('旧请求失败'));});
   expect(screen.queryByText('旧请求失败')).toBeNull();
-  expect(screen.getByText('测试选手')).toBeTruthy();
+  expect(screen.getByText(/^测试选手@/)).toBeTruthy();
 });
 
 it.each(['online','timer','button'])('retries a missing history page after a new head via %s',async mode=>{
@@ -261,14 +266,14 @@ it.each([false,true])('keeps a newer list across a stale local restart (race=%s)
     cursor,offline:cursor===4,bots:[{uid:'u_12345',bot:'example',cursor,name:'选手版本'+cursor,
       version:'v1',seq:cursor,model:'fixture',initial:100,cash:50,equity:100,holdings:1,fills:1}]}}));
   render(<PublicMarket race={race} enter={()=>{}}/>);
-  await screen.findByText('选手版本5',{selector:'strong'});
+  await screen.findByText(/^选手版本5@/,{selector:'strong'});
   const refresh=()=>act(async()=>{fireEvent.click(screen.getByText('刷新'));});
   cursor=4;await refresh();
-  expect(screen.queryByText('选手版本4',{selector:'strong'})).toBeNull();
-  expect(screen.getByText('选手版本5',{selector:'strong'})).toBeTruthy();
+  expect(screen.queryByText(/^选手版本4@/,{selector:'strong'})).toBeNull();
+  expect(screen.getByText(/^选手版本5@/,{selector:'strong'})).toBeTruthy();
   expect(screen.getByText(/较早的榜单/)).toBeTruthy();
   cursor=6;await refresh();
-  expect(screen.getByText('选手版本6',{selector:'strong'})).toBeTruthy();
+  expect(screen.getByText(/^选手版本6@/,{selector:'strong'})).toBeTruthy();
   expect(screen.queryByText(/较早的榜单/)).toBeNull();
 });
 
@@ -278,16 +283,17 @@ it('never merges a continuation from another market snapshot',async()=>{
   vi.stubGlobal('fetch',async(url:string)=>({ok:true,json:async()=>url.endsWith('status')?{uid:'viewer'}:
     url.includes('before=3')?{cursor:mismatch?4:3,bots:[row(mismatch?4:2)],next:null}:{cursor:3,bots:[row(3)],next:3}}));
   render(<PublicMarket race={false} enter={()=>{}}/>);
-  await screen.findByText('公开作品3');
-  expect(screen.queryByText('公开作品4')).toBeNull();
+  await screen.findByText(/^公开作品3@/);
+  await act(async()=>{fireEvent.click(screen.getByText('下一页'));});
+  expect(screen.queryByText(/^公开作品4@/)).toBeNull();
   expect(screen.getByText(/分页版本不一致/)).toBeTruthy();
   mismatch=false;
-  await act(async()=>{fireEvent.click(screen.getByText('刷新'));});
-  expect(screen.getByText('公开作品2')).toBeTruthy();
+  await act(async()=>{fireEvent.click(screen.getByText('下一页'));});
+  expect(screen.getByText(/^公开作品2@/)).toBeTruthy();
   expect(screen.queryByText(/分页版本不一致/)).toBeNull();
 });
 
-it('preserves all visible pages during an interrupted initial sync and resumes on reconnect',async()=>{
+it('preserves the current page during an interruption and resumes on reconnect',async()=>{
   const row=(cursor:number)=>({uid:'u_12345',bot:'b'+cursor,cursor,name:'断线作品'+cursor,model:'fixture',initial:100,equity:100});
   let mode='partial';
   vi.stubGlobal('fetch',async(url:string)=>({ok:true,json:async()=>{
@@ -299,13 +305,16 @@ it('preserves all visible pages during an interrupted initial sync and resumes o
     return {cursor:4,bots:[row(4)],next:4};
   }}));
   render(<PublicMarket race={false} enter={()=>{}}/>);
-  await screen.findByText('断线作品3');
+  await screen.findByText(/^断线作品4@/);
+  fireEvent.click(screen.getByText('下一页'));
+  await screen.findByText(/^断线作品3@/);
   for(mode of ['old','retry','online']){
     await act(async()=>{window.dispatchEvent(new Event('online'));});
-    expect(screen.getByText('断线作品4')).toBeTruthy();
-    expect(screen.getByText('断线作品3')).toBeTruthy();
-    expect(Boolean(screen.queryByText('断线作品2'))).toBe(mode==='online');
+    expect(screen.queryByText(/^断线作品4@/)).toBeNull();
+    expect(screen.getByText(/^断线作品3@/)).toBeTruthy();
   }
+  fireEvent.click(screen.getByText('下一页'));
+  await screen.findByText(/^断线作品2@/);
   expect(screen.queryByRole('alert')).toBeNull();
 });
 
@@ -332,7 +341,7 @@ it.each([true,false])('keeps the clone receipt stable after a lost response and 
     fireEvent.click(screen.getByText('克隆并公开'));
     expect(input.disabled).toBe(true);
     expect((screen.getByText('取消') as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByText(/返回市场/) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByText(/返回榜单/) as HTMLButtonElement).disabled).toBe(true);
     await act(async()=>fail());
     expect(input.disabled).toBe(false);
     rename('临时名');
@@ -358,7 +367,7 @@ it('opens ranked touches with exchange timestamps and the holding before each pr
    url.endsWith('rankings')?{bots:[row],dates,cursor:4}:{summary:row,state,versions:[],package:{strategy:{}}}}));
  render(<PublicMarket race enter={()=>{}}/>);
  fireEvent.click(await screen.findByText('持仓命中涨停数'));
- fireEvent.click(await screen.findByText('触板选手',{selector:'strong'}));
+ fireEvent.click(await screen.findByText(/^触板选手@/,{selector:'strong'}));
  expect(await screen.findByText(/榜单计入 1 只/)).toBeTruthy();
  expect(screen.getByText(/10:00:00.*此前持有 100 股/)).toBeTruthy();
  expect(screen.getByText(/10:20:00/)).toBeTruthy();
@@ -375,9 +384,10 @@ it('replaces a short offline list when the same revision is recovered',async()=>
     url.includes('before=3')?{cursor:3,total:2,bots:[row(2)],next:null}:
       {cursor:3,total:offline?1:2,bots:[row(3)],offline,next:offline?null:3}}));
   render(<PublicMarket race={false} enter={()=>{}}/>);
-  await screen.findByText('补回作品3');
+  await screen.findByText(/^补回作品3@/);
   offline=false;
   await act(async()=>{window.dispatchEvent(new Event('online'));});
-  expect(screen.getByText('补回作品2')).toBeTruthy();
+  fireEvent.click(screen.getByText('下一页'));
+  expect(await screen.findByText(/^补回作品2@/)).toBeTruthy();
   expect(screen.queryByText(/当前显示本机缓存/)).toBeNull();
 });

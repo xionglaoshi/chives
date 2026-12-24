@@ -18,7 +18,7 @@ class DesktopShortcut(unittest.TestCase):
                 (folder/'runtime').mkdir()
                 with patch.object(link,'ROOT',folder):
                     p=link.create(8888,folder)
-                    self.assertEqual(p.name,'Chives.'+suffix)
+                    self.assertEqual(p.name,'Chives.老韭菜.'+suffix)
                     self.assertEqual(p,link.create(8888,folder))
                     if platform=='darwin':
                         self.assertEqual(plistlib.loads(p.read_bytes())['URL'],'http://127.0.0.1:8888/')

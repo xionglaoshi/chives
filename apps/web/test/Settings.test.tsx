@@ -277,7 +277,7 @@ describe('Settings', () => {
       expect(onTool).toHaveBeenLastCalledWith(id);
     }
     expect(Array.from(screen.getByLabelText('快捷入口区').querySelectorAll('button'), item => item.textContent)).toEqual([
-      'AI大逃杀', 'Bot市场', '自选股', '开始会议'
+      'AI大逃杀', '验证观点', 'Bot市场', '自选股', '开始会议'
     ]);
     menu.showPopover?.();
     const button = screen.getByRole('button', { name: '设置',hidden:true });

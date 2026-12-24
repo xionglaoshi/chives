@@ -1,3 +1,4 @@
+import {assertFixedLimits} from '../api/execution.js';
 import {withIndustries,controls,room,universeIssue,withinLimits,policyExit,type Controls} from './fund-limits.js';
 import {researchJournal} from './fund-research.js';
 import { createHash, randomUUID } from 'node:crypto';
@@ -578,6 +579,7 @@ export class WaveFund {
       ||previous.id!==this.strategyId||next.id!==this.strategyId||previous.botId!==this.botId||next.botId!==this.botId
       ||from.executor!==to.executor||previous.cadence!==next.cadence)
       throw new AppError(409,'fund_rule_revision','交易规则切换的版本、基金归属或执行方式不匹配。');
+    assertFixedLimits(this.config?.execution,next.execution);
     const transition:RuleTransition={from:from.version,to:to.version,effectiveDay,at:now.toISOString(),receipt,previous};
     this.save({...current,version:to.version,ruleTransitions:[...current.ruleTransitions??[],transition]});
     this.config=next;
@@ -1154,6 +1156,7 @@ export class WaveFund {
     this.checkLedger();
     const at=now(),stamp=localTime(at),date=stamp.slice(0,10),time=stamp.slice(11);
     const current=this.state!;
+    if(this.config?.execution?.fixedAllocationPct)modelReady=()=>true;
     const openingOnly=!!openingBoard&&this.executor==='earnings';
     const pendingValuations=current.days.filter(day=>day.equity===null&&day.gaps.length&&!current.valuations?.[day.date]
       &&day.date+'T15:00'<=stamp&&Date.parse(day.generated)<=+at);

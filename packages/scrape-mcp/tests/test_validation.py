@@ -19,12 +19,12 @@ def test_explicit_values() -> None:
     params = validate_page_args(
         {
             "url": "https://example.com/",
-            "mode": "BROWSER",
+            "mode": "FAST",
             "extraction": "TEXT",
             "timeout": 5,
         }
     )
-    assert params["mode"] == "browser"
+    assert params["mode"] == "fast"
     assert params["extraction"] == "text"
     assert params["timeout"] == 5.0
 

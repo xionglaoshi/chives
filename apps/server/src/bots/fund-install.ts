@@ -1,3 +1,4 @@
+import { assertFixedLimits } from '../api/execution.js';
 import { randomUUID } from 'node:crypto';
 import { closeSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -36,6 +37,8 @@ const ownerClaimSchema=z.strictObject({
 });
 
 export interface FundInstallContext {
+  workshopSource?:{pkg:FundPackage;publisherId:string};
+  cloneProfile?:{id:string;portrait:string;introduction:string};
   cloneLimits?:import('../api/execution.js').ExecutionPolicy;
   requireLimits?:boolean;
   installationRoot: string;
@@ -119,6 +122,7 @@ export function approveInstalledFundRules(fund:ReturnType<typeof readInstalledFu
   const proposal=fund.revisions.get(id);
   const next=fund.configuration(proposal.package);
   const previous=fund.strategy;
+  assertFixedLimits(previous.execution,next.execution);
   const from=fundRuleVersions(previous.id,previous),to=fundRuleVersions(next.id,next);
   if(next.id!==previous.id||next.botId!==previous.botId||from.executor!==to.executor||next.cadence!==previous.cadence)
     throw Error('交易规则修订必须沿用策略标识、执行器和调仓周期');
@@ -225,18 +229,22 @@ function packageManifest(id:string,name:string,pkg:FundPackage) {
 function prepareFundInstall(raw:unknown,context:FundInstallContext){
   const request = requestSchema.parse(raw);
   const source = fundPackageSchema.parse(request.package);
-  const pkg=context.cloneLimits?fundPackageSchema.parse({...source,strategy:{...source.strategy,execution:context.cloneLimits}}):source;
+  const profile=context.cloneProfile;
+  const original=context.cloneLimits?fundPackageSchema.parse({...source,strategy:{...source.strategy,execution:context.cloneLimits}}):source;
+  const pkg=profile?fundPackageSchema.parse({...original,portrait:profile.portrait,introduction:profile.introduction}):original;
   if(context.requireLimits&&!pkg.strategy.execution)throw Error('创建前请明确单票上限、总仓上限和最多持股数（strategy.execution）。');
   const digest = fundPackageDigest(pkg);
   const owner = ownerId.parse(context.ownerId);
   const market=context.market===undefined?undefined:fundMarketReferenceSchema.parse(context.market);
-  const provenance = context.provenance && {
+  const adapted=context.catalogWorkshop&&context.workshopSource;
+  const ancestor=adapted&&fundSourceSchema.parse({id:adapted.pkg.id,publisherId:adapted.publisherId,release:adapted.pkg.release,digest:fundPackageDigest(adapted.pkg)});
+  const provenance = ancestor?{parent:ancestor,origin:ancestor}:context.provenance && {
     origin:fundSourceSchema.parse(context.provenance.origin),
     parent:fundSourceSchema.parse(context.provenance.parent),
   };
   if(context.restoredPrivate&&(!owner||owner==='chives'||market||provenance))throw Error('私仓恢复归属不符');
   if(market&&(!owner||!provenance))throw Error('市场安装缺少归属或来源');
-  if (provenance && (provenance.parent.digest!==fundPackageDigest(source) ||
+  if (!ancestor && provenance && (provenance.parent.digest!==fundPackageDigest(source) ||
     provenance.parent.id!==pkg.id || provenance.parent.release!==pkg.release)) {
     throw new Error('发行包与已核验来源不一致');
   }
@@ -268,8 +276,9 @@ function prepareFundInstall(raw:unknown,context:FundInstallContext){
   if ([...context.reservedNames,...installed.map(row=>row.name),...reservations.map(row=>row.name)].some(row=>row.trim().normalize()===name)) {
     throw Error('基金 Bot 中文名已被占用，请换一个名称');
   }
-  const id=availableFundId(pkg.id,value=>context.reservedIds.includes(value)||reservations.some(row=>row.id===value)||
+  const id=availableFundId(profile?.id??pkg.id,value=>context.reservedIds.includes(value)||reservations.some(row=>row.id===value)||
     lstatSync(join(directory,value),{throwIfNoEntry:false})!==undefined);
+  if(profile&&profile.id!==id)throw Error("该英文名已使用，请更换。");
   return {existing:undefined,pending:undefined,id,name,digest,owner,pkg,market,provenance,directory,request};
 }
 

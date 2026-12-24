@@ -41,7 +41,7 @@ it('installs, protects Bot definitions, invokes, revokes and removes a private M
   const prefsUrl=url+'/api/settings/desk/prefs';
   const setPrefs=(body:object)=>fetch(prefsUrl,{method:'PATCH',headers,body:JSON.stringify(body)});
   expect(await (await fetch(prefsUrl,{headers})).json()).toMatchObject({
-   localFileWrite:true,browserResearch:true,thirdPartyMcp:true
+   localFileWrite:true,thirdPartyMcp:true
   });
   const mount=async()=>{
    const [m]=mountConnections(data,profile.mcp);
@@ -56,18 +56,17 @@ it('installs, protects Bot definitions, invokes, revokes and removes a private M
    }finally{await session.close();}
   };
   const prior=await mount();
-  expect((await setPrefs({localFileWrite:false,browserResearch:false,thirdPartyMcp:false})).status).toBe(200);
+  expect((await setPrefs({localFileWrite:false,thirdPartyMcp:false})).status).toBe(200);
   expect(await (await fetch(prefsUrl,{headers})).json()).toMatchObject({
-   localFileWrite:false,browserResearch:false,thirdPartyMcp:false
+   localFileWrite:false,thirdPartyMcp:false
   });
   for(const bot of registry.list()){
    const {profile}=await (await fetch(url+'/api/bots/'+bot.id+'/assets')).json();
    expect(profile.mcp).not.toContain(entry.id);
-   expect(profile.tools).not.toContain('browser_research');
    expect(mountConnections(data,profile.mcp)).toEqual([]);
   }
   await revoked(prior);
-  expect((await setPrefs({localFileWrite:true,browserResearch:true,thirdPartyMcp:true})).status).toBe(200);
+  expect((await setPrefs({localFileWrite:true,thirdPartyMcp:true})).status).toBe(200);
   for(const [group,id] of [['sources',entry.id],['mcp',entry.id],['tools','research_call'],['tools','research_tools']]){
    const old=await mount();
    expect((await post({action:'set-global',group,id,enabled:false})).status).toBe(200);

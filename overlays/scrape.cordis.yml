@@ -1,4 +1,4 @@
-# scrape: public web page fetch (fast HTTP + local Chrome render), SSRF-guarded, robots-obeying.
+# scrape: public web page fetch (plain HTTP), SSRF-guarded, robots-obeying.
 - insert:
     - id: fin-scrape
       name: '@deepseek-ai/dsh-mcp-client'

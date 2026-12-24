@@ -1,5 +1,5 @@
 type MarketRow={uid:string;bot:string;cursor:number};
-export type Page={bots:MarketRow[];cursor:number;next:number|null};
+export type Page={mutable?:boolean;bots:MarketRow[];cursor:number;next:number|null};
 type Snapshot={bots:MarketRow[];cursor:number;cachedAt:string;offline?:boolean;legacy?:boolean};
 
 // A Bot can move across pages when another user posts an event.
@@ -18,7 +18,7 @@ export async function collectMarket(load:(before?:number)=>Promise<Page>,previou
       if(page.cursor<minimum)throw Error('市场版本回退，保留已有记录');
       minimum=page.cursor;
       revision??=page.cursor;
-      if(!before&&revision>0&&page.bots[0]?.cursor!==revision)throw Error('市场首页不完整');
+      if(!page.mutable&&!before&&revision>0&&page.bots[0]?.cursor!==revision)throw Error('市场首页不完整');
       for(const row of page.bots){
         const id=row.uid+'/'+row.bot;
         if(!row.uid||!row.bot||seen.has(id)||!Number.isSafeInteger(row.cursor)||row.cursor<1||
@@ -32,7 +32,7 @@ export async function collectMarket(load:(before?:number)=>Promise<Page>,previou
           throw Error('市场首页与已有版本不一致');
         return {bots:previous.bots,cursor:revision,cachedAt:new Date().toISOString()};
       }
-      if(page.next!==null&&base&&revision>base.cursor&&page.next<=base.cursor+1&&page.next===rows.at(-1)?.cursor){
+      if(!page.mutable&&page.next!==null&&base&&revision>base.cursor&&page.next<=base.cursor+1&&page.next===rows.at(-1)?.cursor){
         // The hub only advances a Bot's cursor. All updates since the cached
         // revision are already in this prefix, including newly created Bots.
         for(const r of base.bots)if(r.cursor<page.next&&!seen.has(r.uid+'/'+r.bot))rows.push(r);

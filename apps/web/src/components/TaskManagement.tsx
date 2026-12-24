@@ -1,3 +1,5 @@
+import {ideasEnabled} from '../appPath';
+import {IdeaWatches} from "./IdeaWatches";
 import { useEffect, useRef, useState } from 'react';
 import type { ManagedTaskDto } from '@chives/server/protocol';
 import { fetchManagedTasks, changeManagedTask } from '../api/client';
@@ -226,6 +228,7 @@ export function TaskManagement({onSaved}: {onSaved?: () => void} = {}) {
   }
 
   return <div className="routine-manager">
+    {ideasEnabled&&<IdeaWatches/>}
     {!editing && error && <p role="alert">{error} <button disabled={pending} onClick={() => {
       setError(''); void fetchManagedTasks().then(setRows).catch(error => setError(String(error.message)));
     }}>重试读取</button></p>}

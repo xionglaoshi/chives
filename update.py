@@ -2,6 +2,7 @@
 from __future__ import annotations
 from pathlib import Path
 import shutil
+from contextlib import nullcontext
 import argparse,hashlib,json,os,re,sys,subprocess,tempfile,zipfile
 from scripts.release import target,portable_names
 from start import ROOT,RUNTIME,exclusive,HOME,VERSION
@@ -165,11 +166,11 @@ def restore():
     print("已恢复",backup.name)
 
 
-def upgrade(path,checksum):
+def upgrade(path,checksum,supervised=False):
     if HOME!=ROOT or (ROOT/".git").exists() or not (ROOT/"FILES.json").is_file():
         raise SystemExit("只在 ZIP 安装目录执行。开发仓库请通过 Git 检查后更新。")
     RUNTIME.mkdir(exist_ok=True)
-    with exclusive(),tempfile.TemporaryDirectory(dir=ROOT,prefix=".update-") as work:
+    with (nullcontext() if supervised else exclusive()),tempfile.TemporaryDirectory(dir=ROOT,prefix=".update-") as work:
         if PENDING.exists():
             raise SystemExit("请先运行 python update.py --recover")
         work=Path(work)
@@ -216,6 +217,33 @@ def upgrade(path,checksum):
         print("已更新至",new["version"],"原文件保留于",backup)
 
 
+def upgrade_latest():
+    if (ROOT/".git").exists():
+        def git(*args):
+            return subprocess.check_output(["git", *args], cwd=ROOT, text=True).strip()
+        if git("branch", "--show-current") != "main" or git("status", "--porcelain"):
+            raise ValueError("请先处理本机未提交的改动，并切换到 main 分支。")
+        previous = git("rev-parse", "HEAD")
+        git("fetch", "--no-tags", "https://github.com/xionglaoshi/chives.git", "refs/heads/main")
+        incoming = git("rev-parse", "FETCH_HEAD")
+        if read_version(git("show", incoming+":VERSION")) <= read_version(VERSION):
+            return
+        if git("status", "--porcelain") or git("rev-parse", "HEAD") != previous:
+            raise ValueError("更新期间本机源码有改动，请重试。")
+        git("merge", "--ff-only", incoming)
+        try:
+            build(ROOT)
+        except BaseException:
+            git("reset", "--keep", previous)
+            build(ROOT)
+            raise
+    else:
+        with tempfile.TemporaryDirectory() as temp:
+            release = latest(Path(temp))
+            if release["status"] == "downloaded":
+                upgrade(Path(release["archive"]), release["sha256"], supervised=True)
+
+
 if __name__=="__main__":
     # Local Agent and Node pipes exchange UTF-8 independently of the console code page.
     for stream in (sys.stdin,sys.stdout,sys.stderr):
@@ -224,6 +252,7 @@ if __name__=="__main__":
     parser=argparse.ArgumentParser()
     modes=parser.add_mutually_exclusive_group()
     modes.add_argument("--recover",action="store_true")
+    modes.add_argument("--apply-latest",action="store_true")
     modes.add_argument("--check",action="store_true")
     modes.add_argument("--download",type=Path)
     parser.add_argument("zip",type=Path,nargs="?")
@@ -234,6 +263,13 @@ if __name__=="__main__":
             parser.error("当前 ZIP 安装目录没有待恢复升级，或参数不正确")
         with exclusive():
             restore()
+    elif args.apply_latest:
+        if args.zip or args.sha256:
+            parser.error("自动更新不接受本地安装参数")
+        lock=RUNTIME/"sidebar-update"
+        lock.mkdir(exist_ok=True)
+        with exclusive(lock):
+            upgrade_latest()
     elif args.check or args.download:
         if args.zip or args.sha256:
             parser.error("检查或下载时请勿混用本地安装参数")

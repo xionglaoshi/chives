@@ -92,6 +92,11 @@ export function saveComposerModel(id:string, selection:{followGlobal:true} | {co
   });
 }
 
+export function fetchBotRuntime(botId:string,signal:AbortSignal){
+  return request<Pick<BotProfile,'hostName'|'model'|'modelSource'|'hostDefault'>>(
+    `/api/bots/${encodeURIComponent(botId)}/profile?runtime=1`,{signal,cache:'no-store'});
+}
+
 export function fetchBotProfile(botId: string, signal?: AbortSignal): Promise<BotProfile> {
   return request<BotProfile>(`/api/bots/${encodeURIComponent(botId)}/profile`, {
     ...(signal === undefined ? {} : { signal })

@@ -4,7 +4,7 @@ import numpy as np
 from fund_conditions import OPERATORS
 
 
-def calculate(rule, cadence, close, high, low, volume, *, weekly, monthly, conditions=None, metric_labels=None):
+def metric_series(definitions, close, high, low, volume):
     def series(metric):
         kind = metric["kind"]
         lag = metric.get("lag", 0)
@@ -30,7 +30,11 @@ def calculate(rule, cadence, close, high, low, volume, *, weekly, monthly, condi
                 return close[:, end-1] / close[:, end-length-1] - 1
         raise ValueError("未登记的技术指标: " + kind)
 
-    metrics = {name: series(metric) for name, metric in rule["metrics"].items()}
+    return {name: series(metric) for name, metric in definitions.items()}
+
+
+def calculate(rule, cadence, close, high, low, volume, *, weekly, monthly, conditions=None, metric_labels=None):
+    metrics = metric_series(rule["metrics"], close, high, low, volume)
 
     def flags(group):
         checks = []

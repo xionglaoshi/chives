@@ -41,6 +41,287 @@ class Tests(unittest.TestCase):
     def send(self,key=None,**changes):
         return self.market.write("/v1/events","Bearer "+(key or self.key),{**self.event,**changes})
 
+    def test_site_detail_sections(self):
+        self.event["state"]["trades"] += [dict(self.event["state"]["trades"][0],at="10:31:00")]
+        self.send()
+        target="/v2/market/bots/"+self.uid+"/"+self.event["bot"]
+        overview=self.market.read(target+"/overview",{})
+        self.assertEqual(list(overview),["summary"])
+        uri="/v1/bots/"+self.uid+"/"+self.event["bot"]
+        self.assertFalse(self.market.read(uri,{"compact":"1"})["state"]["trades"])
+        self.assertTrue(self.market.read(uri,{})["state"]["trades"])
+        page=self.market.read(target+"/trades",{})
+        self.assertEqual(page["items"],list(reversed(self.event["state"]["trades"])))
+        self.assertIsNone(page["next"])
+
+    def test_site_security_pages_pin_reporting_sequence(self):
+        state=self.event["state"]
+        state["positions"]=[dict(state["positions"][0],code=f"POS{i}") for i in range(45)]
+        state["research"]=[dict(name="样本",code=f"RES{i}") for i in range(45)]
+        self.send()
+        detail=f"/v1/bots/{self.uid}/{self.event['bot']}"
+        for section in ("positions","research"):
+            uri=f"/v2/market/bots/{self.uid}/{self.event['bot']}/{section}"
+            first=self.market.read(uri,{})
+            self.assertEqual(first["total"],45)
+            self.assertEqual(first["items"],state[section][:40])
+            self.assertEqual(self.market.read(uri,{"before":str(first["next"]),"seq":"1"})["items"],state[section][40:])
+            self.assertEqual(self.market.read(detail,{"compact":"1"})["state"][section],state[section])
+            self.assertEqual(self.market.read(detail,{"compact":"2"})["state"][section],[])
+        self.send(seq=2)
+        with self.assertRaises(Invalid) as error:
+            self.market.read(uri,{"before":"40","seq":"1"})
+        self.assertEqual(error.exception.status,409)
+
+    def test_site_hit_evidence_filters_unrelated_trades(self):
+        state=self.event["state"]
+        fill=state["trades"][0]
+        state["trades"] += [dict(fill,code="OTHER")]
+        state["hits"]=[dict(code=fill["code"],name=fill["name"],date=fill["date"],at=fill["at"])]
+        self.send()
+        uri="/v2/market/bots/"+self.uid+"/"+self.event["bot"]+"/hits"
+        self.assertEqual(self.market.read(uri,{})["trades"],[fill])
+        self.assertEqual(self.market.read(uri,{})["hits"],state["hits"])
+
+    def test_site_metric_sort_paginates_missing_and_negative_values(self):
+        keys={}
+        for index,score in enumerate((0.05,None,-0.02,0.05),1):
+            key,recovery,event=sample(index)
+            keys[index]=key
+            auth="Bearer "+key
+            if index!=1:
+                self.market.write("/v1/devices",auth,dict(uid=event["uid"],recoveryHash=digest(recovery)))
+            else:
+                auth="Bearer "+self.key
+            event["state"]["metrics"]=dict(daily=None,ytd=score,annual=None,nav=None,drawdown=None,marketValue=None)
+            self.market.write("/v1/events",auth,event)
+        uri="/v2/market/bots"
+        first=self.market.read(uri,{"sort":"ytd","limit":"2"})
+        second=self.market.read(uri,{"sort":"ytd","limit":"2","before":str(first["next"]),"revision":str(first["revision"])})
+        self.assertEqual([r["cursor"] for r in first["bots"]+second["bots"]],[1,4,3,2])
+        self.assertIsNone(second["next"])
+        _,_,event=sample(3)
+        # Use the registered key from the first pass to revise an item on page two.
+        auth="Bearer "+keys[3]
+        event["seq"]=2
+        event["state"]["metrics"]=dict(daily=None,ytd=0.15,annual=None,nav=None,drawdown=None,marketValue=None)
+        self.market.write("/v1/events",auth,event)
+        preserved=self.market.read(uri,{"sort":"ytd","limit":"2","before":str(first["next"]),"revision":str(first["revision"])})
+        self.assertEqual(preserved["bots"],second["bots"])
+
+    def test_creator_updates_exclude_same_version_reports_and_withdrawal(self):
+        self.send()
+        self.send(seq=2)
+        uri="/v2/market/creator-updates"
+        query=dict(author=self.uid)
+        self.assertEqual([row["seq"] for row in self.market.read(uri,query)["updates"]],[1])
+        version=digest("creator update")
+        self.send(seq=3,state=dict(self.event["state"],version=version))
+        rows=self.market.read(uri,query)["updates"]
+        self.assertEqual([row["seq"] for row in rows],[3,1])
+        self.assertEqual(rows[0]["version"],version)
+        self.market.write("/v1/withdraw","Bearer "+self.key,dict(uid=self.uid,bot=self.event["bot"],seq=4))
+        self.assertEqual(self.market.read(uri,query)["updates"],[])
+
+    def test_market_idea_topic_paginates_and_tracks_public_version(self):
+        self.send()
+        auth="Bearer "+self.key
+        target=dict(uid=self.uid,bot=self.event["bot"],version=self.event["state"]["version"])
+        uri="/v2/market/ideas"
+        self.assertEqual(self.market.read(uri,{})["ideas"],[])
+        stats=dict(count=1,valid=1,up=1,average=3)
+        card=dict(start="2025-01-01",end="2025-03-31",window=5,digest=digest("ideas"),
+                  mode="estimate",all=stats,included=stats,excluded=dict(count=0,valid=0,up=0,average=None))
+        self.market.write("/v1/ideas",auth,dict(target,card=card))
+        for i in range(2,26):
+            key,recovery,event=sample(i)
+            token="Bearer "+key
+            self.market.write("/v1/devices",token,dict(uid=event["uid"],recoveryHash=digest(recovery)))
+            self.market.write("/v1/events",token,event)
+            self.market.write("/v1/ideas",token,dict(uid=event["uid"],bot=event["bot"],version=event["state"]["version"],card=card))
+        first=self.market.read(uri,{})
+        self.assertEqual(len(first["ideas"]),24)
+        args={"before":first["next"]}
+        self.assertEqual(self.market.read(uri,args),{"ideas":[dict(target,name="测试选手",card=card)],"next":None})
+        new_version=digest("next idea")
+        self.send(seq=2,state=dict(self.event["state"],version=new_version))
+        self.assertEqual(self.market.read(uri,args)["ideas"],[])
+        self.market.write("/v1/ideas",auth,dict(target,version=new_version,card=card))
+        self.assertEqual(self.market.read(uri,{})["ideas"][0]["version"],new_version)
+        self.market.write("/v1/withdraw",auth,dict(uid=self.uid,bot=self.event["bot"],seq=3))
+        self.assertTrue(all(row["uid"]!=self.uid for row in self.market.read(uri,{})["ideas"]))
+
+    def test_market_holdings_counts_distinct_creators_and_withdrawal(self):
+        self.event["state"]["trades"] += [dict(self.event["state"]["trades"][0],at="10:00:00")]
+        self.send()
+        auth="Bearer "+self.key
+        other=dict(self.event,bot="other_fund")
+        self.market.write("/v1/events",auth,other)
+        key,recovery,event=sample(2)
+        auth2="Bearer "+key
+        self.market.write("/v1/devices",auth2,dict(uid=event["uid"],recoveryHash=digest(recovery)))
+        event["state"]["trades"][0]["side"]="卖出"
+        self.market.write("/v1/events",auth2,event)
+        uri="/v2/market/holdings"
+        self.assertEqual(self.market.read(uri,{})["stocks"][0]["bots"],3)
+        self.assertEqual(self.market.read(uri,{})["stocks"][0]["creators"],2)
+        counts=self.market.read(uri,{})
+        self.assertEqual(counts["tradeDay"],"2025-03-31")
+        self.assertEqual((counts["stocks"][0]["buyBots"],counts["stocks"][0]["sellBots"]),(2,1))
+        code=self.event["state"]["positions"][0]["code"]
+        page=self.market.read("/v2/market/bots",{"holding":code,"limit":"1"})
+        self.assertEqual(len(page["bots"]),1)
+        query={"holding":code,"before":str(page["next"]),"revision":str(page["revision"])}
+        self.assertEqual(len(self.market.read("/v2/market/bots",query)["bots"]),2)
+        self.market.write("/v1/withdraw",auth2,dict(uid=event["uid"],bot=event["bot"],seq=2))
+        row=self.market.read(uri,{})["stocks"][0]
+        self.assertEqual((row["bots"],row["creators"]),(2,1))
+        self.assertEqual((row["buyBots"],row["sellBots"]),(2,0))
+        with self.assertRaises(Invalid) as stale:
+            self.market.read("/v2/market/bots",query)
+        self.assertEqual(stale.exception.status,409)
+
+    def test_lineage_keeps_public_child_after_parent_withdrawal(self):
+        self.send()
+        key,recovery,child=sample(2)
+        auth="Bearer "+key
+        self.market.write("/v1/devices",auth,dict(uid=child["uid"],recoveryHash=digest(recovery)))
+        child["state"]["parent"]=dict(uid=self.uid,bot=self.event["bot"],version=self.event["state"]["version"])
+        self.market.write("/v1/events",auth,child)
+        query={"parent":self.uid+"/"+self.event["bot"]}
+        self.assertEqual([row["uid"] for row in self.market.read("/v2/market/bots",query)["bots"]],[child["uid"]])
+        self.market.write("/v1/withdraw","Bearer "+self.key,dict(uid=self.uid,bot=self.event["bot"],seq=2))
+        self.assertEqual([row["uid"] for row in self.market.read("/v2/market/bots",query)["bots"]],[child["uid"]])
+        self.market.write("/v1/withdraw",auth,dict(uid=child["uid"],bot=child["bot"],seq=2))
+        self.assertFalse(self.market.read("/v2/market/bots",query)["bots"])
+
+    def test_market_trigram_search_matches_bot_and_creator_updates(self):
+        self.send()
+        uri="/v2/market/bots"
+        self.assertEqual(len(self.market.read(uri,{"q":"测试选手"})["bots"]),1)
+        self.assertFalse(self.market.read(uri,{"q":'a"b'})["bots"])
+        self.market.write("/v1/profile","Bearer "+self.key,
+                          dict(uid=self.uid,name="新创作者",email="",phone="",avatar=""))
+        self.assertEqual(len(self.market.read(uri,{"q":"新创作"})["bots"]),1)
+        self.send(seq=2,state=dict(self.event["state"],name="改名选手"))
+        self.assertFalse(self.market.read(uri,{"q":"测试选手"})["bots"])
+        self.assertEqual(len(self.market.read(uri,{"q":"改名选手"})["bots"]),1)
+
+    def test_site_combined_filters(self):
+        self.event["state"].update(provider="Codex",metrics={"daily":None,"ytd":0.05,"annual":None,"nav":None,"drawdown":None,"marketValue":None})
+        self.send()
+        uri="/v2/market/bots"
+        self.assertEqual(len(self.market.read(uri,{"host":"codex","model":"sim","min_ytd":"5"})["bots"]),1)
+        self.assertFalse(self.market.read(uri,{"host":"other","min_ytd":"0"})["bots"])
+        self.assertFalse(self.market.read(uri,{"min_ytd":"5.1"})["bots"])
+        title=self.event["package"]["strategy"]["title"]
+        matched=self.market.read(uri,{"strategy":title,"host":"codex"})["bots"]
+        self.assertEqual([r["strategyTitle"] for r in matched],[title])
+        self.assertFalse(self.market.read(uri,{"strategy":"无此策略名称"})["bots"])
+        self.assertEqual(self.market.read(uri,{"strategy_kind":"single","strategy":title})["bots"],matched)
+        self.assertEqual(matched[0]["strategyKind"],"single")
+        self.assertFalse(self.market.read(uri,{"strategy_kind":"composite"})["bots"])
+        snapshot=self.market.read(uri,{"strategy":title})
+        revised_title="新策略标题"
+        package=dict(self.event["package"],strategy=dict(self.event["package"]["strategy"],title=revised_title,composite={"version":1}))
+        self.send(seq=2,state=dict(self.event["state"],version=digest("strategy-title-revision")),package=package)
+        self.assertFalse(self.market.read(uri,{"strategy":title})["bots"])
+        self.assertEqual(self.market.read(uri,{"strategy":revised_title})["bots"][0]["strategyTitle"],revised_title)
+        self.assertFalse(self.market.read(uri,{"strategy_kind":"single"})["bots"])
+        self.assertEqual(self.market.read(uri,{"strategy_kind":"composite"})["bots"][0]["strategyKind"],"composite")
+        previous=self.market.read(uri,{"strategy":title,"strategy_kind":"single","revision":str(snapshot["revision"]),
+                                       "before":str(matched[0]["cursor"]+1)})
+        self.assertEqual(previous["bots"],matched)
+
+    def test_market_site_page(self):
+        self.send()
+        first=self.market.read("/v2/market/bots",{"limit":"1","q":"测试"})
+        self.assertEqual(len(first["bots"]),1)
+        self.assertIn(self.uid,first["owners"])
+        self.assertEqual(self.market.read("/v2/market/bots",{"author":self.uid})["bots"],first["bots"])
+        self.assertFalse(self.market.read("/v2/market/bots",{"author":"u_"+"0"*32})["bots"])
+        self.assertFalse(self.market.read("/v2/market/bots",{"q":"不存在"})["bots"])
+        followed=self.uid+"/"+self.event["bot"]
+        self.assertEqual(self.market.read("/v2/market/bots",{"follows":followed,"q":"测试"})["bots"],first["bots"])
+        self.assertFalse(self.market.read("/v2/market/bots",{"follows":"u_"+"0"*32+"/unlisted"})["bots"])
+        self.assertEqual(self.market.read("/v2/market/bots",{"known":str(first["revision"])}),
+                         {"unchanged":first["revision"]})
+        old=first["bots"][0]
+        self.send(seq=2,state=dict(self.event["state"],name="改名选手"))
+        args={"before":str(old["cursor"]+1),"revision":str(first["revision"]),"q":"测试"}
+        self.assertEqual(self.market.read("/v2/market/bots",args)["bots"],[old])
+        self.market.write("/v1/withdraw","Bearer "+self.key,dict(uid=self.uid,bot=self.event["bot"],seq=3))
+        self.assertFalse(self.market.read("/v2/market/bots",dict(args,known=str(first["revision"])))["bots"])
+        self.market.market_revisions.clear()
+        with self.assertRaises(Invalid) as error:
+            self.market.read("/v2/market/bots",args)
+        self.assertEqual(error.exception.status,409)
+
+    def test_market_lifecycle(self):
+        auth="Bearer "+self.key
+        self.send()
+        patch=dict(uid=self.uid,bot=self.event["bot"],seq=2,stamp=self.event["stamp"],
+                   state={"status":"paused"},unchanged=[k for k in self.event["state"] if k!="status"])
+        self.market.write("/v1/events",auth,patch)
+        self.assertTrue(self.market.write("/v1/events",auth,patch)["duplicate"])
+        self.assertEqual(self.market.read("/v1/bots",{})["bots"][0]["status"],"paused")
+        args=dict(uid=self.uid,bot=self.event["bot"],seq=3)
+        with self.assertRaises(Invalid):self.market.write("/v1/withdraw","Bearer "+"0"*64,args)
+        for _ in range(2):self.assertEqual(self.market.write("/v1/withdraw",auth,args)["ack"],3)
+        self.assertFalse(self.market.read("/v1/bots",{})["bots"])
+        self.assertFalse(self.market.read("/v1/rankings",{})["bots"])
+        with self.assertRaises(Invalid):self.send()
+        self.send(seq=4)
+        self.assertEqual(len(self.market.read("/v1/bots",{})["bots"]),1)
+
+    def test_display_update(self):
+        self.send()
+        state=dict(self.event["state"],name="新名字",portrait="man-01",introduction="测试说明")
+        self.send(seq=2,state=state)
+        row=self.market.read("/v1/bots",{})["bots"][0]
+        for key in ("name","portrait","introduction","version"):
+            self.assertEqual(row[key],state[key])
+        with self.assertRaises(Invalid):self.send(seq=3,state=dict(state,introduction="超"*101))
+
+    def test_legacy_archive(self):
+        self.send()
+        self.send(seq=2,state=dict(self.event["state"],status="archived"))
+        self.assertFalse(self.market.read("/v1/bots",{})["bots"])
+
+    def test_site_page_uses_versioned_avatar_references(self):
+        self.send()
+        avatar="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jP1sAAAAASUVORK5CYII="
+        body=dict(uid=self.uid,name="测试用户",email="",phone="",avatar=avatar)
+        auth="Bearer "+self.key
+        self.market.write("/v1/profile",auth,body)
+        page=self.market.read("/v2/market/bots",{"avatar_refs":"1"})
+        owner=page["owners"][self.uid]
+        self.assertNotIn("avatar",owner)
+        self.assertEqual(owner["avatarVersion"],digest(avatar))
+        uri="/v2/market/avatar/"+self.uid+"/"+owner["avatarVersion"]
+        self.assertEqual(self.market.read(uri,{})["avatar"],avatar)
+        self.market.write("/v1/profile",auth,dict(body,avatar=""))
+        with self.assertRaises(Invalid):self.market.read(uri,{})
+
+    def test_registration(self):
+        auth="Bearer "+self.key
+        p=dict(uid=self.uid,name="",email="test@example.com",phone="+86 13800000000",avatar="")
+        self.assertEqual(self.market.write("/v1/profile",auth,p)["name"],"无名老韭菜0001")
+        p["name"]="昵称"
+        self.market.write("/v1/profile",auth,p)
+        self.send()
+        row=self.market.read("/v1/bots",{})["bots"][0]
+        self.assertEqual(row["nickname"],"昵称")
+        self.assertFalse({"email","phone"} & row.keys())
+        key,recovery,event=sample(2)
+        auth="Bearer "+key
+        self.market.write("/v1/devices",auth,dict(uid=event["uid"],recoveryHash=digest(recovery)))
+        for k,v in [("name"," 昵称 "),("email","TEST@example.com"),("phone","13800000000")]:
+            other=dict(uid=event["uid"],name="",email="",phone="",avatar="")
+            other[k]=v
+            with self.assertRaises(Invalid) as err:self.market.write("/v1/profile",auth,other)
+            self.assertEqual(err.exception.status,409)
+
     def test_valuation(self):
         state=self.event["state"]
         route="/v1/bots/"+self.uid+"/"+self.event["bot"]
@@ -293,7 +574,7 @@ class Tests(unittest.TestCase):
         self.send()
         for i in (2,3,4):
             key,recovery,event=sample(i)
-            event["state"]["status"]="paused" if i==2 else "archived"
+            event["state"]["status"]="paused" if i==2 else "running"
             curve=event["state"]["curve"]
             if i==2:
                 curve[1]["equity"]=None
@@ -597,6 +878,64 @@ class Tests(unittest.TestCase):
         self.assertTrue(all(x["hitsRank"]==1 and x["return5Rank"]==1 for x in board["bots"]))
         print(f"100 bots, 10 retries, p95 {times[94]:.3f}s, peak {times[-1]:.3f}s")
 
+
+
+
+class PortalTests(unittest.TestCase):
+    def setUp(self):
+        tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.market=Market(str(Path(tmp.name)/"db"))
+        self.path="/v2/market/bots"
+
+    def add(self,n,nav=1.0):
+        key,recovery,e=sample(n)
+        auth="Bearer "+key
+        self.market.write("/v1/devices",auth,dict(uid=e["uid"],recoveryHash=digest(recovery)))
+        e["state"].update(model="GPT-6.3 Astra",provider="Codex",metrics=dict(daily=0,ytd=None,annual=0.1,nav=nav,drawdown=.02,marketValue=1500))
+        self.market.write("/v1/events",auth,e)
+        return auth,e
+
+    def test_boards(self):
+        for i in range(1,102):self.add(i)
+        for board in ("annual","nav","month","quarter","limits","followers","clones","drawdown"):
+            args=dict(sort=board,limit="100",family="chatgpt",band="5",host="Codex",strategy_kind="single")
+            first=self.market.read(self.path,args)
+            if board=="drawdown":
+                self.assertFalse(first["bots"])
+                continue
+            self.assertEqual(len(first["bots"]),100)
+            second=self.market.read(self.path,dict(args,before=str(first["next"]),revision=str(first["revision"])))
+            self.assertEqual([x["cursor"] for x in first["bots"]+second["bots"]],list(range(1,102)))
+
+    def test_follow_archive_report(self):
+        import base64,zipfile,io
+        auth,a=self.add(1,2)
+        _,b=self.add(2,2.1)
+        target=self.path+"/"+b["uid"]+"/"+b["bot"]+"/"
+        for enabled in [True,True,False,True]:
+            value=self.market.write("/v1/follow",auth,dict(uid=a["uid"],author=b["uid"],bot=b["bot"],enabled=enabled))
+            self.assertEqual(value["count"],int(enabled))
+        self.assertEqual(self.market.read(target+"info",{})["followers"],1)
+        with self.assertRaises(Invalid):self.market.read(self.path,dict(viewer=a["uid"]))
+        self.assertEqual(self.market.read(self.path,dict(viewer=a["uid"]),auth=auth)["bots"][0]["uid"],b["uid"])
+        self.assertEqual(self.market.read(target+"report",{})["nav"]["wins"],1)
+        self.assertEqual(self.market.read(target+"report",{})["annual"]["wins"],0)
+        self.assertEqual(len(self.market.read(self.path,dict(band="9"))["bots"]),1)
+        self.assertEqual(len(self.market.read(self.path,dict(band="10"))["bots"]),1)
+        self.assertIn("创建",self.market.read(target+"timeline",{})["items"][0]["title"])
+        self.assertEqual(self.market.read(target+"honors",{})["items"],[])
+        with zipfile.ZipFile(io.BytesIO(base64.b64decode(self.market.read(target+"archive",{})["zip"]))) as z:
+            self.assertIsNone(z.testzip())
+            self.assertEqual(json.loads(z.read("state.json"))["positions"],b["state"]["positions"])
+            self.assertNotIn("profiles",str(z.namelist()))
+
+    def test_consecutive_days(self):
+        from server import portal_summary
+        state=sample(1)[2]["state"]
+        hit=state["hits"][0]
+        state["hits"]=[dict(hit,date="2025-04-"+d) for d in ("01","02","03","03")]
+        self.assertEqual(sum(portal_summary(state,{},'')["limitDays"].values()),3)
 
 if __name__=="__main__":
     unittest.main()

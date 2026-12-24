@@ -7,7 +7,7 @@ const money=z.number().positive();
 const codes=z.array(z.string().regex(/^\d{6}\.(SH|SZ|BJ)$/)).min(1).max(1000);
 const sectors=z.array(z.string().trim().regex(/^\d{2}$/,'请使用两位申万一级行业代码')).min(1).max(100);
 export const executionPolicy=z.strictObject({
-  maxSinglePct:pct,maxTotalPct:pct,maxPositions:count,
+  fixedAllocationPct:pct.optional(),maxSinglePct:pct,maxTotalPct:pct,maxPositions:count,
   maxDailyBuys:count.optional(),maxDailyBuyPct:pct.optional(),maxSectorPct:pct.optional(),
   cooldownSessions:count.optional(),lossCooldownSessions:count.optional(),
   maxHoldingSessions:count.optional(),stopLossPct:pct.optional(),takeProfitPct:money.optional(),trailingStopPct:pct.optional(),
@@ -19,6 +19,7 @@ export const executionPolicy=z.strictObject({
   allowSectors:sectors.optional(),excludeSectors:sectors.optional(),
 }).superRefine((p,ctx)=>{
   const invalid=(message:string)=>ctx.addIssue({code:'custom',message});
+  if((p.fixedAllocationPct??0)>p.maxSinglePct)invalid('固定分配目标不可高于单票上限');
   if(p.maxSinglePct>p.maxTotalPct)invalid('单票上限不可高于总仓上限');
   if((p.minPrice??0)>(p.maxPrice??Infinity))invalid('最低价不可高于最高价');
   if(p.allowCodes?.some(k=>p.excludeCodes?.includes(k))||p.allowSectors?.some(k=>p.excludeSectors?.includes(k)))
@@ -26,7 +27,7 @@ export const executionPolicy=z.strictObject({
 });
 export type ExecutionPolicy=z.infer<typeof executionPolicy>;
 export const policyNames:Record<keyof ExecutionPolicy,string>={
- maxSinglePct:'单票上限 %',maxTotalPct:'总仓上限 %',maxPositions:'最多持股数',
+ fixedAllocationPct:'按排序固定分配 %',maxSinglePct:'单票上限 %',maxTotalPct:'总仓上限 %',maxPositions:'最多持股数',
  maxDailyBuys:'每日最多新买',maxDailyBuyPct:'每日买入上限 %',maxSectorPct:'单行业上限 %',
  cooldownSessions:'卖出后冷却交易日',lossCooldownSessions:'亏损卖出后冷却交易日',
  maxHoldingSessions:'最长持有交易日',stopLossPct:'收盘止损 %',takeProfitPct:'收盘止盈 %',trailingStopPct:'收盘高点回撤退出 %',
@@ -40,4 +41,30 @@ export function describePolicy(policy:ExecutionPolicy){
     const label=policyNames[k];
     return [label.replace(' %','')+' '+(Array.isArray(value)?value.join('、'):value)+(label.endsWith('%')?'%':'')];
   });
+}
+
+// Every new policy field must declare which direction tightens a fixed reference.
+const fixedDirections={
+  fixedAllocationPct:'max',maxSinglePct:'max',maxTotalPct:'max',maxPositions:'max',
+  maxDailyBuys:'max',maxDailyBuyPct:'max',maxSectorPct:'max',
+  cooldownSessions:'min',lossCooldownSessions:'min',maxHoldingSessions:'max',
+  stopLossPct:'max',takeProfitPct:'max',trailingStopPct:'max',
+  buyWeekdays:'allow',maxOpenGapPct:'max',minPrice:'min',maxPrice:'max',
+  minVolumeRatio:'min',maxChangePct:'max',maxRank:'max',allowCodes:'allow',
+  excludeCodes:'exclude',allowBoards:'allow',allowSectors:'allow',excludeSectors:'exclude',
+} as const satisfies Record<keyof ExecutionPolicy,'min'|'max'|'allow'|'exclude'>;
+
+export function assertFixedLimits(before?:ExecutionPolicy,after?:ExecutionPolicy){
+  if(!before?.fixedAllocationPct)return;
+  for(const key of Object.keys(fixedDirections) as (keyof ExecutionPolicy)[]){
+    const a=before[key],b=after?.[key],direction=fixedDirections[key];
+    if(a===undefined)continue;
+    if(typeof a==='number'&&typeof b==='number'&&(direction==='min'?b>=a:b<=a))continue;
+    if(Array.isArray(a)&&Array.isArray(b)){
+      const [subset,superset]=direction==='allow'?[b,a]:[a,b];
+      const allowed=new Set<string|number>(superset);
+      if(subset.every(v=>allowed.has(v)))continue;
+    }
+    throw Error('固定版本不能放宽仓位限制，请新建独立分支。涉及规则为'+policyNames[key]);
+  }
 }

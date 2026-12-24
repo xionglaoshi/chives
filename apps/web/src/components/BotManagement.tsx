@@ -1,5 +1,6 @@
-import {ExecutionSummary} from './ExecutionFields';
-import {useEffect,useRef,useState,type ReactNode} from 'react';
+import {ExecutionFields,type Values,ExecutionSummary} from './ExecutionFields';
+import {BotDetailsContext,BotInfoPanel} from "./BotInfoPanel";
+import {useContext,useEffect,useRef,useState,type ReactNode} from 'react';
 import {createPortal} from 'react-dom';
 import {StrategyGuideDialog} from './StrategyGuide';
 import {desk} from './deskApi';
@@ -24,7 +25,7 @@ function voting(rule:Vote){
 }
 type Proposal={digest:string;package:Profile&{guide:string;cards:{layout:Layout};strategy:{title:string;rules:string;execution?:unknown;executor?:string;cadence:string;nativeParameters?:unknown;mechanical?:unknown;composite?:Blend}}};
 type Meeting={id:string;revision:number;mode:string;profile:Profile;pool:string[];answers:Record<string,string>;
- messages:{role:string;text:string}[];pending:string[];problem?:string;created?:string;proposal?:Proposal;source?:{name:string;title:string;code:string}};
+ messages:{role:string;text:string}[];pending:string[];problem?:string;created?:string;proposal?:Proposal;source?:{execution?:unknown;name:string;title:string;code:string}};
 const states:Record<string,string>={running:'运行中',paused:'已暂停',archived:'已归档',trash:'回收站',new:'未启动'};
 const intervals:Record<string,string>={daily:'每日',weekly:'每周',monthly:'每月',financial:'财报驱动'};
 const tabs=['我的 Bot','已归档','回收站'];
@@ -37,6 +38,9 @@ export function BotManagement({footer}:{footer?:ReactNode}){
  const [hash,route]=useState(location.hash),[data,setData]=useState<Data>(),[error,fail]=useState(''),[busy,wait]=useState(false);
  const [tab,select]=useState(0),[query,find]=useState('');
  const [guide,showGuide]=useState<{id:string;title:string;markdown:string}>();
+ const context=useContext(BotDetailsContext);
+ const [details,selectDetails]=useState('');
+ const current=context?.bots.find(b=>b.id===details);
  const [reading,read]=useState('');
  async function preview(bot:Local){
    read(bot.id);fail('');
@@ -56,7 +60,7 @@ export function BotManagement({footer}:{footer?:ReactNode}){
  useEffect(()=>{const update=()=>route(location.hash);window.addEventListener('hashchange',update);return ()=>window.removeEventListener('hashchange',update);},[]);
  useEffect(()=>{void refresh();},[meeting]);
  async function change(bot:Local,action:string){
-   const note:Record<string,string>={trash:'将「'+bot.name+'」移入本机回收站？停止自动运行，保留账本和 ID。市场保留最后记录并标为停止。',archive:'归档「'+bot.name+'」并停止运行？持仓和交易记录会保留。',restore:'恢复「'+bot.name+'」并继续运行原模拟账户？可能使用本机 Agent 额度。'};
+   const note:Record<string,string>={trash:'将「'+bot.name+'」移入本机回收站？停止自动运行，保留账本和 ID。联网后从市场删除公开数据。',archive:'归档「'+bot.name+'」并停止运行？本机保留持仓和交易记录，联网后删除市场数据。',restore:'恢复「'+bot.name+'」并继续运行原模拟账户？可能使用本机 Agent 额度。'};
    if(note[action]&&!window.confirm(note[action]))return;
    wait(true);fail('');
    try{await desk('funds/'+bot.id,'PUT',{action});await refresh();
@@ -73,7 +77,7 @@ export function BotManagement({footer}:{footer?:ReactNode}){
      <a href="#/bots/market">Bot 市场 ↗</a><a className="bm-main" href={openMeeting}>＋ 创建 Bot</a></div>
    <nav className="bm-tabs">{tabs.map((t,i)=><button key={t} aria-pressed={tab===i} onClick={()=>{select(i);find('');}}>{t} <span>{groups[i]!.length}</span></button>)}</nav>
    {error&&<p role="alert">{error}</p>}
-   {tab===2&&<p>市场保留最后记录并标为停止。移出回收站后先回到已归档，恢复运行需要另行确认。</p>}
+   {tab===2&&<p>联网后从市场删除公开数据。移出回收站后先回到已归档，恢复运行需要另行确认。</p>}
    <div className="bm-grid">{rows.map(bot=>{
      const action=(key:string,label:string)=><button type="button" disabled={busy} className={key==='trash'?'bm-danger':''} onClick={()=>void change(bot,key)}>{label}</button>;
      return <article key={bot.id} className="bm-card">
@@ -82,7 +86,9 @@ export function BotManagement({footer}:{footer?:ReactNode}){
        <b>{bot.composite?'复合':'单一'}策略 · {bot.title}</b><p>{bot.intro}</p>
        <small>{bot.execution?'单票 '+bot.execution.maxSinglePct+'% · 总仓 '+bot.execution.maxTotalPct+'% · 最多 '+bot.execution.maxPositions+' 只':'沿用原规则 · 可在 Bot 资料的「编辑交易规则」补设仓位'}</small>
        <div className="bm-kpi"><div>模拟净值<strong>{bot.equity==null?'待核':(bot.equity/bot.initial).toFixed(4)}</strong></div><div>持仓<strong>{bot.holdings} 只</strong></div></div>
-       <footer><button type="button" className="bm-main" aria-haspopup="dialog" disabled={busy||!!reading}
+       <footer><button type="button" className="bm-main" aria-haspopup="dialog" disabled={busy}
+         onClick={()=>{if(context?.bots.some(b=>b.id===bot.id)){fail('');selectDetails(bot.id);}else fail('暂时无法读取 Bot 详情，请刷新后重试。');}}>Bot详情</button>
+         <button type="button" className="bm-main" aria-haspopup="dialog" disabled={busy||!!reading}
          onClick={()=>void preview(bot)}>{reading===bot.id?'读取中…':'策略详解'}</button>
          {tab===0&&<><a href={'#/bot/'+bot.id}>工作台</a>{bot.status==='paused'?action('resume','继续'):action('pause','暂停')}{action('archive','归档')}</>}
          {tab===1&&<><a href={'#/bots/market/'+bot.id}>查看账户</a>{action('restore','恢复运行')}</>}
@@ -90,6 +96,9 @@ export function BotManagement({footer}:{footer?:ReactNode}){
      </article>;
    })}</div>
    {!rows.length&&<div className="bm-empty">{query?'没有找到匹配的 Bot':tab===0?'暂无运行中的 Bot。与总顾问一起创建，或到市场克隆策略。':tab===1?'暂时没有归档的 Bot':'回收站为空'}</div>}
+   {current&&context&&createPortal(<BotInfoPanel key={current.id} {...context} bot={current}
+     onUpdate={updated=>{context.onUpdate(updated);void refresh();}}
+     onDismissDetails={()=>selectDetails('')}/>,document.body)}
    {guide&&createPortal(<StrategyGuideDialog strategy={guide} onClose={()=>showGuide(undefined)}/>,document.body)}
    <details className="bm-import"><summary>高级导入与策略包范本</summary><FundBotInstall/></details>
  </div>{footer}</>;
@@ -128,6 +137,26 @@ function Preview({value}:{value:Proposal}){
 
 function Workshop({data}:{data:Data}){
  const epoch=useRef(0);
+ const [limits,setLimits]=useState<Values>({});
+ const request=useRef(crypto.randomUUID());
+ const starting=useRef(false);
+ async function direct(){
+   if(!state?.source||busy)return;
+   const match=/^chivesmcp:([^@]+)@([^/]+)\/(.+)$/.exec(state.source.code);
+   if(!match||!profile.name||!profile.id||!profile.introduction){fail('请填写中文名、英文名和简介。');return;}
+   if(!confirm('按原策略创建独立模拟账户并公开？自动运行可能消耗宿主额度。'))return;
+   wait(true);fail('');
+   try{
+     const response=await fetch(appPath('/api/chivesmcp/market/clone'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+       bot:match[1],uid:match[2],version:match[3],name:profile.name,profile:{id:profile.id,portrait:profile.portrait,introduction:profile.introduction},
+       requestId:request.current,...(!state.source.execution?{execution:limits}:{})})});
+     const result=await response.json();
+     if(!response.ok)throw Error(result.error?.message||'请核对仓位限制与资料。');
+     sessionStorage.removeItem(sessionKey);
+     void desk('bot-workshop','POST',{action:'cancel',id:state.id}).catch(()=>{});
+     location.hash='/bot/'+result.id;
+   }catch(e){fail(message(e));}finally{wait(false);}
+ }
  const [cancelling,cancelBusy]=useState(false);
  const [legacy]=useState(()=>trendDraft(location.hash));
  const [state,set]=useState<Meeting>(),[pool,pick]=useState<string[]>([]);
@@ -136,27 +165,61 @@ function Workshop({data}:{data:Data}){
  const [error,fail]=useState(''),[busy,wait]=useState(false),[portraits,choose]=useState(false);
  const [status,sync]=useState(''),log=useRef<HTMLDivElement>(null);
  const profile={...form,id:canonical(form.id.trim())};
+ const [attempt,retry]=useState(0),[restoreError,setRestoreError]=useState('');
+ const [checking,setChecking]=useState(false);
+ const [received,setReceived]=useState(false);
+ async function checkReceipt(bot:string){
+   if(checking)return;
+   setChecking(true);
+   sync('正在核对市场回执…');
+   try{
+     const response=await fetch(appPath('/api/chivesmcp/market/sync'),{method:'POST',headers:{'Content-Type':'application/json','X-Chives-Kernel-Manager':'local'},body:'{}'});
+     if(!response.ok)throw Error();
+     const v=await response.json();
+     const row=v.bots?.find((b:{bot:string})=>b.bot===bot);
+     const ok=!!row&&Number.isSafeInteger(row.seq)&&row.seq>0&&row.ack===row.seq;
+     setReceived(ok);
+     sync(ok?'市场已确认接收。':'已在本机创建，等待市场同步。');
+   }catch{sync('已在本机创建，市场回执待核。');}
+   finally{setChecking(false);}
+ }
  function apply(d:Meeting,restore=false){
    set(d);pick(d.pool);
    if(restore)edit(d.profile);
    if(d.created){
      try{sessionStorage.removeItem(sessionKey);}catch{/* Private browsing. */}
-     sync('正在核对市场回执…');
-     void fetch(appPath('/api/chivesmcp/market/sync'),{method:'POST',headers:{'Content-Type':'application/json','X-Chives-Kernel-Manager':'local'},body:'{}'}).then(r=>r.json()).then(v=>{
-       const row=v.bots?.find((b:{bot:string})=>b.bot===d.created);
-       sync(row&&row.ack===row.seq?'市场已确认接收。':'已在本机创建，等待市场同步。');
-     }).catch(()=>sync('已在本机创建，市场回执待核。'));
+     void checkReceipt(d.created);
    }else try{sessionStorage.setItem(sessionKey,d.id);}catch{/* Keep this meeting in memory. */}
  }
  useEffect(()=>{
    let id;try{id=sessionStorage.getItem(sessionKey);}catch{return;}
+   const source=sessionStorage.getItem('market.clone');
+   if(starting.current)return;
+   if(source&&!legacy){
+     if(id&&!confirm('已有创建草稿，是否结束该草稿并克隆所选策略？')){sessionStorage.removeItem('market.clone');}
+     else{
+       starting.current=true;wait(true);
+       void (async()=>{
+         const d=await desk<Meeting>('bot-workshop','POST',{action:'start',mode:'adapt',message:source,profile});
+         if(id)await desk('bot-workshop','POST',{action:'cancel',id});
+         sessionStorage.removeItem('market.clone');apply(d);
+       })().catch(e=>fail(message(e))).finally(()=>{starting.current=false;wait(false);});
+       return;
+     }
+   }
    if(!id||legacy)return;
    let active=true;
    wait(true);
    void desk<Meeting>('bot-workshop','POST',{id,action:'read'}).then(d=>{if(active)apply(d,true);})
-    .catch(()=>{if(active)sessionStorage.removeItem(sessionKey);}).finally(()=>{if(active)wait(false);});
+    .catch(e=>{
+      if(!active)return;
+      if(message(e).includes('会议已过期')){
+        try{sessionStorage.removeItem(sessionKey);}catch{/* private browsing */}
+        setRestoreError('上次创建已过期，请先到本机 Bot 核对是否已创建。');
+      }else setRestoreError('未能读取上次创建进度，恢复连接后可重试。');
+    }).finally(()=>{if(active)wait(false);});
    return ()=>{active=false;};
- },[]);
+ },[attempt]);
  useEffect(()=>{if(log.current)log.current.scrollTop=log.current.scrollHeight;},[state?.messages.length,busy]);
  const poolChanged=pool.join()!==(state?.pool??[]).join();
  const changed=!!state&&(poolChanged||Object.keys(profile).some(k=>profile[k as keyof Profile].trim()!==state.profile[k as keyof Profile]));
@@ -187,7 +250,12 @@ function Workshop({data}:{data:Data}){
    }catch(e){fail(message(e));}
    finally{cancelBusy(false);wait(false);}
  }
- if(state?.created)return <div className="bm bm-success"><h3>已创建「{state.profile.name}」</h3><p role="status">{status}</p><div className="bm-bar"><a className="bm-main" href={'#/bot/'+state.created}>打开工作台</a><a href={manage}>返回 Bot 管理</a></div></div>;
+ if(restoreError)return <section className="bm bm-workshop"><p role="alert">{restoreError}</p>
+   <div className="bm-bar"><a href={manage}>返回本机 Bot</a>
+   <button disabled={busy} onClick={()=>{setRestoreError('');retry(n=>n+1);}}>{restoreError.includes('过期')?'重新开始':'重新读取'}</button></div>
+ </section>;
+ if(state?.created)return <div className="bm bm-success"><h3>已创建「{state.profile.name}」</h3><p role="status">{status}</p><div className="bm-bar">
+   {!received&&<button disabled={checking} onClick={()=>void checkReceipt(state.created!)}>重新同步</button>}<a className="bm-main" href={'#/bot/'+state.created}>打开工作台</a><a href={manage}>返回 Bot 管理</a></div></div>;
  return <section className="bm bm-workshop" aria-label="创建Bot">
    <div className="bm-bar"><a href={manage}>‹ 本机 Bot</a><b>创建Bot</b>{state&&<button onClick={()=>{if(window.confirm("结束当前草稿，重新开始设计？"))void restart();}} disabled={busy}>重新开始</button>}</div>
    <div className="bm-studio">
@@ -201,6 +269,7 @@ function Workshop({data}:{data:Data}){
            <p className="bm-hint">改造时可粘贴分享码，或提供 Bot ID 和用户 ID。全新创建也可以参考内置策略模板。确认方案之前不会建账或发布。</p></>}
          {busy&&<p role="status">总顾问正在处理，请稍候…</p>}
        </div>
+       {state?.source&&state.revision===0&&<div>{!state.source.execution&&<ExecutionFields value={limits} change={setLimits} disabled={busy}/>}<button className="bm-main" disabled={busy||!!text.trim()} onClick={()=>void direct()}>不微调，直接创建</button></div>}
        {state?.source&&<details className="bm-source"><summary>已核验 · {state.source.name} · {state.source.title}</summary>{state.source.code}</details>}
        {state&&<form onSubmit={e=>{e.preventDefault();void post('chat');}}>
          <textarea rows={3} aria-label="给总顾问发消息" placeholder={state.mode==='adapt'&&!state.source?'粘贴分享码或输入 Bot ID + 用户 ID':'讲讲您的想法，或提出修改意见…'} value={text} maxLength={5000} disabled={busy} onChange={e=>write(e.target.value)}
@@ -235,7 +304,7 @@ function Workshop({data}:{data:Data}){
              onChange={e=>pick(e.target.checked?[...pool,s.id]:pool.filter(k=>k!==s.id))}/>{s.title}</label>
            <details><summary>{intervals[s.cadence]} · 查看规则</summary><p>{s.rules}</p></details></div>)}
        </details>
-       {state&&<section className="bm-check"><h4>待确认 · {state.pending.length}</h4>
+       {state&&(!state.source||state.revision>0)&&<section className="bm-check"><h4>待确认 · {state.pending.length}</h4>
          {state.pending.length?<ol>{state.pending.map(k=><li key={k}>{data.questions[k]}</li>)}</ol>:<p>{current?"策略问题已明确，请核对资料和方案。":"请补全资料并通过方案预检。"}</p>}
          {!!Object.keys(state.answers).length&&<details><summary>已确认的细节</summary>{Object.entries(state.answers).map(([k,v])=><p key={k}><b>{data.questions[k]}</b><br/>{v}</p>)}</details>}
        </section>}

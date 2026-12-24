@@ -263,3 +263,22 @@ it('withdraws only cancelled poll timestamps and keeps prior successful activity
     expect(bridge.ready('trae')).toBe(false);
   }finally{vi.useRealTimers();bridge.cancelAll();rmSync(dir,{recursive:true,force:true});}
 });
+
+it('keeps reported models scoped to the calling Bot and host',async()=>{
+  const {HostDriver}=await import('../src/harness/host.js');
+  const dir=mkdtempSync(join(tmpdir(),'host-model-'));
+  const host=new HostDriver(dir,dir,'http://127.0.0.1:1');
+  try{
+    host.select('workbuddy');
+    host.bridge.receive('workbuddy');
+    const pending=host.run('fixture','demo');
+    const task=host.bridge.receive('workbuddy');
+    if(!task.id)throw Error('missing task');
+    expect(host.bridge.answer('workbuddy',task.id,task.lease,'ok',{model:'example-v2'})).toBe(true);
+    await pending;
+    expect(host.reportedModel('demo')).toBe('example-v2');
+    expect(host.reportedModel('other')).toBeUndefined();
+    host.select('codex');
+    expect(host.reportedModel('demo')).toBeUndefined();
+  }finally{await host.shutdown();rmSync(dir,{recursive:true,force:true});}
+});

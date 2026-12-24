@@ -1,7 +1,7 @@
 import {cleanup,fireEvent,render,screen,within} from '@testing-library/react';
 import {afterEach,expect,it,vi} from 'vitest';
 import catalog from '../../../config/fund-strategies.json';
-import {BotInfoPanel} from '../src/components/BotInfoPanel';
+import {BotInfoPanel,BotDetailsContext} from '../src/components/BotInfoPanel';
 import {StrategyBoard,StrategyManagement,StrategyMarket} from '../src/components/StrategyMarket';
 import {jsonResponse,makeBot} from './testUtils';
 
@@ -131,4 +131,71 @@ it('distinguishes missing daily data from a completed empty screen',async()=>{
   fireEvent.click(screen.getByText('刷新'));
   expect(await screen.findByText(/日线或策略输入已就绪/)).toBeTruthy();
   expect(screen.queryByText(/本机尚无/)).toBeNull();
+});
+
+it('opens workbench details and the local strategy from adjacent management buttons',async()=>{
+ const bot=makeBot({id:'demo_fund',name:'示例盘',type:'fund',hired:true});
+ vi.stubGlobal('fetch',async(input:string)=>{
+   if(String(input).includes('bot-management'))return jsonResponse({bots:[{...bot,portrait:'man-01',status:'running',title:'趋势',intro:'示例',equity:100,initial:100,holdings:0}],pool:[]});
+   if(String(input).includes('bot-persona'))return jsonResponse({persona:'示例盘的人格'});
+   return jsonResponse({bot,canDelegateTo:[],tools:{code:"none"},memory:{items:[]},workspace:{path:""},mcp:[],skills:[],routines:[],watches:[],entries:[],files:[],role:'示例职责',strategyGuide:{id:bot.id,title:'本机投资规则',markdown:'## 买入\n\n按组合权重进行确认。'}});
+ });
+ render(<BotDetailsContext.Provider value={{bots:[bot],onUpdate:()=>{},onOpenDeliverable:()=>{}}}><StrategyManagement/></BotDetailsContext.Provider>);
+ const details=await screen.findByRole('button',{name:'Bot详情'});
+ const guide=screen.getByRole('button',{name:'策略详解'});
+ expect(details.nextElementSibling).toBe(guide);
+ fireEvent.click(details);
+ expect(await screen.findByText('示例盘的人格')).toBeTruthy();
+ expect(screen.queryByRole('button',{name:'更换头像'})).toBeNull();
+ expect(screen.queryByText('后台用量与预算')).toBeNull();
+ fireEvent.click(screen.getByRole('button',{name:'工具与权限'}));
+ expect(screen.getByText('后台用量与预算')).toBeTruthy();
+ fireEvent.click(screen.getByRole('button',{name:'Bot管理'}));
+ expect(screen.queryByText('后台用量与预算')).toBeNull();
+ expect(screen.getByRole('button',{name:'更换头像'})).toBeTruthy();
+ expect(screen.getByRole('button',{name:'任务管理'})).toBeTruthy();
+ expect((screen.getByDisplayValue(bot.id) as HTMLInputElement).readOnly).toBe(true);
+ fireEvent.change(screen.getByLabelText('中文名'),{target:{value:'短名'}});
+ fireEvent.click(screen.getByRole('button',{name:'保存资料'}));
+ expect(screen.getByText('中文名须为 3～10 个汉字。')).toBeTruthy();
+ fireEvent(screen.getByRole('dialog',{name:'示例盘'}),new Event('close'));
+ fireEvent.click(guide);
+ expect(await screen.findByRole('heading',{name:'本机投资规则'})).toBeTruthy();
+});
+
+it('opens a public Bot URL without loading the market index',async()=>{
+ const uid='u_'+'1'.repeat(32), bot='public_fund',version='a'.repeat(64);
+ const fetchMock=vi.fn(async(input:RequestInfo|URL)=>{
+   const path=String(input);
+   if(path.includes('/market/bots/'+uid+'/'+bot))return jsonResponse({
+     summary:{uid,bot,version,name:'公开测试基金',seq:1,initial:100,equity:100,cash:100},
+     state:{trades:[],positions:[],research:[],curve:[]},
+     package:{introduction:'公开资料',strategy:{title:'示例策略',rules:'示例规则'}},
+     versions:[],
+   });
+   return jsonResponse({uid});
+ });
+ vi.stubGlobal('fetch',fetchMock);
+ render(<StrategyMarket bots={[]} market detail={uid+'/'+bot} open={()=>{}} onEnter={()=>{}} onRoster={()=>{}} onOpenDeliverable={()=>{}}/>);
+ expect(await screen.findByRole('heading',{name:'公开测试基金'})).toBeTruthy();
+ expect(fetchMock.mock.calls.some(([path])=>String(path).includes('/site-page'))).toBe(false);
+});
+
+it.each(['creator','lineage'])('uses a direct %s URL for server-filtered market cards',async(kind)=>{
+ const uid='u_'+'2'.repeat(32),bot='public_fund';
+ const filter=kind==='creator'?'author':'parent';
+ const target=kind==='creator'?uid:uid+'/'+bot;
+ const requested=vi.fn();
+ vi.stubGlobal('fetch',async(input:RequestInfo|URL)=>{
+   const path=new URL(String(input),'http://localhost');
+   if(path.pathname.endsWith('/site-page')){
+     if(path.searchParams.has('cache'))return jsonResponse(null);
+     requested(path.searchParams.get(filter));
+     return jsonResponse({cursor:1,bots:[],next:null});
+   }
+   return jsonResponse({uid});
+ });
+ render(<StrategyMarket bots={[]} market detail={kind+'/'+target} open={()=>{}} onEnter={()=>{}} onRoster={()=>{}} onOpenDeliverable={()=>{}}/>);
+ expect(await screen.findByRole('link',{name:'返回全部市场'})).toBeTruthy();
+ expect(requested).toHaveBeenCalledWith(target);
 });

@@ -7,6 +7,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
+NAME = "Chives.老韭菜"
 ICON = ROOT / "apps/web/public/chives-desktop.png"
 MAC_ICON = """
 ObjC.import('AppKit')
@@ -14,6 +15,9 @@ function run(args) {
  const icon = $.NSImage.alloc.initWithContentsOfFile(args[0])
  if (!$.NSWorkspace.sharedWorkspace.setIconForFileOptions(icon, args[1], 0))
    throw Error('icon')
+ const file = $.NSURL.fileURLWithPath(args[1])
+ if (!file.setResourceValueForKeyError($.NSNumber.numberWithBool(true), $.NSURLHasHiddenExtensionKey, null))
+   throw Error('hide extension')
 }
 """
 
@@ -43,17 +47,17 @@ def create(port, folder=None):
         raise FileNotFoundError("desktop")
     url = f"http://127.0.0.1:{port}/"
     if sys.platform == "darwin":
-        link = folder / "Chives.webloc"
+        link = folder / f"{NAME}.webloc"
         body = plistlib.dumps({"URL": url, "ChivesShortcut": 1})
     elif sys.platform == "win32":
-        link = folder / "Chives.url"
+        link = folder / f"{NAME}.url"
         icon = ROOT / "runtime/chives-desktop.ico"
         png = ICON.read_bytes()
         icon.write_bytes(struct.pack("<HHHBBBBHHII", 0, 1, 1, 0, 0, 0, 0, 1, 32, len(png), 22) + png)
         body = (f"[InternetShortcut]\r\nURL={url}\r\nIconFile={icon}\r\nIconIndex=0\r\n").encode("utf-16")
     else:
-        link = folder / "Chives.desktop"
-        body = (f"[Desktop Entry]\nType=Link\nName=Chives\nURL={url}\nIcon={ICON}\n").encode()
+        link = folder / f"{NAME}.desktop"
+        body = (f"[Desktop Entry]\nType=Link\nName={NAME}\nURL={url}\nIcon={ICON}\n").encode()
     try:
         with link.open("xb") as out:
             out.write(body)

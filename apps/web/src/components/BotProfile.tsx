@@ -19,7 +19,7 @@ import {
   deleteMemory,
   deleteRoutine,
   fetchBotFiles,
-  fetchBotProfile,
+  fetchBotProfile,fetchBotRuntime,
   fetchWatch,
   revealBotDirectory,
   runRoutine,
@@ -202,7 +202,11 @@ function permissionsFor(profile: BotProfileDto): PermissionRow[] {
     },
     { label: '用户档案', value: profile.userAccess?.read
       ? (profile.userAccess.canManage ? '按授权管理' : '按需只读，可提交变更申请') : '读取权限关闭' },
-    { label: '模型', value: `${profile.model} · 运行在 dsh 上` }
+    {label:'宿主',value:profile.hostName||(profile.kernel==='dsh'?'DeepSeek Harness':'未报告')},
+    {label:'模型',value:profile.model
+      ? profile.model+(profile.modelSource==='reported'?'（最近调用）':profile.modelSource==='configured'?'（当前配置）':'')
+      : '宿主未报告实际模型'},
+    ...(profile.hostDefault&&profile.modelSource==='unknown'?[{label:'宿主默认',value:profile.hostDefault+'（仅供参考）'}]:[])
   ];
 }
 
@@ -309,6 +313,25 @@ export function BotProfile({
       });
     return () => controller.abort();
   }, [bot.id, reloadToken, memoryRevision]);
+
+  useEffect(()=>{
+    if(!profile?.hostName || (managementPage?managementPage!=='capabilities':view==='data'))return;
+    const controller=new AbortController();
+    let running=false;
+    const refresh=async()=>{
+      if(running||document.hidden)return;
+      running=true;
+      try{
+        const {hostName,model,modelSource,hostDefault}=await fetchBotRuntime(bot.id,controller.signal);
+        if(!controller.signal.aborted&&hostName)setProfile(old=>old?.bot.id===bot.id?{...old,hostName,model,modelSource:modelSource??'unknown',hostDefault:hostDefault??''}:old);
+      }catch{/* Keep the last snapshot during a temporary disconnect. */}
+      finally{running=false;}
+    };
+    void refresh();
+    const timer=setInterval(refresh,5000);
+    document.addEventListener('visibilitychange',refresh);
+    return ()=>{controller.abort();clearInterval(timer);document.removeEventListener('visibilitychange',refresh);};
+  },[bot.id,managementPage,view,!!profile?.hostName]);
 
   const handleReveal = useCallback((): void => {
     void revealBotDirectory(bot.id)

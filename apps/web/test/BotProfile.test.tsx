@@ -87,6 +87,7 @@ function filesFor(): WorkspaceFileList {
 function stubFetch(profile: BotProfileDto, files = filesFor()): ReturnType<typeof vi.fn> {
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
+    if(url.endsWith('/profile?runtime=1'))return jsonResponse({hostName:'Codex',model:'live-model',modelSource:'reported'});
     if (url === `/api/bots/${profile.bot.id}/profile`) return jsonResponse(profile);
     if (url.startsWith(`/api/bots/${profile.bot.id}/files`)) return jsonResponse(files);
     if (url === `/api/bots/${profile.bot.id}/reveal` && init?.method === 'POST') {
@@ -115,6 +116,13 @@ afterEach(() => {
 });
 
 describe('BotProfile', () => {
+  it('refreshes the selected host and reported model on opening permissions',async()=>{
+    stubFetch({...profileFor(expert),hostName:'Claude Code',model:'',modelSource:'unknown'});
+    render(<BotProfile bot={expert} managementPage="capabilities" onOpenConversation={()=>{}} onOpenDeliverable={()=>{}} activeDeliverableId={null}/>);
+    expect(await screen.findByText('live-model（最近调用）')).toBeTruthy();
+    expect(screen.getByText('Codex')).toBeTruthy();
+    expect(screen.queryByText(/运行在 dsh 上/)).toBeNull();
+  });
   it('renders skills, tools, permissions, workspace, memory, and routines', async () => {
     stubFetch(profileFor(expert));
     const onOpenDeliverable = vi.fn();
@@ -138,7 +146,7 @@ describe('BotProfile', () => {
     expect(screen.getByText('只能写自己的工作目录')).toBeTruthy();
     expect(screen.getByText('只有模拟盘，每次都要你批准')).toBeTruthy();
     expect(screen.getByText('只在你问到时读取')).toBeTruthy();
-    expect(screen.getByText('deepseek-v4.1-flash · 运行在 dsh 上')).toBeTruthy();
+    expect(screen.getByText('deepseek-v4.1-flash')).toBeTruthy();
 
     expect(screen.getByText('~/Chives/bots/expert/workspace')).toBeTruthy();
     expect(screen.getByText('共 3 个文件 · 2.0 KB')).toBeTruthy();

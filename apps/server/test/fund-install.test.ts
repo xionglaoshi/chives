@@ -1127,3 +1127,21 @@ it('evolves custom single and composite rules, rejects losing advice and activat
     expect(readInstalledFund(root,identity.id).strategy.mechanical?.rank.order).toBe('ascending');
   }finally{rmSync(root,{recursive:true,force:true});}
 });
+
+it('creates an independently named portal clone and retains its verified origin',()=>{
+ const root=mkdtempSync(join(tmpdir(),'chives-portal-'));
+ try{
+   const pkg=packageFixture(1);
+   const source={id:pkg.id,publisherId:'chives',release:pkg.release,digest:fundPackageDigest(pkg)};
+   const cloneProfile={id:'new_portal_fund',portrait:'man-01',introduction:'独立测试说明'};
+   const context={installationRoot:root,ownerId:'local',reservedNames:[],reservedIds:[],cloneProfile,
+     provenance:{origin:source,parent:source},now:new Date('2026-12-10T10:00:00Z')};
+   const identity=installFundPackage({requestId:randomUUID(),package:pkg,name:'新观察员'},context);
+   expect(identity.id).toBe(cloneProfile.id);
+   expect(identity.parent).toEqual(source);
+   const bot=readInstalledFund(root,identity.id);
+   expect(bot.introduction).toBe(cloneProfile.introduction);
+   expect(bot.manifest.portrait_id).toBe(cloneProfile.portrait);
+   expect(bot.strategy.botId).toBe(identity.id);
+ }finally{rmSync(root,{recursive:true,force:true});}
+});

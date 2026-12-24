@@ -1,6 +1,8 @@
+import {ideasEnabled} from './appPath';
+import {IdeaDesk} from './components/IdeaDesk';
 import {FundWorkbench, StrategyBoard, StrategyMarket} from './components/StrategyMarket';
 import { SidebarToggleIcon } from './components/SidebarToggleIcon';
-import { BotInfoPanel } from './components/BotInfoPanel';
+import { BotInfoPanel, BotDetailsContext } from './components/BotInfoPanel';
 import {useWatchInbox} from './components/WatchInbox';
 import {MeetingRoom} from './components/MeetingRoom';
 import { DataMarket } from './components/DataMarket';
@@ -1049,10 +1051,13 @@ export function App(): ReactElement {
             error={unreadLoadError} onLoadMore={() => void loadUnreadNotifications()}
             onOpen={notification => void openNotification(notification)}
           />} />}
+          {route.name==='workspace' && route.tool==='ideas' && (ideasEnabled?<IdeaDesk/>:<p>验证观点已停用。<a href="#/bot/advisor">返回总顾问</a></p>)}
           {route.name==='workspace' && route.tool==='data' && <DataMarket/>}
           {route.name === 'settings' ? (
+            <BotDetailsContext.Provider value={{bots,onUpdate:applyBotUpdate,onOpenDeliverable:openDeliverable,onOpenWorkspaceMap:openWorkspaceMap,memoryRevision}}>
             <Settings onProactiveSaved={setProactiveSettings} onLayoutSaved={setUnifiedBotLayout} onBrowserTest={()=>showBrowserPopup("Chives · 浏览器通知测试","这是一条来自 Chives 工作台的测试通知。")} ceoPortraitId={ceoPortraitId} onPortraitSaved={initialization.portraitSaved} initializeModel={initializationFocus==='model'} onModelInitialized={()=>setInitializationFocus(null)}
             />
+            </BotDetailsContext.Provider>
           ) : null}
 
           {route.name === 'overview' ? (

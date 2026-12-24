@@ -1,4 +1,5 @@
 export const workbenchTools = {
+  ideas: '验证观点',
   meeting: '开始会议',
   market: '动态看板',
   holdings: '用户持仓',

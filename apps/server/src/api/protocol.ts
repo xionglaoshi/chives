@@ -76,6 +76,7 @@ export interface FundPerformanceSummary {
 }
 
 export interface BotSummary extends Partial<FundPerformanceSummary> {
+  fundIntroduction?:string;
   trashed?: boolean;
   fundCards?: FundCardDefaults;
   fundBoard?: 'official-wave' | 'strategy';
@@ -230,6 +231,9 @@ export interface BotWorkspaceInfo {
 }
 
 export interface BotProfile {
+  hostName?:string;
+  modelSource?:'configured'|'reported'|'unknown';
+  hostDefault?:string;
   kernel?: 'dsh';
   bot: BotSummary;
   role: string;

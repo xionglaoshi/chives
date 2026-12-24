@@ -37,6 +37,14 @@ export class HostDriver implements HarnessDriver{
   readonly bridge:AgentBridge;
   private file:string;
   private choice:string;
+  private reports=new Map<string,string>();
+  reportedModel(bot:string){return this.reports.get(this.choice+'/'+bot);}
+  private recordModel(agent:string,bot:string,value:unknown){
+    const key=agent+'/'+bot;
+    const model=publicModel(value);
+    if(model&&model!==names[agent])this.reports.set(key,model);
+    else this.reports.delete(key);
+  }
   private last=new Map<string,{at:string,ok:boolean,detail:string}>();
   private closed=false;
   constructor(private root:string, private data:string,private gateway:string){
@@ -85,6 +93,9 @@ export class HostDriver implements HarnessDriver{
       'company_consensus','company_reports','company_earnings','company_holders','convertible_bonds'];
     const extra:string[]=[];
     if(context&&agent==='codex'){
+      if(context.bot==='advisor'&&context.market){
+        tools.push('chives_search_bots');
+      }
       if(!context.market)extra.push('-c','mcp_servers.chives.enabled=false');
       const selected=context.tools.filter(t=>allowedAssets.has(t));
       if(selected.length)extra.push('-c','mcp_servers.assets.command='+JSON.stringify(python),
@@ -101,7 +112,7 @@ export class HostDriver implements HarnessDriver{
     }
     if(agent==='codex')return ['exec','--ephemeral','--ignore-user-config','--no-subagents','--skip-git-repo-check','--sandbox','read-only','--json',
       '-c','features.shell_tool=false','-c','mcp_servers.chives.command='+JSON.stringify(python),
-      '-c','mcp_servers.chives.args='+JSON.stringify([bridge,'--port',port]),
+      '-c','mcp_servers.chives.args='+JSON.stringify(tools.includes('chives_search_bots')?[bridge]:[bridge,'--port',port]),
       '-c','mcp_servers.chives.enabled_tools='+JSON.stringify(tools),
       ...tools.flatMap(tool=>['-c','mcp_servers.chives.tools.'+tool+'.approval_mode="approve"']),...extra,'-'];
     if(agent==='claude'||agent==='codebuddy'){
@@ -170,6 +181,7 @@ export class HostDriver implements HarnessDriver{
   async run(text:string,bot:string,options:ModelCallOptions={},sink?:HarnessSink,context?:Context,probe=false){
     if(this.closed||options.signal?.aborted)throw Error('任务已取消');
     const agent=probe?'dsh':this.choice, label=probe?'DeepSeek Harness':this.name, executable=probe?embeddedBinary(this.data):this.binary(agent);
+    if(!probe)text='需要操作网页或桌面时，使用当前宿主已经授权并提供的浏览器自动化或 computer-use 工具。若本会话没有相应工具，请说明限制，网页内容可请用户提供正文或截图。\n\n'+text;
     if(probe&&!executable)throw Error('独立宿主不可用');
     const embedded=probe||this.embedded;
     const model=embedded?this.modelRuntime?.(bot):undefined;
@@ -184,6 +196,7 @@ export class HostDriver implements HarnessDriver{
           options.beforeCall?.();
           meter=new CallReceipt(this.data,bot,label);
         });
+        if(!probe)this.recordModel(agent,bot,report?.model);
         this.last.set(agent,{at:new Date().toISOString(),ok:true,detail:'宿主已领取并交回答复'});
         return answer;
       }finally{
@@ -297,6 +310,7 @@ export class HostDriver implements HarnessDriver{
       if(options.signal?.aborted)throw Error('任务已取消');
       if(timedOut)throw Error('宿主在时限内没有完成请求');
       if(code!==0||structured?.failed||!answer||failure)throw Error(failure||label+' 未返回有效答复，请检查登录和命令行兼容性。');
+      if(!probe&&!embedded)this.recordModel(agent,bot,structured?.model??served);
       this.last.set(agent,{at:new Date().toISOString(),ok:!toolFailed,detail:toolFailed?'有工具调用失败':'会话已返回'});
       return answer;
     }catch(e){

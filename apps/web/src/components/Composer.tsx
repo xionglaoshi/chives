@@ -1,3 +1,4 @@
+import {ideasEnabled} from '../appPath';
 import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent, ClipboardEvent, KeyboardEvent, ReactElement } from 'react';
 
@@ -206,6 +207,9 @@ export function Composer({
           {uploadNotice}
         </div>
       )}
+      {ideasEnabled&&botId==='advisor'&&value.trim()&&value.length<=24000&&<button type="button" className="link-button" onClick={()=>{
+        sessionStorage.setItem('chives.idea.text',value);window.location.hash='/workspace/ideas';
+      }}>用这段文字验证观点</button>}
       <AttachmentChips attachments={attachments} botId={botId} onRemove={onRemoveAttachment} />
       <form
         className={`composer__form${multiline ? ' composer__form--multiline' : ''}${

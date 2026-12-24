@@ -17,3 +17,5 @@ export function openCeoTask(taskId:string, options:{questionnaire?:boolean;clari
   if(options.questionnaire) window.location.replace(appPath('/'+hash));
   else window.location.hash=hash;
 }
+
+export const ideasEnabled=typeof document==='undefined'||!document.querySelector('meta[name="chives-ideas"][content="off"]');

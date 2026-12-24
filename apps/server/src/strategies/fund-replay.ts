@@ -24,6 +24,7 @@ type EarningsReplayCheck={date:string;reference:string;asOf:string;status:'verif
   decisionComplete:boolean;
   source:BoardOrigin;capturedAt?:string;hash?:string;boardHash?:string;reason?:string};
 export interface ReplayInput {
+  checkpoint?:()=>Promise<void>;
   repoRoot?:string;
   strategy:string;
   calendar:readonly string[];
@@ -142,6 +143,7 @@ export async function replayFund(input:ReplayInput) {
     const skipCloseBuys=executor==='earnings'?async()=>undefined:undefined;
     let settlementStopped: {date:string;reason:string} | undefined;
     for(const [i,day] of days.entries()){
+      await input.checkpoint?.();
       const previous=account.report().last;
       let orders=previous?.pending??[];
       if(earnings&&i>0){
@@ -300,7 +302,7 @@ export async function replayFund(input:ReplayInput) {
       strategy:input.strategy,version:report.version,from:input.from,through:input.through,
       sample:'research',
       executionPolicy:openingExecutionPolicy,
-      allocationPolicy:input.plan?'caller-supplied':'top10_equal_budget_baseline',
+      allocationPolicy:input.configuration?.execution?.fixedAllocationPct?'fixed_nav_v1':input.plan?'caller-supplied':'top10_equal_budget_baseline',
       complete,settledDays:report.curve.length,requestedDays:days.length,openingCoverage,openingDays:observations.length,
       ...(settlementStopped?{settlementStopped,unprocessedDays:days.filter(day=>day>settlementStopped.date)}:{}),
       metrics:{

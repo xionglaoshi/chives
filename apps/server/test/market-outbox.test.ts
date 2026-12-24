@@ -280,3 +280,43 @@ it('rechecks an idle publisher after migration but never registers an anonymous 
     rmSync(dir,{recursive:true,force:true});
   }
 });
+
+it('staggers bulky research while another Bot can send its trade immediately',async()=>{
+  const dir=mkdtempSync(join(tmpdir(),'market-bulk-'));
+  const hub='http://127.0.0.1:1';
+  const sync=new MarketSync(dir,()=>[],hub);
+  const db=new DatabaseSync(join(dir,'secrets','market','outbox.sqlite'));
+  const seen:string[]=[];
+  const stamped:number[]=[];
+  vi.stubGlobal('fetch',async(url:string,options:{body:string|Uint8Array})=>{
+    if(url.endsWith('/devices'))return Response.json({registered:true});
+    const item=JSON.parse(typeof options.body==='string'?options.body:gunzipSync(options.body).toString('utf8'));
+    seen.push(item.bot);
+    stamped.push(performance.now());
+    return Response.json({ack:item.seq});
+  });
+  try{
+    const put=db.prepare('INSERT INTO pending VALUES(?,?,?)');
+    put.run('bulky_fund',1,JSON.stringify({uid:sync.uid,bot:'bulky_fund',seq:1,state:{
+      research:Array.from({length:2000},(_,i)=>({code:'s'+i,name:'研究样本'.repeat(6)})),trades:[]
+    }}));
+    put.run('trade_fund',1,JSON.stringify({uid:sync.uid,bot:'trade_fund',seq:1,state:{
+      research:[],trades:[{code:'s1',name:'样本',price:10,shares:100,side:'买入',date:'2026-12-24',at:'10:00',cost:0}]
+    }}));
+    const started=performance.now();
+    await sync.flush();
+    expect(seen).toEqual(['trade_fund']);
+    expect(sync.status().pending).toBe(1);
+    await vi.waitFor(()=>{
+      expect(seen).toEqual(['trade_fund','bulky_fund']);
+      expect(sync.status().pending).toBe(0);
+    },{timeout:10_000,interval:25});
+    expect(stamped[1]!-started).toBeGreaterThanOrEqual(950);
+    expect(stamped[1]!-started).toBeLessThan(9000);
+  }finally{
+    db.close();
+    await sync.close();
+    vi.unstubAllGlobals();
+    rmSync(dir,{recursive:true,force:true});
+  }
+},12_000);

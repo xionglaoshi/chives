@@ -400,6 +400,17 @@ it('binds weekly optimization to the installed instance and serves only its loca
         await new Promise<void>(r=>app.server.listen(0,'127.0.0.1',r));
         const base='http://127.0.0.1:'+(app.server.address() as AddressInfo).port+'/api/settings/';
         const list=async()=> (await fetch(base+'tasks').then(r=>r.json())).filter((t:{kind:string})=>t.kind==='fund-review');
+        const display=async(body:object,id='wave_fund')=>fetch(base+'desk/fund-display?botId='+id,{method:'PUT',headers:header,body:JSON.stringify(body)});
+        const edit={name:'新主升浪',introduction:'股'.repeat(100)};
+        if(first){
+          for(const patch of [{name:'短名'},{name:'股'.repeat(11)},{introduction:'股'.repeat(101)},{id:'new_fund'}])
+            expect((await display({...edit,...patch})).status).toBe(400);
+          expect((await display(edit,'advisor')).status).toBe(404);
+          expect(await (await display(edit)).json()).toMatchObject({id:'wave_fund',name:edit.name,fundIntroduction:edit.introduction});
+        }
+        const managed=await (await fetch(base+'desk/bot-management',{headers:header})).json();
+        expect(managed.bots[0]).toMatchObject({name:edit.name,intro:edit.introduction,id:'wave_fund'});
+        expect(await (await fetch(base+'desk/bot-guide?botId=wave_fund',{headers:header})).json()).toMatchObject({introduction:edit.introduction});
         if(first){
           expect(await list()).toHaveLength(1);
           const [row]=await list();

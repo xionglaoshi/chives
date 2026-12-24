@@ -1,3 +1,5 @@
+import {SidebarVersion} from './SidebarVersion';
+import {ideasEnabled} from '../appPath';
 import { SidebarToggleIcon } from './SidebarToggleIcon';
 import {BoardIcon} from './BoardIcon';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactElement } from 'react';
@@ -226,10 +228,13 @@ export function Sidebar({
     <nav ref={navRef} className={`sidebar${compact ? ' sidebar--compact' : ''}${!compact && width < 175 ? ' sidebar--narrow' : ''}`}
       aria-label="Bot 列表" style={{ '--sidebar-width': `${width}px` } as CSSProperties}>
       <div className="sidebar__brand">
+        <div className="sidebar__identity">
         <a className="sidebar__home" onClick={onHome} href={routeHash({ name: 'overview' })} aria-label="Chives，打开AI大逃杀" title="AI大逃杀">
           <Logo size={28} title="Chives" />
           <span className="sidebar__wordmark">Chives</span>
         </a>
+        <SidebarVersion/>
+        </div>
         {!phone && <button type="button" className="sidebar__toggle" aria-expanded={!compact}
           aria-label={toggleLabel} title={toggleLabel} onClick={toggleSidebar}>
           <SidebarToggleIcon collapsed={compact} />
@@ -241,6 +246,10 @@ export function Sidebar({
             <BoardIcon board="surge" /><span>AI大逃杀</span>
           </button>
         </div>
+        {ideasEnabled&&<button type="button" title="验证观点" aria-current={activeTool==='ideas'?'page':undefined} onClick={()=>onTool('ideas')}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6M7 10l2 2 4-4"/></svg>
+          <span>验证观点</span>
+        </button>}
         <button type="button" aria-label="Bot市场" title="Bot市场" aria-current={marketActive?'page':undefined} onClick={onShowMarket}>
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M4 11v10h16V11M3 8l2-5h14l2 5M3 8v1a3 3 0 0 0 6 0V8m0 0v1a3 3 0 0 0 6 0V8m0 0v1a3 3 0 0 0 6 0V8M9 21v-6h6v6"/>

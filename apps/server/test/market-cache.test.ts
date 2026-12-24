@@ -1,5 +1,5 @@
 import {it,expect,vi,afterEach} from 'vitest';
-import {mkdtempSync,rmSync} from 'node:fs';
+import {mkdtempSync,readdirSync,rmSync,utimesSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {MarketSync,MissingMarketRecord} from '../src/market-sync.js';
@@ -254,4 +254,82 @@ it('rebuilds a truncated legacy tail, then detects a missing middle row even wit
     expect(sync.status().pending).toBe(1);
     expect(db.prepare('SELECT payload FROM pending').get()?.payload).toBe('{}');
   }finally{db.close();}
+});
+
+it('reads a visited market page after restart and evicts an expired snapshot',async()=>{
+  const dir=open();
+  const query=new URLSearchParams({q:'风向标'});
+  vi.stubGlobal('fetch',vi.fn(async()=>Response.json({
+    revision:7,bots:[{uid,bot,cursor:7}],next:null,
+    owners:{[uid]:{nickname:'用户',avatar:''}},
+  })));
+  expect(await sync.readMarketPage(query)).toMatchObject({cursor:7,bots:[{uid,bot,nickname:'用户'}]});
+  await sync.close();
+  open(dir);
+  const fetchMock=vi.fn(async(url:string)=>Response.json({unchanged:7}));
+  vi.stubGlobal('fetch',fetchMock);
+  expect(await sync.readMarketPage(query,true)).toMatchObject({cursor:7,offline:true});
+  expect(fetchMock).not.toHaveBeenCalled();
+  const checked=await sync.readMarketPage(query);
+  expect(checked).toMatchObject({cursor:7,bots:[{uid,bot,nickname:'用户'}]});
+  expect(checked).not.toHaveProperty('offline');
+  expect(fetchMock.mock.calls[0]?.[0]).toContain('known=7');
+  vi.stubGlobal('fetch',vi.fn(async()=>new Response(null,{status:409})));
+  expect(await sync.readMarketPage(query)).toBeNull();
+  expect(await sync.readMarketPage(query,true)).toBeNull();
+});
+
+it('bounds visited pages and replaces withdrawn records when the hub reconnects',async()=>{
+  const dir=open();
+  let revision=7;
+  let available=true;
+  let bots=[{uid,bot,cursor:7}];
+  const hub=vi.fn(async()=>{
+    if(!available)throw Error('offline');
+    return Response.json({revision,bots,next:null});
+  });
+  vi.stubGlobal('fetch',hub);
+  await sync.readMarketPage(new URLSearchParams({q:'page-0'}));
+  const cache=join(dir,'cache','market-pages');
+  utimesSync(join(cache,readdirSync(cache)[0]!),1,1);
+  for(let index=1;index<34;index++){
+    await sync.readMarketPage(new URLSearchParams({q:'page-'+index}));
+  }
+  expect(readdirSync(cache)).toHaveLength(32);
+  expect(await sync.readMarketPage(new URLSearchParams({q:'page-0'}),true)).toBeNull();
+  const page=new URLSearchParams({q:'page-33'});
+  available=false;
+  expect(await sync.readMarketPage(page)).toMatchObject({cursor:7,bots,offline:true});
+  expect(await sync.readMarketPage(new URLSearchParams({q:'never-visited'}),true)).toBeNull();
+  revision=8;
+  bots=[];
+  available=true;
+  expect(await sync.readMarketPage(page)).toMatchObject({cursor:8,bots:[]});
+  expect(await sync.readMarketPage(page,true)).toMatchObject({cursor:8,bots:[],offline:true});
+});
+
+it('validates and caches compact market detail separately from complete ledgers',async()=>{
+ const dir=open();
+ const complete={
+   ...detail,
+   summary:{...detail.summary,fills:1,holdings:1,researching:1},
+   state:{...empty,trades:[{code:'DEMO'}],positions:[{code:'DEMO'}],research:[{code:'DEMO'}]},
+ };
+ const paged={...complete,state:{...empty}};
+ const mock=vi.fn(async(url:string)=>{
+   const params=new URL(url).searchParams;
+   if(params.has('known'))return Response.json({unchanged:7,uid,bot});
+   return Response.json(params.get('compact')==='2'?paged:complete);
+ });
+ vi.stubGlobal('fetch',mock);
+ expect(await sync.read(path,false,2)).toMatchObject(paged);
+ expect(await sync.read(path)).toMatchObject(complete);
+ expect(mock.mock.calls.map(([url])=>new URL(url).searchParams.get('compact'))).toEqual(['2',null]);
+ await sync.close();
+ open(dir);
+ expect(await sync.read(path,true,2)).toMatchObject(paged);
+ expect(mock.mock.lastCall?.[0]).toContain('compact=2&known=7');
+ vi.stubGlobal('fetch',vi.fn(async()=>{throw Error('offline');}));
+ expect(await sync.read(path,true,2)).toMatchObject({...paged,offline:true});
+ expect(await sync.read(path,true)).toMatchObject({...complete,offline:true});
 });

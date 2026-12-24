@@ -352,3 +352,28 @@
 }
 .sidebar__copy-status { display: block; margin-top: 8px; font-size: var(--text-sm); }
 .sidebar__copy-status textarea { box-sizing: border-box; display: block; width: 100%; min-height: 84px; margin-top: 4px; }
+
+.sidebar__identity { display:flex; align-items:center; gap:6px; min-width:0; position:relative; }
+.sidebar__home { flex-shrink:0; }
+.sidebar__version { font-size:11px; color:var(--color-text-secondary); white-space:nowrap; }
+.sidebar__version .sidebar__update { padding:2px 0; border:0; background:transparent; font:inherit; font-weight:600; color:#16804f; cursor:pointer; animation:sidebar-update-pulse .5s ease-in-out infinite alternate; }
+.sidebar__update:focus-visible { outline:2px solid currentColor; }
+.sidebar__version .sidebar__update:disabled { cursor:wait; animation:none; }
+.sidebar__update-message { position:absolute; inset-block-start:100%; inset-inline-start:0; z-index:2; width:180px; padding:8px; border-radius:6px; background:var(--color-raised); white-space:normal; }
+.sidebar--compact .sidebar__identity { flex-direction:column; gap:2px; }
+@keyframes sidebar-update-pulse { to { opacity:.45; } }
+@media (prefers-reduced-motion:reduce) { .sidebar__version .sidebar__update { animation:none; } }
+
+.sidebar:not(.sidebar--compact) .sidebar__identity {
+  --sidebar-logo-size:28px;
+  align-items:flex-end;
+}
+.sidebar.sidebar--narrow .sidebar__identity { --sidebar-logo-size:16.8px; }
+.sidebar:not(.sidebar--compact) .sidebar__home { align-items:flex-end; }
+.sidebar:not(.sidebar--compact) :is(.sidebar__wordmark,.sidebar__version) {
+  line-height:1;
+  text-box:trim-both cap alphabetic;
+  /* The underline sits at y=54 in the 64-unit logo viewBox. */
+  margin-bottom:calc(var(--sidebar-logo-size) * 10 / 64);
+}
+.sidebar__version .sidebar__update { padding:0; text-box:trim-both cap alphabetic; }

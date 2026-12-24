@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-MODES = ("fast", "browser")
+MODES = ("fast",)
 UNSUPPORTED_MODES = ("stealth", "solve_cloudflare")
 EXTRACTIONS = ("markdown", "text", "html")
 MIN_TIMEOUT = 1.0
@@ -23,7 +23,7 @@ def _mode(value: Any) -> str:
     if value is None:
         return "fast"
     if not isinstance(value, str):
-        raise ValidationError("mode must be 'fast' or 'browser'")
+        raise ValidationError("仅支持 fast HTTP。页面交互请使用宿主的浏览器工具")
     normalized = value.strip().lower()
     if normalized in MODES:
         return normalized
@@ -32,7 +32,7 @@ def _mode(value: Any) -> str:
             f"mode '{normalized}' is not supported: this tool does not bypass bot protection, "
             "CAPTCHAs, Cloudflare challenges or paywalls; use an official API or a search tool instead"
         )
-    raise ValidationError("mode must be 'fast' or 'browser'")
+    raise ValidationError("仅支持 fast HTTP。页面交互请使用宿主的浏览器工具")
 
 
 def _extraction(value: Any) -> str:

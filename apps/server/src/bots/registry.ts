@@ -110,6 +110,14 @@ export class BotRegistry {
     this.personas=new Map([...this.personas,[manifest.id,persona]]);
   }
 
+  renameFund(id:string,name:string):void {
+    const bot=this.byId.get(id);
+    if(!bot||id===DEFAULT_ENTRY_BOT_ID)throw Error('未登记基金 Bot');
+    const next={...bot,name};
+    this.ordered=this.ordered.map(b=>b.id===id?next:b);
+    this.byId=new Map(this.byId).set(id,next);
+  }
+
   updateFundPersona(id:string,persona:string):void {
     if(!this.byId.get(id)?.strategies?.length||id===DEFAULT_ENTRY_BOT_ID)throw Error('未登记基金 Bot');
     const next=new Map(this.personas);

@@ -59,10 +59,16 @@ export function StrategyMarket({bots,market,detail,onEnter,onRoster,open,...info
   bots:BotSummary[];market:boolean;detail?:string|undefined;onEnter:(id:string)=>void;onRoster:(id:string,hired:boolean)=>void;
   open:OpenFundConversation;
 }){
-  const {rows,loading,error}=useStrategyCatalog(Boolean(detail));
+  const publicRoute=market&&detail?/^(u_[a-f0-9]{32}\/[a-z][a-z0-9_]{0,31})(?:\/([0-9a-f]{64}))?$/.exec(detail):null;
+  const publicId=publicRoute?.[1];
+  const publicVersion=publicRoute?.[2];
+  const lineageId=market&&detail?/^lineage\/(u_[a-f0-9]{32}\/[a-z][a-z0-9_]{0,31})$/.exec(detail)?.[1]:undefined;
+  const creatorId=market&&detail?/^creator\/(u_[a-f0-9]{32})$/.exec(detail)?.[1]:undefined;
+  const holdingCode=market&&detail?/^holding\/([A-Za-z0-9._:-]{1,28})$/.exec(detail)?.[1]:undefined;
+  const {rows,loading,error}=useStrategyCatalog(Boolean(detail&&!publicId&&!lineageId&&!creatorId&&!holdingCode));
   const strategy=rows.find(row=>row.botId===detail);
   const bot=bots.find(item=>item.id===detail&&!item.trashed);
-  if(!detail)return <PublicMarket key={market?'market':'race'} race={!market} enter={onEnter} accounts={bots.filter(b=>isFundBot(b)&&!b.trashed).map(b=>({id:b.id,name:b.name,archived:b.hired===false,href:marketPath(b.id)}))}/>;
+  if(!detail||publicId||lineageId||creatorId||holdingCode)return <PublicMarket key={market?'market':'race'} publicId={publicId} publicVersion={publicVersion} lineageId={lineageId} creatorId={creatorId} holdingCode={holdingCode} askAdvisor={draft=>open({botId:'advisor',draft})} race={!market} enter={onEnter} accounts={bots.filter(b=>isFundBot(b)&&!b.trashed).map(b=>({id:b.id,name:b.name,archived:b.hired===false,href:marketPath(b.id)}))}/>;
   return <section className="fund-market strategy-market">
     {market&&error&&<p role="alert">{error}</p>}
     {market&&detail&&!error&&(strategy&&bot?<div className="strategy-market__detail">

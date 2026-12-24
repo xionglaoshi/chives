@@ -539,3 +539,21 @@ it('pins the entire original universe on a unit basis and refuses any price, vol
     expect(replayBasis([row],[{...later,...patch}])).toBeUndefined();
   expect(replayBasis([later],[row])).toBeUndefined();
 });
+
+it('runs fixed exposure in the shared ledger without calling the discretionary planner',async()=>{
+ const {dir,...input}=sample();
+ try{
+   let calls=0;
+   const report=await replayFund({...input,
+     configuration:{cadence:'daily',execution:{fixedAllocationPct:8,maxSinglePct:10,maxTotalPct:50,maxPositions:5}},
+     plan:async()=>{calls++;return [];},
+     opening:day=>({at:stamp(day),source:'模拟测试固定输入',
+       quotes:[priced(day,day===dates[1]?10:11.6,day===dates[1]?10:11)]})});
+   expect(calls).toBe(0);
+   expect(report.allocationPolicy).toBe('fixed_nav_v1');
+   expect(report.complete).toBe(true);
+   const buy=report.trades.find(t=>t.side==='买入')!;
+   expect(buy.shares).toBe(7900);
+   expect(report.metrics.completedSales).toBe(1);
+ }finally{rmSync(dir,{recursive:true,force:true});}
+});

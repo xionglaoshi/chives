@@ -53,8 +53,10 @@ export class OpeningQuoteObservations {
   }
 }
 
-function fees(gross:number,sell:boolean){
-  return cent(Math.max(5,cent(gross*.00025))+cent(gross*.00001)+(sell?cent(gross*.0005):0));
+export function fees(gross:number,sell:boolean){
+  // Round each component once in cents, including exact half-cent ties.
+  const amount=asCents(gross);
+  return (Math.max(500,Math.round(amount/4000))+Math.round(amount/100000)+(sell?Math.round(amount/2000):0))/100;
 }
 
 function affordable(max:number,step:number,cash:number,cost:(shares:number)=>number){

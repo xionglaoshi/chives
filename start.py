@@ -173,6 +173,9 @@ def identity_environment():
 def environment(port: int, gateway: int) -> dict[str, str]:
     values = {key: val for key, val in os.environ.items()
               if not key.startswith(("CHIVES_", "CN_DAILY_", "CN_MACRO_", "DSH_", "PYTHONPATH"))}
+    for flag in ("CHIVES_DISABLE_IDEAS", "CHIVES_DISABLE_IDEA_WATCH"):
+        if os.environ.get(flag) == "1":
+            values[flag] = "1"
     local_test = re.fullmatch(r"http://127\.0\.0\.1:([1-9][0-9]{0,4})/?", os.environ.get("CHIVESMCP_HUB", ""))
     if (HOME != ROOT and os.environ.get("CHIVESMCP_TEST_MANUAL_TASKS") == "1"
             and local_test and int(local_test[1]) <= 65535):
@@ -490,6 +493,8 @@ def run(args: argparse.Namespace) -> int:
                             if time.monotonic()-start > 45:
                                 raise RuntimeError("工作台启动超时，请检查本机日志")
                     time.sleep(0.4)
+                if requested and (ROOT/"VERSION").read_text(encoding="utf-8").strip()!=VERSION:
+                    return 75
                 if not stopping:
                     ADDRESS.unlink(missing_ok=True)
                     if not requested:
@@ -517,4 +522,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", type=int, default=8888)
     parser.add_argument("--data-port", type=int, default=18972)
-    raise SystemExit(run(parser.parse_args()))
+    status=run(parser.parse_args())
+    if status==75:
+        os.execv(sys.executable,[sys.executable,str(Path(__file__).resolve()),*sys.argv[1:]])
+    raise SystemExit(status)

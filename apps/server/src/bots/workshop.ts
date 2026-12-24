@@ -1,3 +1,7 @@
+import {mechanicalStrategy} from '../api/mechanical.js';
+import {isDeepStrictEqual} from 'node:util';
+import type {Trials} from '../ideas/trials.js';
+type Seed=ReturnType<Trials['seed']>;
 import {executionPolicy,policyNames,describePolicy,type ExecutionPolicy} from '../api/execution.js';
 import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
@@ -42,7 +46,7 @@ const planSchema=z.strictObject({
  maxHoldingSessions:z.number().int().optional(),cadence:z.enum(['daily','weekly','monthly']).optional(),
  mechanical:z.unknown().optional(),ruleCases:z.unknown().optional(),
 });
-type Draft={id:string;revision:number;updated:number;mode:'new'|'adapt';profile:Profile;
+type Draft={idea?:{trial:string;digest:string};seed?:Seed;id:string;revision:number;updated:number;mode:'new'|'adapt';profile:Profile;
  pool:string[];answers:Record<string,string>;composite:boolean;
  messages:{role:'user'|'advisor';text:string}[];problem?:string;
  source?:{code:string;pkg:FundPackage};plan?:unknown;
@@ -56,9 +60,9 @@ function keys(d:Draft){
  return Object.keys(questions).filter(k=>(k!=='combine'||d.composite)&&(k!=='change'||d.mode==='adapt'));
 }
 function response(d:Draft){
- return {id:d.id,revision:d.revision,mode:d.mode,profile:d.profile,pool:d.pool,answers:d.answers,messages:d.messages,
+ return {fromIdea:!!d.idea,id:d.id,revision:d.revision,mode:d.mode,profile:d.profile,pool:d.pool,answers:d.answers,messages:d.messages,
    pending:keys(d).filter(k=>!d.answers[k]),problem:d.problem,created:d.created,
-   source:d.source&&{code:d.source.code,title:d.source.pkg.strategy.title,name:d.source.pkg.name},
+   source:d.source&&{execution:d.source.pkg.strategy.execution,code:d.source.code,title:d.source.pkg.strategy.title,name:d.source.pkg.name},
    proposal:d.ready&&{digest:fundPackageDigest(d.ready.package),package:d.ready.package}};
 }
 export async function readWorkshopSource(text:string,market:Pick<MarketSync,'read'|'cloneSpec'>){
@@ -83,6 +87,7 @@ function prompt(d:Draft,catalog:FundStrategy[]){
  '自定义新规则用 kind=custom，cadence 日周月，给出 mechanical 和 ruleCases。mechanical 示例 {"version":"v1","metrics":{"price":{"kind":"close"},"top":{"kind":"prior_high","sessions":20},"line":{"kind":"sma","sessions":10}},"observe":[{"left":"price","op":"gte","right":"line"}],"buy":[{"left":"price","op":"gt","right":"top"}],"sell":[{"left":"price","op":"lt","right":"line"}],"rank":{"metric":"price","order":"descending"},"maxHoldingSessions":30}。指标还支持 prior_low,return,volume_ratio，允许 lag 0到30。操作 gt gte lt lte eq，right 可数字，各组内条件全部满足。ruleCases 为 {"format":1,"scenarios":[{"kind":"entry","base":[10,10,10,100],"tail":[[12,12,12,200]],"weekEnd":true,"monthEnd":true}]}，必须四例 entry/skip/exit/missing，分别触发、拒买、卖出、缺数。每根为[收,高,低,量]，前期重复base，缺数tail为[null]。先在思考中验证。',
  '本机仅模拟，初始100万，按真实盘口和交易时段撮合，不保证成交。执行规则写入 plan.execution，所有方案包括 reference 都必须给出 maxSinglePct、maxTotalPct、maxPositions。前两项为百分数值，10%写10，最多两位小数。第三项为正整数。示例不代表默认值，用户未明确也未授权你决定就把 sizing 置 null 追问。不能改动共享撮合、自动实盘或运行用户代码。内置策略模板是候选，不能将选择等同确认。',
  '以下是 execution 支持的全部字段。买入限制逐笔校验，退出按收盘触发、下次开盘尝试，最长持仓含建仓日。buyWeekdays 是周一至五的数字数组，清单为字符串数组，代码格式 600000.SH。目录的日线扫描自动检查非 ST 和非退市整理，未确认时不买。行业清单填申万一级两位代码，缺少当时有效的行业资料会拒买。仓位上涨被动超限只禁买。仓位按净值计算，允许少买，不能强制买满。不得把任何额外交易限制仅写进文字。保留前版所有未修改的限制。禁止承诺盘中止损、加仓、分批主动减仓或未支持的条件。无法落实须重开对应问题。单策略额外期限写入 execution。'+JSON.stringify(policyNames),
+ ...(d.seed?['从观点创建，限定 kind=custom，cadence=daily。逐字段照抄下列 mechanical 和 execution，白名单只限定研究范围，股票数量不代表持股上限，不得将 maxPositions 改为白名单数量。按实际指标生成四类 ruleCases，不能改写规则。'+JSON.stringify(d.seed)]:[]),
  JSON.stringify({questions,registered:catalog.map(partInfo),selected:d.pool,
   referenced:source&&{title:source.strategy.title,strategy:source.strategy,cards:source.cards},
   answers:d.answers,previousPlan:d.plan,lastError:d.problem,mode:d.mode,history:d.messages.slice(-14)}),
@@ -116,6 +121,9 @@ function policyConflict(answers:Record<string,string>,p:ExecutionPolicy,raw:unkn
 
 export function compileWorkshop(d:Draft,catalog:FundStrategy[]):FundPackage{
  const plan=planSchema.parse(d.plan);
+ if(d.seed&&(plan.kind!=='custom'||plan.cadence!=='daily'||!isDeepStrictEqual(plan.execution,d.seed.execution)||
+    !isDeepStrictEqual(mechanicalStrategy.parse(plan.mechanical),d.seed.mechanical)))
+   throw Error('执行条件与已选回放不一致。请按原版生成，或返回观点验证另存新回放。');
  const conflict=policyConflict(d.answers,plan.execution,plan);
  if(conflict)throw Error(conflict);
  const {id,name,portrait,introduction}=d.profile;
@@ -181,13 +189,13 @@ export function compileWorkshop(d:Draft,catalog:FundStrategy[]):FundPackage{
  checkPublicRules(pkg);
  return pkg;
 }
-const request=z.object({id:z.uuid().optional(),revision:z.number().int().optional(),action:z.enum(['start','read','chat','preview','confirm']),
+const request=z.object({idea:z.strictObject({trial:z.uuid(),digest:z.string().regex(/^[a-f0-9]{64}$/)}).optional(),id:z.uuid().optional(),revision:z.number().int().optional(),action:z.enum(['start','read','chat','preview','confirm']),
  mode:z.enum(['new','adapt']).optional(),profile:profileSchema.optional(),pool:z.array(z.string().max(64)).max(8).optional(),
  message:z.string().trim().max(5000).optional(),digest:z.string().optional()});
-type Callbacks={ask:(prompt:string,signal:AbortSignal)=>Promise<string|null>;
+type Callbacks={seed?:(trial:string,digest:string)=>Seed;ask:(prompt:string,signal:AbortSignal)=>Promise<string|null>;
  market:Pick<MarketSync,'read'|'cloneSpec'>;portraits:string[];
  preview:(value:NonNullable<Draft['ready']>)=>Promise<{id:string}>;
- install:(value:NonNullable<Draft['ready']>,signal:AbortSignal)=>Promise<{id:string}>};
+ install:(value:NonNullable<Draft['ready']>,signal:AbortSignal,idea?:{trial:string;digest:string},source?:Draft["source"])=>Promise<{id:string}>};
 function explain(error:unknown){
  if(error instanceof z.ZodError)return error.issues.slice(0,3).map(e=>e.path.join('.')+' '+e.message).join('，');
  return error instanceof Error?error.message.slice(0,350):'本轮未完成，请重试。';
@@ -218,6 +226,19 @@ export class BotWorkshop{
        profile:input.profile??{id:'',name:'',portrait:'man-01',introduction:''},answers:{},pool:[],composite:false,
        messages:[{role:'advisor',text:opening},{role:'user',text:mode==='new'?'全新创建':'改造市场 Bot'},
          {role:'advisor',text:mode==='new'?describe:askSource}]};
+     if(mode==='adapt'&&input.message){
+       d.source=await readWorkshopSource(input.message,callbacks.market);
+       d.messages=[{role:'advisor',text:'已核验「'+d.source.pkg.name+'」的策略《'+d.source.pkg.strategy.title+'》。'+d.source.pkg.strategy.summary+' 您打算怎样微调？也可以填写新资料后直接按原策略创建。'}];
+     }
+     if(input.idea){
+       if(mode!=='new'||!callbacks.seed)throw Error('请选择新建。');
+       const seed=callbacks.seed(input.idea.trial,input.idea.digest);
+       d.idea=input.idea;d.seed=seed;
+       d.answers={signals:seed.signals,exit:seed.exit,sizing:describePolicy(seed.execution).join('，').split('限选股票')[0]!,
+         universe:'只交易已确认清单内的 '+seed.execution.allowCodes.length+' 只股票。'};
+       d.messages=[{role:'advisor',text:'已载入观点回放的固定规则。'+seed.signals+seed.exit+d.answers.sizing+'，白名单 '+seed.execution.allowCodes.join('、')+'。'+
+         ' 股票清单将在确认创建后公开。请说明赚钱逻辑、失效条件、入场方式、交易节奏、异常处理及复盘重点。'}];
+     }
      this.drafts.set(d.id,d);
      return response(d);
    }
@@ -232,7 +253,7 @@ export class BotWorkshop{
    try{
      if(input.action==='confirm'){
        if(!d.ready||fundPackageDigest(d.ready.package)!==input.digest)throw Error('请先确认最新方案。');
-       if(!d.created)d.created=(await callbacks.install(d.ready,signal)).id;
+       if(!d.created)d.created=(await callbacks.install(d.ready,signal,d.idea,d.source)).id;
        return response(d);
      }
      if(d.created)throw Error('已完成创建。');
@@ -267,6 +288,7 @@ export class BotWorkshop{
          try{output=answerSchema.parse(JSON.parse(raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1)));}
          catch{throw Error('总顾问回复格式未通过校验，原会议保留，请重发本轮。');}
          for(const [k,v] of Object.entries(output.answers))if(Object.hasOwn(questions,k)){
+           if(next.seed&&['signals','exit','sizing','universe'].includes(k))continue;
            if(v&&!/^(未知|不详|待定|未定|待确认|未明确|待补充|未提供|暂无|待讨论|未说明|待澄清)/.test(v))next.answers[k]=v;
            else delete next.answers[k];
          }

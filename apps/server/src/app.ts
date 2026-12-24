@@ -172,6 +172,12 @@ import { assetOptions } from './harness/bot-assets.js';
 import { dirname, join as joinPath } from 'node:path';
 import {workbench} from './workbench.js';
 import {publicModel} from './harness/host-reply.js';
+import {priority} from './ideas/priority.js';
+import {inspectMedia} from './ideas/media.js';
+import {CardPublisher} from './ideas/publication.js';
+import {IdeaWatch} from './ideas/watch.js';
+import {Trials} from './ideas/trials.js';
+import {Research} from './ideas/research.js';
 import {BotWorkshop,questions} from './bots/workshop.js';
 import {MarketSync,checkPublicRules,MissingMarketRecord} from './market-sync.js';
 
@@ -502,6 +508,8 @@ export function createApp(options: CreateAppOptions): ChivesApp {
   }
   const fundRoot=fundInstallationRoot(config.dataDir);
   const localIds=installedFundIds(fundRoot);
+  type FundDisplay={name:string;introduction:string};
+  const displayFor=(id:string)=>store.settings.get<FundDisplay>('fund.display/'+id);
   const localFunds=new Map<string,ReturnType<typeof readInstalledFund>>();
   type LocalFund=ReturnType<typeof readInstalledFund>;
   type ReviewSettings={title?:string;enabled?:boolean;deleted?:boolean;weekday?:number};
@@ -540,6 +548,8 @@ export function createApp(options: CreateAppOptions): ChivesApp {
     config.botsDir===joinPath(config.repoRoot,'bots')?installedFundIds(config.repoRoot):[];
   const excluded=new Set([...migrated,...instanceDirectories]);
   const officialStrategies=fundCatalog(config.repoRoot);
+  const ideasEnabled=process.env.CHIVES_DISABLE_IDEAS!=='1';
+  const research=ideasEnabled?new Research(store.db):undefined;
   const workshop=new BotWorkshop(officialStrategies);
   const operatingTexts=loadFundOperatingTexts(config.repoRoot);
   const fundOperatingText=(fund:ReturnType<typeof readInstalledFund>)=>expandLegacyFundOperatingText(fund,
@@ -580,7 +590,8 @@ export function createApp(options: CreateAppOptions): ChivesApp {
     try{
       if(installedStrategies.some(spec=>spec.id===fund.strategy.id||spec.botId===id))
         throw Error('策略标识与现有登记冲突');
-      registry.registerFund(fund.manifest,fundPersona(fund));
+      const display=displayFor(id);
+      registry.registerFund(display?{...fund.manifest,name:display.name}:fund.manifest,fundPersona(fund));
       installedStrategies.push(fund.strategy);
       localFunds.set(id,fund);
       loadFundCards(fund);
@@ -661,7 +672,6 @@ export function createApp(options: CreateAppOptions): ChivesApp {
     }
     if(!prefs.databaseRead)unavailable.add('timeline_search');
     profile.tools=profile.tools.filter(id=>!unavailable.has(id));
-    if(!prefs.browserResearch)profile.tools=profile.tools.filter(id=>id!=='browser_research');
     if(!prefs.thirdPartyMcp){
       profile.mcp=profile.mcp.filter(id=>!id.startsWith('ext_'));
       profile.sources=profile.sources.filter(id=>!id.startsWith('ext_'));
@@ -753,6 +763,21 @@ export function createApp(options: CreateAppOptions): ChivesApp {
       (provider.active ? provider.model : config.defaultRoute?.model ?? 'default');
     return {kernel:'dsh' as const,model,endpoint:provider.baseURL,protocol:provider.api};
   };
+  function profileRuntime(id:string){
+    if(!host)return {hostName:config.harness==='fake'?'测试宿主':'DeepSeek Harness',model:effectiveModel().model,modelSource:'configured'};
+    const configured=host.embedded?modelProvider.read()?.model:undefined;
+    const reported=host.embedded?undefined:host.reportedModel(id);
+    let hostDefault:string|undefined;
+    if(host.selected==='codex'){
+      // Codex exec uses --ignore-user-config. Never present the desktop preference as a receipt.
+      try{
+        const file=joinPath(process.env.CODEX_HOME||joinPath(homedir(),'.codex'),'config.toml');
+        const root=readFileSync(file,'utf8').split(/^\s*\[/m)[0]??'';
+        hostDefault=publicModel(root.match(/^model\s*=\s*["']([^"']+)["']/m)?.[1]);
+      }catch{/* optional preference */}
+    }
+    return {hostName:host.name,model:reported??configured??'',modelSource:reported?'reported':configured?'configured':'unknown',hostDefault};
+  }
   function composerState():ComposerModelState {
     const selected=modelProvider.read();
     const {model}=effectiveModel();
@@ -862,7 +887,13 @@ export function createApp(options: CreateAppOptions): ChivesApp {
     if(!fund)return [];
     const account=accounts.get(fund.identity.id);
     const usage=fundUsage.publication(fund.identity.instanceId);
-    return account?[{fund,account,model:usage.model??host.name,modelTokens:usage.modelTokens,modelUsage:usage.modelUsage}]:[];
+    let model=usage.model;
+    if(host.name==='Codex'&&(!model||model==='Codex')){
+      try{model=readFileSync(joinPath(homedir(),'.codex','config.toml'),'utf8').match(/^model\s*=\s*"([a-zA-Z0-9._-]+)"/m)?.[1]??null;}catch{}
+    }
+    const display=displayFor(fund.identity.id);
+    const portrait=store.settings.get<string>('bot.portrait/'+fund.identity.id);
+    return account?[{fund,account,...(display?{display}:{}),...(portrait?{portrait}:{}),provider:host.name,model:model??'模型未报告',modelTokens:usage.modelTokens,modelUsage:usage.modelUsage}]:[];
   }),undefined,options.machineSeed):undefined;
   const fundStatus=new Map<string,string>();
   let lastFundPerformance = new Map<string,FundPerformanceSummary>();
@@ -1171,6 +1202,16 @@ export function createApp(options: CreateAppOptions): ChivesApp {
   }
   const estimateService=new BackgroundService(config.repoRoot,'portfolio-estimates',60_000,()=>portfolioEstimates.tick());
   const waves=new SurgeBoard(config.repoRoot,strategies,store,now);
+  const trials=ideasEnabled?new Trials(store.db,config.repoRoot,waves.daily,()=>desk.closedDates(now(),desk.dates.length).at(-1)??'',openingEvidenceDir):undefined;
+  const ideaWatches=ideasEnabled?new IdeaWatch(store.db,config.repoRoot,waves.daily,()=>desk.closedDates(now(),desk.dates.length)):undefined;
+  const publisher=market&&trials?new CardPublisher(store.db,trials,market,t=>{
+    const account=accounts.get(t.bot);
+    if(!account||account.trashed||localFunds.get(t.bot)?.identity.ownerId!==t.author)return undefined;
+    return store.settings.get<{trial:string;digest:string}>('ideas.link/'+t.bot+'/'+t.version)??undefined;
+  }):undefined;
+  const watchService=new BackgroundService(config.repoRoot,'idea-watch',300000,async()=>{
+    if(market&&ideaWatches)await Promise.all([ideaWatches.tick(market.uid),publisher?.retry()]);
+  });
   const scans=new FundStrategyScan(config.repoRoot,waves.daily,undefined,async date=>{
     const board=await waves.load(date);
     return board&&'picks' in board?board:undefined;
@@ -1239,7 +1280,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
     }
     return failed;
   }
-  function fundInstallContext(ownership:Pick<Parameters<typeof installFundPackage>[1],'ownerId'|'provenance'|'market'|'catalogWorkshop'|'cloneLimits'>){
+  function fundInstallContext(ownership:Pick<Parameters<typeof installFundPackage>[1],'ownerId'|'provenance'|'market'|'catalogWorkshop'|'cloneLimits'|'cloneProfile'|'workshopSource'>){
     return {installationRoot:fundRoot,repoRoot:config.repoRoot,now:now(),requireLimits:!!market,...ownership,
       reservedIds:[...registry.list().map(bot=>bot.id),...installedStrategies.map(spec=>spec.id)],
       reservedNames:registry.list().map(bot=>bot.name)};
@@ -1278,7 +1319,8 @@ export function createApp(options: CreateAppOptions): ChivesApp {
       account.report();
       syncBotSkills(configuredBot(fund.manifest),{repoRoot:config.repoRoot,dataDir:config.dataDir});
       refreshFundScanner([...installedStrategies,fund.strategy]);
-      registry.registerFund(fund.manifest,fundPersona(fund));
+      const display=displayFor(id);
+      registry.registerFund(display?{...fund.manifest,name:display.name}:fund.manifest,fundPersona(fund));
       installedStrategies.push(fund.strategy);
       catalog.push(fund.strategy);
       accounts.set(id,account);
@@ -1451,7 +1493,9 @@ export function createApp(options: CreateAppOptions): ChivesApp {
               (100*verdict.after.total).toFixed(2)+'%，卖出 '+verdict.after.sales+' 笔':'';
             const description=label+' · '+from+' 至 '+last;
             let result:string;
-            if(proof.readyForApproval){
+            if(proof.readyForApproval&&pkg.strategy.execution?.fixedAllocationPct){
+              result='固定版本仅保留提案，请手动核对候选规则'+numbers;
+            }else if(proof.readyForApproval){
               if(market)checkPublicRules(draft.package);
               approveInstalledFundRules(fund,row.id,proof.receipt,now());
               result='验证通过，等待换版'+numbers;
@@ -1562,7 +1606,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
       try{fund.flushSignals(events=>signals.publishMany(events));}
       catch(error){fundStatus.set(id,'账本信号待补写');console.warn('[fund-signals]',id,error);}
    }
-   await operating.run({
+   await priority.operate(()=>operating.run({
     now,calendar:desk.dates,daily:waves.daily,
     historicalOpeningBoard:async(spec,reference,session,after)=>{
       const alias=historicalScanSpec(spec);
@@ -1675,7 +1719,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
       fundStatus.set(spec.botId,'账户或经营任务异常');
       console.warn('[fund-operations]',spec.botId,error instanceof Error?error.message:String(error));
     },
-   });
+   }));
    const nextPerformance = new Map([...accounts].filter(([id])=>registry.isHired(id))
      .map(([id,fund])=>[id,fund.performanceSummary()] as const));
    const changedPerformance = [...nextPerformance].filter(([id,performance])=>{
@@ -1694,7 +1738,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
       const filled=trades.filter(trade=>trade.price!==null);
       const spec=catalog.find(item=>item.botId===event.subject);
       if(spec&&filled.length&&date===localTime(now()).slice(0,10)){
-        notifications.notifySystem('fund.notice.'+spec.botId,event.key,spec.name+' · 模拟调仓 '+date,
+        notifications.notifySystem('fund.notice.'+spec.botId,event.key,registry.nameFor(spec.botId)+' · 模拟调仓 '+date,
           filled.map(trade=>trade.side+' '+trade.name+' '+trade.shares+'股').join('。'),'advisor');
       }
    });
@@ -2046,6 +2090,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
       type: fund ? 'fund' : bot.id === 'advisor' ? 'advisor' : 'assistant',
       ...(fund?{fundBoard:officialWave?'official-wave' as const:'strategy' as const}:{}),
       ...(fund?.trashed?{trashed:true}:{}),
+      ...(installed?{fundIntroduction:displayFor(bot.id)?.introduction??installed.introduction}:{}),
       ...(fundCards?{fundCards}:{}),
       ...(fund && registry.isHired(bot.id) ? fund.performanceSummary() : {}),
       hired: registry.isHired(bot.id),
@@ -2076,7 +2121,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
   };
 
   let stylePortraits:Map<string,boolean> | undefined;
-  const ui=workbench(config.repoRoot);
+  const ui=workbench(config.repoRoot,ideasEnabled);
   let closingServices = false;
   function systemNotice(key: string, signature: string, title: string, body: string): void {
     if(!closingServices)notifications.notifySystem(key,signature,title,body);
@@ -2157,6 +2202,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
   const confirmInstalled=remoteMarket&&installationReceipts(remoteMarket.installed,
     id=>store.settings.get(receiptKey(id))===true,id=>store.settings.set(receiptKey(id),true));
   const dataSync = new BackgroundService(config.repoRoot, 'data-sync', 60_000, async () => {
+    market?.sync();
     if(stage)void import(pathToFileURL(joinPath(config.repoRoot,'market','upload.mjs')).href)
       .then(async module=>module.syncFunds(localFunds,await stage.client.syncOptions(stageAllowed),stage.dir,now(),stage.client.send))
       .catch(()=>console.warn('[hub] 官方账本同步待重试'));
@@ -2281,6 +2327,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
   const publicEntries=new PublicEntries(config.repoRoot,joinPath(dirname(config.dataDir),'credentials','public-entries'),{upstreamPort:config.port});
   const connector=host?new HttpConnector(joinPath(config.dataDir,'..'),host):undefined;
   const guardLocalAccess = localAccess(store);
+  let hostUpdating = false;
   const restartRequestFile = process.env.CHIVES_SUPERVISOR_RESTART_FILE;
 
 
@@ -2318,7 +2365,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
         if(fromPublicGateway(request))throw new AppError(403,'local_only','请使用本机工作台');
         if(action==='automation'&&(method==='GET'||method==='PUT')){
           const rows=[{bot:'*',name:'全部 Bot',id:'*'},...[...localFunds.values()].map(fund=>({
-            bot:fund.identity.id,name:fund.identity.name,id:fund.identity.instanceId}))];
+            bot:fund.identity.id,name:displayFor(fund.identity.id)?.name??fund.identity.name,id:fund.identity.instanceId}))];
           if(method==='PUT'){
             const body=z.strictObject({bot:z.string(),budget:z.unknown()}).parse(await readJsonObject(request));
             const match=rows.find(row=>row.bot===body.bot);
@@ -2332,7 +2379,11 @@ export function createApp(options: CreateAppOptions): ChivesApp {
         if(method==='POST'&&action==='sync'){
           market.capture();await market.flush(true);sendJson(response,200,market.status());return;
         }
-        if(action==='discussion'&&(method==='POST'||method==='GET')){
+        if(action==='follow'&&method==='POST'){
+          const x=z.strictObject({author:z.string().regex(/^u_[a-f0-9]{32}$/),bot:z.string().regex(/^[a-z][a-z0-9_]{0,31}$/),enabled:z.boolean()}).parse(await readJsonObject(request));
+          sendJson(response,200,await market.follow(x.author,x.bot,x.enabled));return;
+        }
+        if(action==='discussion' &&(method==='POST'||method==='GET')){
           const target=z.strictObject({author:z.string().regex(/^u_[a-f0-9]{32}$/),bot:z.string().regex(/^[a-z][a-z0-9_]{0,31}$/),version:z.string().regex(/^[a-f0-9]{64}$/)});
           const input=method==='GET'?target.parse(Object.fromEntries(url.searchParams)):
             target.extend({topic:z.enum(['risk','entry','exit','frequency','sources']),choice:z.enum(['ask','remove','review','planned','keep'])}).parse(await readJsonObject(request));
@@ -2344,18 +2395,101 @@ export function createApp(options: CreateAppOptions): ChivesApp {
           return;
         }
         if(method==='POST'&&action==='clone'){
-          const body=z.strictObject({uid:z.string(),bot:z.string(),version:z.string(),name:z.string().optional(),requestId:z.uuid(),execution:executionPolicy.optional()}).parse(await readJsonObject(request));
+          const body=z.strictObject({uid:z.string(),bot:z.string(),version:z.string(),name:z.string().optional(),profile:z.strictObject({id:z.string().max(32),introduction:z.string().trim().min(1).max(100),portrait:z.string().refine(v=>portraitCatalog().some(p=>p.id===v))}).optional(),requestId:z.uuid(),execution:executionPolicy.optional()}).parse(await readJsonObject(request));
           if(body.name&&!/^\p{Script=Han}{3,10}$/u.test(body.name.trim().normalize()))
             throw new AppError(400,'clone_name','请用 3～10 个汉字命名，沿用原名可留空。');
           try{
             const {pkg,parent}=await market.cloneSpec(body.uid,body.bot,body.version);
             const identity=await installRequestedFund({requestId:body.requestId,name:body.name||undefined,package:pkg},
-              {ownerId:market.uid,provenance:{origin:parent,parent},...(!pkg.strategy.execution&&body.execution?{cloneLimits:body.execution}:{})});
+              {ownerId:market.uid,...(body.profile?{cloneProfile:body.profile}:{}),provenance:{origin:parent,parent},...(!pkg.strategy.execution&&body.execution?{cloneLimits:body.execution}:{})});
             sendJson(response,200,{id:identity.id,fullId:fundFullId(identity)});return;
           }catch(err){throw new AppError(400,'clone',err instanceof Error?err.message:'策略未通过校验');}
         }
         if(method!=='GET'){methodNotAllowed(response,'GET');return;}
         const before=url.searchParams.get('before');
+        const siteTrades=/^site-(trades|hits|research|positions|info|archive|report|timeline|honors)\/(u_[a-f0-9]{32})\/([a-z][a-z0-9_]{0,31})$/.exec(action);
+        if(siteTrades){
+          const section=siteTrades[1] as 'info'|'archive'|'report'|'timeline'|'honors'|'trades'|'hits'|'research'|'positions';
+          const params=z.strictObject({
+            size:z.literal('20').optional(),
+            before:z.string().regex(/^[0-9]{1,16}$/).optional(),
+            seq:z.string().regex(/^[0-9]{1,16}$/).optional(),
+            q:z.string().trim().max(100).optional(),
+            side:z.enum(['买入','卖出','']).optional(),
+          }).parse(Object.fromEntries(url.searchParams));
+          let page;
+          try{page=await market.readSiteLedger(siteTrades[2]!,siteTrades[3]!,section,new URLSearchParams(Object.entries(params).flatMap(([key,value]):[string,string][]=>value===undefined?[]:[[key,value]])));}
+          catch(error){
+            if(error instanceof MissingMarketRecord)throw new AppError(404,'market_missing','该 Bot 已下架。');
+            throw new AppError(503,'hub_unavailable','市场记录暂不可用，请稍后重试。');
+          }
+          if(page===null)throw new AppError(409,'market_page_changed','市场记录已更新，请返回最新页。');
+          sendJson(response,200,page);
+          return;
+        }
+        const marketAvatar=/^site-avatar\/(u_[a-f0-9]{32})\/([0-9a-f]{64})$/.exec(action);
+        if(marketAvatar){
+          let avatar;
+          try{avatar=await market.readMarketAvatar(marketAvatar[1]!,marketAvatar[2]!);}
+          catch(error){
+            const missing=error instanceof MissingMarketRecord;
+            throw new AppError(missing?404:503,missing?'market_missing':'hub_unavailable','公开头像暂不可用。');
+          }
+          response.writeHead(200,{'Content-Type':'image/png','Content-Length':avatar.length,
+            'Cache-Control':'private, max-age=86400, immutable','X-Content-Type-Options':'nosniff'});
+          response.end(avatar);
+          return;
+        }
+        if(action==='site-creator-updates'){
+          const {author}=z.strictObject({author:z.string().regex(/^u_[a-f0-9]{32}$/)}).parse(Object.fromEntries(url.searchParams));
+          try{sendJson(response,200,await market.readCreatorUpdates(author));}
+          catch{throw new AppError(503,'hub_unavailable','公开策略更新暂不可用。');}
+          return;
+        }
+        if(action==='site-ideas'){
+          const {before}=z.strictObject({before:z.string().regex(/^[1-9][0-9]{0,18}$/).optional()}).parse(Object.fromEntries(url.searchParams));
+          try{sendJson(response,200,await market.readMarketIdeas(before));}
+          catch{throw new AppError(503,'hub_unavailable','公开观点验证暂不可用。');}
+          return;
+        }
+        if(action==='site-holdings'){
+          const {q}=z.strictObject({q:z.string().trim().max(100).default('')}).parse(Object.fromEntries(url.searchParams));
+          try{sendJson(response,200,await market.readMarketHoldings(q));}
+          catch{throw new AppError(503,'hub_unavailable','模拟持仓统计暂不可用。');}
+          return;
+        }
+        if(action==='site-page'){
+          const params=z.strictObject({
+            cache:z.literal('only').optional(),
+            q:z.string().trim().max(100).optional(),
+            model:z.string().trim().max(64).optional(),
+            host:z.string().trim().max(64).optional(),
+            sort:z.enum(['latest','daily','ytd','annual','nav','month','quarter','limits','drawdown','clones','followers']).optional(),
+            following:z.literal('1').optional(),limit:z.enum(['20','100']).optional(),family:z.string().max(16).optional(),band:z.string().regex(/^([0-9]|10)$/).optional(),
+            strategy:z.string().trim().max(100).optional(),
+            strategy_kind:z.enum(["single","composite"]).optional(),
+            min_ytd:z.string().regex(/^-?[0-9]{1,6}(?:\.[0-9]{1,4})?$/).optional(),
+            follows:z.string().max(4080).refine(value=>{
+              const keys=value.split(',');
+              return keys.length<=60&&keys.every(key=>/^u_[a-f0-9]{32}\/[a-z][a-z0-9_]{0,31}$/.test(key));
+            }).optional(),
+            holding:z.string().regex(/^[A-Za-z0-9._:-]{1,28}$/).optional(),
+            parent:z.string().regex(/^u_[a-f0-9]{32}\/[a-z][a-z0-9_]{0,31}$/).optional(),
+            author:z.string().regex(/^u_[a-f0-9]{32}$/).optional(),
+            before:z.string().regex(/^[1-9][0-9]{0,15}$/).optional(),
+            revision:z.string().regex(/^[0-9]{1,16}$/).optional(),
+          }).parse(Object.fromEntries(url.searchParams));
+          if(params.before&&!params.revision)throw new AppError(400,'invalid_cursor','请使用上一页返回的分页参数。');
+          const query=new URLSearchParams();
+          for(const [key,value] of Object.entries(params))if(key!=='cache'&&value!==undefined)query.set(key,value);
+          let page;
+          try{page=await market.readMarketPage(query,params.cache==='only');}
+          catch{throw new AppError(503,'hub_unavailable','市场暂不可用，请稍后重试。');}
+          if(page===null&&params.cache==='only'){sendJson(response,200,null);return;}
+          if(page===null)throw new AppError(409,'market_page_changed','市场已更新，请重新加载首页。');
+          sendJson(response,200,page);
+          return;
+        }
         if(action==='bots'){
           const snapshot=url.searchParams.get('snapshot');
           if([before,snapshot].some(n=>n!==null&&(!/^[1-9][0-9]{0,15}$/.test(n)||!Number.isSafeInteger(Number(n))))||
@@ -2388,7 +2522,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
             return;
           }
           sendJson(response,200,await market.browserRead('/v1/'+action+suffix,url.searchParams.has('refresh'),
-            url.searchParams.get('known'),url.searchParams.get('fills'),url.searchParams.get('version')));
+            url.searchParams.get('known'),url.searchParams.get('fills'),url.searchParams.get('version'),/^bots\/[^/]+\/[^/]+(?:\/[a-f0-9]{64})?$/.test(action)&&(url.searchParams.get('compact')==='2'?2:url.searchParams.get('compact')==='1')));
           return;
         }
         catch(error){
@@ -3428,6 +3562,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
           throw new AppError(400, 'portrait_invalid', '请选择头像库中的头像。');
         }
         store.settings.set(`bot.portrait/${id}`, portraitId);
+        if(localFunds.has(id))market?.capture(id);
         const summary = summaryFor(bot, store.bots.get(id), orchestrator.pendingApprovalCounts());
         bus.publish({ type: 'bot.updated', botId: id, bot: summary });
         sendJson(response, 200, summary);
@@ -3502,11 +3637,53 @@ export function createApp(options: CreateAppOptions): ChivesApp {
               const a=accounts.get(id);
               if(!a)return [];
               const r=a.report();
-              return [{id,name,portrait:store.settings.get<string>('bot.portrait/'+id)??f.manifest.portrait_id,
-                status:a.trashed?'trash':r.status,title:f.strategy.title,intro:f.introduction,
+              const display=displayFor(id);
+              return [{id,name:display?.name??name,portrait:store.settings.get<string>('bot.portrait/'+id)??f.manifest.portrait_id,
+                status:a.trashed?'trash':r.status,title:f.strategy.title,intro:display?.introduction??f.introduction,
                 holdings:r.last?.positions.length??0,equity:r.last?r.last.equity:r.initial,initial:r.initial,
                 composite:!!f.strategy.composite,execution:f.strategy.execution,created:r.created}];
             })};
+        }else if(!ideasEnabled&&['ideas','idea-card','idea-media'].includes(section)){
+          throw new AppError(503,'ideas_disabled','验证观点已停用。');
+        }else if(section==='idea-media'&&method==='POST'){
+          if(fromPublicGateway(request)||request.headers['x-chives-public-auth']||request.headers['x-chives-market-origin'])
+            throw new AppError(403,'local_only','请在本机读取材料。');
+          const stop=new AbortController();
+          response.once('close',()=>stop.abort());
+          result=await inspectMedia(config.repoRoot,request,url,stop.signal);
+        }else if(section==='idea-card'&&method==='POST'){
+          if(!market||fromPublicGateway(request)||request.headers['x-chives-public-auth']||request.headers['x-chives-market-origin'])
+            throw new AppError(403,'local_only','请在本机查看。');
+          const {action,...target}=z.strictObject({action:z.enum(['preview','read','publish','cancelRetry']),
+            author:z.string().regex(/^u_[a-f0-9]{32}$/),bot:z.string().regex(/^[a-z][a-z0-9_]{0,31}$/),
+            version:z.string().regex(/^[0-9a-f]{64}$/)}).parse(await readJsonObject(request));
+          const link=target.author===market.uid?store.settings.get<{trial:string;digest:string}>('ideas.link/'+target.bot+'/'+target.version):null;
+          if(!publisher||!trials)throw new AppError(503,'idea_send','本机市场服务未启动。');
+          if(action==='cancelRetry'){
+            if(target.author!==market.uid)throw new AppError(403,'idea_owner','只能取消本人的待传摘要。');
+            publisher.cancel(target);
+            result={card:null,linked:!!link};
+          }else if(action==='read'){
+            const delivery=target.author===market.uid?publisher.status(target):undefined;
+            try{result={...await publisher.read(target),linked:!!link};}
+            catch{result={card:null,linked:!!link,delivery,unavailable:true};}
+          }else{
+            if(!link)throw new AppError(404,'idea_link','无本机研究记录。');
+            const card=trials.card(market.uid,link.trial,link.digest);
+            const delivery=action==='publish'?await publisher.publish(target,link):publisher.status(target);
+            result={card,linked:true,delivery};
+          }
+        }else if(section==='ideas'&&method==='POST'&&trials&&research&&ideaWatches){
+          if(!market||fromPublicGateway(request)||request.headers['x-chives-public-auth']||request.headers['x-chives-market-origin'])
+            throw new AppError(403,'local_only','请在本机验证观点。');
+          const body=await readJsonObject(request);
+          if(body.action==='cancel'&&typeof body.id==='string')trials.stop(market.uid,body.id);
+          result=['follow','watchList','watchEdit','unfollow'].includes(String(body.action))?ideaWatches.handle(market.uid,body):
+            ['intradayAudit','book','strict','estimate','trial','experiments','practice','stopTrial','reveal','explain','bookmark'].includes(String(body.action))
+            ?await trials.handle(market.uid,body):await research.handle(market.uid,body,(message,signal)=>{
+            if(!host)throw new AppError(409,'idea_host','请先连接宿主。');
+            return host.workshopTurn(message,signal);
+          });
         }else if(section==='bot-workshop'&&method==='POST'){
           if(!market||!host||fromPublicGateway(request)||request.headers['x-chives-public-auth']||request.headers['x-chives-market-origin'])
             throw new AppError(403,'local_only','请在本机连接 Agent 后创建 Bot。');
@@ -3515,14 +3692,18 @@ export function createApp(options: CreateAppOptions): ChivesApp {
             const body=await readJsonObject(request);
             result=body.action==='cancel'?workshop.cancel(body.id,id=>discardWorkshopReservation(fundRoot,id)):
               await workshop.handle(body,{
+              ...(trials?{seed:(trial:string,digest:string)=>trials.seed(market.uid,trial,digest)}:{}),
               ask:(message,signal)=>host.workshopTurn(message,signal),
               market,portraits:portraitCatalog().map(p=>p.id),
               preview:async value=>previewFundPackage(value,await verifyCreationContext(value,owner)),
-              install:async (value,signal)=>{
+              install:async (value,signal,idea,source)=>{
                 const preview=previewFundPackage(value,await verifyCreationContext(value,owner));
                 if(preview.id!==value.package.id)throw Error('此 ID 已使用，请修改英文名并重新预览。');
                 signal.throwIfAborted();
-                return installRequestedFund(value,owner,signal);
+                const publisherId=source?.code.split('@')[1]?.split('/')[0];
+                const created=await installRequestedFund(value,source&&publisherId?{...owner,workshopSource:{pkg:source.pkg,publisherId}}:owner,signal);
+                if(idea)store.settings.set('ideas.link/'+created.id+'/'+fundPackageDigest(value.package),idea);
+                return created;
               },
             });
           }catch(error){
@@ -3952,7 +4133,12 @@ export function createApp(options: CreateAppOptions): ChivesApp {
             Promise.all([...years.values()].map(range=>compass.benchmark(range.start,range.end,context.closedDay))),
             live?compass.fundBenchmark(context,live.date,live.asOf):undefined,
           ]);
-          result = {...report,curve,...(workbench?{lab:fundLabView(section.slice(6),report.version),research:account.research(),pilot:store.settings.get('shadow.v1/'+report.id),
+          const localFund=localFunds.get(section.slice(6));
+          const origin=ideasEnabled&&market&&localFund&&!fromPublicGateway(request)&&!request.headers['x-chives-public-auth']&&!request.headers['x-chives-market-origin']
+            ?store.settings.get<{trial:string;digest:string}>('ideas.link/'+section.slice(6)+'/'+localFund.activeDigest):null;
+          const evidence=origin&&market?store.db.prepare('SELECT t.id,t.revision,t.trial,b.digest,b.mode FROM idea_trials t JOIN idea_books b USING(trial) WHERE t.owner=? AND t.trial=? AND b.digest=?')
+            .get(market.uid,origin.trial,origin.digest):null;
+          result = {...report,curve,...(evidence?{ideaEvidence:evidence}:{}),...(workbench?{lab:fundLabView(section.slice(6),report.version),research:account.research(),pilot:store.settings.get('shadow.v1/'+report.id),
             ...(['spring_fund','ma_fund'].includes(section.slice(6))?{study:store.settings.get('fund.signalStudy.v3')}:{})}:{}),
             backtestAccuracyKey:backtestAccuracyKey(section.slice(6)),
             ...(openingBase?{benchmarkBaseDate:openingBase}:{}),
@@ -3985,6 +4171,27 @@ export function createApp(options: CreateAppOptions): ChivesApp {
           if(!await notifications.sendToSystem('system','系统通知测试','这是一条来自 Chives 工作台的系统通知。'))
             throw new AppError(422,'notification_failed','未能提交系统通知，请检查桌面通知工具、登录会话和系统授权。');
           result={submitted:true};
+        }else if(section==='fund-display'&&method==='PUT'){
+          if(fromPublicGateway(request)||request.headers['x-chives-public-auth']||request.headers['x-chives-market-origin'])
+            throw new AppError(403,'local_only','请在本机管理 Bot。');
+          const id=url.searchParams.get('botId')??'';
+          const input=z.strictObject({name:z.string().trim().normalize(),introduction:z.string().trim()}).safeParse(await readJsonObject(request));
+          const bot=registry.get(id);
+          if(!bot||id==='advisor'||!localFunds.has(id))throw new AppError(404,'not_found','找不到本机基金 Bot。');
+          if(!input.success||!/^\p{Script=Han}{3,10}$/u.test(input.data.name))
+            throw new AppError(400,'invalid_name','中文名须为 3～10 个汉字，英文名和 ID 不可修改。');
+          const {name,introduction}=input.data;
+          if(!introduction||Array.from(introduction).length>100)
+            throw new AppError(400,'invalid_intro','详细介绍须为 1～100 字。');
+          if(registry.list().some(other=>other.id!==id&&other.name===name))
+            throw new AppError(409,'name_taken','本机已有同名 Bot，请更换中文名。');
+          try{checkPublicRules(input.data);}catch{throw new AppError(400,'private','简介会公开，请移除私人路径或凭证。');}
+          store.settings.set('fund.display/'+id,input.data);
+          registry.renameFund(id,name);
+          const summary=summaryFor(registry.get(id)!,store.bots.get(id),orchestrator.pendingApprovalCounts());
+          bus.publish({type:'bot.updated',botId:id,bot:summary});
+          market?.capture(id);
+          result=summary;
         }else if(section==='bot-guide'){
           if(method!=='GET'){methodNotAllowed(response,'GET');return;}
           const id=url.searchParams.get('botId')??'';
@@ -3993,7 +4200,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
           const isLocal=!fromPublicGateway(request)&&!request.headers['x-chives-public-auth']&&!request.headers['x-chives-market-origin'];
           const hasIntroVideo=!!local?.introVideo&&isLocal;
           result={role:local?fundOperatingText(local).duties:store.settings.get<{role:string}>('bot.guide/'+id)?.role??'',
-            ...(local?{introduction:local.introduction,hasIntroVideo,exportable:isLocal&&canExportFund(local.identity),
+            ...(local?{introduction:displayFor(id)?.introduction??local.introduction,hasIntroVideo,exportable:isLocal&&canExportFund(local.identity),
               editable:local.identity.market?.rights.modify!==false,strategyGuide:{
               id:local.strategy.id,title:local.strategy.title,markdown:readBotGuide(local),
             }}:{})};
@@ -4213,12 +4420,17 @@ export function createApp(options: CreateAppOptions): ChivesApp {
         }else if(section==='prefs' && method==='GET')result=preferences(store);
         else if(section==='prefs'&&method==='PATCH'){
           const patch=await readJsonObject(request);
+          const nextPrefs=parsePreferences(patch,preferences(store));
+          if(market&&['name','phone','email','avatar'].some(k=>k in patch)){
+            try{patch.name=await market.saveProfile(nextPrefs,true);}
+            catch(e){throw new AppError(409,'profile_conflict',e instanceof Error&&/^(该|请|正在|服务器)/.test(e.message)?e.message:'无法完成服务器查重，资料未保存，请稍后重试。');}
+          }
           result=parsePreferences(patch,preferences(store));
           if(patch.thirdPartyMcp===false)revokeResearchGrants(config.dataDir);
           store.settings.set(preferenceKey,result);
           if(patch.attachmentsRead===false)meetings.revokeAttachments();
           if(!host&&patch.autoUpdateOnCheck===true)void checkDailyUpdates(store,updates,now(),systemNotice).catch(()=>{/* the scheduled check retries */});
-          if(['locale','workspaceWrite','databaseRead','memoryWrite','portfolioAccess','attachmentsRead','localFileWrite','browserResearch','thirdPartyMcp'].some(k=>k in patch))await orchestrator.reloadModel();
+          if(['locale','workspaceWrite','databaseRead','memoryWrite','portfolioAccess','attachmentsRead','localFileWrite','thirdPartyMcp'].some(k=>k in patch))await orchestrator.reloadModel();
         }else if(section==='interview'&&method==='GET'){
           if(orchestrator.reviewingInterview||archiveMemory.running||intake.reviewingSupplement)
             throw new AppError(409,'archive_busy','正在整理用户数据，请稍后再试');
@@ -4545,6 +4757,24 @@ export function createApp(options: CreateAppOptions): ChivesApp {
         }else if(section==='updates'&&method==='POST'){
           const body=await readJsonObject(request);
           if(body.action==='status')result=updates.job();
+          else if(host&&body.action==='update'&&body.id===undefined){
+            if(fromPublicGateway(request)||request.headers['x-chives-public-auth']||request.headers['x-chives-market-origin']||
+               request.headers.forwarded||request.headers['x-forwarded-for']||request.headers['x-forwarded-host'])
+              throw new AppError(403,'local_only','请在本机更新 Chives。');
+            if(!restartRequestFile)throw new AppError(409,'update_restart','请通过 Chives 本地服务启动后再更新。');
+            if(hostUpdating)throw new AppError(409,'update_busy','正在更新 Chives。');
+            hostUpdating=true;
+            try{
+              await new Promise<void>((resolve,reject)=>{
+                execFile(process.env.CALENDAR_PYTHON??'python3',['-B',joinPath(config.repoRoot,'update.py'),'--apply-latest'],
+                  {cwd:config.repoRoot,timeout:900000,maxBuffer:1048576,windowsHide:true,encoding:'utf8'},
+                  (error,_out,stderr)=>error?reject(new AppError(409,'update_failed',
+                    stderr.includes('请先处理本机')?'请先提交或妥善保存本机改动，并切换到 main。':'更新未完成，请查看本机源码状态或从升级更新页面重试。')):resolve());
+              });
+              writeFileSync(restartRequestFile,'',{flag:'a',mode:0o600});
+              result={restarting:true};
+            }finally{hostUpdating=false;}
+          }
           else if(!host&&body.action==='update'&&body.id===undefined)result=await updates.applyLatest();
           else throw new AppError(400,'invalid_action','只支持 Chives 整库更新。');
         }else throw new AppError(404,'not_found','没有此设置操作');
@@ -5582,6 +5812,8 @@ export function createApp(options: CreateAppOptions): ChivesApp {
             methodNotAllowed(response, 'GET');
             return;
           }
+          const runtime=profileRuntime(bot.id);
+          if(url.searchParams.get('runtime')==='1'){sendJson(response,200,runtime);return;}
           const pending = orchestrator.pendingApprovalCounts();
           const fund=localFunds.get(bot.id);
           const identity=fund?.identity;
@@ -5595,13 +5827,13 @@ export function createApp(options: CreateAppOptions): ChivesApp {
             response,
             200,
             {...buildBotProfile({
-              kernel:'dsh',
+              ...(!host&&config.harness!=='fake'?{kernel:'dsh' as const}:{}),
               bot:configuredBot(bot),
               summary: summaryFor(bot, store.bots.get(bot.id), pending),
               personaSummary: registry.personaSummary(bot.id),
               skillDescriptions:loadSkillDescriptions(config.repoRoot),
               delegateNames,
-              model: effectiveModel().model,
+              model: runtime.model,
               dataDir: config.dataDir,
               recentDeliverables: store.deliverables
                 .listByBot(bot.id, 10)
@@ -5609,7 +5841,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
               routines: routines.list(bot.id).map(toRoutineDto),
               watches: watches.profileWatches(bot.id),
               memory: memory.listDto(bot.id),
-            }),userAccess:{read:mayReadUser(bot.id),portfolio:mayReadUser(bot.id)&&preferences(store).portfolioAccess,
+            }),...runtime,userAccess:{read:mayReadUser(bot.id),portfolio:mayReadUser(bot.id)&&preferences(store).portfolioAccess,
               canManage:bot.id==='advisor'&&mayReadUser(bot.id)&&preferences(store).memoryWrite},
             ...(identity&&fund?{fundIdentity:{fullId:fundFullId(identity),origin:sourceId(identity.origin),
               parent:sourceId(identity.parent),release:identity.release,
@@ -5934,6 +6166,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
     server.once('listening', () => {
       if(archiveTask)archiveMemory.start();
       dataSync.start();
+      if(ideasEnabled&&market&&process.env.CHIVES_DISABLE_IDEA_WATCH!=="1")watchService.start(45000);
       estimateService.start(5_000);
       boardSchedule.start(5_000);
       waveSchedule.start(15_000);
@@ -6039,7 +6272,8 @@ export function createApp(options: CreateAppOptions): ChivesApp {
     });
   });
 
-  market?.start();
+  if(market)market.profileSource=()=>preferences(store);
+  market?.sync();
   let closed = false;
   const stopTaskCompletions = subscribeTaskCompletions(bus,store,notifications,id=>registry.isHired(id));
   const close = async (): Promise<void> => {
@@ -6057,6 +6291,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
     publicEntries.stop();
     await Promise.all([waveSchedule.stop(),managerSchedule.stop()]);
     await boardSchedule.stop();await opportunityBoards.stop();
+    await watchService.stop();
     await estimateService.stop();
     await portfolioEstimates.stop();
     await Promise.all([doctor.stop(), dataSync.stop(), updateService.stop(),inspirationService.stop()]);

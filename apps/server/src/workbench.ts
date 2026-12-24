@@ -7,7 +7,7 @@ const types:Record<string,string>={
   '.svg':'image/svg+xml','.png':'image/png','.ico':'image/x-icon','.woff2':'font/woff2',
   '.webp':'image/webp','.jpg':'image/jpeg','.json':'application/json','.txt':'text/plain; charset=utf-8'
 };
-export function workbench(root:string){
+export function workbench(root:string,ideasEnabled=true){
   const version=readFileSync(resolve(root,'VERSION'),'utf8').trim();
 
   function serve(path:string,method:string,res:ServerResponse){
@@ -23,6 +23,8 @@ export function workbench(root:string){
     res.setHeader('X-Frame-Options','DENY');
     res.setHeader('Referrer-Policy','no-referrer');
     if(method==='HEAD')res.end();
+    else if(!ideasEnabled&&target===resolve(dir,'index.html'))
+      res.end(readFileSync(target,'utf8').replace('<head>','<head><meta name="chives-ideas" content="off">'));
     else createReadStream(target).on('error',()=>res.destroy()).pipe(res);
     return true;
   }

@@ -58,7 +58,6 @@ const names: Readonly<Record<string, string>> = {
 
   breakout_history: '历史突破记录',
   briefing_inputs: '简报输入数据',
-  browser_research: '浏览器研究',
   cash_quality: '利润兑现与期后回款',
   collaboration_review: '审阅协作结论',
   compare: '标的对比',

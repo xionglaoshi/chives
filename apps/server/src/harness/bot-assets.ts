@@ -48,7 +48,7 @@ export function assetOptions(data: string, bot: BotManifest, catalog: BotCatalog
   const builtin=builtinAssets(bot.id);
   const external=connections(data);
   return {skills:catalog.skills, mcp:[...new Set([...selectable,...builtin.mcp,...external.map(e=>e.id)])],
-    tools:[...deskTools(bot.id),...localTools,...builtin.tools,...(bot.id==='advisor'?['read_local_document']:[]),...(bot.id==='research'?['publish_research']:[]),'browser_research',...Object.keys(equityTools)], toolNames:{...deskDescriptions,read_local_document:'读取本机文档',write_local_document:'写入本机文档',read_user_attributes:'读取客户属性',find_user_memory:'查找长期记忆',propose_user_attribute:'拟定属性变更',propose_customer_note:'拟定客户记忆变更','chives-databases':'全部 Chives 数据库（只读）',...Object.fromEntries(external.map(e=>[e.id,e.name+(e.enabled?'':'（已停用）')])),find_research:'查询团队的市场研究',publish_research:'发布共享市场研究',browser_research:'浏览器自动化（Playwright · Chromium）',...Object.fromEntries(Object.entries(equityTools).map(([k,v])=>[k,v.label]))}, databases:['bot-library',...(bot.id==='advisor'?['chives-databases']:[]),...bundled,...files]};
+    tools:[...deskTools(bot.id),...localTools,...builtin.tools,...(bot.id==='advisor'?['read_local_document']:[]),...(bot.id==='research'?['publish_research']:[]),...Object.keys(equityTools)], toolNames:{...deskDescriptions,read_local_document:'读取本机文档',write_local_document:'写入本机文档',read_user_attributes:'读取客户属性',find_user_memory:'查找长期记忆',propose_user_attribute:'拟定属性变更',propose_customer_note:'拟定客户记忆变更','chives-databases':'全部 Chives 数据库（只读）',...Object.fromEntries(external.map(e=>[e.id,e.name+(e.enabled?'':'（已停用）')])),find_research:'查询团队的市场研究',publish_research:'发布共享市场研究',...Object.fromEntries(Object.entries(equityTools).map(([k,v])=>[k,v.label]))}, databases:['bot-library',...(bot.id==='advisor'?['chives-databases']:[]),...bundled,...files]};
 }
 export function assets(data: string, bot: BotManifest): AssetProfile {
   const p=assetPaths(data,bot.id);
@@ -74,11 +74,11 @@ export function assets(data: string, bot: BotManifest): AssetProfile {
   const skills=[...new Set([...bot.skills,...builtin.skills])];
   const mcp=[...new Set([...bot.mcp,...builtin.mcp])];
   const marketIds=external.filter(e=>e.marketAccess&&e.enabled).map(e=>e.id);
+  if(Array.isArray(saved.tools))saved.tools=saved.tools.filter((id:string)=>id!=='browser_research');
   if(Array.isArray(saved.mcp))saved.mcp=saved.mcp.filter((id:string)=>!id.startsWith('ext_')||available.has(id));
   if (bot.id === 'advisor') {
     const full = assetOptions(data,bot,{skills:[],mcp:bot.mcp});
-    const allowedTools = [...deskTools(bot.id),...localTools.filter(tool => !['inspect_database', 'save_report'].includes(tool)), 'read_local_document',
-      'browser_research'];
+    const allowedTools = [...deskTools(bot.id),...localTools.filter(tool => !['inspect_database', 'save_report'].includes(tool)), 'read_local_document'];
     return {skillMode:'selected', skills, mcp:[...mcp,...marketIds], tools:allowedTools.filter(tool => full.tools.includes(tool)),
       databases:[], preset, instructions:''};
   }

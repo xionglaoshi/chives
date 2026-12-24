@@ -36,7 +36,8 @@ export function ExecutionFields({value,change,optional=false,disabled=false}:{
     <small>{optional?'旧版可保留原规则。补设时请填全三项。':'请明确三项上限。'}以净值为基准，10% 请填 10。</small>
     {fields(required,!optional||Object.keys(value).length>0)}
     {optional&&<details><summary>更多交易条件</summary>
-      {fields(['maxDailyBuys','maxDailyBuyPct','maxSectorPct','cooldownSessions','lossCooldownSessions',
+      <small>固定分配留空时由模型选择。填写后按策略排序逐只分配净值比例，仍受仓位、现金及成交限制。</small>
+      {fields(['fixedAllocationPct','maxDailyBuys','maxDailyBuyPct','maxSectorPct','cooldownSessions','lossCooldownSessions',
         'maxHoldingSessions','stopLossPct','takeProfitPct','trailingStopPct','minPrice','maxPrice',
         'maxOpenGapPct','maxRank','minVolumeRatio','maxChangePct'],false)}
       <small>价格、量比或行业资料不足时，对应的买入限制会拦截订单。星期、板块、行业和股票清单可在下方 JSON 中填写。</small>

@@ -11,7 +11,6 @@ from typing import Any, Callable
 
 from scrape_mcp.config import Settings
 from scrape_mcp.extract import MAX_CONTENT_CHARS, ExtractError, extract_content
-from scrape_mcp.fetch_browser import BrowserFetcher
 from scrape_mcp.fetch_http import FetchError, FetchedResponse, HttpClient
 from scrape_mcp.redact import Redactor
 from scrape_mcp.robots import RobotsCache
@@ -25,7 +24,7 @@ from scrape_mcp.validation import (
 logger = logging.getLogger(__name__)
 
 SOURCE = "scrape"
-CONCURRENCY = {"fast": 4, "browser": 2}
+CONCURRENCY = {"fast": 4}
 ROBOTS_TIMEOUT = 10.0
 RATE_WINDOW_SECONDS = 60.0
 
@@ -67,29 +66,18 @@ class ScrapeService:
         settings: Settings,
         *,
         http_client: Any | None = None,
-        browser: Any | None = None,
         redactor: Redactor | None = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._settings = settings
         self._redactor = redactor or Redactor()
         self._http = http_client or HttpClient(settings)
-        self._browser = browser or BrowserFetcher(settings)
         self._robots = RobotsCache(
             self._fetch_robots, user_agent=settings.user_agent
         )
         self._limiter = _SlidingWindowLimiter(settings.requests_per_minute, clock=clock)
 
     # ------------------------------------------------------------------ tools
-
-    def interact(self, url: str, callback: Callable[[Any], None]) -> tuple[FetchedResponse, list[str]]:
-        warnings: list[str] = []
-        if not self._limiter.allow():
-            raise FetchError("rate_limited", "browser request budget exhausted")
-        response = self._browser.get(
-            url, timeout=12, guard=lambda target: self._robots_guard(target, warnings), interact=callback
-        )
-        return response, [*warnings, *response.warnings]
 
     def scrape_page(self, args: Any) -> dict[str, Any]:
         try:
@@ -199,8 +187,7 @@ class ScrapeService:
                 "rate_limited",
                 f"local rate limit exceeded ({self._settings.requests_per_minute} page fetches per minute)",
             )
-        fetcher = self._browser if params["mode"] == "browser" else self._http
-        response: FetchedResponse = fetcher.get(
+        response: FetchedResponse = self._http.get(
             url,
             timeout=params["timeout"],
             guard=lambda target: self._robots_guard(target, warnings),
