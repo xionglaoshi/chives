@@ -319,6 +319,7 @@ it('preserves the current page during an interruption and resumes on reconnect',
 });
 
 it.each([true,false])('keeps the clone receipt stable after a lost response and prevents edits during publication (storage=%s)',async storage=>{
+  vi.stubGlobal('prompt',vi.fn(()=> '3'));
   if(!storage)vi.stubGlobal('sessionStorage',new Proxy({},{get(){throw Error('storage disabled');}}));
   else sessionStorage.clear();
   await fixture();

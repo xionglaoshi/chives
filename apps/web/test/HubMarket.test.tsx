@@ -78,7 +78,7 @@ it('自建策略按实际执行规则分类，按百分数提交区间下限',as
 });
 it('重名后保留原安装请求和版本，仅新增本地名称',async()=>{
  const open=vi.fn(),bodies:Record<string,string>[]=[];
- vi.stubGlobal('prompt',vi.fn(()=> '试验田'));
+ vi.stubGlobal('prompt',vi.fn((question:string)=>question.includes('历史行情')?'3':'试验田'));
  vi.stubGlobal('fetch',vi.fn(async(_url:string,opts:RequestInit)=>{
   if(opts.method!=='POST')return Response.json(list);
   bodies.push(JSON.parse(String(opts.body)));

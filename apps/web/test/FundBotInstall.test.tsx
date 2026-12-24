@@ -6,6 +6,7 @@ import { jsonResponse } from './testUtils';
 afterEach(()=>{cleanup();vi.unstubAllGlobals();});
 
 it('previews before activation and preserves the request when retrying an ambiguous failure',async()=>{
+  vi.stubGlobal('prompt',vi.fn(()=> '3'));
   const requests:{url:string;body:unknown}[]=[];
   const pkg={id:'breakout_fund',name:'寻势者'};
   vi.stubGlobal('fetch',vi.fn(async(url,init)=>{
@@ -14,7 +15,7 @@ it('previews before activation and preserves the request when retrying an ambigu
     requests.push({url:String(url),body:JSON.parse(String(init?.body))});
     if(requests.length===1)return jsonResponse({...pkg,fullId:null,strategyTitle:'趋势突破',existing:false});
     if(requests.length===2)throw Error('连接中断');
-    return jsonResponse({id:pkg.id});
+    return Response.json({id:pkg.id});
   }));
   render(<FundBotInstall/>);
   const file=new File([JSON.stringify(pkg)],'fund.json',{type:'application/json'});

@@ -3,7 +3,37 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, rmdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+// Use a short, deterministic market for installation tests. Approval, hashes,
+// settlement, on-disk history and account creation still use the production code.
+vi.mock('../src/strategies/creation-history.js',async importOriginal=>{
+  const core=await importOriginal<typeof import('../src/strategies/creation-history.js')>();
+  return {...core,simulateCreation:async(root:string,binding:string,years:number,input:Parameters<typeof core.simulateCreation>[3])=>{
+    const day=input.through;
+    const daily=join(root,'fixture.sqlite');
+    mkdirSync(root,{recursive:true});
+    const db=new DatabaseSync(daily);
+    db.exec('CREATE TABLE IF NOT EXISTS bars(code TEXT,date TEXT PRIMARY KEY,close REAL,adj_factor REAL,volume INTEGER)');
+    db.prepare("INSERT OR REPLACE INTO bars VALUES ('600000.SH',?,10,1,300000)").run(day);
+    db.close();
+    return core.simulateCreation(root,binding,years,{from:day,through:day,calendar:[day],daily,strategy:'turtle',
+      opening:()=>undefined,plan:async()=>[],load:async()=>({date:day,generated:day,version:'turtle-v1',
+        coverage:{expected:1,valid:1,status:'complete'},stocks:[],picks:[]})});
+  }};
+});
+const fetch:typeof globalThis.fetch=async(url,options)=>{
+ if(options?.method!=='POST'||!/[\/](fund-market|fund-bot-install)(\?|$)/.test(String(url)))return globalThis.fetch(url,options);
+ const headers=new Headers(options.headers);
+ headers.set('X-Chives-Simulate','3');
+ const draft=await globalThis.fetch(url,{...options,headers});
+ if(!draft.ok)return draft;
+ const review=(await draft.clone().json()).historyReview;
+ if(!review)return draft;
+ expect(review.allowed,review.reason).toBe(true);
+ headers.delete('X-Chives-Simulate');
+ headers.set('X-Chives-Reviewed',review.receipt);
+ return globalThis.fetch(url,{...options,headers});
+};
 import { applyScheduledFundRules, approveInstalledFundRules, installFundPackage, installedFundIds, previewFundPackage, readInstalledFund, verifyInstallHistoryCases } from '../src/bots/fund-install.js';
 import { fundPackageDigest, fundPackageSchema } from '../src/bots/fund-package.js';
 import { fundBotPaths } from '../src/bots/fund-paths.js';
@@ -476,6 +506,9 @@ it('registers and activates through the local API, then reopens the same identit
     expect(app.registry.get('breakout_fund')).toBeUndefined();
     expect(existsSync(fundBotPaths(root,'breakout_fund').root)).toBe(false);
     expect((await post({...request,ownerId:'chives'},true)).status).toBe(400);
+    const premature=await globalThis.fetch(base+'/api/settings/desk/fund-bot-install',{method:'POST',headers,body:JSON.stringify(request)});
+    expect(premature.status).toBe(409);
+    expect(app.registry.get('breakout_fund')).toBeUndefined();
     const response=await post(request);
     const result=await response.json();
     expect(response.status,result?.message).toBe(200);
@@ -874,7 +907,10 @@ it('installs a verified market purchase over the normal HTTP service and retries
     const cloned=await promisify(execFile)(process.execPath,[
       join(repoRoot,'scripts/fund-bot-create.mjs'),'--clone',orderFile,new URL(base).port,
     ]);
-    const gifted=JSON.parse(cloned.stdout);
+    const review=JSON.parse(cloned.stdout).historyReview;
+    expect(review.allowed).toBe(true);
+    const confirmed=await promisify(execFile)(process.execPath,[join(repoRoot,'scripts/fund-bot-create.mjs'),'--clone',orderFile,new URL(base).port,'--reviewed='+review.receipt]);
+    const gifted=JSON.parse(confirmed.stdout);
     expect(gifted).toMatchObject({id:pkg.id+'2',ownerId:'buyer',fullId:pkg.id+'2@buyer'});
     expect(gifted.accountId).not.toBe(identity.accountId);
     expect(payments.balance('buyer')).toBe(500);
@@ -1006,7 +1042,7 @@ it('isolates same-name releases from distinct publishers and re-clones a revised
     expect(third).toMatchObject({id:'value_fund3',parent:{publisherId:'xiongxiang',id:'value_fund2'},
       origin:{publisherId:'xionglaoshi',id:'value_fund'}});
     const report=await request('funds/'+third.id);
-    expect(report).toMatchObject({id:third.accountId,initial:1_000_000,days:0,trades:[]});
+    expect(report).toMatchObject({id:third.accountId,initial:1_000_000,days:1,trades:[]});
     expect(new Set([first.accountId,second.accountId,third.accountId]).size).toBe(3);
     expect(app.registry.roleText(third.id)).toBe('第二份先核对放量后的回落。');
     const {readFundCards}=await import('../src/bots/fund-instance-files.js');

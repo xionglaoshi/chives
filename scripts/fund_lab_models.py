@@ -7,31 +7,14 @@ from fund_candidates import candidate
 
 
 class ResearchPanel:
-    def __init__(self, x):
+    def __init__(self, x, cache=None):
         self.x = x
         a = x[4]
-        self.vol = (
-            pd.DataFrame(a["close"])
-            .pct_change(fill_method=None)
-            .rolling(20)
-            .std()
-            .to_numpy()
-        )
-        valid = x[7] & np.isfinite(a["ma60"])
-
-        def breadth(n):
-            return pd.Series(
-                ((a["close"] > a[n]) & valid).sum(1) / np.maximum(1, valid.sum(1))
-            )
-
-        self.context = (
-            x,
-            a,
-            self.vol,
-            breadth("ma60"),
-            breadth("ma20"),
-            np.asarray(x[0]),
-        )
+        from research_cache import context
+        stats = context(a, x[7], cache)
+        self.vol = stats["vol"]
+        self.context = (x, a, self.vol, pd.Series(stats["slow"]),
+                        pd.Series(stats["fast"]), np.asarray(x[0]))
         self.models = lru_cache(maxsize=4)(self._model)
 
     def _model(self, k, horizon, path):

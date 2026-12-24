@@ -1,3 +1,4 @@
+import {reviewFetch} from './deskApi';
 import {MarkdownDocument} from './MarkdownDocument';
 import {ExecutionFields,type Values,ExecutionSummary} from './ExecutionFields';
 import {BotDetailsContext,BotInfoPanel} from "./BotInfoPanel";
@@ -25,7 +26,7 @@ function voting(rule:Vote){
   return '主策略 '+rule.primary+' 确认，至少 '+rule.matches+' 项符合';
 }
 type Proposal={digest:string;package:Profile&{guide:string;cards:{layout:Layout};strategy:{title:string;rules:string;execution?:unknown;executor?:string;cadence:string;nativeParameters?:unknown;mechanical?:unknown;composite?:Blend}}};
-type Meeting={id:string;revision:number;mode:string;profile:Profile;pool:string[];answers:Record<string,string>;
+type Meeting={trialResult?:{excludedCount?:number;daily?:{date:string;equity:number|null;cash:number;holdings:number;selected:string[];fills:string[]}[];years:number;id:string;days:number;expected:number;equity:number|null;trades:number;reason:string;receipt:string;allowed:boolean;from:string;through:string};id:string;revision:number;mode:string;profile:Profile;pool:string[];answers:Record<string,string>;
  messages:{role:string;text:string}[];pending:string[];problem?:string;created?:string;proposal?:Proposal;source?:{execution?:unknown;name:string;title:string;code:string}};
 const states:Record<string,string>={running:'运行中',paused:'已暂停',archived:'已归档',trash:'回收站',new:'未启动'};
 const intervals:Record<string,string>={daily:'每日',weekly:'每周',monthly:'每月',financial:'财报驱动'};
@@ -148,7 +149,7 @@ function Workshop({data}:{data:Data}){
    if(!confirm('按原策略创建独立模拟账户并公开？自动运行可能消耗宿主额度。'))return;
    wait(true);fail('');
    try{
-     const response=await fetch(appPath('/api/chivesmcp/market/clone'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+     const response=await reviewFetch(appPath('/api/chivesmcp/market/clone'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
        bot:match[1],uid:match[2],version:match[3],name:profile.name,profile:{id:profile.id,portrait:profile.portrait,introduction:profile.introduction},
        requestId:request.current,...(!state.source.execution?{execution:limits}:{})})});
      const result=await response.json();
@@ -160,6 +161,7 @@ function Workshop({data}:{data:Data}){
  }
  const [cancelling,cancelBusy]=useState(false);
  const [legacy]=useState(()=>trendDraft(location.hash));
+ const [years,setYears]=useState(3);
  const [state,set]=useState<Meeting>(),[pool,pick]=useState<string[]>([]);
  const [form,edit]=useState<Profile>({id:'',name:legacy?.name??'',portrait:'man-01',introduction:''});
  const [text,write]=useState(legacy?'按日线突破前 '+legacy.entry+' 日高点买入，跌破 '+legacy.exit+' 日均线或满 '+legacy.days+' 日退出，按前 '+legacy.entry+' 日均量的量比降序选股。':'');
@@ -233,7 +235,7 @@ function Workshop({data}:{data:Data}){
    wait(true);fail('');
    try{
      const next=await desk<Meeting>('bot-workshop','POST',{id:state?.id,revision:state?.revision,action,mode,profile,pool,
-       ...(action==='chat'?{message:msg}:{}),...(action==='confirm'?{digest:current?.digest}:{})});
+       ...(action==='chat'?{message:msg}:{}),...(['simulate','confirm'].includes(action)?{digest:current?.digest,years,receipt:state?.trialResult?.receipt}:{})});
      if(turn!==epoch.current)return;
      apply(next);if(action==='start'&&pool.length)pick(pool);if(action==='chat')write('');
    }catch(e){if(turn===epoch.current)fail(message(e));}finally{if(turn===epoch.current)wait(false);}
@@ -286,7 +288,19 @@ function Workshop({data}:{data:Data}){
        {current&&<><Preview value={current}/>
          <p className="bm-hint">确认后独立建账并自动发布。完整策略、模型信息、调研与模拟交易对外公开，可被克隆。自动运行受本机额度设置限制。交易上限由模拟引擎逐笔强制执行。不会连接真实券商。</p>
          {unsubmitted&&<p>请先发送修改意见，或清空输入框再确认。</p>}
-         <button className="bm-main" disabled={busy||unsubmitted} onClick={()=>void post('confirm')}>确认创建并发布到市场</button></>}
+         <label>历史模拟周期 <select value={years} disabled={busy} onChange={e=>setYears(Number(e.target.value))}>{[1,2,3,4,5].map(y=><option key={y} value={y}>{y} 年</option>)}</select></label>
+         <p>逐日决策可能消耗模型额度。完整记录保存在本机 creation-history 目录。</p>
+         <button disabled={busy||unsubmitted} onClick={()=>void post('simulate')}>{busy?'处理中…':'开始深度历史模拟'}</button>
+         {state?.trialResult&&<section><h3>{state.trialResult.from} 至 {state.trialResult.through}</h3>
+           <p>结算 {state.trialResult.days}/{state.trialResult.expected} 天 · 数据受限 {state.trialResult.excludedCount??0} 次 · 成交 {state.trialResult.trades} 笔 · 末次估值 {state.trialResult.equity?.toLocaleString()??'待核'} 元</p>
+           <p>{state.trialResult.reason}</p><small>记录编号 {state.trialResult.id}</small>
+           {state.trialResult.daily?.length?<details><summary>查看每日净值、持股数、拟买和成交</summary>
+             <div style={{maxHeight:310,overflow:'auto'}}><table><thead><tr>{['日期','净值','现金','持股数','拟买','成交'].map(h=><th key={h}>{h}</th>)}</tr></thead>
+             <tbody>{state.trialResult.daily.map(row=><tr key={row.date}><td>{row.date}</td><td>{row.equity===null?'待核':(row.equity/1000000).toFixed(6)}</td><td>{row.cash.toLocaleString()}</td><td>{row.holdings}</td><td>{row.selected.join('、')}</td><td>{row.fills.join('、')}</td></tr>)}</tbody></table></div></details>:null}
+           <p>{state.trialResult.allowed?'保留这只基金，还是调整策略后重新测试？':'请核对资料或调整策略后重测。'}</p>
+           <button className="bm-main" disabled={busy||unsubmitted||!state.trialResult.allowed||years!==state.trialResult.years} onClick={()=>void post('confirm')}>保留并接续模拟盘，发布到市场</button>
+           <button disabled={busy} onClick={()=>write('请调整策略，')}>调整策略后重测</button>
+           <button onClick={()=>void restart()}>放弃创建</button></section>}</>}
      </div>
      <aside>
        <fieldset disabled={busy}><legend>Bot 资料</legend>

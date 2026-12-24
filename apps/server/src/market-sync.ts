@@ -57,7 +57,7 @@ const publicRows={
 };
 const markFields=new Set(['day','phase','generated']);
 const parentFields=new Set(['uid','bot','version']);
-const stateFields=new Set(['installedAt','name','introduction','portrait','version','model','provider','status','initial','cash','equity','modelTokens','researchPhase']);
+const stateFields=new Set(['replayThrough','installedAt','name','introduction','portrait','version','model','provider','status','initial','cash','equity','modelTokens','researchPhase']);
 const eventFields=new Set(['uid','bot','seq','stamp']);
 function checkScalar(fields:Set<string>,key:string,value:unknown){
   if(!fields.has(key)||value!==null&&typeof value==='object'||typeof value==='string'&&privateContent.test(value))
@@ -100,7 +100,7 @@ function publishable(src:HostSource,parent:Parent|null,r:ReturnType<WaveFund["re
   const prev=r.curve.filter(x=>day&&x.date<day.date);
   const rate=(base?:{equity:number|null})=>day?.equity!=null&&(!base||base.equity)?day.equity/(base?.equity??r.initial)-1:null;
   const state={
-    provider:src.provider??model,
+    ...(r.replayThrough?{replayThrough:r.replayThrough}:{}),provider:src.provider??model,
     metrics:{daily:rate(prev.at(-1)),ytd:rate(prev.filter(x=>x.date.slice(0,4)!==day?.date.slice(0,4)).at(-1)),
       annual:r.fundAnnualizedReturn,nav:r.fundNetAssetValue,drawdown:r.drawdown,marketValue:day?.equity!=null?day.equity-day.cash:null},
     journal:{selection:(day?.evidence??[]).slice(0,500).map(({code,name,round,price,change,volumeRatio,category,reason})=>({code,name,round,price,change,volumeRatio,category,reason})),orders:(day?.pending??[]).map(({code,name,side,budget,signal,reason})=>({code,name,side,budget,signal,reason})),

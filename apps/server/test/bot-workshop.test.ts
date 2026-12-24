@@ -100,3 +100,28 @@ it('cancels the active turn, ignores late replies and preserves other sessions',
  expect(await workshop.handle({action:'read',id:b.id},callbacks)).toEqual(b);
  expect(callbacks.install).not.toHaveBeenCalled();
 });
+
+it('requires fresh review after changes, accepts once and cancels without installation',async()=>{
+ const workshop=new BotWorkshop(catalog);
+ const install=vi.fn(async()=>({id:profile.id}));
+ const simulate=vi.fn(async (_value:unknown,years:number)=>({years,id:'trial',days:727,expected:727,allowed:true,receipt:'checked',trades:2,equity:999000,drawdown:0.01,reason:'ok',from:'2023-12-25',through:'2026-12-24'}));
+ const cb={ask:async()=>JSON.stringify({reply:'方案',answers,plan:{execution,title:'均线研究',kind:'native',parts:[{id:'ma'}],layout}}),
+ install,simulate,preview:async()=>({id:profile.id}),market:{read:vi.fn(),cloneSpec:vi.fn()},portraits:['man-01']};
+ for(const keep of [false,true]){
+  let d=await workshop.handle({action:'start',mode:'new',profile},cb);
+  const turn=(action:string,extra:object={})=>workshop.handle({action,id:d.id,revision:d.revision,message:'采用均线',digest:d.proposal?.digest,...extra},cb);
+  d=await turn('chat');
+  expect(d.proposal,d.problem).toBeDefined();
+  await expect(turn('confirm')).rejects.toThrow('历史模拟');
+  d=await turn('simulate');
+  expect(d.trialResult?.years).toBe(3);
+  if(!keep){workshop.cancel(d.id,()=>{});expect(install).not.toHaveBeenCalled();continue;}
+  d=await turn('chat',{message:'调整仓位后再测试'});
+  await expect(turn('confirm',{receipt:'checked'})).rejects.toThrow('历史模拟');
+  d=await turn('simulate',{years:1});
+  expect(d.trialResult?.years).toBe(1);
+  await turn('confirm',{receipt:'checked'});
+  await turn('confirm',{receipt:'checked'});
+  expect(install).toHaveBeenCalledTimes(1);
+ }
+});

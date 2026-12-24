@@ -111,7 +111,7 @@ export class FundStrategyScan {
   private earningsRetryAfter=0;
   private openingScan?:{key:string;expires:number;task:Promise<Record<string,WaveDay>>};
   constructor(private root:string, private daily:string,private catalogFile=join(root,'config','fund-strategies.json'),
-    private waveSource?:(day:string)=>Promise<WaveDay|undefined>,private replayValuationPath?:string) {}
+    private waveSource?:(day:string)=>Promise<WaveDay|undefined>,private replayValuationPath?:string,private isolateUnavailable=false) {}
   private replayArguments(){
     return this.replayValuationPath?['--replay-valuation',this.replayValuationPath]:[];
   }
@@ -227,7 +227,7 @@ export class FundStrategyScan {
     const {stdout}=await this.withWaveSnapshot(catalogFile,reference,undefined,args=>promisify(execFile)(this.python,[
       join(this.root,'scripts','fund-strategy-scan.py'),this.daily,reference,
       catalogFile,this.fundamentals,
-      '--compressed','--opening-session',session,'--as-of',asOf.toISOString(),...(after?['--filings-after',after]:[]),
+      '--compressed',...(this.isolateUnavailable?['--isolate-unavailable']:[]),'--opening-session',session,'--as-of',asOf.toISOString(),...(after?['--filings-after',after]:[]),
       ...(evidenceSymbols.length?['--opening-case-symbols',evidenceSymbols.join(',')]:[]),...this.replayArguments(),...args,
     ],{encoding:'buffer',maxBuffer:64*1024*1024,timeout:25_000,windowsHide:true}),usesFilingVote);
     return parseBoards(stdout);
@@ -240,7 +240,7 @@ export class FundStrategyScan {
       const catalogFile=this.catalogFile;
       const task = this.withWaveSnapshot(catalogFile,day,undefined,args=>promisify(execFile)(this.python, [
         join(this.root,'scripts','fund-strategy-scan.py'),this.daily,day,
-        catalogFile,this.fundamentals,'--compressed',
+        catalogFile,this.fundamentals,'--compressed',...(this.isolateUnavailable?['--isolate-unavailable']:[]),
         ...(researchAsOf?['--research-as-of',researchAsOf.toISOString()]:[]),
         ...this.replayArguments(),...args,
       ],{encoding:'buffer',maxBuffer:64*1024*1024,timeout:90_000,windowsHide:true}))

@@ -173,6 +173,9 @@ def prepare(path, end, all_rules=True, cache=None, risk_dir=None):
     codes = sorted(bycode)
     idx = {c: i for i, c in enumerate(codes)}
     panels = risk_panel(risk_dir, days, codes)
+    if all_rules:
+        from chives_factors import TrendLibrary
+        shared_trends = TrendLibrary(days)
     shape = len(days), len(codes)
     status = np.zeros(shape, np.int8)
     pos = {d: i for i, d in enumerate(days)}
@@ -348,7 +351,9 @@ def prepare(path, end, all_rules=True, cache=None, risk_dir=None):
                 ],
             ):
                 a[k][ii, j] = x
-            masks["below"][ii, j] = (c < m120).rolling(5).sum() == 5
+            trend, hits = shared_trends.below(dates, c, m120)
+            masks["below"][ii, j] = trend
+            audit["sharedTrendRows"] += hits
             atr = (
                 pd.concat([h - l, (h - y).abs(), (l - y).abs()], axis=1)
                 .max(axis=1)

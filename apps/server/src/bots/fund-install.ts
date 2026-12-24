@@ -37,6 +37,7 @@ const ownerClaimSchema=z.strictObject({
 });
 
 export interface FundInstallContext {
+  historicalClose?:import('../strategies/fund.js').FundDay[];
   workshopSource?:{pkg:FundPackage;publisherId:string};
   cloneProfile?:{id:string;portrait:string;introduction:string};
   cloneLimits?:import('../api/execution.js').ExecutionPolicy;
@@ -198,7 +199,7 @@ function readFundReservations(root:string,installed:readonly FundIdentity[]){
   });
 }
 
-function installedStrategy(pkg:FundPackage,id:string,name:string) {
+export function installedStrategy(pkg:FundPackage,id:string,name:string) {
   const strategy=pkg.strategy;
   const executor=!(strategy.mechanical||strategy.composite)?strategy.executor??strategy.id:undefined;
   return fundStrategySchema.parse({...strategy,id,botId:id,name,...(executor?{executor}:{})});
@@ -226,7 +227,7 @@ function packageManifest(id:string,name:string,pkg:FundPackage) {
     }),id+'/bot.yaml');
 }
 
-function prepareFundInstall(raw:unknown,context:FundInstallContext){
+export function prepareFundInstall(raw:unknown,context:FundInstallContext){
   const request = requestSchema.parse(raw);
   const source = fundPackageSchema.parse(request.package);
   const profile=context.cloneProfile;
@@ -433,7 +434,7 @@ function commitFundInstall(prepared:ReturnType<typeof prepareFundInstall>,contex
     }
     prepareWorkspace(join(staging,'workspace'),{now:context.now});
     const account=new WaveFund(context.installationRoot,staging,id,strategy.id,true,strategy,undefined,join(staging,'fund'));
-    account.change('clone',context.now);
+    account.change('clone',context.now,context.historicalClose);
     const accountId=account.report().id;
     const identity=fundIdentitySchema.parse({
       format:1,id,name,ownerId:owner,instanceId:randomUUID(),requestId:request.requestId,

@@ -557,3 +557,98 @@ it('runs fixed exposure in the shared ledger without calling the discretionary p
    expect(report.metrics.completedSales).toBe(1);
  }finally{rmSync(dir,{recursive:true,force:true});}
 });
+
+import {historyWindow,simulateCreation,verifiedCarry} from '../src/strategies/creation-history.js';
+import {WaveFund} from '../src/strategies/fund.js';
+it('binds history to the reviewed draft and continues the position on the next opening after restart',async()=>{
+ const {dir,...input}=sample();
+ try{
+  expect(historyWindow(['2023-12-08',...dates],'2026-12-09',dates[2]!)).toEqual({from:dates[0],through:dates[2]});
+  expect(()=>historyWindow(dates,'2026-12-09',dates[2]!,6)).toThrow();
+  const summary=await simulateCreation(dir,'draft',3,{...input,through:dates[1]!,
+    plan:async d=>d.candidates.map(c=>({code:c.code,budget:50000,reason:'试买'})),
+    opening:day=>({at:stamp(day),source:'回归行情',quotes:[priced(day,10)]})});
+  expect(summary.allowed,summary.reason).toBe(true);
+  expect(()=>verifiedCarry(dir,'changed',summary,dates[1]!)).toThrow();
+  expect(()=>verifiedCarry(dir,'draft',summary,dates[2]!)).toThrow();
+  const balance=verifiedCarry(dir,'draft',summary,dates[1]!);
+  expect(balance.at(-1)!.positions).toHaveLength(1);
+  const open=()=>new WaveFund('',dir,'created','turtle');
+  open().change('clone',new Date(dates[1]+'T18:00:00+08:00'),balance);
+  const user=open();
+  expect(user.report().last?.cash).toEqual(balance.at(-1)!.cash);
+  expect(user.report().last?.positions).toEqual(balance.at(-1)!.positions);
+  await user.tick(()=>new Date(stamp(dates[2]!)),dates,async()=>undefined,input.daily,async()=>[priced(dates[2]!,11.6,11)],async()=>[]);
+  expect(user.report().curve).toHaveLength(2);
+  expect(open().report().last?.trades[0]?.side).toBe('卖出');
+ }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
+it('persists all sessions of a three-year calendar, not just the ending balance',async()=>{
+ const {dir,daily}=sample();
+ try{
+  const calendar=JSON.parse((await import('node:fs')).readFileSync(join(repoRoot,'config/trade_calendar.json'),'utf8')) as string[];
+  const through='2026-12-24';
+  const range=historyWindow(calendar,through,through);
+  const days=calendar.filter(x=>x>=range.from&&x<=through);
+  const db=new DatabaseSync(daily);
+  db.exec('BEGIN');
+  const put=db.prepare('INSERT INTO bars VALUES(?,?,10,1,3000000)');
+  for(const day of days)if(!dates.includes(day))put.run(code,day);
+  db.exec('COMMIT');db.close();
+  const result=await simulateCreation(dir,'three-year-fixture',3,{...range,calendar,daily,strategy:'turtle',
+    plan:async d=>d.candidates.map(c=>({code:c.code,budget:50000,reason:'试买'})),
+    opening:day=>({at:stamp(day),source:'回归行情',quotes:[priced(day,10)]}),
+    load:async day=>({date:day,generated:day,version:'turtle-v1',coverage:{expected:1,valid:1,status:'complete'},picks:[],
+     stocks:[{code,name:'样本',price:10,round:0,change:null,volumeRatio:null,gap:null,events:day===days[0]?['可买入']:day===days[1]?['策略退出']:[],evidence:{atr:.5,factor:1,adjusted:10}}]})});
+  expect(result.days).toBe(days.length);
+  const ledger=verifiedCarry(dir,'three-year-fixture',result,through);
+  const account=()=>new WaveFund('',dir,'long_fund','turtle');
+  account().change('clone',new Date(through+'T17:00:00+08:00'),ledger);
+  const r=account().report();
+  expect(r.curve.map(v=>v.date)).toEqual(days);
+  expect(r.trades).toHaveLength(2);
+  expect(r.replayThrough).toBe(through);
+  expect(readdirSync(join(dir,result.id)).filter(x=>x.endsWith('.gz'))).toHaveLength(days.length);
+ }finally{rmSync(dir,{recursive:true,force:true});}
+},120000);
+
+it('isolates a bad security without using later bars or removing a valid peer',async()=>{
+ const {dir,...input}=sample();
+ try{
+  const other='600001.SH',bad='600002.SH';
+  const db=new DatabaseSync(input.daily);
+  for(const d of dates)db.prepare('INSERT INTO bars VALUES(?,?,10,1,100000)').run(other,d);
+  db.close();
+  const seen:string[][]=[];
+  const report=await replayFund({...input,isolateUnavailable:true,load:async day=>{
+    const b=await input.load(day),first=b.stocks[0]!;
+    return {...b,stocks:[first,{...first,code:other,price:10},{...first,code:bad}]};
+  },plan:async d=>{
+    seen.push(d.candidates.map(c=>c.code));
+    return d.candidates.map(c=>({code:c.code,budget:50000,reason:'选入'}));
+  },opening:day=>({at:stamp(day),source:'回归行情',quotes:[priced(day,day===dates[1]?10:11.6,day===dates[1]?10:11)]})});
+  expect(seen[0]).toEqual([code,other]);
+  expect(report.exclusions.some(x=>x.code===bad&&x.phase==='close')).toBe(true);
+  expect(report.exclusions.some(x=>x.code===other&&x.phase==='open')).toBe(true);
+  expect(report.trades.filter(t=>t.shares>0).map(t=>t.code)).toEqual([code,code]);
+  expect(report.complete).toBe(true);
+ }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
+it('keeps an acquired holding through a missing close and rechecks it after recovery',async()=>{
+ const {dir,...input}=sample();
+ try{
+  const db=new DatabaseSync(input.daily);
+  db.prepare('DELETE FROM bars WHERE date=?').run(dates[1]!);
+  db.close();
+  const report=await replayFund({...input,isolateUnavailable:true,
+    opening:day=>({at:stamp(day),source:'回归行情',quotes:[priced(day,10)]})});
+  expect(report.settledDays).toBe(3);
+  expect(report.trades.filter(t=>t.shares>0).map(t=>t.side)).toEqual(['买入']);
+  expect(report.exclusions.some(x=>x.date===dates[1]&&x.code===code)).toBe(true);
+  expect(report.curve[1]?.equity).toBeGreaterThan(0);
+  expect(report.curve[2]?.equity).toBeGreaterThan(report.curve[1]!.equity!);
+  expect(report.complete).toBe(false);
+ }finally{rmSync(dir,{recursive:true,force:true});}
+});

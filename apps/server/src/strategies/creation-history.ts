@@ -1,0 +1,56 @@
+import {mkdirSync,writeFileSync,readFileSync} from 'node:fs';
+import {join} from 'node:path';
+import {randomUUID,createHash} from 'node:crypto';
+import {gzipSync} from 'node:zlib';
+import {replayFund,type ReplayInput} from './fund-replay.js';
+import type {FundDay} from './fund.js';
+
+export function historyWindow(calendar:readonly string[],today:string,through:string,years=3){
+  if(!Number.isInteger(years)||years<1||years>5)throw Error('历史周期应为一至五年');
+  const start=new Date(today+'T00:00:00Z');
+  start.setUTCFullYear(start.getUTCFullYear()-years);
+  const boundary=start.toISOString().slice(0,10);
+  const from=calendar.find(day=>day>=boundary);
+  if(!from||!calendar.includes(through)||through>today||through<=from||calendar[0]!>boundary)
+    throw Error('交易日历不足以覆盖所选周期');
+  return {from,through};
+}
+const hash=(value:string)=>createHash('sha256').update(value).digest('hex');
+export type TrialSummary={excludedCount?:number;daily?:{date:string;equity:number|null;cash:number;holdings:number;selected:string[];fills:string[]}[];id:string;years:number;from:string;through:string;days:number;expected:number;
+  trades:number;equity:number|null;drawdown:number|null;allowed:boolean;reason:string;receipt:string};
+export async function simulateCreation(root:string,binding:string,years:number,input:ReplayInput & {plan:NonNullable<ReplayInput['plan']>}){
+  const id=randomUUID(),dir=join(root,id);
+  mkdirSync(dir,{recursive:true,mode:0o700});
+  const save=(file:string,value:unknown)=>writeFileSync(join(dir,file),JSON.stringify(value),{flag:'wx',mode:0o600});
+  save('strategy.json',{binding,years,strategy:input.strategy,configuration:input.configuration,calendar:input.calendar,from:input.from,through:input.through});
+  const history:FundDay[]=[];
+  let close:FundDay|undefined;
+  try{
+    const report=await replayFund({...input,isolateUnavailable:true,record:(day,evidence)=>{
+      close=day;history.push(day);
+      writeFileSync(join(dir,day.date+'.json.gz'),gzipSync(JSON.stringify({day,evidence})),{flag:'wx',mode:0o600});
+    }});
+    save('report.json',report);
+    const allowed=report.complete&&report.settledDays===report.requestedDays&&close?.date===input.through&&close.equity!==null;
+    const reason=allowed?'已核账，数据受限 '+report.exclusions.length+' 次，可保留或调整后重测':report.settlementStopped?.reason||
+      '资料不完整，不能结转。重建截面 '+report.checks.filter(c=>c.origin==='reconstructed').length+' 天，缺盘口 '+report.observations.reduce((n,o)=>n+o.unquoted,0)+' 次';
+    const data=JSON.stringify({id,binding,allowed,history});
+    writeFileSync(join(dir,'balance.json'),data,{flag:'wx',mode:0o600});
+    const daily=history.map(d=>({date:d.date,equity:d.equity,cash:d.cash,holdings:d.positions.length,
+      selected:d.pending.filter(o=>o.side==='买入').map(o=>o.code),
+      fills:d.trades.filter(t=>t.shares>0).map(t=>[t.side,t.code,t.shares+'股',t.price+'元'].join(' '))}));
+    const result={id,years,daily,excludedCount:report.exclusions.length,from:input.from,through:input.through,days:report.settledDays,expected:report.requestedDays,
+      trades:report.trades.filter(t=>t.shares>0).length,equity:close?.equity??null,drawdown:report.metrics.maximumDrawdown,
+      allowed,reason,receipt:hash(data)};
+    save('summary.json',result);
+    return result;
+  }catch(e){save('interrupted.json',{last:close?.date,error:e instanceof Error?e.message:'中断'});throw e;}
+}
+export function verifiedCarry(root:string,binding:string,summary:TrialSummary,through:string):FundDay[]{
+  if(!summary.allowed||summary.through!==through||!/^[a-f0-9-]{36}$/.test(summary.id))throw Error('请重新模拟至最近收盘日');
+  const data=readFileSync(join(root,summary.id,'balance.json'),'utf8');
+  if(hash(data)!==summary.receipt)throw Error('历史模拟结果已改变');
+  const value=JSON.parse(data);
+  if(value.id!==summary.id||!value.allowed||value.binding!==binding||value.history.at(-1)?.date!==through)throw Error('模拟版本不一致');
+  return value.history;
+}

@@ -46,7 +46,8 @@ const planSchema=z.strictObject({
  maxHoldingSessions:z.number().int().optional(),cadence:z.enum(['daily','weekly','monthly']).optional(),
  mechanical:z.unknown().optional(),ruleCases:z.unknown().optional(),
 });
-type Draft={idea?:{trial:string;digest:string};seed?:Seed;id:string;revision:number;updated:number;mode:'new'|'adapt';profile:Profile;
+type TrialSummary=import('../strategies/creation-history.js').TrialSummary;
+type Draft={trialResult?:TrialSummary;idea?:{trial:string;digest:string};seed?:Seed;id:string;revision:number;updated:number;mode:'new'|'adapt';profile:Profile;
  pool:string[];answers:Record<string,string>;composite:boolean;
  messages:{role:'user'|'advisor';text:string}[];problem?:string;
  source?:{code:string;pkg:FundPackage};plan?:unknown;
@@ -60,7 +61,7 @@ function keys(d:Draft){
  return Object.keys(questions).filter(k=>(k!=='combine'||d.composite)&&(k!=='change'||d.mode==='adapt'));
 }
 function response(d:Draft){
- return {fromIdea:!!d.idea,id:d.id,revision:d.revision,mode:d.mode,profile:d.profile,pool:d.pool,answers:d.answers,messages:d.messages,
+ return {trialResult:d.trialResult,fromIdea:!!d.idea,id:d.id,revision:d.revision,mode:d.mode,profile:d.profile,pool:d.pool,answers:d.answers,messages:d.messages,
    pending:keys(d).filter(k=>!d.answers[k]),problem:d.problem,created:d.created,
    source:d.source&&{execution:d.source.pkg.strategy.execution,code:d.source.code,title:d.source.pkg.strategy.title,name:d.source.pkg.name},
    proposal:d.ready&&{digest:fundPackageDigest(d.ready.package),package:d.ready.package}};
@@ -189,13 +190,14 @@ export function compileWorkshop(d:Draft,catalog:FundStrategy[]):FundPackage{
  checkPublicRules(pkg);
  return pkg;
 }
-const request=z.object({idea:z.strictObject({trial:z.uuid(),digest:z.string().regex(/^[a-f0-9]{64}$/)}).optional(),id:z.uuid().optional(),revision:z.number().int().optional(),action:z.enum(['start','read','chat','preview','confirm']),
+const request=z.object({idea:z.strictObject({trial:z.uuid(),digest:z.string().regex(/^[a-f0-9]{64}$/)}).optional(),id:z.uuid().optional(),revision:z.number().int().optional(),action:z.enum(['start','read','chat','preview','simulate','confirm']),years:z.number().int().min(1).max(5).optional(),receipt:z.string().optional(),
  mode:z.enum(['new','adapt']).optional(),profile:profileSchema.optional(),pool:z.array(z.string().max(64)).max(8).optional(),
  message:z.string().trim().max(5000).optional(),digest:z.string().optional()});
 type Callbacks={seed?:(trial:string,digest:string)=>Seed;ask:(prompt:string,signal:AbortSignal)=>Promise<string|null>;
  market:Pick<MarketSync,'read'|'cloneSpec'>;portraits:string[];
  preview:(value:NonNullable<Draft['ready']>)=>Promise<{id:string}>;
- install:(value:NonNullable<Draft['ready']>,signal:AbortSignal,idea?:{trial:string;digest:string},source?:Draft["source"])=>Promise<{id:string}>};
+ simulate?:(value:NonNullable<Draft['ready']>,years:number,signal:AbortSignal)=>Promise<TrialSummary>;
+ install:(value:NonNullable<Draft['ready']>,signal:AbortSignal,idea?:{trial:string;digest:string},source?:Draft["source"],trial?:TrialSummary)=>Promise<{id:string}>};
 function explain(error:unknown){
  if(error instanceof z.ZodError)return error.issues.slice(0,3).map(e=>e.path.join('.')+' '+e.message).join('，');
  return error instanceof Error?error.message.slice(0,350):'本轮未完成，请重试。';
@@ -251,15 +253,24 @@ export class BotWorkshop{
    const {signal}=controller;
    d.busy=true;
    try{
+     if(input.action==='simulate'){
+       if(!callbacks.simulate||d.created||!d.ready||fundPackageDigest(d.ready.package)!==input.digest)throw Error('请先确认最新方案。');
+       delete d.trialResult;
+       const result=await callbacks.simulate(d.ready,input.years??3,signal);
+       signal.throwIfAborted();
+       d.trialResult=result;d.revision++;d.updated=Date.now();
+       return response(d);
+     }
      if(input.action==='confirm'){
        if(!d.ready||fundPackageDigest(d.ready.package)!==input.digest)throw Error('请先确认最新方案。');
-       if(!d.created)d.created=(await callbacks.install(d.ready,signal,d.idea,d.source)).id;
+       if(callbacks.simulate&&(!d.trialResult?.allowed||d.trialResult.receipt!==input.receipt||input.years!==undefined&&input.years!==d.trialResult.years))throw Error('请先查看最新历史模拟结果。');
+       if(!d.created)d.created=(await callbacks.install(d.ready,signal,d.idea,d.source,d.trialResult)).id;
        return response(d);
      }
      if(d.created)throw Error('已完成创建。');
      if(input.action==='chat'&&!input.message)throw Error('请说明您的设想。');
      const next=structuredClone(d);
-     delete next.ready;
+     delete next.ready;delete next.trialResult;
      next.updated=Date.now();next.revision++;
      next.profile=input.profile??next.profile;
      const pool=input.pool??next.pool;

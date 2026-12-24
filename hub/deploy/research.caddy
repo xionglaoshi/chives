@@ -1,0 +1,12 @@
+handle_path /chives-data/v1/* {
+    root * /data/chives/public/v1
+    @factors {
+        method GET HEAD
+        path_regexp factors ^/(index\.json|[0-9]{4}-[0-9]{2}\.bin)$
+    }
+    handle @factors {
+        header Cache-Control "public, max-age=600"
+        file_server
+    }
+    respond 404
+}

@@ -136,7 +136,10 @@ def ledger_text(value, length=160):
 
 
 def verify_state(v):
-    fields(v, "name version model status initial cash equity research positions trades curve parent", "provider modelTokens hits modelUsage researchPhase valuation metrics journal introduction portrait installedAt")
+    fields(v, "name version model status initial cash equity research positions trades curve parent", "provider modelTokens hits modelUsage researchPhase valuation metrics journal introduction portrait installedAt replayThrough")
+    if "replayThrough" in v:
+        check(isinstance(v["curve"],list),"invalid_replay")
+        check(isinstance(v["replayThrough"],str) and re.fullmatch(r"\d{4}-\d\d-\d\d",v["replayThrough"]) and any(isinstance(p,dict) and p.get("date")==v["replayThrough"] for p in v.get("curve") or []),"invalid_replay")
     if "installedAt" in v:
         check(isinstance(v["installedAt"],str) and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z",v["installedAt"]),"invalid_creation_date")
         datetime.fromisoformat(v["installedAt"][:-1])
@@ -517,6 +520,8 @@ class Market:
                 state={**state,"trades":prev["trades"][:base]+state["trades"]}
                 data={k:v for k,v in data.items() if k!="tradeBase"}
                 data["state"]=state
+            if prev and isinstance(state,dict) and "replayThrough" in prev:
+                check(state.get("replayThrough")==prev["replayThrough"],"replay_changed",409)
             if prev and isinstance(state,dict) and "installedAt" in prev:
                 check(state.get("installedAt",prev["installedAt"])==prev["installedAt"],"identity_changed",409)
                 state.setdefault("installedAt",prev["installedAt"])
@@ -1090,6 +1095,7 @@ def portal_summary(state,summary,created):
             "gemini":"gemini","deepseek":"deepseek","qwen":"qwen|通义","minimax":"minimax"}
     family=next((k for k,v in groups.items() if re.search(v,model)),"other")
     curve=[r for r in state.get("curve",[]) if r["equity"] is not None]
+    if state.get("replayThrough"):summary["replayThrough"]=state["replayThrough"]
     summary.update(created=created,family=family,days=len({r["date"] for r in curve if r["date"] in SESSION_INDEX}))
     if curve:
         end=date.fromisoformat(curve[-1]["date"])

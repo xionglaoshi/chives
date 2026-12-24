@@ -1,3 +1,4 @@
+import {reviewFetch} from './deskApi';
 import {ChivesRating} from "./ChivesRating";
 import {MarketStocks} from './MarketStocks';
 import {MarkdownDocument} from './MarkdownDocument';
@@ -15,7 +16,7 @@ import {RaceReport,rankingNote,type RankInfo} from './RaceReport';
 import './PublicMarket.css';
 
 const accountState=(s?:string)=>s==='running'?'模拟盘运行中':s==='paused'?'模拟盘已暂停':s==='archived'?'模拟盘已归档':s==='stopped'?'模拟盘已停止':'';
-type Row=RankInfo&{clones?:number;followers?:number;strategyTitle?:string;strategyKind?:"single"|"composite";portrait?:string;introduction?:string;nickname?:string;avatar?:string;avatarVersion?:string;provider?:string;metrics?:Record<string,number|null>;status?:string;cursor?:number;seq:number;bot:string;uid:string;name:string;model:string;initial:number;cash:number;equity:number|null;holdings:number;fills:number;
+type Row=RankInfo&{replayThrough?:string;clones?:number;followers?:number;strategyTitle?:string;strategyKind?:"single"|"composite";portrait?:string;introduction?:string;nickname?:string;avatar?:string;avatarVersion?:string;provider?:string;metrics?:Record<string,number|null>;status?:string;cursor?:number;seq:number;bot:string;uid:string;name:string;model:string;initial:number;cash:number;equity:number|null;holdings:number;fills:number;
  version:string;stamp:string;received:string;researching:number;return5?:number|null;hits?:number|null;hitsRank?:number;return5Rank?:number;
  parent?:{uid:string;bot:string;version:string}|null};
 type Listing={available?:string[];bots:Row[];cursor:number;total?:number;legacy?:boolean;next?:number|null;offline?:boolean;dates?:string[];calendarThrough?:string;cachedAt?:string};
@@ -30,7 +31,7 @@ function UsageBreakdown({groups}:{groups:ModelUsage[]|null|undefined}){
 }
 type Detail={summary:Row;offline?:boolean;cachedAt?:string;versions:{seq:number;version:string;stamp:string}[];
  package:{portrait?:string;guide:string;introduction:string;strategy:{title:string;rules:string;execution?:unknown;composite?:unknown;nativeParameters?:unknown;executor?:unknown;mechanical?:unknown;cadence?:unknown}};state:{
- journal?:{orders:{name:string;code:string;side:string;budget:number;reason:string}[];transitions?:{to:string;effectiveDay:string}[]};valuation?:{day:string;generated:string;phase:"live"|"settled"}|null;hits?:(Security&{date:string;at:string})[];modelTokens?:number|null;modelUsage?:ModelUsage[]|null;researchPhase?:'opening'|'close'|null;research:Security[];positions:(Security&{shares:number;cost:number;close:number})[];
+ replayThrough?:string;journal?:{orders:{name:string;code:string;side:string;budget:number;reason:string}[];transitions?:{to:string;effectiveDay:string}[]};valuation?:{day:string;generated:string;phase:"live"|"settled"}|null;hits?:(Security&{date:string;at:string})[];modelTokens?:number|null;modelUsage?:ModelUsage[]|null;researchPhase?:'opening'|'close'|null;research:Security[];positions:(Security&{shares:number;cost:number;close:number})[];
  trades:(Security&{shares:number;price:number;side:string;date:string;at:string;cost:number})[];curve:{date:string;equity:number|null}[]}};
 const sharedVersion=/^chivesmcp:([a-z][a-z0-9_]{0,31})@(u_[0-9a-f]{32})\/([0-9a-f]{64})$/;
 function ShareStrategy({value}:{value:string}){
@@ -61,7 +62,7 @@ function valuationLabel(v:Detail['state']['valuation']){
 class MissingRecord extends Error{}
 class MarketPageExpired extends Error{}
 async function api<T>(path:string,body?:unknown,signal?:AbortSignal):Promise<T>{
- const r=await fetch(appPath('/api/chivesmcp/market/'+path),body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{cache:'no-store',signal:signal??null});
+ const r=await (path==='clone'?reviewFetch:fetch)(appPath('/api/chivesmcp/market/'+path),body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{cache:'no-store',signal:signal??null});
  const result=await r.json();
  if(result.error?.code==='market_missing')throw new MissingRecord(result.error.message);
  if(result.error?.code==='market_page_changed')throw new MarketPageExpired(result.error.message);
@@ -669,7 +670,7 @@ export function PublicMarket({race,enter,accounts,publicId,publicVersion,lineage
        <h2>{detail.package.strategy.title}</h2><p>{r.introduction??detail.package.introduction}</p><p>{detail.package.strategy.rules}</p>
 
        <UsageBreakdown groups={detail.state.modelUsage}/>
-     <h2>每日模拟资产</h2>{detail.state.curve.length?detail.state.curve.slice().reverse().map(x=><div key={x.date}>{x.date}　{price(x.equity)}</div>):<p>首个交易日结算后显示净值记录。</p>}
+     <h2>每日模拟资产</h2>{detail.state.replayThrough&&<p>截至 {detail.state.replayThrough} 为历史回放，此后按实时行情连续记账。</p>}{detail.state.curve.length?detail.state.curve.slice().reverse().map(x=><div key={x.date}>{x.date}　{price(x.equity)}</div>):<p>首个交易日结算后显示净值记录。</p>}
      </>}
      {page===1&&!race&&<>
        <SiteSecurityPage key={identity(r)+'/positions'} row={r} section="positions"/>
@@ -932,6 +933,7 @@ function PortalDetail({detail,code,followed,toggle}:{detail:Detail;code:string;f
  <div><h2>{r.name}@{info?.nickname??r.nickname??'…'} {info?.avatar&&<img className="pm-owner" src={info.avatar} alt=""/>}</h2>
  <small>{identity(r)}</small><div>数据更新于 {when(r.stamp)}</div>
  <div>模型与宿主　<HostLabel row={r}/></div>
+ {(r.replayThrough||detail.state.replayThrough)&&<p>历史回放至 {r.replayThrough||detail.state.replayThrough}，随后按实时行情记账</p>}
  <div>{info?.clones??'—'} 次克隆　{info?.followers??'—'} 人关注</div></div>
  <div className="portal-actions">
  <button onClick={()=>{try{sessionStorage.setItem('market.clone',code);location.hash='/settings?tab=strategies&create=fund';}catch{say('当前浏览器禁用了会话存储，请复制分享码到创建页。');}}}>Bot克隆</button>

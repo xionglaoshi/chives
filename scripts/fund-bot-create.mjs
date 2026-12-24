@@ -11,6 +11,8 @@ const accountCommands=new Set(['--status','--pause','--resume','--archive','--re
 
 async function main() {
   const args = process.argv.slice(2);
+  const reviewFlag=args.find(arg=>arg.startsWith('--reviewed=')||arg.startsWith('--years='));
+  if(reviewFlag)args.splice(args.indexOf(reviewFlag),1);
   const command=args[0]?.startsWith('--')?args.shift():undefined;
   const subject=args.shift();
   const exportBundle=command==='--export';
@@ -44,12 +46,16 @@ async function main() {
   const body=method==='GET'?undefined:accountCommand
     ? JSON.stringify(repair?{id:subject}:{action:command.slice(2)})
     : await readFile(subject);
+  const creating=['fund-bot-install','fund-market'].includes(endpoint);
+  const decision=reviewFlag?.split('=')[1]??'3';
+  const approved=reviewFlag?.startsWith('--reviewed=');
+  if(creating&&!(approved?/^[0-9a-f]{64}$/:/^[1-5]$/).test(decision))throw Error('请指定 --years=1至5 或 --reviewed=结果摘要');
   const response = await fetch('http://127.0.0.1:'+port+'/api/settings/desk/'+endpoint,{
     method,
-    headers:{'X-Chives-Kernel-Manager':'local','Content-Type':'application/json'},
+    headers:{...(creating?{[approved?'X-Chives-Reviewed':'X-Chives-Simulate']:decision}:{}),'X-Chives-Kernel-Manager':'local','Content-Type':'application/json'},
     body,
     // A creation package can replay four dates and an earlier entry signal.
-    signal:AbortSignal.timeout(accountCommand||method==='GET'?30_000:210_000),
+    signal:AbortSignal.timeout(creating?43200000:accountCommand||method==='GET'?30_000:210_000),
   });
   const raw = await response.text();
   if (!response.ok) throw Error('基金 Bot 操作失败（HTTP '+response.status+'）\n'+raw);

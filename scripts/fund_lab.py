@@ -56,13 +56,9 @@ def history(directory, daily, through):
     if cache.name == "runtime":
         cache = cache.parent / "public-data" / "mechanical-cache"
     root = cache / "fundamentals"
-    x = prepare(
-        daily,
-        latest,
-        risk_dir=archive / "research-status"
-        if (archive / "research-status").exists()
-        else None,
-    )
+    from research_cache import technical_panel
+    risk = archive / "research-status"
+    x = technical_panel(daily, latest, risk if risk.exists() else None, directory/"derived", prepare)
     events = ROOT / "runtime/surge/surge.sqlite"
     if events.is_file():
         wave(x, events)
@@ -436,7 +432,7 @@ def main():
     request = json.load(sys.stdin)
     lab = ROOT / "runtime/fund-lab"
     x, fill = history(lab, Path(request["daily"]), request["through"])
-    panel = ResearchPanel(x)
+    panel = ResearchPanel(x, lab / "derived")
     specs = catalogue()
     for item in request["items"]:
         k = item["strategy"]

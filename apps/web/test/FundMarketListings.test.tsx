@@ -6,6 +6,7 @@ import {jsonResponse} from './testUtils';
 afterEach(()=>{cleanup();vi.unstubAllGlobals();localStorage.clear();});
 
 it('keeps the purchase request id when the user retries a failed delivery',async()=>{
+  vi.stubGlobal('prompt',vi.fn(()=> '3'));
   const onEnter=vi.fn();
   const orders:unknown[]=[];
   vi.stubGlobal('fetch',vi.fn(async(_input,init?:RequestInit)=>{
@@ -15,7 +16,7 @@ it('keeps the purchase request id when the user retries a failed delivery',async
     }]});
     orders.push(JSON.parse(String(init.body)));
     if(orders.length===1)throw Error('连接中断，请重试原订单');
-    return jsonResponse({id:'breakout_fund2'});
+    return Response.json({id:'breakout_fund2'});
   }));
   render(<FundMarketListings onEnter={onEnter}/>);
   fireEvent.click(await screen.findByRole('button',{name:'查看报价'}));

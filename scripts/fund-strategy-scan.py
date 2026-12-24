@@ -36,6 +36,7 @@ from fund_mechanical import calculate as mechanical_signals
 from fund_composite import calculate as composite_signals, closes_period, reference_session
 
 parser = argparse.ArgumentParser()
+parser.add_argument("--isolate-unavailable", action="store_true")
 parser.add_argument("db", type=Path)
 parser.add_argument("day")
 parser.add_argument("catalog", type=Path)
@@ -159,6 +160,12 @@ restrict_diagnosis = (args.diagnose and not composite_cross_section and not comp
 restricted_symbols = sorted(diagnosis_symbols) if restrict_diagnosis else []
 symbol_filter=" AND b.code IN ("+",".join("?" for _ in restricted_symbols)+")" if restricted_symbols else ""
 with sqlite3.connect(args.db.resolve().as_uri() + "?mode=ro", uri=True) as db:
+    partitioned = (args.isolate_unavailable and args.research_as_of and not restricted_symbols
+                   and not args.replay_valuation and os.getenv("CHIVES_FACTORS") != "off")
+    if partitioned:
+        from research_cache import generation, partitioned_frame
+        stamp = generation(args.db)
+        db.execute("BEGIN")
     if args.replay_valuation:
         # Pin reads to one SQLite snapshot and restrict archived dates to the original rows.
         db.execute("BEGIN")
@@ -215,14 +222,16 @@ with sqlite3.connect(args.db.resolve().as_uri() + "?mode=ro", uri=True) as db:
         sector_payload, sector_members = load_membership(industry_root, day, cutoff, research_as_of=args.research_as_of)
         if sector_payload is not None:
             sector_prices, sector_episodes = sector_history(db, sector_days, market_cutoff)
-    frame = pd.read_sql_query(f"""
-        SELECT b.*, s.list_date
-        FROM bars b JOIN listed_securities s USING(code)
-        WHERE b.date BETWEEN ? AND ? AND b.date>=s.list_date AND b.volume>0 AND b.adj_factor>0
-          AND b.low>0 AND b.high>=b.low AND b.open BETWEEN b.low AND b.high
-          AND b.close BETWEEN b.low AND b.high{symbol_filter}
-        ORDER BY b.code,b.date
-        """, db, params=(calendar[max(0,today-335)],day,*restricted_symbols))
+    frame = partitioned_frame(db, args.db, calendar[max(0,today-335)], day, stamp) if partitioned else None
+    if frame is None:
+        frame = pd.read_sql_query(f"""
+            SELECT b.*, s.list_date
+            FROM bars b JOIN listed_securities s USING(code)
+            WHERE b.date BETWEEN ? AND ? AND b.date>=s.list_date AND b.volume>0 AND b.adj_factor>0
+              AND b.low>0 AND b.high>=b.low AND b.open BETWEEN b.low AND b.high
+              AND b.close BETWEEN b.low AND b.high{symbol_filter}
+            ORDER BY b.code,b.date
+            """, db, params=(calendar[max(0,today-335)],day,*restricted_symbols))
     session_names = names_on(db, day, as_of=market_cutoff)
     name_history_sha = None
     if args.research_as_of:
@@ -232,25 +241,25 @@ with sqlite3.connect(args.db.resolve().as_uri() + "?mode=ro", uri=True) as db:
     archive = status_on(db, day, as_of=market_cutoff)
     # Count securities with both verified state and daily data, including documented suspensions.
     market_rows = db.execute("""
-        SELECT s.code, b.close, b.volume
+        SELECT s.code, b.open, b.close, b.volume
         FROM listed_securities s LEFT JOIN bars b ON b.code=s.code AND b.date=?
           AND b.low>0 AND b.high>=b.low AND b.open BETWEEN b.low AND b.high
           AND b.close BETWEEN b.low AND b.high AND b.adj_factor>0 AND b.volume>=0
         """, (day,)).fetchall()
     expected = len(market_rows)
-    disagreed = set()
-    if archive:
-        for code, close, volume in market_rows:
-            status = archive.rows.get(code)
-            if status is not None and (
-                not status.agrees_with_bar(close, volume)
-                or code in session_names and is_st_name(session_names[code]) != status.st
-            ):
-                disagreed.add(code)
-    covered = sum(close is not None and code in session_names and code not in disagreed for code, close, _ in market_rows)
-    names_missing = sum(code not in session_names for code, _, _ in market_rows)
+    from fund_session_risk import resolve, exclusions
+    panel = {}
+    if args.isolate_unavailable and args.research_as_of:
+        from fund_history import risk_panel
+        risk_dir = args.db.resolve().parent.parent / "fund-lab/archive/research-status"
+        panel = risk_panel(risk_dir, calendar, [])
+    risk, disagreed, halted = resolve(today, panel, market_rows, session_names, archive)
+    if not args.isolate_unavailable:
+        risk = {c: is_st_name(n) for c, n in session_names.items()}
+    covered = sum(close is not None and code in risk and code not in disagreed for code, _, close, _ in market_rows)
+    names_missing = sum(code not in risk for code, *_ in market_rows)
     diagnosis_gaps = []
-    for code, close, _ in market_rows:
+    for code, _, close, _ in market_rows:
         if code not in diagnosis_symbols or code not in session_names:
             continue
         status = archive.rows.get(code) if archive else None
@@ -270,6 +279,18 @@ if listing_sha:
     market_coverage["listingHistorySha256"] = listing_sha
 if consolidations:
     market_coverage["delistingConsolidation"] = consolidations
+if args.isolate_unavailable:
+    blocked = exclusions(market_rows, risk, disagreed, halted)
+    market_coverage["riskWithoutName"] = sum(c in risk and c not in session_names and c not in blocked
+                                             for c, *_ in market_rows)
+    if panel:
+        market_coverage["riskPanelSha256"] = (risk_dir / "daily-risk.sha256").read_text().strip()
+    available = expected - len(blocked)
+    market_coverage["originalCoverage"] = dict(valid=covered, expected=expected)
+    market_coverage["unavailable"] = blocked
+    if available:
+        market_ready = True
+        market_coverage.update(valid=available, expected=available, status="complete")
 if not market_ready and names_missing:
     market_coverage["reason"] = f"{names_missing} 只证券缺少当时可核验的简称，无法据此核对 ST 状态"
 elif not market_ready and disagreed:
@@ -293,9 +314,10 @@ last["count"] = groups.size()
 last["liquid"] = groups.tail(20).groupby("code").amount.median()
 universe = last[last.date == day].copy()
 names = [session_names.get(code) for code in universe.index]
-known_names = np.array([name is not None for name in names], dtype=bool)
+known_names = np.array([code in risk and (not args.isolate_unavailable or code not in blocked) for code in universe.index], dtype=bool)
 normal_names = np.array([
-    bool(name) and not is_st_name(name) and not is_delisting_name(name)
+    not risk.get(code, True) and (not name or not is_delisting_name(name))
+    and (not args.isolate_unavailable or code not in blocked)
     and code not in disagreed and code not in consolidations
     for code, name in zip(universe.index, names, strict=True)
 ], dtype=bool)
@@ -305,15 +327,9 @@ eligible = ((universe["count"] >= 60)
             & normal_names
             & (universe.liquid >= 50_000_000)).to_numpy()
 codes = universe.index
-raw = frame[frame.code.isin(codes)].copy()
-raw["window"] = raw.groupby("code").cumcount(ascending=False)
-raw = raw[raw.window <= 252]
-for key in ("close","high","low","open"):
-    raw[key] *= raw.adj_factor
-def array(key):
-    return raw.pivot(index="code", columns="window", values=key).reindex(index=codes,columns=range(252,-1,-1)).to_numpy()
-
-c,h,l,o,v = [array(k) for k in ("close","high","low","open","volume")]
+from research_cache import aligned, indicators
+from chives_factors import scanner_factors, CACHE
+raw, (c,h,l,o,v) = aligned(frame, codes)
 C,Y,H,L,O,V = c[:,-1],c[:,-2],h[:,-1],l[:,-1],o[:,-1],v[:,-1]
 
 @lru_cache(maxsize=4)
@@ -345,6 +361,14 @@ def composite_reference_snapshot(reference):
                        and code not in reference_consolidations
                        and (reference_status is None or code not in reference_status.rows or not reference_status.rows[code].st)
                        for code,name in zip(codes,names,strict=True)],dtype=bool)
+    if args.isolate_unavailable:
+        rows = [(code, row.open, row.close, int(row.volume))
+                for code, row in last_bars[valid_date].iterrows()]
+        states, conflicts, suspended = resolve(calendar.index(reference), panel, rows, reference_names, reference_status)
+        excluded = exclusions(rows, states, conflicts, suspended)
+        known = valid_date & np.array([c in states and c not in excluded for c in codes], dtype=bool)
+        normal = np.array([not states.get(c, True) and c not in reference_consolidations
+                           and not is_delisting_name(reference_names.get(c, "")) for c in codes], dtype=bool)
     historical["window"] = groups.cumcount(ascending=False)
     historical = historical[historical.window<=252]
     def aligned(metric):
@@ -364,6 +388,7 @@ def retained_composite_signal(cadence,valid):
     return signal_day,today-reference,windows,admitted,known
 
 
+@lru_cache(maxsize=32)
 def ma(n, lag=0):
     return c[:, -n-lag:len(c[0])-lag].mean(axis=1) if len(c) else np.array([])
 
@@ -376,15 +401,14 @@ def low(n):
 def percentile(a, ascending=True):
     return pd.Series(np.where(eligible,a,np.nan)).rank(pct=True, ascending=ascending,method="max").to_numpy()
 
-ma10, ma20, ma60, ma120 = [ma(n) for n in [10,20,60,120]]
-vr = V / v[:,-21:-1].mean(1)
-sd = c[:,-20:].std(axis=1)
-bands = pd.DataFrame(c.T).rolling(20)
-bandwidth = (4*bands.std(ddof=0)/bands.mean()).to_numpy()
-atr = np.maximum(h[:,-20:]-l[:,-20:],np.maximum(abs(h[:,-20:]-c[:,-21:-1]),abs(l[:,-20:]-c[:,-21:-1]))).mean(1)
+use_cache = args.isolate_unavailable and args.research_as_of and os.getenv("CHIVES_FACTORS") != "off"
+shared = scanner_factors(day, c) if use_cache else None
+features = indicators(day, c, h, l, v, shared, CACHE if use_cache else None)
+ma10, ma20, ma60, ma120, vr, sd, bandwidth, atr = (
+    features[k] for k in ("ma10","ma20","ma60","ma120","vr","sd","bandwidth","atr"))
 nr7 = h[:,-2]-l[:,-2] == (h[:,-8:-1]-l[:,-8:-1]).min(1)
 mom = percentile(c[:,-21]/c[:,-253]-1,False)
-vol = percentile(np.diff(np.log(c[:,-61:]),axis=1).std(1))
+vol = percentile(features["vol"])
 reversal = percentile(Y/c[:,-7]-1)
 technical={}
 rankings={}
@@ -392,7 +416,7 @@ pool=Conditions()
 pool.compare("股票池","有效日线至少 60 根",universe["count"].to_numpy(),"gte",60)
 pool.state("股票池","上市日期有效",((universe.list_date.notna())&(universe.list_date<=day)).to_numpy(),
            universe.list_date.notna().to_numpy())
-pool.state("股票池","名称有效且非 ST 或退市整理",normal_names,known_names)
+pool.state("股票池","状态可核验且非 ST 或退市整理",normal_names,known_names)
 pool.compare("股票池","近 20 日成交额中位数（元）",universe.liquid.to_numpy(),"gte",50_000_000)
 
 def technical_conditions(key):
@@ -400,8 +424,7 @@ def technical_conditions(key):
     return rules.compare,rules.state
 
 h55,l20=high(55),low(20)
-below120=np.logical_and.reduce([c[:,-1-k]<ma(120,k) for k in range(5)])
-known120=np.logical_and.reduce([np.isfinite(c[:,-1-k])&np.isfinite(ma(120,k)) for k in range(5)])
+below120, known120 = features["below"], features["known"]
 
 def turtle_conditions(key, parameters):
     cmp,state=technical_conditions(key)
@@ -856,6 +879,17 @@ for key in sorted(financial_keys & registered_executors):
 # Ex-dividend dates establish the yield window. Declared cash amounts come
 # from the separate completed annual distribution totals.
 metadata={}
+def isolate_financial(key, scope, verified):
+    if not args.isolate_unavailable or not market_ready:
+        return
+    missing = (set(scope) | {r["code"] for r in result[key]}) - set(verified)
+    result[key] = [r for r in result[key] if r["code"] not in missing]
+    record = metadata[key]
+    record["originalCoverage"] = dict(record)
+    record["unavailable"] = market_coverage["unavailable"] | dict.fromkeys(sorted(missing), "策略所需资料缺失")
+    record["valid"] = len(set(scope) & set(verified))
+    record["expected"] = max(1, record["valid"])
+
 distributions=args.fundamentals / "distributions"
 statements=args.fundamentals / "statements"
 previous_session=calendar[today-1] if today else day
@@ -887,6 +921,7 @@ if earnings:
     scope=set(codes[eligible])
     metadata["earnings"]={"valid":len(scope & verified_earnings),"expected":max(1,len(scope)),
                           "awaitingFilings":not filing_coverage}
+    isolate_financial("earnings",scope,verified_earnings)
 if args.opening_session and not opening_composites:
     materialize_financial_variants(("earnings",))
     coverage_row=metadata.get("earnings",{"valid":0,"expected":max(1,int(eligible.sum())),"awaitingFilings":True})
@@ -990,6 +1025,7 @@ if value:
                                          row["code"]))
     metadata["value"]={"valid":len(proven & value_eligible),"expected":max(1,len(value_eligible)),
                        "inputGaps":coverage_gaps}
+    isolate_financial("value",value_eligible,proven)
 prior_month_end=next((d for d in reversed(calendar[:today]) if d[:7]!=day[:7]),None) if monthly else None
 if prior_month_end:
     prior_prices=frame.loc[frame.date==prior_month_end].set_index("code")["close"]
@@ -1001,6 +1037,7 @@ if dividend_rows:
     if prior_month_end:
         previous_month=dividend_screen(distributions,codes,prior_prices.reindex(codes).to_numpy(),prior_cutoff)
     statement_details=dividend_statement_evidence(statements,dividend_rows,cutoff)
+    dividend_verified=set(existing)
     verified=sum(bool(eligible[idx[code]]) for code in existing)
     for code,info in dividend_rows.items():
         if code in existing:
@@ -1015,11 +1052,13 @@ if dividend_rows:
         if eligible[i] and "latestAnnualProfit" in evidence and (info["cashYield"] is not None or info["dividendYears"]<5):
             if not watch or "cashFlowCoverage" in evidence:
                 verified+=1
+                dividend_verified.add(code)
         if watch or sell or "latestAnnualProfit" in evidence:
             result["dividend"].append(stock(code,i,watch,buy,sell,info["cashYield"],np.nan,np.nan,
                                             universe.iloc[i].adj_factor,evidence))
     result["dividend"].sort(key=lambda row:(-(row["evidence"]["score"] or 0),row["code"]))
     metadata["dividend"]={"valid":verified,"expected":max(1,int(eligible.sum()))}
+    isolate_financial("dividend",set(codes[eligible]),dividend_verified)
 
 industry_stamp, industry_rows=load_membership(industry_root,day,cutoff) if any(
     requires(key) for key in ("quality","fscore","cashflow")) else (None,None)
@@ -1047,6 +1086,7 @@ if industry_rows is not None:
                         AND volume>0 AND close>0 AND date BETWEEN ? AND ?""",(code,five_years_ago,day))]
         existing={row["code"] for row in result["quality"]}
         proven=set(existing)
+        missing_prices=set()
         unverified=0
         for code,row in quality.items():
             if code in existing:
@@ -1057,6 +1097,7 @@ if industry_rows is not None:
             watch,_,buy,sell=evaluate("quality",code,quality_flags,row,monthly,price.get("pePct"))
             if code in ready and monthly and (code not in prices or current_pe is not None and current_pe>0 and "peKnownAt" not in price):
                 unverified+=1
+                missing_prices.add(code)
             if "profitableYears" in row and (not watch or "cashConversion" in row and "debtPct" in row):
                 proven.add(code)
             elif universe.loc[code,"list_date"]>five_years_ago:
@@ -1069,6 +1110,8 @@ if industry_rows is not None:
                                             universe.iloc[i].adj_factor,evidence))
         result["quality"].sort(key=lambda row:(-(row["evidence"]["score"] or 0),row["code"]))
         metadata["quality"]={"valid":len(scope & proven),"expected":max(1,len(scope)),"unverifiedPrices":unverified}
+        isolate_financial("quality",scope,proven-missing_prices)
+        if args.isolate_unavailable and market_ready:metadata["quality"]["unverifiedPrices"]=0
     before=calendar[today-1] if today else None
     recoveries=fscore_evidence(statements,universe["close"].to_dict(),industries,scope,cutoff,before) if requires("fscore") else {}
     if recoveries:
@@ -1088,6 +1131,7 @@ if industry_rows is not None:
                                             universe.iloc[i].adj_factor,evidence))
         result["fscore"].sort(key=lambda row:(-(row["evidence"]["score"] or 0),row["evidence"].get("pbSectorPct",1),row["code"]))
         metadata["fscore"]={"valid":len(scope & proven),"expected":max(1,len(scope))}
+        isolate_financial("fscore",scope,proven)
     operating=cashflow_evidence(statements,universe["close"].to_dict(),industries,scope,cutoff,before) if requires("cashflow") else {}
     if operating:
         prior_operating={}
@@ -1115,6 +1159,7 @@ if industry_rows is not None:
         proven={code for code,row in operating.items() if "positiveYears" in row or row["fcfYield"]<.04}
         result["cashflow"].sort(key=lambda row:(-row["evidence"]["score"],row["code"]))
         metadata["cashflow"]={"valid":len(scope & (proven | existing)),"expected":max(1,len(scope))}
+        isolate_financial("cashflow",scope,proven | existing)
 
 if args.quality_candidates:
     raise ValueError("财务质量或行业资料尚未完成核验")
@@ -1134,6 +1179,7 @@ if sector_rows:
     result["sector"]=sorted(sector_stocks,key=lambda row:(-row["evidence"]["score"],row["code"]))
     scope=set(codes[eligible])
     metadata["sector"]={"valid":len(scope & set(sector_rows)),"expected":max(1,len(scope))}
+    isolate_financial("sector",scope,sector_rows)
     if sector_meta.get("membershipResearchOnly"):
         metadata["sector"].update(membershipObservedAt=sector_meta["knownAt"],
                                   membershipSourceUpdateThrough=sector_meta["membershipSourceUpdateThrough"],

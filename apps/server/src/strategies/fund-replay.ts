@@ -24,6 +24,8 @@ type EarningsReplayCheck={date:string;reference:string;asOf:string;status:'verif
   decisionComplete:boolean;
   source:BoardOrigin;capturedAt?:string;hash?:string;boardHash?:string;reason?:string};
 export interface ReplayInput {
+  isolateUnavailable?:boolean;
+  record?:(day:import('./fund.js').FundDay,evidence:unknown)=>void;
   checkpoint?:()=>Promise<void>;
   repoRoot?:string;
   strategy:string;
@@ -125,6 +127,7 @@ export async function replayFund(input:ReplayInput) {
     const insert=daily.prepare('INSERT INTO bars (code,date,close,adj_factor,volume) VALUES (?,?,?,?,?)');
     const account=new WaveFund(input.repoRoot??'',directory,'research',input.strategy,false,input.configuration);
     account.change('clone',new Date(input.from+'T08:00:00+08:00'));
+    const exclusions:{date:string;phase:'open'|'close';code:string;reason:string}[]=[];
     const observations:{date:string;source:string|null;coverage:'verified'|'partial'|'missing';planned:number;unquoted:number;
       origin:OpeningOrigin|'missing';openingHash?:string;originalBuys:number;originalSells:number;gaps:{code:string;reason:string}[]}[]=[];
     const exits:{return:number;holdingDays:number}[]=[];
@@ -142,6 +145,9 @@ export async function replayFund(input:ReplayInput) {
     const expectedVersion=executor==='zhushenglang'&&!input.configuration?.nativeParameters?version:scanKey+'-'+version;
     const skipCloseBuys=executor==='earnings'?async()=>undefined:undefined;
     let settlementStopped: {date:string;reason:string} | undefined;
+    let verifiedOpeningOrders=0;
+    const isolatedOpens=new Set<string>();
+    let priorBlocked=new Set<string>();
     for(const [i,day] of days.entries()){
       await input.checkpoint?.();
       const previous=account.report().last;
@@ -158,13 +164,27 @@ export async function replayFund(input:ReplayInput) {
               const loaded=await input.earningsOpening?.(previousDay,session,asOf,after);
               if(!loaded)return undefined;
               const bundle='board' in loaded?loaded:undefined;
-              const board='board' in loaded?loaded.board:loaded;
+              let board='board' in loaded?loaded.board:loaded;
               const effective=Date.parse(board.generated);
               const received=bundle?.origin==='archived'?availableAt(bundle.capturedAt):+asOf;
               if(board.date!==reference||board.version!==expectedVersion
                   ||!(effective>=Date.parse(reference+'T15:00:00+08:00')&&effective<=received&&received<=+asOf)){
                 reason='公告快照日期或取得时点超出盘前窗口';
                 return undefined;
+              }
+              if(input.isolateUnavailable){
+                const detail=board.coverage as WaveDay['coverage']&{unavailable?:Record<string,string>};
+                const denied=new Map(Object.entries(detail.unavailable??{}));
+                for(const stock of board.stocks){
+                  if(priorBlocked.has(stock.code)||stock.evidence?.scope)denied.set(stock.code,'盘前资料不全');
+                  try{validateStockTimes({...board,stocks:[stock]},effective);}
+                  catch{denied.set(stock.code,'盘前资料时点不可用');}
+                }
+                for(const [code,reason] of denied){
+                  exclusions.push({date:day,phase:'open',code,reason});
+                  priorBlocked.add(code);
+                }
+                board={...board,stocks:board.stocks.filter(s=>!denied.has(s.code)),picks:board.picks.filter(code=>!denied.has(code))};
               }
               validateStockTimes(board,effective);
               componentIssues=board.coverage.componentIssues;
@@ -195,9 +215,11 @@ export async function replayFund(input:ReplayInput) {
       const observed=openingOrigin==='archived'?frames.filter(frame=>frame.source===originalOpeningSource):frames;
       const deadline=new Date(day+'T09:35:00+08:00');
       const snapshots=openingSnapshots(day,observed);
+      const quoted=new Set(snapshots.flatMap(s=>s.quotes.filter(q=>!priorBlocked.has(q.code)&&verifiedBook(q)).map(q=>q.code)));
+      verifiedOpeningOrders+=orders.filter(o=>quoted.has(o.code)).length;
       if(i>0){
         for(const snapshot of snapshots)
-          await account.tick(()=>snapshot.at,input.calendar,async()=>undefined,replayDaily,async codes=>snapshot.quotes.filter(q=>codes.includes(q.code)),input.plan??baseline,undefined,undefined,input.corporateActions);
+          await account.tick(()=>snapshot.at,input.calendar,async()=>undefined,replayDaily,async codes=>snapshot.quotes.filter(q=>codes.includes(q.code)&&!priorBlocked.has(q.code)),input.plan??baseline,undefined,undefined,input.corporateActions);
         await account.tick(()=>deadline,input.calendar,async()=>undefined,replayDaily,async()=>[],input.plan??baseline,undefined,undefined,input.corporateActions);
       }
       let inputError:string|undefined;
@@ -206,7 +228,7 @@ export async function replayFund(input:ReplayInput) {
         return undefined;
       });
       const evidence=loaded&&'board' in loaded?loaded:undefined;
-      const board=loaded&&'board' in loaded?loaded.board:loaded;
+      let board=loaded&&'board' in loaded?loaded.board:loaded;
       const archive=evidence?.origin==='archived'?evidence:undefined;
       const origin:BoardOrigin=evidence?.origin??(board?'supplied':'missing');
       const coverage=board?.coverage;
@@ -215,7 +237,6 @@ export async function replayFund(input:ReplayInput) {
         ...(coverage?.researchOnly?{research:{researchAsOf:coverage.researchAsOf??null,membershipObservedAt:coverage.membershipObservedAt??null,
           membershipSourceUpdateThrough:coverage.membershipSourceUpdateThrough??null,membershipRevision:coverage.membershipRevision??null}}:{}),
         ...(inputError?{inputError}:{})};
-      const settledAt=board?validateBoard(day,board,expectedVersion,origin,executor,archive?.capturedAt):new Date(availableAt(day));
       const frozen=input.valuation?.(day);
       let rows=archive?.valuation??frozen?.rows;
       if(!rows&&!input.valuation){
@@ -224,13 +245,50 @@ export async function replayFund(input:ReplayInput) {
           inputError??=error instanceof Error?error.message.split('\n')[0]:'读取估值日线失败';
         }
       }
+      // The close is processed only after today's opening. Never use today's
+      // final bar to decide whether a previous order could fill this morning.
+      const blocked=new Map<string,string>();
+      if(input.isolateUnavailable&&board){
+        const detail=board.coverage as WaveDay['coverage']&{unavailable?:Record<string,string>};
+        for(const [code,reason] of Object.entries(detail.unavailable??{}))blocked.set(code,reason);
+        const prices=new Map<string,ValuationRow>();
+        for(const row of rows??[]){
+          if(prices.has(row.code))blocked.set(row.code,'重复估值记录');
+          prices.set(row.code,row);
+        }
+        for(const pos of previous?.positions??[]){
+          const row=prices.get(pos.code);
+          if(!row?.close||!row.adj_factor||!row.volume)blocked.set(pos.code,'持仓缺有效量价');
+        }
+        const observed=new Set<string>();
+        for(const stock of board.stocks){
+          const row=prices.get(stock.code);
+          if(observed.has(stock.code))blocked.set(stock.code,'重复策略记录');
+          observed.add(stock.code);
+          if(!row||![row.close,row.adj_factor,row.volume,stock.price].every(x=>typeof x==='number'&&Number.isFinite(x)&&x>0))
+            blocked.set(stock.code,'停牌或缺少有效量价');
+          else if(stock.evidence?.scope)blocked.set(stock.code,'策略资料未核实');
+          else if(Math.abs(row.close!-stock.price!)>.005)blocked.set(stock.code,'策略价格与估值不符');
+          else {
+            try{validateStockTimes({...board,stocks:[stock]},availableAt(board.generated===day?day:board.generated),
+              origin==='reconstructed'&&detail.researchOnly===true&&executor==='sector');}
+            catch{blocked.set(stock.code,'策略资料在当时不可用');}
+          }
+        }
+        for(const [code,reason] of blocked)exclusions.push({date:day,phase:'close',code,reason});
+        board={...board,stocks:board.stocks.filter(s=>!blocked.has(s.code)),picks:board.picks.filter(code=>!blocked.has(code))};
+        rows=[...prices.values()].filter(row=>row.close!=null&&row.close>0&&row.adj_factor!=null&&row.adj_factor>0);
+      }
+      const openingBlocked=priorBlocked;
+      priorBlocked=new Set(blocked.keys());
+      const settledAt=board?validateBoard(day,board,expectedVersion,origin,executor,archive?.capturedAt):new Date(availableAt(day));
       if(rows?.length){
         daily.exec('BEGIN');
         for(const row of rows)insert.run(row.code,day,row.close,row.adj_factor,row.volume);
         daily.exec('COMMIT');
       }
       await account.tick(()=>settledAt,input.calendar,async date=>date===day?board:undefined,replayDaily,async()=>[],input.plan??baseline,
-        undefined,undefined,input.corporateActions,skipCloseBuys,undefined,undefined,undefined,'replay');
+        undefined,undefined,input.corporateActions,skipCloseBuys,undefined,undefined,undefined,input.isolateUnavailable&&day!==input.through?'isolated-replay':'replay');
       const report=account.report(),settled=report.last;
       if(i>0&&settled?.date===day){
         const attempted=new Set(settled.trades.map(trade=>trade.code+'/'+trade.side));
@@ -248,6 +306,12 @@ export async function replayFund(input:ReplayInput) {
             else if(trade.side==='买入')originalBuys++;
             else originalSells++;
           }
+        }
+        if(input.isolateUnavailable){
+          if(!missingReceipts.length&&gaps.every(g=>settled.trades.some(t=>t.code===g.code&&t.price===null&&t.shares===0&&t.evidenceGap)
+              &&!settled.trades.some(t=>t.code===g.code&&t.price!==null)))isolatedOpens.add(day);
+          for(const gap of gaps)exclusions.push({date:day,phase:'open',code:gap.code,
+            reason:openingBlocked.has(gap.code)?'前一交易日资料不可用':gap.reason});
         }
         const planned=settled.trades.length+missingReceipts.length;
         const hasObservedBook=snapshots.some(snapshot=>snapshot.quotes.some(verifiedBook));
@@ -271,6 +335,7 @@ export async function replayFund(input:ReplayInput) {
         ...(rows?.length?{valuationHash:archive?.valuationHash??frozen?.hash??createHash('sha256').update(JSON.stringify(rows)).digest('hex'),
           valuationOrigin:archive?'archived':frozen?.origin??'current'}:{}),
         ...(inputError?{inputError}:{})});
+      input.record?.(account.settledCopy()!,{loaded,opening,decision,valuation:rows});
       if(!settled.positions.length)empty++;
       let gross=0;
       for(const trade of settled.trades){
@@ -287,7 +352,8 @@ export async function replayFund(input:ReplayInput) {
     }
     const report=account.report(),end=report.last?.equity,openingCoverage=observations.filter(o=>o.coverage==='verified').length;
     const complete=!settlementStopped&&checks.every(c=>c.origin!=='reconstructed'&&c.priced&&c.strategyData&&c.decisionComplete)
-      &&observations.every(o=>!o.planned||o.unquoted===0&&o.origin!=='fixture')
+      &&observations.every(o=>!o.planned||o.origin!=='fixture'&&(o.unquoted===0||
+        input.isolateUnavailable&&verifiedOpeningOrders>0&&isolatedOpens.has(o.date)))
       &&earningsChecks.every(c=>c.status==='verified');
     const benchmarkCurve=days.flatMap(date=>{
       const close=input.benchmark?.(date);
@@ -316,7 +382,7 @@ export async function replayFund(input:ReplayInput) {
         averageHoldingSessions:complete&&exits.length?avg(exits.map(t=>t.holdingDays)):null,
         emptyRatio:complete?empty/days.length:null,turnover:complete?turnover:null,
       },
-      observations,checks,...(earnings?{earningsChecks}:{}),curve:report.curve,trades:report.trades,corporateActions:report.corporateActions,
+      exclusions,observations,checks,...(earnings?{earningsChecks}:{}),curve:report.curve,trades:report.trades,corporateActions:report.corporateActions,
       benchmark:{code:'000300.SH',source:input.benchmarkSource??null,valid:benchmarkCurve.length,
         expected:days.length,curve:benchmarkCurve},
     };

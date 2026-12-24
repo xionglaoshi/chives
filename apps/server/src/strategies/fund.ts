@@ -125,7 +125,7 @@ type ClosePrice={code:string;close:number;factor:number;volume:number};
 type ValuationCorrection={date:string;recordedAt:string;settlementHash:string;source:'cn-daily-store';prices:ClosePrice[];equity:number};
 type RuleTransition={from:string;to:string;effectiveDay:string;at:string;receipt:string;previous:FundStrategy};
 type RuleConfiguration=Pick<FundStrategy,'mechanical'|'composite'|'cadence'|'executor'|'nativeParameters'|'execution'>;
-type State={trashedAt?:string;id:string;created:string;status:'running'|'paused'|'archived';version:string;
+type State={replayThrough?:string;trashedAt?:string;id:string;created:string;status:'running'|'paused'|'archived';version:string;
   changed:string;scope?:FundScope;days:FundDay[];live?:FundDay;opening?:OpeningPlan;note:string;revision:number;
   closeRetry?:CloseRetry;
   signalHistoryInitialized?:true;signalOutbox?:SignalDraft[];valuations?:Record<string,ValuationCorrection>;ruleTransitions?:RuleTransition[]};
@@ -791,12 +791,33 @@ export class WaveFund {
       ...(state.opening?.orders.map(order=>order.code)??[]),
     ])];
   }
-  change(action:unknown,now:Date){
+  settledCopy(){
+    this.checkLedger();
+    return structuredClone(this.state?.days.at(-1));
+  }
+  change(action:unknown,now:Date,history?:FundDay[]){
     this.checkLedger();
     const s=this.state;
     if(!s&&action==='clone'){
       const entry:State={id:randomUUID(),created:now.toISOString(),changed:now.toISOString(),status:'running',
         version:this.version,...(this.scope.kind==='season'?{scope:this.scope}:{}),days:[],revision:1,note:'等待克隆后的新信号',...(this.publishSignals?{signalHistoryInitialized:true}:{})};
+      if(history){
+        let previous:FundDay|undefined;
+        for(const row of history){
+          if(row.previous!==(previous?digest(previous):'')||row.date<=(previous?.date??'')||row.equity===null)
+            throw Error('历史账本不连续');
+          previous=row;
+        }
+        const openingBalance=history.at(-1);
+        if(!openingBalance)throw Error('历史账本为空');
+        const {date,equity,cash,positions}=openingBalance;
+        if(date>localTime(now).slice(0,10)||equity===null||!Number.isFinite(equity)||cash<0||
+          !Number.isFinite(cash)||positions.some(p=>p.shares<=0||p.bought>date))
+          throw Error('历史期末资产无效');
+        entry.days=structuredClone(history);
+        entry.replayThrough=date;
+        entry.note='历史模拟期末结转，等待下一交易日';
+      }
       this.save(entry,this.publishSignals?[this.signal(entry,'fund.lifecycle','1',entry.created,{action,status:entry.status})]:[]);
       return;
     }
@@ -873,7 +894,7 @@ export class WaveFund {
       delete visible.openingMatches;delete visible.openingWaiting;
     }
     const decision=this.decisionEvidence();
-    return {initial,last:visible,...summarizePerformance(last,days),
+    return {initial,...(s?.replayThrough?{replayThrough:s.replayThrough}:{}),last:visible,...summarizePerformance(last,days),
       ...(s?.live?{liveAsOf:s.live.generated}:{}),
       days:days.length,drawdown:ledgerDays.length&&ledgerDays.every(d=>d.equity!==null)?drawdown:null,
       reservedBuyBudget:cent(visible?.pending.reduce((sum,order)=>sum+(order.side==='买入'?order.budget??0:0),0)??0),
@@ -1151,7 +1172,7 @@ export class WaveFund {
     daily:string,quotes:FundQuotes,plan:Planner,allowed:()=>boolean=()=>true,analysis?:(day:FundDay)=>Promise<ReviewInputs>,
     corporateActions?:CompanyActionLookup,openingBoard?:OpeningBoard,
     reviewFocus?:FundStrategy['reviewFocus'],historicalBoard?:(strategy:FundStrategy,date:string)=>Promise<WaveDay|undefined>,
-    historicalOpeningBoard?:HistoricalOpeningBoard,mode:'live'|'replay'='live',modelReady:()=>boolean=()=>true){
+    historicalOpeningBoard?:HistoricalOpeningBoard,mode:'live'|'replay'|'isolated-replay'='live',modelReady:()=>boolean=()=>true){
     if(!this.active||this.busy)return;
     this.checkLedger();
     const at=now(),stamp=localTime(at),date=stamp.slice(0,10),time=stamp.slice(11);
@@ -1227,7 +1248,7 @@ export class WaveFund {
           // A daily observation is required even when buys are monthly or opening-only.
           const beforeTargetOpen=targetDay&&localTime(now())<targetDay+'T09:30';
           // Offline replay has a fixed source set. Keep its priced-only reviews ineligible for returns.
-          const pricedReplay=mode==='replay'&&(openingOnly||this.executor==='value'&&
+          const pricedReplay=mode!=='live'&&(openingOnly||this.executor==='value'&&
             (!targetDay||targetDay.slice(0,7)===d.slice(0,7)));
           if(!pricedReplay&&(d===date||beforeTargetOpen)){
             const note='等待 '+d+' 完整策略数据';
@@ -1261,6 +1282,10 @@ export class WaveFund {
         try{
           for(const pos of day.positions){
             const row=book&&readClose(book.select,pos.code,d);
+            if(!row&&mode==='isolated-replay'&&pos.close>0&&!actions.some(a=>a.code===pos.code&&a.exDate===d)){
+              day.review.push(pos.code+' 缺收盘行情，保留持仓并沿用上次估值，暂停交易');
+              continue;
+            }
             if(!row||pos.factor&&pos.factor!==row.factor&&!actions.some(a=>a.code===pos.code&&a.exDate===d)){
               day.gaps.push(closePriceGap(pos.code));continue;
             }

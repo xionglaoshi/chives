@@ -41,6 +41,16 @@ class Tests(unittest.TestCase):
     def send(self,key=None,**changes):
         return self.market.write("/v1/events","Bearer "+(key or self.key),{**self.event,**changes})
 
+    def test_creation_replay_keeps_curve(self):
+        state=dict(self.event["state"],replayThrough="2025-04-08")
+        self.send(state=state)
+        uri="/v1/bots/"+self.uid+"/"+self.event["bot"]
+        saved=self.market.read(uri,{})["state"]
+        for key in ("curve","trades","replayThrough"):
+            self.assertEqual(saved[key],state[key])
+        with self.assertRaises(Invalid):
+            self.send(seq=2,state=dict(state,replayThrough="2025-04-09"))
+
     def test_site_detail_sections(self):
         self.event["state"]["trades"] += [dict(self.event["state"]["trades"][0],at="10:31:00")]
         self.send()
