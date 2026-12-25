@@ -554,6 +554,7 @@ export interface RuntimeSettingsDto {
   bots: RuntimeBotDto[];
   radarQuotes?: RadarQuoteStatus|null;
   compass?: CompassStatus|null;
+  historyEngine?: {installed:boolean;riskCached?:boolean;distributionsCached?:boolean;through?:string;bars:number;books:number;profiles:string[]};
   fundOperations?: {process:ProcessHealth;description:string};
   fundRuntime?: FundRuntimeStatus[];
   collaboration?: {process:ProcessHealth;description:string};

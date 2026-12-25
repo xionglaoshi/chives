@@ -3,6 +3,8 @@ import {upgrade as upgradeHubFund} from './bots/hub-upgrade.js';
 import {pathToFileURL} from 'node:url';
 import {hubClient,installationReceipts,stageLedger} from './bots/hub-client.js';
 import {hypothesis,rulesOnly,evolutionVerdict} from './strategies/fund-evolution.js';
+import {needsDepth,windowLibrary} from './strategies/window-library.js';
+import {historyEngineStatus} from './strategies/history-engine.js';
 import {FundLab,verifiedEdit} from './strategies/fund-lab.js';
 import {canonicalPortraitId} from './bots/portrait-ids.js';
 import { execFile } from 'node:child_process';
@@ -179,7 +181,7 @@ import {IdeaWatch} from './ideas/watch.js';
 import {Trials} from './ideas/trials.js';
 import {Research} from './ideas/research.js';
 import {prepareFundInstall,installedStrategy} from './bots/fund-install.js';
-import {simulateCreation,historyWindow,verifiedCarry} from './strategies/creation-history.js';
+import {creationScanCutoff,connectedTrial,simulateCreation,historyWindow,verifiedCarry} from './strategies/creation-history.js';
 import {mkdtempSync as trialTemp,writeFileSync as trialWrite,rmSync as trialRemove} from 'node:fs';
 import {tmpdir as trialTmpdir} from 'node:os';
 import {BotWorkshop,questions} from './bots/workshop.js';
@@ -236,7 +238,7 @@ import { FundOperations, saveFundMemory } from './strategies/fund-operations.js'
 import { WaveFund, candidates as waveCandidates, fundRuleVersions, localTime, waveOrderSignal, type FundDay } from './strategies/fund.js';
 import { applyWaveParameters, diagnoseWaveParameters, waveEntryQualification } from './strategies/wave-parameters.js';
 import type { ReviewInputs } from './strategies/fund-review.js';
-import { planWithFundModel } from './strategies/fund-model.js';
+import { planHistorical, planWithFundModel } from './strategies/fund-model.js';
 import { fundOptimizationChanges, optimizationEdits, reviewFundOptimization } from './strategies/fund-optimization.js';
 import { SurgeBoard } from './strategies/surge.js';
 import { StrategyService } from './strategies/index.js';
@@ -1303,19 +1305,31 @@ export function createApp(options: CreateAppOptions): ChivesApp {
   }
   async function runCreationTrial(spec:FundStrategy,binding:string,years:number,signal:AbortSignal){
     const key=fundScanKey(spec);
-    const through=desk.closedDates(now(),desk.dates.length).at(-1)??'';
-    const range=historyWindow(desk.dates,localTime(now()).slice(0,10),through,years);
+    const started=now();
+    const through=desk.closedDates(started,desk.dates.length).at(-1)??'';
+    const range=historyWindow(desk.dates,localTime(started).slice(0,10),through,years);
     const model=effectiveModel().model;
+    const evidence=windowLibrary(config.repoRoot,waves.daily,
+      joinPath(config.repoRoot,'runtime','research-factors','windows'),signal,'standard',undefined,through,
+      (day,at,codes)=>companyActions.assess(day,at,codes));
+    const windows=needsDepth(spec)?undefined:evidence;
     const temp=trialTemp(joinPath(trialTmpdir(),'chives-trial-'));
     try{
       const file=joinPath(temp,'catalog.json');
       trialWrite(file,JSON.stringify([spec]),{mode:0o600});
       const wave=async(day:string)=>{const b=await waves.load(day);return b&&'picks' in b?b:undefined;};
-      const scanner=new FundStrategyScan(config.repoRoot,waves.daily,file,wave,undefined,true);
+      const scanner=new FundStrategyScan(config.repoRoot,waves.daily,file,wave,undefined,true,day=>{
+        const snapshot=evidence.sessionRisk(day);
+        if(!snapshot)return undefined;
+        const path=joinPath(temp,'risk-'+day+'.json');
+        trialWrite(path,JSON.stringify(snapshot),{mode:0o600});
+        return path;
+      });
       return await simulateCreation(joinPath(config.dataDir,'creation-history'),
         binding,years,{
         ...range,calendar:desk.dates,daily:waves.daily,repoRoot:config.repoRoot,strategy:spec.id,configuration:spec,
-        checkpoint:async()=>signal.throwIfAborted(),
+        ...(windows?{window:windows.load,windowStats:windows.stats,preflight:days=>windows.preflight(days,range.from)}:{preflight:days=>evidence.prepareDistributions(through,range.from,days)}),
+        signal,
         earningsOpening:async(ref,day,at,after)=>{
           const old=readEarningsOpeningEvidence(strategyEvidenceDirectory,ref,day,at,after,key);
           if(old)return old;
@@ -1326,18 +1340,19 @@ export function createApp(options: CreateAppOptions): ChivesApp {
           const archived=!spec.nativeParameters&&!spec.mechanical&&!spec.composite&&readStrategyEvidence(strategyEvidenceDirectory,key,day,waves.daily);
           if(archived)return archived;
           const original=key==='zhushenglang'?await wave(day):undefined;
-          const board=original?applyWaveParameters(original,spec):await scanner.load(key,day,day<localTime(now()).slice(0,10)?new Date(day+'T23:59:59+08:00'):undefined);
+          const board=original?applyWaveParameters(original,spec):await scanner.load(key,day,creationScanCutoff(day,started));
           if(board?.coverage.status==='missing')throw Error(day+' '+('reason' in board.coverage?String(board.coverage.reason):'缺少有效市场资料'));
           return board?{board,origin:'reconstructed'}:undefined;
         },
         opening:day=>readOpeningEvidence(openingEvidenceDir,day),openingOrigin:()=>'archived',
-        corporateActions:(date,at,codes)=>companyActions.assess(date,at,codes),
-        plan:(input,runtime)=>planWithFundModel(modelProvider,model,spec,input,{...runtime,signal:AbortSignal.any([signal,runtime.signal])}),
+        verifiedOpeningRisk:day=>evidence.sessionRisk(day)?.sha256,
+        corporateActions:evidence.corporateActions,
+        plan:(input,runtime)=>planHistorical(modelProvider,model,spec,input,{...runtime,signal:AbortSignal.any([signal,runtime.signal])}),
       });
-    }finally{trialRemove(temp,{recursive:true,force:true});}
+    }finally{evidence.close();trialRemove(temp,{recursive:true,force:true});}
   }
   const reviews=new Map<string,import('./strategies/creation-history.js').TrialSummary>();
-  async function reviewedInstall(req:IncomingMessage,raw:unknown,ownership:Parameters<typeof fundInstallContext>[0]){
+  async function reviewedInstall(req:IncomingMessage,response:ServerResponse,raw:unknown,ownership:Parameters<typeof fundInstallContext>[0]){
     const prepared=await verifyCreationContext(raw,ownership).then(context=>prepareFundInstall(raw,context))
       .catch((e:unknown)=>{throw new AppError(400,'fund_install',e instanceof Error?e.message:'创建预检失败');});
     const {existing,id,name,pkg,digest,request,owner}=prepared;
@@ -1354,7 +1369,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
     }
     const years=req.headers['x-chives-simulate'];
     if(typeof years!=='string'||! /^[1-5]$/.test(years))throw new AppError(409,'history_required','请先进行历史模拟并查看结果');
-    const result=await runCreationTrial(installedStrategy(pkg,id,name),binding,Number(years),new AbortController().signal);
+    const result=await connectedTrial(response,signal=>runCreationTrial(installedStrategy(pkg,id,name),binding,Number(years),signal));
     if(result.allowed){
       if(reviews.size>=100)reviews.delete(reviews.keys().next().value!);
       reviews.set(result.receipt,result);
@@ -1463,14 +1478,22 @@ export function createApp(options: CreateAppOptions): ChivesApp {
       officialStrategies.find(spec=>spec.id===installed.strategy.id)?.botId??null:null;
     return registry.isOfficial(botId)&&officialStrategies.some(spec=>spec.botId===botId)?botId:null;
   }
-  const lab=new FundLab(store.settings,config.repoRoot,waves.daily,now,()=>officialStrategies.flatMap(original=>{
-    const id=catalog.find(item=>item.id===original.id&&localFunds.get(item.botId)?.identity.legacy)?.botId??original.botId;
-    if(!backtestAccuracyKey(id)||!registry.isHired(id)||!accounts.has(id))return [];
-    const spec=localFunds.get(id)?.strategy??original;
+  const lab=new FundLab(store.settings,config.repoRoot,waves.daily,now,()=>catalog.flatMap(entry=>{
+    const id=entry.botId,fund=localFunds.get(id);
+    if(!registry.isHired(id)||!accounts.has(id))return [];
+    const spec=fund?.strategy??entry;
     if(!center.active().strategies.includes(spec.id)||spec.mechanical||spec.composite)return [];
+    const original=officialStrategies.find(s=>s.id===fundExecutor(spec));
+    if(!original)return [];
+    const instanceId=fund&&!fund.identity.legacy?fund.identity.instanceId:undefined;
+    // A native executor replica can share the original panel, never a different execution policy.
+    if(fund&&!fund.identity.legacy){
+      if(!reviewEnabled(fund)||fund.identity.market?.rights.modify===false||
+        JSON.stringify(spec.execution)!==JSON.stringify(original.execution))return [];
+    }else if(!backtestAccuracyKey(id))return [];
     const defaults=fundRuleTemplate(original).nativeParameters;
     const native=Object.fromEntries(Object.entries(spec.nativeParameters??{}).filter(([field,value])=>defaults?.[field]!==value));
-    return [{id,strategy:original.id,version:fundRuleVersions(spec.id,spec).version,native}];
+    return [{id,...(instanceId?{instanceId}:{}),strategy:original.id,version:fundRuleVersions(spec.id,spec).version,native,executionMode:needsDepth(spec)?'depth' as const:'standard' as const}];
   }), (target,study)=>{
     const edit=verifiedEdit(study);
     const fund=localFunds.get(target.id);
@@ -1587,7 +1610,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
       return {id:entry.id,at:entry.at,reason:draft.reason,effectiveDay:entry.effectiveDay,
         version:fundRuleVersions(fund.strategy.id,fund.configuration(draft.package)).version};
     })??[];
-    return {evolution:fund?store.settings.get<EvolutionState>(evolutionKey(fund.identity.instanceId)):undefined,study:lab.view(id,version),revisions,scheduled:fund?.revisions.scheduled(),drafts:fund?.revisions.drafts().map(d=>({...d,
+    return {evolution:fund?store.settings.get<EvolutionState>(evolutionKey(fund.identity.instanceId)):undefined,study:lab.view(id,version,fund&&!fund.identity.legacy?fund.identity.instanceId:undefined),revisions,scheduled:fund?.revisions.scheduled(),drafts:fund?.revisions.drafts().map(d=>({...d,
         trial:store.settings.get(evolutionKey(fund.identity.instanceId)+'/'+d.id)}))};
   }
   const archivedEarningsBoards=new WeakSet<object>();
@@ -2464,7 +2487,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
             throw new AppError(400,'clone_name','请用 3～10 个汉字命名，沿用原名可留空。');
           try{
             const {pkg,parent}=await market.cloneSpec(body.uid,body.bot,body.version);
-            const identity=await reviewedInstall(request,{requestId:body.requestId,name:body.name||undefined,package:pkg},
+            const identity=await reviewedInstall(request,response,{requestId:body.requestId,name:body.name||undefined,package:pkg},
               {ownerId:market.uid,...(body.profile?{cloneProfile:body.profile}:{}),provenance:{origin:parent,parent},...(!pkg.strategy.execution&&body.execution?{cloneLimits:body.execution}:{})});
             if('historyReview' in identity){sendJson(response,200,identity);return;}
             sendJson(response,200,{id:identity.id,fullId:fundFullId(identity)});return;
@@ -3948,7 +3971,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
             try{result=previewFundPackage(requestBody,await verifyCreationContext(requestBody,{ownerId}));}
             catch(error){throw new AppError(400,'fund_install',error instanceof Error?error.message:String(error));}
           }else{
-            const identity=await reviewedInstall(request,requestBody,{ownerId});
+            const identity=await reviewedInstall(request,response,requestBody,{ownerId});
             result='historyReview' in identity?identity:{...identity,fullId:fundFullId(identity)};
           }
         } else if(section==='fund-publish'&&(method==='GET'||method==='POST')){
@@ -4081,7 +4104,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
             }
             const {request:purchase,approval,package:pkg,provenance}=delivery;
             const {orderId,entitlementId,workId,releaseId,rights}=approval;
-            const identity=await reviewedInstall(request,{requestId:purchase.requestId,...(purchase.name?{name:purchase.name}:{}),package:pkg},
+            const identity=await reviewedInstall(request,response,{requestId:purchase.requestId,...(purchase.name?{name:purchase.name}:{}),package:pkg},
               {ownerId:market.ownerId,provenance,market:{orderId,entitlementId,workId,releaseId,rights}});
             if(!('historyReview' in identity)&&confirmInstalled)await confirmInstalled(purchase.requestId).catch(()=>console.warn('[fund-market] 安装回执待补传'));
             result='historyReview' in identity?identity:{...identity,fullId:fundFullId(identity)};
@@ -5282,6 +5305,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
           signalHub:{...journal,journalState:journal?'ready':'error',conditionFeed:condition,delivery},
           radarQuotes:radarQuotes.status(),
           compass:compass.snapshot(compassContext())?.status??null,
+          historyEngine:historyEngineStatus(config.repoRoot,openingEvidenceDir),
           fundOperations:{process:managerSchedule.state,description:'管理基金经理的交易日运行、模型决策和模拟账本'},
           fundRuntime:[...accounts].map(([id,fund])=>{
             try {

@@ -4,10 +4,59 @@ import unittest
 import numpy as np
 
 study = runpy.run_path(str(Path(__file__).with_name("fund-research-history.py")))
-from fund_history import blocked, book, fee, lot
+from fund_history import blocked, book, fee, lot, sellable_shares
 
 
 class Research(unittest.TestCase):
+    def test_three_year_pressure_periods(self):
+        from fund_lab import study_periods
+        self.assertEqual(study_periods("2023-12-25","2026-12-24"),
+            ("2024-12-25","2024-12-24",[("2024-12-25","2025-12-24"),("2025-12-25","2026-12-24")]))
+        with self.assertRaises(ValueError):
+            study_periods("2023-12-26","2026-12-24")
+        self.assertEqual(study_periods("2021-01-01","2026-12-24")[0],"2024-01-01")
+        self.assertEqual(study_periods("2021-03-01","2024-02-29")[2],
+            [("2022-03-01","2023-02-28"),("2023-03-01","2024-02-29")])
+
+    def test_mixed_studies_keep_depth_separate(self):
+        import fund_lab as lab
+        import io,json
+        from unittest.mock import patch,Mock
+        standard,depth=object(),object()
+        reader=Mock(stats={"packs":{"2026-12":"test"},"through":"2026-12-24"})
+        reader.risk_days={"2026-12-24"}
+        reader.coverage_start.return_value="2023-12-25"
+        request=dict(through="2026-12-24",daily="unused",items=[
+            dict(id="one",instanceId="first",strategy="ma"),dict(id="two",instanceId="second",strategy="ma",executionMode="depth")])
+        stream=io.StringIO()
+        with (patch("sys.stdin",io.StringIO(json.dumps(request))),patch("sys.stdout",stream),
+              patch("opening_windows.opening_reader",return_value=reader),
+              patch.object(lab,"history",return_value=((["2026-12-24"],),standard)),
+              patch.object(lab,"ResearchPanel"),patch.object(lab,"observed",return_value=depth) as load,
+              patch.object(lab,"run_one",side_effect=lambda *args:{}) as run):
+            lab.main()
+        reports=list(map(json.loads,stream.getvalue().splitlines()))
+        self.assertEqual([(r["id"],r["instanceId"]) for r in reports],[("one","first"),("two","second")])
+        self.assertEqual([c.args[1] for c in run.call_args_list],[standard,depth])
+        self.assertEqual(load.call_args.kwargs["mode"],"depth")
+        self.assertEqual(reports[0]["windowSource"]["packs"],{"2026-12":"test"})
+        self.assertEqual(reports[1]["windowSource"]["packs"],{})
+
+        for unavailable in (False,True):
+            if unavailable:
+                reader.coverage_start.side_effect=ValueError("offline")
+            stream=io.StringIO()
+            with (patch("sys.stdin",io.StringIO(json.dumps(request))),patch("sys.stdout",stream),
+                  patch("sys.stderr",io.StringIO()),patch("opening_windows.opening_reader",return_value=reader),
+                  patch.object(lab,"history",return_value=((["2026-12-24"],),standard)),
+                  patch.object(lab,"ResearchPanel"),patch.object(lab,"observed",return_value=depth),
+                  patch.object(lab,"run_one",side_effect=[{},ValueError("no depth")]) as run):
+                lab.main()
+            replies=list(map(json.loads,stream.getvalue().splitlines()))
+            self.assertEqual([(r["id"],r["instanceId"],"error" in r) for r in replies],
+                             [("one","first",unavailable),("two","second",True)])
+            self.assertEqual(run.call_count,0 if unavailable else 2)
+
     def sample(self):
         days = ["2025-12-31", "2026-01-02", "2026-01-05", "2026-01-06"]
         ok = np.ones((4, 1), bool)
@@ -26,6 +75,116 @@ class Research(unittest.TestCase):
             ok,
             {},
         )
+
+    def test_distribution_settlement_and_no_synthetic_shares(self):
+        x = self.sample()
+        days,code,a = x[0],x[1][0],x[4]
+        a["factor"][2:]=10/9
+        a["open"][2:]=a["prev"][2:]=9
+        row=dict(recordDate=days[1],cashPerShare=1,paymentDate=days[3])
+        orders=[]
+        def fill(i,j,sell,n,op):
+            orders.append(n)
+            return op,"vwap"
+        fill.distributions=({(days[2],code):row},set(),{})
+        ledger,marks=[],[]
+        result=book(x,"ma",execution=fill,execution_includes_slip=True,marks=marks,ledger=ledger)
+        self.assertEqual(orders[0],orders[1])
+        self.assertEqual(result["unverifiedAction"],0)
+        self.assertAlmostEqual(marks[2][1]-marks[2][2],orders[0])
+        self.assertAlmostEqual(marks[3][2]-marks[2][2],orders[0])
+        self.assertAlmostEqual(marks[3][1]-1e6,ledger[-1][5])
+        fill.distributions=({},set(),{})
+        result=book(x,"ma",execution=fill,execution_includes_slip=True)
+        self.assertEqual(result["unverifiedAction"],2)
+        self.assertEqual(result["unverifiedSymbols"],1)
+        self.assertEqual(result["unverifiedSessions"],2)
+        self.assertEqual(result["unverifiedRepeat"],1)
+        self.assertEqual(result["firstActionGap"], {code:(days[2],"复权变动无匹配条款")})
+        self.assertEqual(result["exits"],0)
+
+    def test_missing_factor_cannot_hide_entitlement_or_change_other_budget(self):
+        days, codes, status, member, bars, exits, signals, eligible, audit = self.sample()
+        def two(a):
+            return np.repeat(a, 2, axis=1)
+        bars = {k: two(v) for k,v in bars.items()}
+        # First holding lacks an ex-date factor. A second stock is selected that evening.
+        bars["factor"][2,0] = np.nan
+        bars["close"][2:,0] = 50
+        signals["ma",2] = [(-1.6,1,0,0)]
+        x = (days, codes+["600001.SH"], two(status), two(member), bars,
+             {"ma":two(exits["ma"])}, signals, two(eligible), audit)
+        def fill(i,j,sell,n,op):
+            return op,"vwap"
+        fill.distributions = ({}, {(days[2],codes[0])}, {})
+        marks,ledger=[],[]
+        result=book(x,"ma",execution=fill,execution_includes_slip=True,ledger=ledger,marks=marks)
+        self.assertEqual([(t[1],t[2]) for t in ledger], [(codes[0],"buy"),("600001.SH","buy")])
+        self.assertEqual(marks[2][1:3],marks[1][1:3])
+        self.assertLessEqual(-ledger[1][4],marks[1][1]*.1)
+        self.assertEqual(result["unverifiedAction"],2)
+        self.assertEqual(result["carriedMarks"],2)
+
+    def test_temporary_missing_factor_recovers_without_event(self):
+        x = self.sample()
+        x[4]["factor"][2,0] = np.nan
+        x[4]["close"][2,0] = 99
+        def fill(i,j,sell,n,op):
+            return op,"vwap"
+        fill.distributions=({},set(),{})
+        marks,ledger=[],[]
+        book(x,"ma",execution=fill,execution_includes_slip=True,marks=marks,ledger=ledger)
+        self.assertEqual(marks[1][1:3],marks[2][1:3])
+        self.assertEqual(ledger[-1][0],x[0][3])
+
+    def test_partial_book_sells_keep_remainder_and_conserve_cash(self):
+        from fund_lab_execution import depth_trade
+        x=self.sample()
+        def fill(*args):
+            self.fail("unexpected fallback")
+        def match(i,j,sell,n,held,cash,lower,upper):
+            return depth_trade(x[1][j],[(1000,9000)],100 if sell else 200,
+                               sell,n,held,cash,lower,upper)
+        fill.depth_match=match
+        fill.depth_ask=lambda i,j:10
+        fill.distributions=({},set(),{})
+        marks,ledger=[],[]
+        result=book(x,"ma",execution=fill,execution_includes_slip=True,
+                    marks=marks,ledger=ledger,reserve=None)
+        self.assertEqual(result["partialDepth"],2)
+        self.assertEqual(result["partialSales"],1)
+        self.assertEqual(ledger[0][5],200)
+        self.assertEqual([m[3] for m in marks],[0,1,1,0])
+        self.assertAlmostEqual(marks[-1][2],1e6-fee(2000,False)-2*fee(1000,True))
+        self.assertAlmostEqual(marks[-1][2]-1e6,sum(t[5] for t in ledger[1:]))
+
+    def test_new_shares_locked_until_listing(self):
+        x=self.sample()
+        days,code,a=x[0],x[1][0],x[4]
+        a["factor"][2:]=2
+        a["open"][2:]=a["prev"][2:]=5
+        trades=[]
+        def fill(i,j,sell,n,op):
+            trades.append((i,n))
+            return op,"vwap"
+        fill.distributions=({(days[2],code):dict(recordDate=days[1],cashPerShare=0,
+            stockPerShare=1,listingDate=days[3])},set(),{})
+        ledger,marks=[],[]
+        result=book(x,"ma",execution=fill,execution_includes_slip=True,ledger=ledger,marks=marks)
+        self.assertEqual(result["lockedShares"],1)
+        self.assertEqual(result["partialSales"],1)
+        self.assertEqual(trades[1:],[(2,trades[0][1]),(3,trades[0][1])])
+        self.assertEqual([m[3] for m in marks],[0,1,1,0])
+        self.assertAlmostEqual(marks[2][1]-marks[2][2],5*trades[0][1])
+        self.assertAlmostEqual(marks[-1][2]-1e6,sum(entry[5] for entry in ledger[1:]))
+
+    def test_locked_odd_lots(self):
+        self.assertEqual(sellable_shares("600000.SH",140,100),100)
+        self.assertEqual(sellable_shares("600000.SH",40,40),40)
+        self.assertEqual(sellable_shares("600000.SH",140,0),0)
+        self.assertEqual(sellable_shares("688001.SH",400,150),0)
+        self.assertEqual(sellable_shares("688001.SH",150,150),150)
+        self.assertEqual(sellable_shares("300001.SZ",400000,400000),300000)
 
     def test_accounting(self):
         x = self.sample()
@@ -66,6 +225,16 @@ class Research(unittest.TestCase):
         self.assertEqual(original, book(x, "ma"))
         x[3][2] = False
         self.assertEqual(book(x, "ma")["delisted"], 1)
+
+    def test_window_fill_rechecks_price_bands_and_unknown_sell_status(self):
+        x = self.sample()
+        z = book(x, "ma", execution=lambda *args: (11., "vwap"), execution_includes_slip=True)
+        self.assertEqual(z["entries"], 0)
+        self.assertEqual(z["limitBuy"], 1)
+        x[2][2:, 0] = 0
+        z = book(x, "ma", execution=lambda *args: (10., "vwap"), execution_includes_slip=True)
+        self.assertEqual(z["entries"], 1)
+        self.assertEqual(z["exits"], 0)
 
     def test_lots_and_limit(self):
         self.assertEqual(lot("688001.SH", 1990, 10, 1e6), 0)
@@ -171,3 +340,42 @@ class Research(unittest.TestCase):
         self.assertIs(x[5], y[5])
         self.assertTrue(any(x[6].values()))
         self.assertFalse(any(y[6].values()))
+
+    def test_public_status_before_signal_and_archive_veto(self):
+        from fund_history import merge_session_risk
+        from fund_lab import guard_archive
+        flags = dict(zip("abcdefgh", [1, 2, 2, 0, 1, 2, 1, 0]))
+        before = np.array([0, 0, 1, 1, 3, 4, 1, 0], dtype=np.int8)
+        actual = merge_session_risk(before, list(flags), "600000.SH", lambda d, c: flags[d])
+        np.testing.assert_array_equal(actual, [1, 2, 4, 4, 3, 4, 1, 4])
+        x = self.sample()
+        guard_archive(x, lambda d, c: 2 if d == x[0][0] else 1)
+        self.assertFalse(x[7][0, 0])
+        self.assertFalse(x[6]["ma", 0])
+        self.assertTrue(x[7][1, 0])
+
+    def test_technical_cache_is_bound_to_risk_source(self):
+        import os, tempfile
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from research_cache import technical_panel
+        calls = []
+        def build(daily, end, risk_dir, public_risk):
+            calls.append(public_risk(end, "600000.SH"))
+            return self.sample()
+        with tempfile.TemporaryDirectory() as name, patch.dict(os.environ, CHIVES_FACTORS="offline"):
+            root = Path(name)
+            daily = root / "daily.sqlite"
+            daily.touch()
+            shared = SimpleNamespace(stats={}, risk=lambda d, c: 1)
+            def run():
+                return technical_panel(daily, "2026-01-06", None, root, build, shared)
+            with self.assertRaises(ValueError):
+                run()
+            shared.stats["riskHash"] = "a" * 64
+            run()
+            run()
+            shared.stats["riskHash"] = "b" * 64
+            shared.risk = lambda d, c: 2
+            run()
+            self.assertEqual(calls, [1, 2])

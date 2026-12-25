@@ -111,7 +111,8 @@ export class FundStrategyScan {
   private earningsRetryAfter=0;
   private openingScan?:{key:string;expires:number;task:Promise<Record<string,WaveDay>>};
   constructor(private root:string, private daily:string,private catalogFile=join(root,'config','fund-strategies.json'),
-    private waveSource?:(day:string)=>Promise<WaveDay|undefined>,private replayValuationPath?:string,private isolateUnavailable=false) {}
+    private waveSource?:(day:string)=>Promise<WaveDay|undefined>,private replayValuationPath?:string,private isolateUnavailable=false,
+    private sessionRiskFile?:(day:string)=>string|undefined) {}
   private replayArguments(){
     return this.replayValuationPath?['--replay-valuation',this.replayValuationPath]:[];
   }
@@ -238,10 +239,12 @@ export class FundStrategyScan {
     const started=new Date();
     if (!batch || batch.expires<=+started) {
       const catalogFile=this.catalogFile;
+      const riskFile=this.isolateUnavailable&&researchAsOf?this.sessionRiskFile?.(day):undefined;
       const task = this.withWaveSnapshot(catalogFile,day,undefined,args=>promisify(execFile)(this.python, [
         join(this.root,'scripts','fund-strategy-scan.py'),this.daily,day,
         catalogFile,this.fundamentals,'--compressed',...(this.isolateUnavailable?['--isolate-unavailable']:[]),
         ...(researchAsOf?['--research-as-of',researchAsOf.toISOString()]:[]),
+        ...(riskFile?['--session-risk',riskFile]:[]),
         ...this.replayArguments(),...args,
       ],{encoding:'buffer',maxBuffer:64*1024*1024,timeout:90_000,windowsHide:true}))
         .then(result=>parseBoards(result.stdout));

@@ -31,3 +31,12 @@ it('refreshes shared scans and diagnostics exactly at the Beijing close',async()
    expect(calls).toBe(4);
  }finally{vi.useRealTimers();}
 });
+
+it('pins the most recent closed session to trial start and caps earlier days at Beijing midnight',async()=>{
+ const {creationScanCutoff}=await import('../src/strategies/creation-history.js');
+ const started=new Date('2026-12-24T16:20:18.500+08:00');
+ expect(creationScanCutoff('2026-12-24',started)).toEqual(started);
+ expect(creationScanCutoff('2026-12-23',started)).toEqual(new Date('2026-12-23T23:59:59+08:00'));
+ expect(()=>creationScanCutoff('2026-12-25',started)).toThrow('尚未收盘');
+ expect(()=>creationScanCutoff('2026-12-24',new Date('2026-12-24T14:59:59+08:00'))).toThrow('尚未收盘');
+});

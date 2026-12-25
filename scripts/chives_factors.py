@@ -1,5 +1,10 @@
 """Content-addressed, anonymous research factors. No prices or identifiers on the wire."""
 import argparse
+from contextlib import contextmanager
+try:
+    import fcntl
+except ImportError:
+    fcntl = None
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
@@ -113,17 +118,50 @@ def verified(blob, item):
             and hashlib.sha256(blob).hexdigest() == item['sha256'])
 
 
-def fetch(months, cache=CACHE, refresh=False):
+@contextmanager
+def download_lock(path):
+    if fcntl is None:
+        yield
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.with_name(path.name+".lock").open("a") as lock:
+        deadline = time.monotonic()+15
+        while True:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("factor cache busy")
+                time.sleep(.05)
+        yield
+
+
+def fetch(months, cache=CACHE, refresh=False, through=None):
     index = cache/'index.json'
-    if refresh or not index.exists() or time.time()-index.stat().st_mtime > 21600:
-        data = download('index.json', 65536)
-        info = json.loads(data)
-        if info.get('schema') != SCHEMA or not isinstance(info.get('months'), dict):
-            raise ValueError('bad schema')
-        atomic(index, data)
-    info = json.loads(index.read_bytes())
-    if info['schema'] != SCHEMA:
-        raise ValueError('schema')
+    def cached():
+        try:
+            info = json.loads(index.read_bytes())
+            if info.get('schema') == SCHEMA and isinstance(info.get('months'), dict):
+                return info
+        except (OSError, ValueError, AttributeError):
+            pass
+        return None
+    def stale(info):
+        if info is None:
+            return True
+        lagging = through and str(info.get('through', '')) < through
+        return time.time()-index.stat().st_mtime > (900 if lagging else 21600)
+    info = cached()
+    if refresh or stale(info):
+        with download_lock(index):
+            info = cached()
+            if refresh or stale(info):
+                data = download('index.json', 65536)
+                info = json.loads(data)
+                if not isinstance(info,dict) or info.get('schema') != SCHEMA or not isinstance(info.get('months'), dict):
+                    raise ValueError('bad schema')
+                atomic(index, data)
     def sync(month):
         if not re.fullmatch(r'\d{4}-\d{2}', month) or month not in info['months']:
             return 0
@@ -131,11 +169,19 @@ def fetch(months, cache=CACHE, refresh=False):
         path = cache/(month+'.bin')
         if path.is_file() and verified(path.read_bytes(), item):
             return 0
-        blob = download(path.name, LIMIT)
-        if not verified(blob, item):
-            raise ValueError('checksum')
-        atomic(path, blob)
-        return len(blob)
+        with download_lock(path):
+            if path.is_file() and verified(path.read_bytes(), item):
+                return 0
+            # A concurrent refresh may have changed the current month.
+            if (cached() or {}).get('months', {}).get(month) != item:
+                raise ValueError('factor index changed')
+            blob = download(path.name, LIMIT)
+            if not verified(blob, item):
+                raise ValueError('checksum')
+            if (cached() or {}).get('months', {}).get(month) != item:
+                raise ValueError('factor index changed')
+            atomic(path, blob)
+            return len(blob)
     with ThreadPoolExecutor(max_workers=3) as pool:
         return sum(pool.map(sync, sorted(set(months))))
 
@@ -162,19 +208,27 @@ def lookup(rows, windows):
     return result['key'] == k, result
 
 
+def warm_months(months, through, cache):
+    if os.environ.get('CHIVES_FACTORS') in ('off','offline'):
+        return
+    marker = cache/'offline'
+    try:
+        if not marker.exists() or time.time()-marker.stat().st_mtime > 900:
+            fetch(months, cache, through=through)
+    except (OSError, ValueError, KeyError, TypeError):
+        try:
+            cache.mkdir(parents=True, exist_ok=True)
+            marker.touch()
+        except OSError:
+            pass
+
+
 def scanner_factors(day, c, cache=CACHE):
     month = day[:7]
     if os.environ.get('CHIVES_FACTORS') == 'off':
         return None
     try:
-        if os.environ.get('CHIVES_FACTORS') != 'offline':
-            marker = cache/'offline'
-            if not marker.exists() or time.time()-marker.stat().st_mtime > 900:
-                try:
-                    fetch([month], cache)
-                except (OSError, ValueError, KeyError, TypeError):
-                    cache.mkdir(parents=True, exist_ok=True)
-                    marker.touch()
+        warm_months([month], day, cache)
         rows = pack(month, cache)
         hit, result = lookup(rows, c[:, -124:])
         if not hit.any():
@@ -186,11 +240,14 @@ def scanner_factors(day, c, cache=CACHE):
 
 class TrendLibrary:
     """Use cached monthly statistics in multi-year optimisation without per-stock I/O."""
-    def __init__(self, days, cache=CACHE):
+    def __init__(self, days, cache=CACHE, *, online=False):
         self.months = {}
         if os.getenv('CHIVES_FACTORS') == 'off':
             return
-        for month in sorted({d[:7] for d in days}):
+        months = sorted({d[:7] for d in days})
+        if online and months:
+            warm_months(months, max(days), cache)
+        for month in months:
             try:
                 records = pack(month,cache)
             except (OSError, ValueError, TypeError, KeyError):

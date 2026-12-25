@@ -37,6 +37,7 @@ from fund_composite import calculate as composite_signals, closes_period, refere
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--isolate-unavailable", action="store_true")
+parser.add_argument("--session-risk", type=Path)
 parser.add_argument("db", type=Path)
 parser.add_argument("day")
 parser.add_argument("catalog", type=Path)
@@ -82,6 +83,13 @@ if args.diagnose_close_as_of:
             or observed.utcoffset() is None
             or not datetime.fromisoformat(day+"T15:00:00+08:00") <= observed <= cutoff):
         parser.error("收盘诊断时点只用于当日盘后诊断")
+    cutoff = observed
+# The trial may start today after close and reach this session hours later.
+# Freeze the decision clock before loading any time-sensitive evidence.
+if args.isolate_unavailable and args.research_as_of:
+    observed = args.research_as_of
+    if observed.utcoffset() is None or not datetime.fromisoformat(day+"T15:00:00+08:00") <= observed <= cutoff:
+        parser.error("历史选股时点必须在该日收盘后且不晚于当前时间")
     cutoff = observed
 if args.research_as_of and (args.research_as_of.utcoffset() is None or args.research_as_of < cutoff
                           or args.research_as_of > datetime.now(day_end.tzinfo) or args.as_of):
@@ -253,7 +261,14 @@ with sqlite3.connect(args.db.resolve().as_uri() + "?mode=ro", uri=True) as db:
         from fund_history import risk_panel
         risk_dir = args.db.resolve().parent.parent / "fund-lab/archive/research-status"
         panel = risk_panel(risk_dir, calendar, [])
-    risk, disagreed, halted = resolve(today, panel, market_rows, session_names, archive)
+    public_risk = None
+    if args.session_risk:
+        if not (args.isolate_unavailable and args.research_as_of):
+            parser.error("公共风险切片仅用于历史选股")
+        from fund_session_risk import session_risk
+        snapshot = json.loads(args.session_risk.read_text(encoding="utf-8"))
+        public_risk = session_risk(snapshot, day)
+    risk, disagreed, halted = resolve(today, panel, market_rows, session_names, archive, public_risk)
     if not args.isolate_unavailable:
         risk = {c: is_st_name(n) for c, n in session_names.items()}
     covered = sum(close is not None and code in risk and code not in disagreed for code, _, close, _ in market_rows)
@@ -283,6 +298,8 @@ if args.isolate_unavailable:
     blocked = exclusions(market_rows, risk, disagreed, halted)
     market_coverage["riskWithoutName"] = sum(c in risk and c not in session_names and c not in blocked
                                              for c, *_ in market_rows)
+    if public_risk:
+        market_coverage["openingRiskSha256"] = snapshot["sha256"]
     if panel:
         market_coverage["riskPanelSha256"] = (risk_dir / "daily-risk.sha256").read_text().strip()
     available = expected - len(blocked)
@@ -402,7 +419,7 @@ def percentile(a, ascending=True):
     return pd.Series(np.where(eligible,a,np.nan)).rank(pct=True, ascending=ascending,method="max").to_numpy()
 
 use_cache = args.isolate_unavailable and args.research_as_of and os.getenv("CHIVES_FACTORS") != "off"
-shared = scanner_factors(day, c) if use_cache else None
+shared = (lambda: scanner_factors(day, c)) if use_cache else None
 features = indicators(day, c, h, l, v, shared, CACHE if use_cache else None)
 ma10, ma20, ma60, ma120, vr, sd, bandwidth, atr = (
     features[k] for k in ("ma10","ma20","ma60","ma120","vr","sd","bandwidth","atr"))

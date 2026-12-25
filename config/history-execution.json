@@ -1,0 +1,7 @@
+{
+  "ideal": [3, 200],
+  "standard": [5, 100],
+  "conservative": [10, 50],
+  "severe": [20, 20],
+  "calibration": {"effective": "2026-12-25", "slipBps": {"ideal": 3, "standard": 14, "conservative": 22, "severe": 33}}
+}

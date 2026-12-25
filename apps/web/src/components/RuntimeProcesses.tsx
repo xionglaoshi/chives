@@ -149,6 +149,12 @@ export function RuntimeProcesses({ runtime, error }: { runtime: RuntimeSettingsD
           {runtime.fundOperations && <ProcessCard name="Chives 经营引擎" description={fundOperationsDescription}
             state={fundProcess === 'running' && fundIssues ? 'degraded' : runtime.fundOperations.process}
             labelOverride={fundLabel} interaction={interaction}/>}
+          {runtime.historyEngine && <ProcessCard name="Chives 历史撮合引擎" icon="history"
+            state={!runtime.historyEngine.installed?'error':'standby'}
+            labelOverride={!runtime.historyEngine.installed?'组件待检查':runtime.historyEngine.through?'按需调用 · 策略研究':'首次使用时同步'}
+            description={`标准模式用首五分钟均价估算，严格模式只认盘口。缺对应数据时不成交。${runtime.historyEngine.through?'本机公共索引截至 '+runtime.historyEngine.through+'。':'公共索引待同步。'}已缓存 ${runtime.historyEngine.bars} 个五分钟月包，使用前校验摘要。本机有 ${runtime.historyEngine.books} 个开盘日期目录，逐笔覆盖待核。开盘风险包${runtime.historyEngine.riskCached?'已校验':'尚无已校验缓存'}，公共分红包${runtime.historyEngine.distributionsCached?'已校验':'尚无已校验缓存'}。压力测试按单边滑点 / 成交量上限分档。
+${runtime.historyEngine.profiles.join('，')}。创建前逐日核对决策和账目。`}
+            interaction={interaction}/>}
           {runtime.collaboration && <ProcessCard name="Chives 协作引擎" icon="tasks"
             description={collaborationDescription} state={runtime.collaboration.process} interaction={interaction}/>}</div>
       </section>

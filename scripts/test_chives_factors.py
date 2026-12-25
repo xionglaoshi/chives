@@ -17,6 +17,69 @@ class Factors(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
 
+    @unittest.skipIf(cf.fcntl is None, "requires POSIX cache locking")
+    def test_concurrent_cold_bots_share_download_and_repair(self):
+        import hashlib, time
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        calls=[]
+        month="2026-12"
+        cache=self.root/"factors"
+        data=cf.compute(np.arange(1.,125.)[None,:]).tobytes()
+        manifest=json.dumps(dict(schema=cf.SCHEMA,months={month:dict(
+            bytes=len(data),sha256=hashlib.sha256(data).hexdigest())})).encode()
+        def get(name,limit):
+            calls.append(name)
+            time.sleep(.03)
+            return manifest if name=="index.json" else data
+        start=Barrier(4)
+        def run(_):
+            start.wait()
+            return cf.fetch([month],cache)
+        with patch.object(cf,"download",side_effect=get), ThreadPoolExecutor(max_workers=4) as pool:
+            self.assertEqual(sum(pool.map(run,range(4))),len(data))
+            self.assertEqual(calls,["index.json",month+".bin"])
+            (cache/"index.json").write_bytes(b"broken")
+            self.assertEqual(sum(pool.map(run,range(4))),0)
+            self.assertEqual(calls,["index.json",month+".bin","index.json"])
+            (cache/(month+".bin")).write_bytes(b"bad")
+            self.assertEqual(sum(pool.map(run,range(4))),len(data))
+            self.assertEqual(len(calls),4)
+
+    def test_offline_factors_do_not_retry_per_day(self):
+        cache=self.root/"offline-test"
+        with patch.dict(cf.os.environ,CHIVES_FACTORS="on"),patch.object(cf,"download",side_effect=TimeoutError()) as get:
+            for day in ["2026-12-23","2026-12-24"]:
+                self.assertIsNone(cf.scanner_factors(day,np.arange(1.,125.)[None,:],cache))
+            self.assertEqual(get.call_count,1)
+
+    def test_optimisation_missing_month_and_lagged_refresh(self):
+        import hashlib, os, time
+        cache=self.root/"optimise"
+        days=["2026-12-31","2027-01-04"]
+        blob=cf.compute(np.arange(1.,125.)[None,:]).tobytes()
+        item=dict(bytes=len(blob),sha256=hashlib.sha256(blob).hexdigest())
+        manifest=dict(schema=cf.SCHEMA,through=days[0],months={"2026-12":item})
+        calls=[]
+        def get(name,limit):
+            calls.append(name)
+            return json.dumps(manifest).encode() if name=="index.json" else blob
+        with patch.object(cf,"download",side_effect=get),patch.dict(os.environ,CHIVES_FACTORS="on"):
+            self.assertFalse(cf.TrendLibrary(days,cache).months)
+            self.assertEqual(calls,[])
+            cf.TrendLibrary(days,cache,online=True)
+            cf.TrendLibrary(days,cache,online=True)
+            self.assertEqual(calls,["index.json","2026-12.bin"])
+            manifest["through"]=days[1]
+            manifest["months"]["2027-01"]=item
+            os.utime(cache/"index.json",(time.time()-910,)*2)
+            lib=cf.TrendLibrary(days,cache,online=True)
+            self.assertEqual(set(lib.months),{"2026-12","2027-01"})
+            self.assertEqual(calls,["index.json","2026-12.bin","index.json","2027-01.bin"])
+            with patch.dict(os.environ,CHIVES_FACTORS="offline"):
+                self.assertEqual(set(cf.TrendLibrary(days,cache,online=True).months),set(lib.months))
+            self.assertEqual(len(calls),4)
+
     def test_window_and_future(self):
         data = np.arange(300., 46., -1)
         before = cf.compute(data[-125:-1][None,:])
@@ -75,6 +138,11 @@ class Factors(unittest.TestCase):
         used=indicators('2026-01-05',c,c+1,c-1,c,shared,self.root)
         for k in raw:
             np.testing.assert_array_equal(raw[k],used[k])
+        def unnecessary():
+            self.fail("warm cache must not query the factor server or hash windows")
+        hot=indicators('2026-01-05',c,c+1,c-1,c,unnecessary,self.root)
+        for k in raw:
+            np.testing.assert_array_equal(raw[k],hot[k])
         c[0,-1]+=1
         other=indicators('2026-01-05',c,c+1,c-1,c,None,self.root)
         self.assertNotEqual(other['ma20'][0],used['ma20'][0])

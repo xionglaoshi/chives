@@ -47,3 +47,33 @@ it('rejects absent, corrupt and out-of-band depth even when turnover is positive
   expect(matchOpening({...quote,order_book:{asks:[{price:8,shares:1000}],bids:[]}},lot(code)!,false,0,10000))
     .toEqual({failure:'盘口价格与当日涨跌停区间冲突',evidenceGap:true});
 });
+
+it('uses only completed five-minute windows, freezes size before VWAP, and never invents depth',()=>{
+  const end=new Date(day+'T09:35:00+08:00');
+  const bar={code,price:10,prev_close:10,limit_up:11,limit_down:9,volume_shares:100000,quote_time:end.toISOString(),
+    high:10.3,low:9.8,amount:1005000,source:'test'};
+  const policy={scenario:'standard' as const,slipBps:5,capacityBps:100};
+  const order={code,name:'测试',signal:prior,budget:5101,side:'买入' as const,reason:'验证均价'};
+  function run(bars:typeof bar[],clock=end){
+    const fund=account([order]);
+    execute(fund,prior,bars,clock,true,[],undefined,{bars,policy});
+    return fund;
+  }
+  const fund=run([bar]);
+  expect(fund.trades[0]).toMatchObject({price:10.06,shares:400,matching:{method:'opening-vwap-v1',window:{vwap:10.05}}});
+  expect(fund.cash).toBe(5970.96);
+  expect(run([{...bar,amount:990000}]).trades[0]?.shares).toBe(400);
+  for(const rejected of [run([]),run([bar,bar]),run([bar],at),run([{...bar,amount:1090000}]),
+    run([{...bar,volume_shares:20000,amount:200000}]),run([{...bar,quote_time:at.toISOString()}])]){
+    expect(rejected.trades[0]?.shares).toBe(0);
+    expect(rejected.cash).toBe(10000);
+  }
+});
+
+it('does not treat unlocked shares as the entire remaining odd lot',()=>{
+  const star='688001.SH',rules=lot(star)!;
+  const q={...quote,code:star,order_book:{bids:[{price:9.99,shares:500}],asks:[]}};
+  expect(matchOpening(q,rules,true,190,0,90)).toMatchObject({failure:expect.any(String)});
+  expect(matchOpening(q,rules,true,190,0,190)).toMatchObject({fill:{shares:190}});
+  expect(matchOpening(quote,lot(code)!,true,250,0,140)).toMatchObject({fill:{shares:100}});
+});

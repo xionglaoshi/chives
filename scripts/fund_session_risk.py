@@ -2,7 +2,18 @@
 from cn_daily_store.limits import is_st_name
 
 
-def resolve(day_index, panel, rows, names, archive):
+def session_risk(snapshot, day):
+    import re
+    states = snapshot.get("states")
+    if (snapshot.get("day") != day or not re.fullmatch(r"[0-9a-f]{64}", snapshot.get("sha256", ""))
+            or not isinstance(states, dict) or not states
+            or any(not re.fullmatch(r"[0-9]{6}\.(SH|SZ)", code) or flag not in ("0", "1", "2")
+                   for code, flag in states.items())):
+        raise ValueError("公共风险状态与选股日不一致")
+    return states
+
+
+def resolve(day_index, panel, rows, names, archive, public=None):
     known = {c: is_st_name(n) for c, n in names.items() if n}
     conflicts, halted = set(), set()
     for code, opening, close, volume in rows:
@@ -13,6 +24,10 @@ def resolve(day_index, panel, rows, names, archive):
                 conflicts.add(code)
             if not status.trading:
                 halted.add(code)
+        if public is not None and code.endswith((".SH", ".SZ")):
+            flag = public.get(code)
+            if flag not in ("1", "2") or known.setdefault(code, flag == "2") != (flag == "2"):
+                conflicts.add(code)
         if code not in panel:
             continue
         indices, flags, opens, closes = panel[code]

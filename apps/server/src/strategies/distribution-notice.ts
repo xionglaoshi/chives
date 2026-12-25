@@ -6,7 +6,7 @@ const revisionNotice=/更正|补充|取消|终止|暂缓/;
 const distributionTerms=/权益分派|分红派息|现金分红|现金红利|利润分配|转增股本/;
 export const isCorrection=(title:string)=>revisionNotice.test(title)
   &&(implementation.test(title)||/(权益分派|分红派息)/.test(title)&&!/预案|议案/.test(title));
-const filingUrl=/^https:\/\/static\.cninfo\.com\.cn\/finalpage\/\d{4}-\d{2}-\d{2}\/\d+\.PDF$/;
+const filingUrl=/^https:\/\/static\.cninfo\.com\.cn\/finalpage\/\d{4}-\d{2}-\d{2}\/\d+\.(?:PDF|pdf)$/;
 export const day=(at:Date)=>new Date(+at+28800000).toISOString().slice(0,10);
 export const compact=(text:string)=>text.normalize('NFKC').replace(/\s+/g,'').replace(/[，、]/g,',');
 export const symbols=(codes:readonly string[])=>[...new Set(codes)].filter(code=>/^\d{6}\.(SH|SZ|BJ)$/.test(code));
@@ -99,18 +99,26 @@ export function normalizeDistribution(code:string,filing:Filing,document:Documen
       knownAt:knownAt.toISOString(),revision,reason,rights:true}};
   }
   const adjustments=text.replace(/差异化分红送转[:：]否/g,'');
-  const differential=/差异化(?:分红送转|分红方案|权益分派)|(?:除权前|现有|公司)总股本(?:折算|摊薄)|按(?:公司)?(?:现有)?总股本折算/.test(adjustments);
+  const buybackReferences=Array.from(text.matchAll(
+    /(?:除权除息价计算时|计算除息价时),每股现金红利应以(\d+(?:\.\d+)?)元\/股计算\(每股现金红利=现金分红总额÷总股本/g),m=>Number(m[1]));
+  const differential=buybackReferences.length>0||/差异化(?:分红送转|分红方案|权益分派)|(?:除权前|现有|公司)总股本(?:折算|摊薄)|按(?:公司)?(?:现有)?总股本折算/.test(adjustments);
   const table=Array.from(text.matchAll(new RegExp(String.raw`股权登记日最后交易日(?:除权\(息\)日)?现金红利发放日(?:除权\(息\))?日?A股`+
     datePattern+String.raw`(?:[-—－]|(?:\d{4}[/.-]\d{1,2}[/.-]\d{1,2}))`+datePattern+datePattern,'g')));
+  table.push(...text.matchAll(new RegExp(String.raw`股权登记日除权\(息\)日现金红利发放日`+
+    datePattern+datePattern+datePattern,'g')));
   const tableDates=(start:number)=>table.flatMap(row=>parsedDate(row,start)??[]);
   const stockTable=Array.from(text.matchAll(new RegExp(String.raw`(?:新增无限售条件流通股份股权登记日除权\(息\)日上市日|股权登记日除权\(息\)日新增无限售条件流通股份上市日|新增无限售条件流通股股权登记日除权\(息\)日份上市日)`+
     datePattern+datePattern+datePattern,'g')));
   const stockDates=(start:number)=>stockTable.flatMap(row=>parsedDate(row,start)??[]);
   const combinedTable=Array.from(text.matchAll(new RegExp(String.raw`(?:股权登记日除权\(息\)日新增无限售条件流通股份上市日现金红利发放日|新增无限售条件流股权登记日除权\(息\)日现金红利发放日通股份上市日)`+
     datePattern+datePattern+datePattern+datePattern,'g')));
+  combinedTable.push(...text.matchAll(new RegExp(String.raw`股份类别股权登记日最后交易日除权\(息\)日新增无限售条件流通股份上市日现金红利发放日A股`+
+    datePattern+'[-—]'+datePattern+datePattern+datePattern,'g')));
   const combinedDates=(start:number)=>combinedTable.flatMap(row=>parsedDate(row,start)??[]);
   const recordDate=oneDate(labeledDates(text,'股权登记日(?:为:?|:)'),tableDates(1),stockDates(1),combinedDates(1));
-  const exDate=oneDate(labeledDates(text,'除权(?:除息|\\(息\\))日(?:为:?|:)'),tableDates(4),stockDates(4),combinedDates(4));
+  const explicitEx=labeledDates(text,'除权(?:除息日|\\(息\\)日|日\\(除息日\\))(?:为:?|:)');
+  const cashEx=labeledDates(text,'(?<!除权)除息日(?:为:?|:)');
+  const exDate=oneDate(explicitEx,cashEx,tableDates(4),stockDates(4),combinedDates(4));
   const unresolved=(reason:string,protect:boolean):Normalized=>({pending:reason,...(protect?{hold:{
     code,...(exDate&&!corrective?{exDate}:{}),filingDate:filing.date,knownAt:knownAt.toISOString(),revision,reason,
   }}:{})});
@@ -119,16 +127,31 @@ export function normalizeDistribution(code:string,filing:Filing,document:Documen
   if(!recordDate||!exDate||filing.date>recordDate||exDate<=recordDate){
     return unresolved('股权登记日或除权日缺失、冲突',!!exDate);
   }
-  const amounts=ratios(text,/每(\d*)股(?:(?:人民币)?(?:派发?|分配)(?:现金(?:红利|股利))?|现金(?:红利|股利))(?:人民币)?(\d+(?:\.\d+)?)元(?:人民币现金|人民币)?\(含税/g);
+  const cashPattern=/每(\d*)股(?:(?:人民币)?(?:派发?|分配)(?:现金(?:红利|股利))?|现金(?:红利|股利))(?:为)?(?:人民币)?(\d+(?:\.\d+)?)元(?:人民币现金|人民币)?\(含税/g;
+  let amounts=ratios(text,cashPattern);
   const bonus=ratios(text,/每(\d*)股(?:派)?送(?:红股|股利)?(\d+(?:\.\d+)?)股/g);
   const transfers=ratios(text,/每(\d*)股转增(?:股份?)?(\d+(?:\.\d+)?)股/g);
+  // Require both the adjusted resolution and the same gross rate on the post-buyback base.
+  if(amounts.length===2&&buybackReferences.length===1&&!bonus.length&&!transfers.length&&code.endsWith('.SZ')){
+    const occurrences=Array.from(text.matchAll(cashPattern),m=>Number(m[2])/Number(m[1]||1));
+    const actual=Array.from(text.matchAll(
+      /回购[^。;]{0,90}股后的[\d,]+(?:\.\d+)?股为基数,(?:向全体股东)?每10股派(\d+(?:\.\d+)?)元人民币现金\(含税/g),m=>Number(m[1])/10);
+    if(actual.length===1&&occurrences.length===3&&occurrences[0]!==actual[0]&&
+      occurrences[1]===actual[0]&&occurrences[2]===actual[0]&&buybackReferences[0]!<actual[0]!)amounts=[actual[0]!];
+  }
   if([amounts,bonus,transfers].some(values=>values.length>1)){
     return unresolved('公告列出多组分派比例',true);
   }
   const cashPerShare=amounts[0]??0;
   const stockPerShare=(bonus[0]??0)+(transfers[0]??0);
-  const referenceCash=[...new Set(Array.from(text.matchAll(
-    /股权登记日收盘价[-−](\d+(?:\.\d+)?)元\/(?:股|份)/g),match=>Number(match[1])))];
+  const datedCash=Array.from(text.matchAll(
+    /股权登记日收盘价[-−]按公司总股本折算的每股现金红利=公司(\d{4})年(\d{1,2})月(\d{1,2})日收盘价[-−](\d+(?:\.\d+)?)元\/股/g));
+  if(differential&&datedCash.some(m=>parsedDate(m)!==recordDate))return unresolved('除息参考价日期与登记日冲突',true);
+  const referenceCash=[...new Set([...buybackReferences,...datedCash.map(m=>Number(m[4])),...Array.from(text.matchAll(
+    /(?:除权\(息\)参考价格|÷\(1\+0\))=\(前收盘价格[-−](\d+(?:\.\d+)?)\)(?:÷\(1\+0\))?元\/股(?=。?三,相关日期)/g),m=>Number(m[1])),...Array.from(text.matchAll(
+    /除权\(息\)参考价格=前收盘价格[-−](\d+(?:\.\d+)?)(?=三,相关日期)/g),match=>Number(match[1])),...Array.from(text.matchAll(
+    /(?:股权登记日收盘价|前收盘价格)[-−](\d+(?:\.\d+)?)元\/(?:股|份)/g),match=>Number(match[1]))])];
+  if(stockPerShare&&!oneDate(explicitEx,stockDates(4),combinedDates(4)))return unresolved('送转除权日待核',true);
   const diluted=differential&&stockPerShare?dilutedStockTerms(text,cashPerShare,stockPerShare):undefined;
   if(differential&&(stockPerShare?!diluted:referenceCash.length!==1||!(referenceCash[0]!>0&&referenceCash[0]!<=cashPerShare))){
     return unresolved('差异化分派需核对交易所调整口径',true);

@@ -1,3 +1,4 @@
+import { officialSource } from '../src/strategies/distribution-notice.js';
 import { createServer } from 'node:http';
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -329,5 +330,70 @@ it('holds only the indexed security through a PDF outage, then requires verified
     allowFailure();
     server.close();
     rmSync(directory,{recursive:true,force:true});
+  }
+});
+
+it('keeps the actual dividend separate from the diluted previous-close deduction',()=>{
+  const notice={date:'2024-10-09',title:'半年度权益分派实施公告',
+    url:'https://static.cninfo.com.cn/finalpage/2024-10-09/1221342427.PDF'};
+  const body=`证券代码：603529 差异化分红送转：是 每股现金红利为0.332元（含税）
+    股份类别 股权登记日 最后交易日 除权（息）日 现金红利发放日
+    Ａ股 2024/10/15 － 2024/10/16 2024/10/16
+    除权除息参考价格=（前收盘价格-0.3317元/股）/（1+0）`;
+  const parse=(text:string)=>normalizeDistribution('603529.SH',notice,{...document,url:notice.url,text},seen);
+  expect(parse(body)).toMatchObject({action:{cashPerShare:.332,cashForReference:.3317}});
+  expect(parse(body+' 股权登记日收盘价-0.332元/股')).toHaveProperty('pending');
+});
+
+it('checks the record date and the zero share change in differential cash formulas',()=>{
+  const body=document.text.replace(/同时.*|转增的无限售.*/g,'')+'差异化分红送转：是';
+  const parse=(formula:string)=>normalizeDistribution('001309.SZ',filing,{...document,text:body+formula},seen);
+  const dated='股权登记日收盘价-按公司总股本折算的每股现金红利=公司2026年10月12日收盘价-1.40元/股';
+  const sh='除权(息)参考价格=(前收盘价格-1.41)÷(1+0)元/股三、相关日期';
+  expect(parse(dated)).toMatchObject({action:{cashPerShare:1.5,cashForReference:1.4}});
+  expect(parse(dated.replace('12日','13日'))).toHaveProperty('pending');
+  expect(parse(sh)).toMatchObject({action:{cashForReference:1.41}});
+  expect(parse(sh.replace('1+0','1+0.1'))).toHaveProperty('pending');
+  expect(parse(dated+sh)).toHaveProperty('pending');
+});
+
+it('separates a repeated adjusted gross amount from the buyback reference and rejects ambiguity',()=>{
+  const parse=(text:string)=>normalizeDistribution('001309.SZ',filing,{...document,text},seen);
+  const text=`证券代码：001309 原方案每10股派发现金红利0.27元（含税）。
+  调整方案每10股派现金红利0.271427元（含税）。
+  扣除回购股份10,000股后的1,000,000股为基数，每10股派0.271427元人民币现金（含税）。
+  除权除息价计算时，每股现金红利应以0.0265847元/股计算（每股现金红利=现金分红总额÷总股本）。
+  股权登记日为2026年10月12日，除权除息日为2026年10月13日。现金红利将于2026年10月13日发放。`;
+  expect(parse(text)).toMatchObject({action:{cashPerShare:0.271427/10,cashForReference:0.0265847}});
+  for(const changed of [text.replace('回购','其他'),text.replace('0.271427','0.27'),
+    text.replace('0.0265847','0.03'),text.replace('总额÷总股本','总额÷其他'),text+'每10股派1元（含税）']){
+    expect(parse(changed)).toHaveProperty('pending');
+  }
+});
+
+it('accepts 除权日（除息日） and blocks contradictory dates',()=>{
+  const text=document.text.replace('除权除息日为','除权日（除息日）为：');
+  const parse=(text:string)=>normalizeDistribution('001309.SZ',filing,{...document,text},seen);
+  expect(parse(text)).toEqual(parse(document.text));
+  expect(parse(text+'除权除息日为2026年10月14日。')).toMatchObject({pending:expect.any(String)});
+});
+
+it('uses a standalone 除息日 only for cash and checks the A-share listing column separately',()=>{
+  const parse=(text:string)=>normalizeDistribution('001309.SZ',filing,{...document,text},seen);
+  const body=document.text.replace('除权除息日为','除息日为：');
+  expect(parse(body)).toHaveProperty('pending');
+  expect(parse(body.replace(/同时.*。/,'').replace(/转增的.*。/,''))).toMatchObject({action:{type:'cash-dividend',exDate:'2026-10-13'}});
+  const table=document.text.split('本次权益分派股权')[0]+
+    '股份类别 股权登记日 最后交易日 除权（息）日 新增无限售条件流通股份上市日 现金红利发放日 Ａ股 2026/10/12－2026/10/13 2026/10/14 2026/10/13';
+  expect(parse(table)).toMatchObject({action:{listingDate:'2026-10-14',paymentDate:'2026-10-13'}});
+  expect(parse(table+'除息日为2026年10月15日')).toHaveProperty('pending');
+});
+
+it('preserves exact CNINFO PDF path case and rejects changed suffix or date',()=>{
+  const url='https://static.cninfo.com.cn/finalpage/2025-01-03/1222225064.pdf';
+  const source=(path:string)=>officialSource('301586.SZ',{...filing,date:'2025-01-03',url:path});
+  expect(source(url)).toBe(url);
+  for(const bad of [url+'.html',url+'?x',url.replace('01-03','01-02'),url.replace('static.','fake.')]){
+    expect(source(bad)).toBeUndefined();
   }
 });

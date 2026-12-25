@@ -44,3 +44,15 @@ it('shows the same local explanation on hover, focus and click without opening a
   fireEvent.pointerDown(document.body, { pointerType: 'touch' });
   expect(screen.queryByRole('tooltip')).toBeNull();
 });
+
+it('reports matching inputs without claiming complete coverage',()=>{
+  render(<RuntimeProcesses runtime={{...runtime,historyEngine:{installed:true,riskCached:true,distributionsCached:false,through:"2026-12-18",bars:3,books:9,profiles:['标准 0.05% / 1%']}}} error={null}/>);
+  fireEvent.click(screen.getByRole('button',{name:/历史撮合引擎/}));
+  const detail=screen.getByRole('tooltip').textContent;
+  expect(detail).toContain('本机公共索引截至 2026-12-18');
+  expect(detail).toContain('3 个五分钟月包');
+  expect(detail).toContain('开盘风险包已校验');
+  expect(detail).toContain('公共分红包尚无已校验缓存');
+  expect(detail).toContain('9 个开盘日期目录');
+  expect(detail).toContain('标准 0.05% / 1%');
+});

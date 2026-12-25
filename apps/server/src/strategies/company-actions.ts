@@ -39,7 +39,7 @@ const reviewHold=z.object({code:common.code,exDate:day.optional(),filingDate:day
   knownAt:stamp,revision:common.revision,reason:z.string().min(1),rights:z.literal(true).optional()}).strict();
 export type ActionReviewHold=z.infer<typeof reviewHold>;
 const correctionIndex=z.object({code:common.code,filingDate:day,knownAt:stamp,title:z.string().min(1),
-  source:z.string().regex(/^https:\/\/static\.cninfo\.com\.cn\/finalpage\/\d{4}-\d{2}-\d{2}\/\d+\.PDF$/),
+  source:z.string().regex(/^https:\/\/static\.cninfo\.com\.cn\/finalpage\/\d{4}-\d{2}-\d{2}\/\d+\.(?:PDF|pdf)$/),
   purpose:z.literal('rights-result').optional(),
   verification:z.object({checkedAt:stamp,revision:common.revision}).strict().optional(),
 }).strict();
@@ -248,4 +248,65 @@ export function accountEquity(day:FundDay) {
 export function observationOn(date:string, now:Date){
   if(fmt(now)<=date)return now;
   return new Date(date+'T23:59:59+08:00');
+}
+
+// Server evidence is indexed once per trial. Local conflicts and pending corrections remain binding.
+const historicalSource=z.string().regex(/^https:\/\/static\.cninfo\.com\.cn\/finalpage\/\d{4}-\d{2}-\d{2}\/\d+\.(?:PDF|pdf)$/);
+const historicalPack=z.object({
+  schema:z.literal('chives-distributions-v1'),through:day,
+  actions:z.array(distributionAction).max(60000),
+  reviews:z.array(correctionIndex).max(60000),
+  missing:z.array(z.object({code:common.code,filingDate:day,exDate:day}).strict()).max(60000),
+}).strict();
+export function historicalDistributions(payload:unknown,local:Pick<CompanyActionStore,'assess'>){
+  const pack=historicalPack.parse(payload);
+  const byCode=new Map<string,Distribution[]>(),reviews=new Map<string,CompanyActionCorrectionIndex[]>();
+  function verify(source:string,date:string,at:string){
+    historicalSource.parse(source);
+    if(!source.includes('/'+date+'/')||date>pack.through||Date.parse(at)!==Date.parse(date+'T23:59:59+08:00'))
+      throw Error('公告来源与可见时间不一致');
+  }
+  for(const row of pack.actions){
+    const date=publicationDay(row);
+    verify(row.source,date,row.knownAt);
+    if(date>row.recordDate||row.exDate>pack.through)throw Error('公告或除权日超出已核范围');
+    const group=byCode.get(row.code)??[];
+    group.push(row);byCode.set(row.code,group);
+  }
+  const gaps=new Map<string,typeof pack.missing>();
+  for(const row of pack.missing){
+    if(row.filingDate>=row.exDate||row.exDate>pack.through)throw Error('分派缺口日期无效');
+    const list=gaps.get(row.code)??[];
+    list.push(row);gaps.set(row.code,list);
+  }
+  for(const row of pack.reviews){
+    verify(row.source,row.filingDate,row.knownAt);
+    if(row.verification)throw Error('公共索引不能自行解除复核');
+    const group=reviews.get(row.code)??[];
+    group.push(row);reviews.set(row.code,group);
+  }
+  return (date:string,now:Date,codes:readonly string[]):CompanyActionAssessment=>{
+    const base=local.assess(date,now,codes);
+    if(date>pack.through)return base;
+    const issues=[...base.issues],result=new Map(base.actions.map(a=>[a.id,a]));
+    for(const code of new Set(codes)){
+      for(const gap of gaps.get(code)??[]){
+        if(gap.exDate>date||result.has(code+'@'+gap.exDate))continue;
+        issues.push({...gap,knownAt:gap.filingDate+'T15:59:59.000Z',reason:'历史分派缺少已核实施条款',revisions:[]});
+      }
+      for(const review of reviews.get(code)??[]){
+        if(review.filingDate>date||Date.parse(review.knownAt)>+now)continue;
+        issues.push({code,filingDate:review.filingDate,knownAt:review.knownAt,source:review.source,
+          reason:'历史公告变更待核',revisions:[]});
+      }
+      for(const item of byCode.get(code)??[]){
+        if(item.exDate>date||Date.parse(item.knownAt)>+now)continue;
+        const existing=result.get(item.id);
+        if(!existing)result.set(item.id,item);
+        else if(!sameTerms(existing,item))issues.push({code,exDate:item.exDate,filingDate:publicationDay(item),
+          knownAt:item.knownAt,reason:'公共分派条款冲突',revisions:[existing.revision,item.revision]});
+      }
+    }
+    return {actions:[...result.values()].filter(a=>!issues.some(i=>i.code===a.code&&(!i.exDate||a.exDate===i.exDate))),issues};
+  };
 }

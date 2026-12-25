@@ -1,11 +1,11 @@
 import { createHash } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { WaveDay } from '../api/protocol.js';
 import { openingQuoteReceipts, WaveFund, type Planner, type Tick } from './fund.js';
-import { openingExecutionPolicy, originalOpeningSource, verifiedBook } from './fund-execution.js';
+import { type WindowBatch, windowExecutionPolicy, openingExecutionPolicy, originalOpeningSource, verifiedBook } from './fund-execution.js';
 import { usesFilingVote } from './composite-strategy.js';
 import { readValuationRows, type EarningsOpeningEvidence, type ValuationRow } from './strategy-evidence.js';
 
@@ -25,6 +25,8 @@ type EarningsReplayCheck={date:string;reference:string;asOf:string;status:'verif
   source:BoardOrigin;capturedAt?:string;hash?:string;boardHash?:string;reason?:string};
 export interface ReplayInput {
   isolateUnavailable?:boolean;
+  verifiedOpeningRisk?:(day:string)=>string|undefined;
+  window?: (day:string,codes:readonly string[])=>Promise<WindowBatch>;
   record?:(day:import('./fund.js').FundDay,evidence:unknown)=>void;
   checkpoint?:()=>Promise<void>;
   repoRoot?:string;
@@ -109,6 +111,25 @@ function validateBoard(day:string,board:WaveDay,expectedVersion:string,origin:Bo
   return new Date(capturedAt===undefined?generated:observed);
 }
 
+// Only a price-only scanner can be verified using daily bars and the historical risk panel.
+const priceScans=new Set(['turtle','squeeze','pullback','bollinger','spring','gap','nr7','momentum','lowvol','reversal','ma','volume']);
+export function auditedClose(day:string,coverage:WaveDay['coverage'],panel:string,opening?:string){
+  const c=coverage as typeof coverage & {riskPanelSha256?:string;openingRiskSha256?:string;unavailable?:Record<string,string>;
+    originalCoverage?:{expected:number;valid:number}};
+  const original=c.originalCoverage;
+  // The reader verifies the compressed bytes and checks that this date is on its axis.
+  // If two sources contributed, both hashes have to match independently.
+  const panelOK=/^[a-f0-9]{64}$/.test(panel)&&panel===c.riskPanelSha256;
+  const openingOK=!!opening&&/^[a-f0-9]{64}$/.test(opening)&&opening===c.openingRiskSha256;
+  const verified=c.openingRiskSha256===undefined?panelOK:openingOK&&(c.riskPanelSha256===undefined||panelOK);
+  const time=availableAt(c.researchAsOf??'');
+  return !!c.researchAsOf&&timeZoneSuffix.test(c.researchAsOf)&&c.researchOnly===true&&c.status==='complete'&&time>=Date.parse(day+'T15:00:00+08:00')
+    &&time<=Date.parse(day+'T23:59:59.999+08:00')&&verified
+    &&!!original&&Number.isSafeInteger(original.expected)&&original.expected>0&&Number.isSafeInteger(c.valid)
+    &&c.valid===c.expected&&c.valid>=original.expected*.95&&!!c.unavailable
+    &&Object.keys(c.unavailable).length+c.valid===original.expected&&!c.componentIssues?.length;
+}
+
 export async function replayFund(input:ReplayInput) {
   const days=input.calendar.filter(d=>d>=input.from&&d<=input.through);
   if(!days.length||days[0]!==input.from||days.at(-1)!==input.through)
@@ -129,15 +150,23 @@ export async function replayFund(input:ReplayInput) {
     account.change('clone',new Date(input.from+'T08:00:00+08:00'));
     const exclusions:{date:string;phase:'open'|'close';code:string;reason:string}[]=[];
     const observations:{date:string;source:string|null;coverage:'verified'|'partial'|'missing';planned:number;unquoted:number;
-      origin:OpeningOrigin|'missing';openingHash?:string;originalBuys:number;originalSells:number;gaps:{code:string;reason:string}[]}[]=[];
+      origin:OpeningOrigin|'missing'|'window';openingHash?:string;originalBuys:number;originalSells:number;gaps:{code:string;reason:string}[]}[]=[];
     const exits:{return:number;holdingDays:number}[]=[];
     const session=new Map(days.map((day,index)=>[day,index]));
     let empty=0, turnover=0;
-    const checks:{date:string;priced:boolean;strategyData:boolean;decisionComplete:boolean;planning:string;
+    const checks:{date:string;auditedReconstruction?:boolean;priced:boolean;strategyData:boolean;decisionComplete:boolean;planning:string;
       origin:BoardOrigin;capturedAt?:string;hash?:string;valuationHash?:string;valuationOrigin?:'archived'|'frozen'|'current';inputError?:string;
       research?:Record<'researchAsOf'|'membershipObservedAt'|'membershipSourceUpdateThrough'|'membershipRevision',string|null>}[]=[];
     const earningsChecks:EarningsReplayCheck[]=[];
     const executor=input.configuration?.executor??input.strategy;
+    let riskHash='';
+    const auditable=!!(input.isolateUnavailable&&input.record&&input.plan&&priceScans.has(executor)&&!input.configuration?.composite&&!input.configuration?.mechanical);
+    if(auditable){
+      try{
+        const panel=join(dirname(dirname(input.daily)),'fund-lab/archive/research-status/daily-risk.npz');
+        riskHash=createHash('sha256').update(readFileSync(panel)).digest('hex');
+      }catch{/* Missing risk evidence keeps reconstructed results research-only. */}
+    }
     const earnings=executor==='earnings'||usesFilingVote(input.configuration??{});
     const version=input.configuration?.composite?.version??input.configuration?.mechanical?.version??'v1';
     const scanKey=executor==='zhushenglang'&&input.configuration?.nativeParameters?input.strategy:
@@ -209,7 +238,11 @@ export async function replayFund(input:ReplayInput) {
           decisionComplete,...provenance,...(verified?(!decisionComplete?{reason:componentIssues?.join('、')||'盘前决策未完成'}:
             reconstructed?{reason:'按当时可见的历史公告重算'}:{}):{reason})});
       }
-      const opening=input.opening(day);
+      // Freeze orders first. A window run never falls back to an order book or vice versa.
+      const wanted=new Set([...orders.map(o=>o.code),...(previous?.positions.map(p=>p.code)??[])].filter(c=>!priorBlocked.has(c)));
+      const windowBatch=input.window&&i>0?await input.window(day,[...wanted]):undefined;
+      if(windowBatch)windowBatch.bars=windowBatch.bars.filter(b=>wanted.has(b.code));
+      const opening=input.window?undefined:input.opening(day);
       const openingOrigin=input.openingOrigin?.(day)??'supplied';
       const frames:readonly OpeningEvidence[]=!opening?[]:'source' in opening?[opening]:opening;
       const observed=openingOrigin==='archived'?frames.filter(frame=>frame.source===originalOpeningSource):frames;
@@ -220,7 +253,8 @@ export async function replayFund(input:ReplayInput) {
       if(i>0){
         for(const snapshot of snapshots)
           await account.tick(()=>snapshot.at,input.calendar,async()=>undefined,replayDaily,async codes=>snapshot.quotes.filter(q=>codes.includes(q.code)&&!priorBlocked.has(q.code)),input.plan??baseline,undefined,undefined,input.corporateActions);
-        await account.tick(()=>deadline,input.calendar,async()=>undefined,replayDaily,async()=>[],input.plan??baseline,undefined,undefined,input.corporateActions);
+        await account.tick(()=>deadline,input.calendar,async()=>undefined,replayDaily,async()=>[],input.plan??baseline,undefined,undefined,input.corporateActions,
+          undefined,undefined,undefined,undefined,windowBatch?'isolated-replay':'live',undefined,windowBatch);
       }
       let inputError:string|undefined;
       const loaded=await input.load(day).catch((error:unknown)=>{
@@ -307,6 +341,7 @@ export async function replayFund(input:ReplayInput) {
             else originalSells++;
           }
         }
+        if(windowBatch)verifiedOpeningOrders+=settled.trades.filter(t=>t.matching?.method===windowExecutionPolicy).length;
         if(input.isolateUnavailable){
           if(!missingReceipts.length&&gaps.every(g=>settled.trades.some(t=>t.code===g.code&&t.price===null&&t.shares===0&&t.evidenceGap)
               &&!settled.trades.some(t=>t.code===g.code&&t.price!==null)))isolatedOpens.add(day);
@@ -316,8 +351,10 @@ export async function replayFund(input:ReplayInput) {
         const planned=settled.trades.length+missingReceipts.length;
         const hasObservedBook=snapshots.some(snapshot=>snapshot.quotes.some(verifiedBook));
         const fingerprints=observed.map(record=>createHash('sha256').update(JSON.stringify(record)).digest('hex')).sort();
-        observations.push({date:day,source:[...new Set(snapshots.flatMap(snapshot=>snapshot.sources))].join(' · ')||null,
-          origin:observed.length?openingOrigin:'missing',originalBuys,originalSells,
+        if(windowBatch)fingerprints.push(createHash('sha256').update(JSON.stringify(windowBatch)).digest('hex'));
+        const sources=windowBatch?windowBatch.bars.map(b=>b.source):snapshots.flatMap(snapshot=>snapshot.sources);
+        observations.push({date:day,source:[...new Set(sources)].join(' · ')||null,
+          origin:windowBatch?'window':observed.length?openingOrigin:'missing',originalBuys,originalSells,
           ...(fingerprints.length?{openingHash:createHash('sha256').update(fingerprints.join('\n')).digest('hex')}:{}),
           coverage:planned?(gaps.length?(gaps.length===planned?'missing':'partial'):'verified'):(hasObservedBook?'verified':'missing'),
           planned,unquoted:gaps.length,gaps});
@@ -328,14 +365,24 @@ export async function replayFund(input:ReplayInput) {
         break;
       }
       const strategyData=settled.closeReview?.checks.find(item=>item.label==='数据覆盖')?.state==='已核对';
-      const decision=account.decisionEvidence(day);
+      // The account lookup also matches yesterday's order targeting today.
+      // Only a decision generated at this close belongs to this signal date.
+      const related=account.decisionEvidence(day);
+      const decision=related?.phase==='close'&&related.signalDate===day?related:undefined;
       const decisionComplete=!decision||decision.phase!=='close'||decision.signalDate!==day||decision.outcome==='complete';
-      checks.push({date:day,priced:settled.equity!==null&&!!rows?.length,strategyData,decisionComplete,
+      const needsDecision=board?.stocks.some(s=>s.events.includes('可买入')&&!settled.positions.some(p=>p.code===s.code));
+      const auditedReconstruction=origin==='reconstructed'&&auditable&&!!coverage&&auditedClose(day,coverage,riskHash,input.verifiedOpeningRisk?.(day))
+        &&!inputError&&!settled.gaps.length&&!!rows?.length
+        &&(!decision?!needsDecision:decision.phase==='close'&&decision.signalDate===day&&decision.outcome==='complete'
+          &&decision.batches.every(b=>!!b.model&&!!b.receipt?.id&&!!b.receipt.model&&!!b.prompt
+            &&b.promptSha256===createHash('sha256').update(b.prompt).digest('hex')&&!b.failure));
+      checks.push({date:day,...(origin==='reconstructed'?{auditedReconstruction}:{}),priced:settled.equity!==null&&!!rows?.length,strategyData,decisionComplete,
         planning:report.note??'',...source,
         ...(rows?.length?{valuationHash:archive?.valuationHash??frozen?.hash??createHash('sha256').update(JSON.stringify(rows)).digest('hex'),
           valuationOrigin:archive?'archived':frozen?.origin??'current'}:{}),
         ...(inputError?{inputError}:{})});
-      input.record?.(account.settledCopy()!,{loaded,opening,decision,valuation:rows});
+      input.record?.(account.settledCopy()!,{loaded,opening,windowBatch,decision,
+        ...(related?.phase==='opening'?{openingDecision:related}:{}),valuation:rows});
       if(!settled.positions.length)empty++;
       let gross=0;
       for(const trade of settled.trades){
@@ -351,7 +398,7 @@ export async function replayFund(input:ReplayInput) {
       if((previous?.equity??report.initial)>0)turnover+=gross/(previous?.equity??report.initial);
     }
     const report=account.report(),end=report.last?.equity,openingCoverage=observations.filter(o=>o.coverage==='verified').length;
-    const complete=!settlementStopped&&checks.every(c=>c.origin!=='reconstructed'&&c.priced&&c.strategyData&&c.decisionComplete)
+    const complete=!settlementStopped&&checks.every(c=>(c.origin!=='reconstructed'||c.auditedReconstruction===true)&&c.priced&&c.strategyData&&c.decisionComplete)
       &&observations.every(o=>!o.planned||o.origin!=='fixture'&&(o.unquoted===0||
         input.isolateUnavailable&&verifiedOpeningOrders>0&&isolatedOpens.has(o.date)))
       &&earningsChecks.every(c=>c.status==='verified');
@@ -367,7 +414,7 @@ export async function replayFund(input:ReplayInput) {
     return {
       strategy:input.strategy,version:report.version,from:input.from,through:input.through,
       sample:'research',
-      executionPolicy:openingExecutionPolicy,
+      executionPolicy:input.window?windowExecutionPolicy:openingExecutionPolicy,
       allocationPolicy:input.configuration?.execution?.fixedAllocationPct?'fixed_nav_v1':input.plan?'caller-supplied':'top10_equal_budget_baseline',
       complete,settledDays:report.curve.length,requestedDays:days.length,openingCoverage,openingDays:observations.length,
       ...(settlementStopped?{settlementStopped,unprocessedDays:days.filter(day=>day>settlementStopped.date)}:{}),

@@ -20,7 +20,7 @@ import { isResearchBoard } from './board-origin.js';
 import { ruleDigest } from './mechanical-strategy.js';
 import { waveEntryQualification, waveEntrySignal as entry } from './wave-parameters.js';
 import { allocateFund,type Allocation,type FundDecision,type Planner } from './fund-decisions.js';
-import { lot, matchOpening, OpeningQuoteObservations, openingExecutionPolicy, originalOpeningSource, verifiedBook, type SimulatedFill, type Tick } from './fund-execution.js';
+import { matchWindow, type WindowBatch, type HistoricalBar, lot, matchOpening, OpeningQuoteObservations, openingExecutionPolicy, originalOpeningSource, verifiedBook, type SimulatedFill, type Tick } from './fund-execution.js';
 import type { OpeningEvidence } from './opening-evidence.js';
 export { lot } from './fund-execution.js';
 export type { Tick } from './fund-execution.js';
@@ -147,7 +147,7 @@ export function candidates(board:WaveDay,book:Position[]){
       return {...stock,entryChecks:checks};
     });
 }
-export function execute(day:MatchingAccount, prior:string, ticks:Tick[], now:Date, enabled:boolean, actions:readonly CompanyAction[]=[],guard?:Controls){
+export function execute(day:MatchingAccount, prior:string, ticks:Tick[], now:Date, enabled:boolean, actions:readonly CompanyAction[]=[],guard?:Controls,windowBatch?:WindowBatch){
   const stamp=localTime(now), date=stamp.slice(0,10), time=stamp.slice(11);
   const todo=day.pending.slice().sort((a,b)=>Number(b.side==='卖出')-Number(a.side==='卖出'));
   day.pending=[];
@@ -161,14 +161,17 @@ export function execute(day:MatchingAccount, prior:string, ticks:Tick[], now:Dat
       if(evidenceGap)result.evidenceGap=true;
       if(sell&&held)day.pending.push(order);
     };
-    if(!enabled||date!==day.date||time<'09:30'||time>=openingEnd||(!sell&&order.signal!==prior)||order.signal>=date){reject('错过交易窗口',true);continue;}
+    if(!enabled||date!==day.date||(windowBatch?+now!==Date.parse(date+'T09:35:00+08:00'):time<'09:30'||time>=openingEnd)||(!sell&&order.signal!==prior)||order.signal>=date){reject('错过交易窗口',true);continue;}
     if(day.gaps.includes(companyActionGap(order.code))){reject('公司行动公告待核',true);continue;}
     if(day.gaps.some(gap=>gap.startsWith(order.code+' 送转'))){reject('送转应收股份待核',true);continue;}
     if(!rules||!q||!validOpeningPrice(q)){reject('停牌或缺少有效行情与价格限制',true);continue;}
     const at=Date.parse(q.quote_time);
     if(!Number.isFinite(at)||at>+now||+now-at>60000||localTime(new Date(at))<date+'T09:30'){reject('行情过期',true);continue;}
     result.quote=q;
-    if(!verifiedBook(q)){reject('开盘盘口缺失或待核',true);continue;}
+    if(windowBatch&&(!windowBatch.bars.includes(q as HistoricalBar)||at!==+now||ticks.filter(t=>t.code===order.code).length!==1)){
+      reject('五分钟窗口缺失或冲突',true);continue;
+    }
+    if(!windowBatch&&!verifiedBook(q)){reject('开盘盘口缺失或待核',true);continue;}
     if(sell?q.price<=q.limit_down:q.price>=q.limit_up){reject(sell?'跌停无法卖出':'涨停无法买入');continue;}
     if(sell&&(!held||held.bought>=date)){reject('无可卖持仓或当日买入');continue;}
     if(held&&sell&&Math.abs(exclusionReference(held.close,actions,order.code,date)-q.prev_close)>0.011){reject('除权或前收盘价待核',true);continue;}
@@ -202,7 +205,7 @@ export function execute(day:MatchingAccount, prior:string, ticks:Tick[], now:Dat
         return true;
       };
     }
-    const match=matchOpening(q,rules,sell,held?.shares??0,budget,available,accept);
+    const match=windowBatch?matchWindow(q as HistoricalBar,windowBatch.policy,rules,sell,held?.shares??0,budget,available,accept):matchOpening(q,rules,sell,held?.shares??0,budget,available,accept);
     if('failure' in match){
       if(match.requestedShares!==undefined)result.requestedShares=match.requestedShares;
       reject(violation||match.failure,match.evidenceGap);continue;
@@ -621,7 +624,7 @@ export class WaveFund {
     // Snapshot this committed ledger before another synchronous write replaces it.
     this.onCommitted?.();
   }
-  private match(day:FundDay,prior:string,quotes:Tick[],at:Date,enabled:boolean,actions:readonly CompanyAction[]=[],guard?:Controls){
+  private match(day:FundDay,prior:string,quotes:Tick[],at:Date,enabled:boolean,actions:readonly CompanyAction[]=[],guard?:Controls,windowBatch?:WindowBatch){
     let input:OpeningMatchInput|undefined;
     if(this.publishSignals&&day.pending.length){
       const {date,cash,pending,positions,gaps}=day;
@@ -631,7 +634,7 @@ export class WaveFund {
         ...(day.companyActionIssues?.length?{companyActionIssues:day.companyActionIssues}:{}),
       });
     }
-    execute(day,prior,quotes,at,enabled,actions,guard);
+    execute(day,prior,quotes,at,enabled,actions,guard,windowBatch);
     if(input){
       const proof={input,hash:digest(input),outputHash:openingBalances(day)};
       if(day.openingMatch)(day.openingMatches??=[]).push(proof);
@@ -639,12 +642,12 @@ export class WaveFund {
     }
   }
   private matchOrders(day:FundDay,orders:readonly Order[],prior:string,quotes:Tick[],at:Date,enabled:boolean,
-    actions:readonly CompanyAction[]=[],guard?:Controls){
+    actions:readonly CompanyAction[]=[],guard?:Controls,windowBatch?:WindowBatch){
     if(!orders.length)return;
     const selected=new Set(orders.map(order=>order.code));
     const remaining=day.pending.filter(order=>!selected.has(order.code));
     day.pending=day.pending.filter(order=>selected.has(order.code));
-    this.match(day,prior,quotes,at,enabled,actions,guard);
+    this.match(day,prior,quotes,at,enabled,actions,guard,windowBatch);
     day.pending.push(...remaining);
   }
   private signal(s:State,kind:SignalKind,key:string,occurredAt:string,payload:Record<string,unknown>,expiresAt?:string):SignalDraft {
@@ -1172,7 +1175,8 @@ export class WaveFund {
     daily:string,quotes:FundQuotes,plan:Planner,allowed:()=>boolean=()=>true,analysis?:(day:FundDay)=>Promise<ReviewInputs>,
     corporateActions?:CompanyActionLookup,openingBoard?:OpeningBoard,
     reviewFocus?:FundStrategy['reviewFocus'],historicalBoard?:(strategy:FundStrategy,date:string)=>Promise<WaveDay|undefined>,
-    historicalOpeningBoard?:HistoricalOpeningBoard,mode:'live'|'replay'|'isolated-replay'='live',modelReady:()=>boolean=()=>true){
+    historicalOpeningBoard?:HistoricalOpeningBoard,mode:'live'|'replay'|'isolated-replay'='live',modelReady:()=>boolean=()=>true,windowBatch?:WindowBatch){
+    if(windowBatch&&(mode==='live'||this.publishSignals))throw Error('历史均价仅用于隔离回放');
     if(!this.active||this.busy)return;
     this.checkLedger();
     const at=now(),stamp=localTime(at),date=stamp.slice(0,10),time=stamp.slice(11);
@@ -1425,7 +1429,11 @@ export class WaveFund {
       const duringBreak=time>'11:30'&&time<'13:00';
       if(duringBreak&&s.live&&!s.live.openingWaiting?.length)return;
       const day=s.live??blank(date,lastClose,s.valuations);
-      if(!s.live&&base&&new Date(s.changed)>new Date(base.generated)){
+      // A newly approved carry has not been paused. Retain only the immediately
+      // preceding session's orders, and only if created before this opening.
+      const freshCarry=base&&s.replayThrough===base.date&&prior===base.date&&s.revision===1
+        &&s.changed===s.created&&started<date+'T09:30';
+      if(!s.live&&base&&!freshCarry&&new Date(s.changed)>new Date(base.generated)){
         for(const o of day.pending.filter(o=>o.side==='买入'))day.omissions.push({code:o.code,name:o.name,reason:'暂停或归档，原买入计划已失效'});
         day.pending=day.pending.filter(o=>o.side==='卖出');
       }
@@ -1441,7 +1449,7 @@ export class WaveFund {
       const openingRemaining=Date.parse(date+'T'+openingEnd+':00+08:00')-+now();
       const wait=waiting.length?Math.min(quoteWaitMs,openingRemaining):quoteWaitMs;
       const request=openingOrders.length?{orders:openingOrders,milliseconds:Math.max(0,wait-50)}:undefined;
-      const ticks=codes.length&&wait>0?await beforeOpening(
+      const ticks=windowBatch?windowBatch.bars:codes.length&&wait>0?await beforeOpening(
         Promise.resolve().then(()=>request?quotes(codes,request):quotes(codes)).catch(()=>[]),wait)??[]:[];
       const observed=now(),observedStamp=localTime(observed);
       if(!valid()||observedStamp.slice(0,10)!==date||observedStamp.slice(11)>='15:00')return;
@@ -1457,7 +1465,7 @@ export class WaveFund {
           return;
         }
         applyCashActions(day,s.days,actions,false);
-        this.matchOrders(day,ready,prior??'',ticks,observed,enabled,actions,controls(this.config?.execution,calendar,date,s.days));
+        this.matchOrders(day,ready,prior??'',ticks,observed,enabled,actions,controls(this.config?.execution,calendar,date,s.days),windowBatch);
         const attempted=new Set(ready.map(order=>order.code));
         const deferred=waiting.filter(order=>!attempted.has(order.code));
         if(deferred.length)day.openingWaiting=deferred.map(order=>order.code);

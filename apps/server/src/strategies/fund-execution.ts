@@ -86,9 +86,9 @@ function takeLevels(levels:readonly OrderLevel[],shares:number){
   return fills;
 }
 
-export type SimulatedFill={method:typeof openingExecutionPolicy;requestedShares:number;unfilledShares:number;
+export type SimulatedFill={method:typeof openingExecutionPolicy|typeof windowExecutionPolicy;requestedShares:number;unfilledShares:number;
   referencePrice:number;slippageBps:number;gross:number;fees:number;shares:number;averagePrice:number;
-  limitPrice:number;legs:OrderLevel[];source:'Chives 数据站盘口'};
+  limitPrice:number;legs:OrderLevel[];source:'Chives 数据站盘口'|'历史五分钟均价';window?:WindowPolicy&{source:string;vwap:number}};
 
 /** Use only the archived depth in the given snapshot. No later prices or liquidity enter. */
 export function matchOpening(quote:Tick,rules:Lot,sell:boolean,held:number,cash:number,available=held,accept?:(shares:number,gross:number,fees:number)=>boolean):
@@ -112,7 +112,7 @@ export function matchOpening(quote:Tick,rules:Lot,sell:boolean,held:number,cash:
     });
   if(!requestedShares||!sell&&requestedShares<rules.min)return {failure:'预算不足最低申报量',requestedShares};
   const grossFor=(shares:number)=>takeLevels(eligible,shares).reduce((sum,leg)=>sum+asCents(leg.price)*leg.shares,0)/100;
-  const shares=sell?sellable(available,visible,rules):affordable(Math.min(requestedShares,visible),rules.step,cash,shares=>{
+  const shares=sell?sellable(held,Math.min(available,visible),rules):affordable(Math.min(requestedShares,visible),rules.step,cash,shares=>{
     const gross=grossFor(shares);
     const cost=fees(gross,false);
     return accept&&!accept(shares,gross,cost)?Infinity:cent(gross+cost);
@@ -122,4 +122,44 @@ export function matchOpening(quote:Tick,rules:Lot,sell:boolean,held:number,cash:
   return {fill:{method:openingExecutionPolicy,requestedShares,unfilledShares:requestedShares-shares,
     referencePrice:quote.price,slippageBps:cent((sell?quote.price-averagePrice:averagePrice-quote.price)/quote.price*10000),
     gross,fees:fees(gross,sell),shares,averagePrice,limitPrice:limit/100,legs,source:'Chives 数据站盘口'}};
+}
+
+export type HistoricalBar=Tick & {source:string;riskWarning?:true;order_book?:never} & (
+  {amount:number;high:number;low:number}|{impactPpm:number});
+export type WindowPolicy={slipBps:number;capacityBps:number;scenario:'ideal'|'standard'|'conservative'|'severe'};
+export type WindowBatch={bars:HistoricalBar[];policy:WindowPolicy};
+export const windowExecutionPolicy='opening-vwap-v1';
+
+/** Quantity uses the frozen budget and opening protection price. Only the fill
+ * check may consult the completed interval, never the signal or order size. */
+export function matchWindow(q:HistoricalBar,policy:WindowPolicy,rules:Lot,sell:boolean,held:number,cash:number,
+  available:number,accept?:Parameters<typeof matchOpening>[6]):ReturnType<typeof matchOpening>{
+  if(!sell&&q.riskWarning)return {failure:'风险警示证券禁止新买入'};
+  const {slipBps,capacityBps,scenario}=policy;
+  const invalid={failure:'五分钟行情待核',evidenceGap:true as const};
+  if(![slipBps,capacityBps].every(n=>Number.isInteger(n)&&n>0&&n<=10000)
+    ||!Number.isSafeInteger(q.volume_shares)||q.volume_shares<=0
+    ||![q.price,q.limit_up,q.limit_down].every(exactPrice)||!q.source?.trim()||q.order_book)return invalid;
+  if('impactPpm' in q){
+    if(!Number.isSafeInteger(q.impactPpm)||Math.abs(q.impactPpm)>250000)return invalid;
+  }else if(!Number.isFinite(q.amount)||q.amount<=0||![q.low,q.high].every(exactPrice)||
+    q.low>q.price||q.high<q.price||q.low<q.limit_down||q.high>q.limit_up)return invalid;
+  const open=asCents(q.price);
+  const limit=sell?Math.max(asCents(q.limit_down)+1,Math.ceil(open*98/100))
+    :Math.min(asCents(q.limit_up)-1,Math.floor(open*102/100));
+  const shares=sell?sellable(held,available,rules):affordable(rules.max,rules.step,cash,n=>{
+    const gross=n*limit/100;
+    return cent(gross+fees(gross,false));
+  });
+  if(!shares||(!sell&&shares<rules.min))return {failure:'预算不足最低申报量'};
+  if(shares*10000>q.volume_shares*capacityBps)return {failure:'超过五分钟成交量上限',requestedShares:shares};
+  const vwap='impactPpm' in q?q.price*(1+q.impactPpm/1000000):q.amount/q.volume_shares;
+  if(vwap<q.limit_down||vwap>q.limit_up||('low' in q&&(vwap<q.low-1e-8||vwap>q.high+1e-8)))return invalid;
+  const cents=sell?Math.floor(vwap*(10000-slipBps)/100+1e-9):Math.ceil(vwap*(10000+slipBps)/100-1e-9);
+  if(sell?cents<limit:cents>limit)return {failure:'五分钟均价超出保护价',requestedShares:shares};
+  const gross=shares*cents/100,cost=fees(gross,sell),averagePrice=cents/100;
+  if(!sell&&(cent(gross+cost)>cash||accept&&!accept(shares,gross,cost)))return {failure:'超出委托预算或仓位'};
+  return {fill:{method:windowExecutionPolicy,source:'历史五分钟均价',window:{source:q.source,vwap,slipBps,capacityBps,scenario},
+    requestedShares:shares,unfilledShares:0,referencePrice:q.price,averagePrice,gross,fees:cost,shares,limitPrice:limit/100,
+    slippageBps:cent((sell?q.price-averagePrice:averagePrice-q.price)/q.price*10000),legs:[{price:averagePrice,shares}]}};
 }

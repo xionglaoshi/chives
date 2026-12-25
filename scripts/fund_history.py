@@ -139,7 +139,14 @@ def merge_panel(panel, ii, opening, closing, prior):
     return result
 
 
-def prepare(path, end, all_rules=True, cache=None, risk_dir=None):
+def merge_session_risk(prior, dates, code, public_risk):
+    """Use only the same session. Never override a delisting or a conflict."""
+    observed = np.fromiter((public_risk(d, code) for d in dates), dtype=np.int8, count=len(dates))
+    usable = ((observed == 1) | (observed == 2)) & ((prior == 0) | (prior == observed))
+    return np.where(usable, observed, np.where(prior == 3, 3, 4)).astype(np.int8)
+
+
+def prepare(path, end, all_rules=True, cache=None, risk_dir=None, public_risk=None):
     risk_dir = (
         Path(risk_dir) if risk_dir else Path(path).resolve().parent / "research-status"
     )
@@ -175,7 +182,7 @@ def prepare(path, end, all_rules=True, cache=None, risk_dir=None):
     panels = risk_panel(risk_dir, days, codes)
     if all_rules:
         from chives_factors import TrendLibrary
-        shared_trends = TrendLibrary(days)
+        shared_trends = TrendLibrary(days, online=public_risk is not None)
     shape = len(days), len(codes)
     status = np.zeros(shape, np.int8)
     pos = {d: i for i, d in enumerate(days)}
@@ -275,6 +282,12 @@ def prepare(path, end, all_rules=True, cache=None, risk_dir=None):
                 audit["new" + code[-2:]] += int(
                     ((prior == 0) & ((merged == 1) | (merged == 2))).sum()
                 )
+                status[ii, j] = merged
+            if public_risk is not None:
+                prior = status[ii, j]
+                merged = merge_session_risk(prior, dates, code, public_risk)
+                audit["publicResolved"] += int(((prior == 0) & (merged < 3)).sum())
+                audit["publicExcluded"] += int(((prior < 3) & (merged == 4)).sum())
                 status[ii, j] = merged
             o, l, h, c = O * F, L * F, H * F, C * F
             y = c.shift()
@@ -470,9 +483,19 @@ def lot(code, budget, price, cap):
     return n if n >= (200 if star else 100) else 0
 
 
-def blocked(code, d, st, op, prev, sell):
-    if not prev > 0 or not op > 0:
-        return True
+def sellable_shares(code, held, available):
+    # Keep lot and odd-lot rules aligned with fund-execution.ts.
+    star = code.startswith(("688", "689"))
+    size = min(held, available, 100000 if star else 300000 if code.startswith("30") else 1000000)
+    if size <= 0:
+        return 0
+    if star:
+        return size if size >= 200 or size == held else 0
+    whole, odd = size - size % 100, held % 100
+    return whole + odd if whole + odd <= size else whole
+
+
+def price_bound(code, d, st, prev, sell):
     board = (
         "star"
         if code.startswith(("688", "689"))
@@ -483,7 +506,34 @@ def blocked(code, d, st, op, prev, sell):
         else "sz_main"
     )
     rate = limit_ratio_for(board, date.fromisoformat(d), bool(st))
-    limit = float(limit_price_from(round(prev, 6), -rate if sell else rate))
+    return float(limit_price_from(round(prev, 6), -rate if sell else rate))
+
+
+def window_buy_size(code, budget, op, upper, cap):
+    # Freeze quantity in cents before observing the completed window.
+    limit = min(round(upper*100)-1, round(op*100)*102//100)
+    if limit <= 0 or not (0 < budget < math.inf and 0 < cap < math.inf):
+        return 0
+    star = code.startswith(("688", "689"))
+    step = 1 if star else 100
+    maximum = 100000 if star else 300000 if code.startswith("30") else 1000000
+    from decimal import Decimal
+    cash = int(Decimal(str(budget))*100)
+    n = min(maximum, cash//limit, int(Decimal(str(cap))*100)//limit)
+    n -= n % step
+    while n >= (200 if star else 100):
+        gross = n*limit
+        cost = max(500,(gross+2000)//4000)+(gross+50000)//100000
+        if gross+cost <= cash:
+            return n
+        n -= step
+    return 0
+
+
+def blocked(code, d, st, op, prev, sell):
+    if not (prev > 0 and op > 0 and math.isfinite(prev) and math.isfinite(op)):
+        return True
+    limit = price_bound(code, d, st, prev, sell)
     return op <= limit if sell else op >= limit
 
 
@@ -496,13 +546,21 @@ def book(
     end="9999",
     ledger=None,
     *,
-    execution=None,
+    execution=None, execution_includes_slip=False,
     marks=None,
     reserve=0, daily=10, cooldown=0, sigma=None, stale=None, protect=None,
     loss=None, take=None, trail=None, cap=None, volatility=None,
 ):
     days, codes, status, member, a, exits, signals, eligible, _ = x
     cash = peak = equity = 1e6
+    depth_match = getattr(execution,"depth_match",None)
+    risk_at = getattr(execution, "risk", None)
+    distributions = getattr(execution, "distributions", None)
+    due = []
+    affected_codes = set()
+    first_gap = {}
+    if distributions is not None:
+        actions, missing, reviews = distributions
     held, orders, sells, years = {}, [], {}, {}
     count = Counter()
     last_loss = {}
@@ -512,7 +570,7 @@ def book(
     )
     if variant == "short":
         deadline = 10 if k == "spring" else math.ceil(deadline * 0.7)
-    slip = 0.002 if stress else 0.0005
+    slip = 0 if execution_includes_slip else (0.002 if stress else 0.0005)
     for i, d in enumerate(days):
         if d < start or d > end:
             continue
@@ -525,47 +583,154 @@ def book(
                 sells.pop(j, None)
                 count["delisted"] += 1
                 count["lostBasis"] += h["cost"]
+        excluded, references = set(), {}
+        if distributions is not None:
+            for j in set(held) | set(orders):
+                code = codes[j]
+                h = held.get(j)
+                row = actions.get((d,code))
+                fac = a["factor"][i,j]
+                if not (fac > 0 and math.isfinite(fac)):
+                    # A missing factor must not bypass an unresolved entitlement.
+                    if h and (row or (d,code) in missing or reviews.get(code,"9999") < d):
+                        h["gap"] = True
+                    first_gap.setdefault(code, (d, "复权因子缺失"))
+                    excluded.add(j)
+                    continue
+                prior_factor = h["factor"] if h else (a["factor"][i-1,j] if i else fac)
+                if ((d,code) in missing or reviews.get(code,"9999") < d
+                        or (row is None and prior_factor != fac) or (h and h.get("gap"))):
+                    first_gap.setdefault(code, (d, "实施公告待核" if (d, code) in missing else
+                                                "更正公告待核" if reviews.get(code, "9999") < d else
+                                                "复权变动无匹配条款"))
+                    excluded.add(j)
+                elif row:
+                    prior_close = a["close"][i-1,j] / prior_factor if i and prior_factor > 0 else math.nan
+                    cash_ps = row["cashPerShare"]
+                    stock_ps = row.get("stockPerShare",0)
+                    ref = (prior_close-row.get("cashForReference",cash_ps))/(1+row.get("stockForReference",stock_ps))
+                    if not (ref > 0 and math.isfinite(ref)) or abs(prior_close*prior_factor/fac-ref) > .011:
+                        first_gap.setdefault(code, (d, "除权参考价冲突"))
+                        excluded.add(j)
+                    else:
+                        references[j] = math.floor(ref*100+.5+1e-9)/100
+                        if h and h["day"] <= row["recordDate"]:
+                            extra = h["shares"]*stock_ps
+                            if abs(round(extra)-extra) > 1e-8:
+                                first_gap.setdefault(code, (d, "零碎股待核"))
+                                excluded.add(j)
+                            else:
+                                amount = math.floor(h["shares"]*cash_ps*100+.5+1e-9)/100
+                                if amount:
+                                    due.append((row["paymentDate"],amount,code))
+                                    h["income"] += amount
+                                if extra:
+                                    h["shares"] += round(extra)
+                                    h.setdefault("locks", []).append((row["listingDate"],round(extra)))
+                if h:
+                    if j in excluded:
+                        h["gap"] = True
+                    else:
+                        h["factor"] = fac
+                        h["units"] = h["shares"]/fac
         for sell in (True, False):
             for j in list(sells) if sell else orders:
+                if j in excluded:
+                    continue
                 op, fac = a["open"][i, j], a["factor"][i, j]
+                prev = references.get(j, a["prev"][i,j])
                 if not op > 0:
                     count["missingOpen"] += 1
                     continue
-                if not sell and status[i, j] != 1:
+                state = status[i, j]
+                if risk_at:
+                    remote = risk_at(d, codes[j])
+                    state = remote if state in (0,remote) else 0
+                if (not sell and state != 1) or (
+                    execution_includes_slip and sell and state not in (1, 2)
+                ):
                     count["risk"] += 1
                     continue
-                if blocked(codes[j], d, status[i, j] == 2, op, a["prev"][i, j], sell):
+                if blocked(codes[j], d, state == 2, op, prev, sell):
                     count["limitSell" if sell else "limitBuy"] += 1
                     continue
                 if sell:
-                    n = held[j]["units"] * fac
+                    if distributions is None:
+                        n = held[j]["units"] * fac
+                    else:
+                        h = held[j]
+                        locked = sum(q for until,q in h.get("locks",()) if until > d)
+                        n = sellable_shares(codes[j], h["shares"], h["shares"]-locked)
+                        if locked:
+                            count["lockedShares"] += 1
+                        if not n:
+                            continue
                 else:
                     budget, anchor, target = orders[j]
-                    n = lot(
-                        codes[j],
-                        min(budget, cash),
-                        op * (1 + slip) * (1 + reserve),
-                        a["liquid"][i - 1, j] * 0.001,
-                    )
+                    cap_value = a["liquid"][i - 1, j] * 0.001
+                    if depth_match and reserve is None:
+                        best = execution.depth_ask(i,j)
+                        if best is None:
+                            count["missingDepth"] += 1
+                            continue
+                        n = lot(codes[j], min(budget,cash), best, cap_value)
+                    elif reserve is None and getattr(execution,"window_sizing",False):
+                        n = window_buy_size(codes[j], min(budget,cash), op,
+                                            price_bound(codes[j],d,False,prev,False),cap_value)
+                    else:
+                        extra = .03 if reserve is None else reserve
+                        n = lot(codes[j], min(budget,cash), op*(1+slip)*(1+extra), cap_value)
                     if not n:
                         count["small"] += 1
                         continue
                 if execution is not None:
-                    op, source = execution(i, j, sell, n, op)
-                    count[source] += 1
+                    if depth_match:
+                        op, source, filled = depth_match(
+                            i,j,sell,n,held[j]["shares"] if sell else 0,
+                            0 if sell else min(cash,budget),
+                            round(price_bound(codes[j],d,state==2,prev,True)*100),
+                            round(price_bound(codes[j],d,state==2,prev,False)*100))
+                        if filled and filled < n:
+                            count["partialDepth"] += 1
+                        n=filled
+                    else:
+                        op, source = execution(i, j, sell, n, op)
                     if op is None:
+                        count[source] += 1
                         continue
                     if not math.isfinite(op) or op <= 0:
                         raise ValueError("成交价格无效")
+                    # A slipped fill must also respect the exchange price band.
+                    if execution_includes_slip and blocked(
+                        codes[j], d, state == 2, op, prev, sell
+                    ):
+                        count["limitSell" if sell else "limitBuy"] += 1
+                        continue
+                    count[source] += 1
                 price = op * fac
                 if sell:
-                    h = held.pop(j)
-                    why = sells.pop(j)
-                    gross = h["units"] * price
+                    h = held[j]
+                    why = sells[j]
+                    gross = n * op if distributions is not None else h["units"] * price
                     cost = fee(gross, True) + gross * slip
                     net = gross - cost
+                    if cash + net < -1e-6:
+                        count["overBudget"] += 1
+                        continue
                     cash += net
-                    profit = net - h["cost"]
+                    remains = h["shares"] - n if distributions is not None else 0
+                    basis, income = h["cost"], h["income"]
+                    if remains:
+                        def residual(value):
+                            return math.floor(value*remains/h["shares"]*100 + .50000001)/100
+                        h["cost"], h["income"] = residual(basis), residual(income)
+                        basis -= h["cost"]
+                        income -= h["income"]
+                        h["shares"], h["units"] = remains, remains/fac
+                        count["partialSales"] += 1
+                    else:
+                        del held[j], sells[j]
+                    profit = net + income - basis
                     if profit <= 0:
                         last_loss[j] = i
                     count["exits"] += 1
@@ -584,7 +749,7 @@ def book(
                     cash -= gross + cost
                     held[j] = dict(
                         day=d,
-                        units=n / fac,
+                        units=n / fac, shares=n, factor=fac, income=0,
                         last=price,
                         cost=gross + cost,
                         entry=price,
@@ -598,7 +763,8 @@ def book(
                 count["cost"] += cost
         for j, h in held.items():
             c = a["close"][i, j]
-            if not c > 0:
+            # Keep the last verified price and units together until evidence is usable.
+            if j in excluded or not (c > 0 and math.isfinite(c)):
                 count["carriedMarks"] += 1
                 continue
             h["last"] = c
@@ -645,7 +811,21 @@ def book(
                 why = "gapExit"
             if why:
                 sells.setdefault(j, why)
-        equity = cash + sum(h["units"] * h["last"] for h in held.values())
+        affected_today = {codes[j] for j in excluded}
+        for payment, amount, code in list(due):
+            if reviews.get(code,"9999") < d:
+                first_gap.setdefault(code, (d, "应收分派更正待核"))
+                affected_today.add(code)
+            elif payment <= d:
+                cash += amount
+                due.remove((payment,amount,code))
+        # A held position and its unsettled payment can have the same outstanding issue.
+        count["unverifiedAction"] += len(affected_today)
+        if affected_today:
+            count["unverifiedSessions"] += 1
+            count["unverifiedRepeat"] += len(affected_today & affected_codes)
+            affected_codes.update(affected_today)
+        equity = cash + sum(v[1] for v in due) + sum(h["units"] * h["last"] for h in held.values())
         assert cash >= -1e-6 and np.isfinite(equity)
         if marks is not None:
             marks.append((d, equity, cash, len(held)))
@@ -683,6 +863,8 @@ def book(
         "drawdown": dd,
         "years": years,
         "open": len(held),
+        "unverifiedSymbols": len(affected_codes),
+        "firstActionGap": dict(sorted(first_gap.items())),
         **{
             s: count[s]
             for s in ("exits", "carriedMarks", "missingOpen", "wins", "entries")

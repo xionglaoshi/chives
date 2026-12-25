@@ -1,15 +1,15 @@
-"""Offline research for the official fund catalogue. No permission to write accounts."""
+"""Historical research for the official fund catalogue. No permission to write accounts."""
 
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import json, hashlib, sqlite3, math
-from datetime import date
+from datetime import date, timedelta
 import numpy as np
 from fund_history import ROOT, book, prepare, wave, sectors
 from fund_history_finance import finance
-from fund_lab_execution import observed
+from fund_lab_execution import observed, DEPTH_CAPACITY
 from fund_lab_models import ResearchPanel
 
 
@@ -36,7 +36,18 @@ def load_archive(directory):
         )
 
 
-def history(directory, daily, through):
+def guard_archive(x, public_risk):
+    # An archived signal set can be narrowed but must never invent missing selections.
+    from fund_history import merge_session_risk
+    days, codes, status, _, _, _, signals, eligible, _ = x
+    for j, code in enumerate(codes):
+        status[:, j] = merge_session_risk(status[:, j], days, code, public_risk)
+    eligible &= status == 1
+    for key, rows in signals.items():
+        signals[key] = [row for row in rows if eligible[key[1], row[1]]]
+
+
+def history(directory, daily, through, shared=None):
     archive = directory / "archive"
     axes = archive / "axes.json"
     last = json.loads(axes.read_text(encoding="utf-8"))[0][-1] if axes.exists() else ""
@@ -47,9 +58,12 @@ def history(directory, daily, through):
             ).fetchone()[0]
     else:
         latest = None
-    if last and last <= through and (not latest or last >= latest):
+    public_risk = getattr(shared, "risk", None)
+    if last and last <= through and (not latest or last > latest or (last == latest and public_risk is None)):
         x = load_archive(archive)
-        return x, observed(x, archive)
+        if public_risk is not None:
+            guard_archive(x, public_risk)
+        return x, observed(x, archive, shared=shared)
     if not latest:
         raise ValueError("没有可用的历史日线")
     cache = daily.parent.parent
@@ -58,7 +72,7 @@ def history(directory, daily, through):
     root = cache / "fundamentals"
     from research_cache import technical_panel
     risk = archive / "research-status"
-    x = technical_panel(daily, latest, risk if risk.exists() else None, directory/"derived", prepare)
+    x = technical_panel(daily, latest, risk if risk.exists() else None, directory/"derived", prepare, shared)
     events = ROOT / "runtime/surge/surge.sqlite"
     if events.is_file():
         wave(x, events)
@@ -70,27 +84,33 @@ def history(directory, daily, through):
         print("财务数据缺失", type(exc).__name__, file=sys.stderr)
         for key in PROXY - {"sector"}:
             x[5].pop(key, None)
-    return x, observed(x, archive)
+    return x, observed(x, archive, shared=shared)
 
 
-def metrics(panel, k, h, opt, fill, lo, hi, stress=False, reserve=0.03):
+def metrics(panel, k, h, opt, fill, lo, hi, stress=False, reserve=None):
     duration = (date.fromisoformat(hi) - date.fromisoformat(lo)).days + 1
     if duration < 365:
         raise ValueError("可用历史不足一年")
 
-    def execution(i, j, sell, n, op):
-        px, src = fill(i, j, sell, n, op)
-        if px is None or not stress:
-            return px, src
-        return (min(op, px) if sell else max(op, px)), src
+    scenario = stress if isinstance(stress, str) else ("severe" if stress else "standard")
 
+    def execution(i, j, sell, n, op):
+        px, src = fill(i, j, sell, n, op, scenario)
+        return px, src
+
+    execution.depth_ask = getattr(fill,"depth_ask",None)
+    depth_match = getattr(fill,"depth_match",None)
+    execution.depth_match = (lambda *args:depth_match(*args,scenario)) if depth_match else None
+    execution.window_sizing = getattr(fill, "window_sizing", False)
+    execution.risk = getattr(fill, "risk", None)
+    execution.distributions = getattr(fill, "distributions", None)
     ledger = []
     z = book(
         h,
         k,
         start=lo,
         end=hi,
-        execution=execution,
+        execution=execution, execution_includes_slip=True,
         stress=stress,
         ledger=ledger,
         volatility=panel.vol,
@@ -107,7 +127,12 @@ def metrics(panel, k, h, opt, fill, lo, hi, stress=False, reserve=0.03):
         wins=z["wins"],
         exits=n,
         drawdown=z["drawdown"],
-        proxy=z.get("openProxy", 0),
+        scenario=scenario,
+        depthCapacityPct=DEPTH_CAPACITY[scenario] if depth_match else None,
+        exclusions={key: z.get(key, 0) for key in ("missingBar", "missingDepth", "thinBar", "thinBook", "protection", "unverifiedAction", "unverifiedSymbols", "unverifiedSessions", "unverifiedRepeat", "lockedShares")},
+        partialDepth=z.get("partialDepth",0),
+        firstActionGap=z["firstActionGap"],
+        proxy=z.get("unverifiedAction", 0) + z.get("missingBar", 0) + z.get("missingDepth", 0),
         rejected=z.get("overBudget", 0),
         years={y: v["gain"] for y, v in z["years"].items()},
         exitDays=len({v[-1] for v in exits}),
@@ -302,15 +327,33 @@ def hypothesis(row):
     return "，".join(parts) or "原始规则"
 
 
-def run_one(panel, fill, k, spec, request):
+def study_periods(start, end):
+    last = date.fromisoformat(end)
+    first = date.fromisoformat(start)
+    split = date(last.year-2, 1, 1)
+    if (split-first).days >= 365:
+        years = [(f"{year}-01-01", f"{year}-12-31") for year in (last.year-2,last.year-1)]
+    else:
+        # Calendar years can leave only a few days before the comparison period.
+        def anniversary(n):
+            try:
+                return last.replace(year=last.year-n)
+            except ValueError:
+                return date(last.year-n,2,28)
+        if first <= anniversary(3)+timedelta(days=1):
+            split = anniversary(2)+timedelta(days=1)
+        else:
+            raise ValueError("历史数据不足以独立划分前后期")
+        mid = anniversary(1)
+        years = [(split.isoformat(),mid.isoformat()),((mid+timedelta(days=1)).isoformat(),end)]
+    return split.isoformat(),(split-timedelta(days=1)).isoformat(),years
+
+
+def run_one(panel, fill, k, spec, request, coverage_start="2021-01-01"):
     x = panel.x
     end = x[0][-1]
-    year = int(end[:4])
-    split = f"{year - 2}-01-01"
-    prior = f"{year - 3}-12-31"
-    start = max("2021-01-01", x[0][0])
-    if (date.fromisoformat(prior) - date.fromisoformat(start)).days < 364:
-        raise ValueError("历史数据不足以独立划分前后期")
+    start = max("2021-01-01", x[0][0], coverage_start)
+    split, prior, years = study_periods(start,end)
     if k not in x[5] or not any(key == k and rows for (key, i), rows in x[6].items()):
         raise ValueError("历史信号缺失")
     current = request.get("native", {})
@@ -327,7 +370,7 @@ def run_one(panel, fill, k, spec, request):
             if current:
                 h = intersect_ranked(h, x)
 
-        def test(lo, hi, stress=False, reserve=0.03):
+        def test(lo, hi, stress=False, reserve=None):
             return metrics(panel, k, h, row[-1], fill, lo, hi, stress, reserve)
 
         recent = test(split, end)
@@ -339,13 +382,18 @@ def run_one(panel, fill, k, spec, request):
             early=test(start, prior, True),
             stress=test(split, end, True),
         )
+        profiles = DEPTH_CAPACITY if getattr(fill,"depth_match",None) else ("ideal","standard","conservative","severe")
+        z["scenarios"] = {name:recent if name=="standard" else z["stress"] if name=="severe"
+                          else test(split,end,name) for name in profiles}
+        reserves = [test(split, end, True, b) for b in (0, 0.01, 0.03, 0.05, 0.10)]
+        z["reserveGaps"] = sum(t["exclusions"]["unverifiedAction"] for t in reserves)
         z["worst"] = min(
-            [z["stress"]["annual"]]
-            + [test(split, end, True, b)["annual"] for b in (0, 0.01, 0.05, 0.10)]
+            [item["annual"] for item in z["scenarios"].values()]
+            + [t["annual"] for t in reserves]
         )
         z["fullStress"] = test(start, end, True)
         z["years"] = [
-            test(f"{y}-01-01", f"{y}-12-31", True) for y in (year - 2, year - 1)
+            test(lo, hi, True) for lo, hi in years
         ]
         z["id"] = digest([request["version"], row[1:]])[:16]
         return z
@@ -384,6 +432,16 @@ def run_one(panel, fill, k, spec, request):
             z["reason"] = "保留待补证"
         trials.append(z)
 
+    def incomplete_events(result):
+        if any(row["proxy"] for row in result["scenarios"].values()):
+            return True
+        return result["reserveGaps"] or any(v["exclusions"].get("unverifiedAction") for v in
+                   [result["full"],result["early"],result["fullStress"],*result["years"],*result["scenarios"].values()])
+
+    for trial in trials:
+        if trial["reason"] == "待独立回放" and (incomplete_events(trial) or incomplete_events(base)):
+            trial["reason"] = "保留待补证"
+
     def score(z):
         a = z["recent"]
         return (
@@ -417,6 +475,7 @@ def run_one(panel, fill, k, spec, request):
         through=end,
         start=start,
         split=split,
+        stressPeriods=years,
         proxy=k in PROXY,
         baseline=base,
         candidates=trials,
@@ -431,20 +490,43 @@ def main():
 
     request = json.load(sys.stdin)
     lab = ROOT / "runtime/fund-lab"
-    x, fill = history(lab, Path(request["daily"]), request["through"])
+    from opening_windows import opening_reader
+    shared = opening_reader(lab.parent / "research-factors/windows", request["through"])
+    try:
+        start = shared.coverage_start()
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        for item in request["items"]:
+            print(json.dumps(dict(id=item.get("id"),instanceId=item.get("instanceId"),strategy=item["strategy"], error="公共撮合库不可用或尚未更新至研究截止日")), flush=True)
+        return
+    x, fill = history(lab, Path(request["daily"]), request["through"], shared)
+    gap = next((d for d in x[0] if start <= d <= request["through"] and d not in shared.risk_days), None)
+    if gap:
+        for item in request["items"]:
+            print(json.dumps(dict(id=item.get("id"),instanceId=item.get("instanceId"),strategy=item["strategy"],error="公共开盘风险状态缺少交易日 "+gap)),flush=True)
+        return
     panel = ResearchPanel(x, lab / "derived")
     specs = catalogue()
+    readers = {"standard":fill}
     for item in request["items"]:
         k = item["strategy"]
         try:
-            report = run_one(panel, fill, k, specs[k], item)
+            mode = item.get("executionMode","standard")
+            if mode not in readers:
+                readers[mode] = observed(x, lab / "archive", mode=mode, shared=shared)
+            report = run_one(panel, readers[mode], k, specs[k], item, start)
+            report.update(id=item.get("id"),instanceId=item.get("instanceId"),executionMode=mode)
+            if mode=="depth":
+                coverage=getattr(readers[mode],"depth_coverage",None)
+                report["depthSource"]=coverage(report["start"],report["through"]) if coverage else None
+            report["windowSource"] = {"riskHash":shared.stats.get("riskHash"),"distributionHash":shared.stats.get("distributionHash"),"schema":"opening-impact-v1", "through":shared.stats["through"],
+                                      "packs":{} if mode=="depth" else shared.stats["packs"]}
             print(json.dumps(report, allow_nan=False), flush=True)
         except Exception as err:
             traceback.print_exc(file=sys.stderr)
             print(
                 json.dumps(
                     dict(
-                        strategy=k,
+                        id=item.get("id"),instanceId=item.get("instanceId"),strategy=k,
                         error=str(err)
                         if isinstance(err, ValueError)
                         else "研究执行失败",

@@ -51,12 +51,13 @@ def context(a, eligible, directory=None):
 
 def indicators(day, c, h, l, v, shared, cache=CACHE):
     def calculate():
-        hit = np.zeros(len(c), bool) if shared is None else shared[0]
+        factors = shared() if callable(shared) else shared
+        hit = np.zeros(len(c), bool) if factors is None else factors[0]
         below = np.empty(len(c), bool)
         vol = np.empty(len(c))
-        if shared is not None:
-            below[hit] = shared[1]['signals'][hit] & 1
-            vol[hit] = shared[1]['vol60'][hit]
+        if factors is not None:
+            below[hit] = factors[1]['signals'][hit] & 1
+            vol[hit] = factors[1]['vol60'][hit]
         local = c[~hit]
         vol[~hit] = np.diff(np.log(local[:, -61:]), axis=1).std(1)
         below[~hit] = np.logical_and.reduce([
@@ -154,20 +155,27 @@ def partitioned_frame(db, path, start, day, version, cache=CACHE):
     return pd.concat(parts, ignore_index=True).sort_values(['code','date'], ignore_index=True)
 
 
-def technical_panel(daily, latest, risk, directory, prepare):
+def technical_panel(daily, latest, risk, directory, prepare, shared=None):
     """Cache the unfiltered technical universe, before any candidate/model overrides."""
     import json
     import tempfile
     from chives_factors import ROOT
+    lookup = getattr(shared, "risk", None)
+    digest = shared.stats.get("riskHash") if lookup is not None else None
+    if lookup is not None and not digest:
+        raise ValueError("公共选股状态缺少来源摘要")
+    def build():
+        extra = {"public_risk": lookup} if lookup is not None else {}
+        return prepare(daily, latest, risk_dir=risk, **extra)
     if os.getenv('CHIVES_FACTORS') == 'off':
-        return prepare(daily, latest, risk_dir=risk)
+        return build()
     base = risk or daily.resolve().parent/'research-status'
     calendar = Path(os.getenv('CHIVES_TRADING_CALENDAR', ROOT/'config/trade_calendar.json'))
     def revision():
         paths = [calendar, Path(__file__), Path(prepare.__code__.co_filename)]
         paths.extend(sorted((ROOT/'packages/cn-daily-store/src/cn_daily_store').glob('*.py')))
         paths.extend(sorted(p for p in base.glob('*') if p.is_file()))
-        h = hashlib.sha256(str((latest,generation(daily),np.__version__,pd.__version__)).encode())
+        h = hashlib.sha256(str((latest,digest,generation(daily),np.__version__,pd.__version__)).encode())
         for file in paths:
             h.update(str(file).encode())
             h.update(str((file.stat().st_mtime_ns, file.stat().st_size, file.stat().st_ctime_ns)).encode())
@@ -175,7 +183,7 @@ def technical_panel(daily, latest, risk, directory, prepare):
     try:
         token = revision()
     except OSError:
-        return prepare(daily, latest, risk_dir=risk)
+        return build()
     path = directory/'technical-v1.npz'
     try:
         with np.load(path, allow_pickle=False) as data:
@@ -188,7 +196,7 @@ def technical_panel(daily, latest, risk, directory, prepare):
                         data['eligible'], audit)
     except (OSError, KeyError, ValueError, EOFError, zipfile.BadZipFile):
         pass
-    result = prepare(daily, latest, risk_dir=risk)
+    result = build()
     days, codes, status, members, prices, exits, signals, eligible, audit = result
     try:
         if token != revision():

@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { gzipSync } from 'node:zlib';
 import { expect, it } from 'vitest';
 import type { WaveDay } from '../src/api/protocol.js';
-import { replayFund } from '../src/strategies/fund-replay.js';
+import { replayFund, auditedClose } from '../src/strategies/fund-replay.js';
 import { originalOpeningSource } from '../src/strategies/fund-execution.js';
 import { compareFundRules,replayBasis } from '../src/strategies/fund-revision-replay.js';
 import { fundCatalog,fundRuleTemplate } from '../src/strategies/catalog.js';
@@ -651,4 +651,144 @@ it('keeps an acquired holding through a missing close and rechecks it after reco
   expect(report.curve[2]?.equity).toBeGreaterThan(report.curve[1]!.equity!);
   expect(report.complete).toBe(false);
  }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
+it('settles opening windows at 09:35 and keeps their source separate from original depth',async()=>{
+ const {dir,...input}=sample();
+ try{
+  const report=await replayFund({...input,opening:()=>{throw Error('unexpected book request');},
+    window:async(day,codes)=>{
+      expect(codes).toContain(code);
+      const price=day===dates[1]?10:11.6;
+      return {policy:{scenario:'standard',slipBps:5,capacityBps:100},bars:[{
+        code,price,prev_close:day===dates[1]?10:11,limit_up:day===dates[1]?11:12.1,limit_down:day===dates[1]?9:9.9,
+        quote_time:day+'T09:35:00+08:00',low:price-.1,high:price+.1,volume_shares:30000000,amount:30000000*price,source:'test'}]};
+    }});
+  expect(report.executionPolicy).toBe('opening-vwap-v1');
+  expect(report.trades.map(t=>t.price)).toEqual([11.59,10.01]);
+  expect(report.observations.every(o=>o.origin==='window'&&!o.originalBuys&&!o.originalSells)).toBe(true);
+  expect(report.metrics.completedSales).toBe(1);
+ }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
+it('requires the same risk panel, the actual denominator and a same-day close for a reconstructed screen',()=>{
+ const day='2026-12-07',panel='f'.repeat(64);
+ const coverage={researchOnly:true,status:'complete' as const,valid:99,expected:99,originalCoverage:{valid:99,expected:100},
+   unavailable:{'600000.SH':'停牌'},riskPanelSha256:panel,researchAsOf:day+'T15:59:59Z'};
+ expect(auditedClose(day,coverage,panel)).toBe(true);
+ const remote='a'.repeat(64);
+ const both={...coverage,openingRiskSha256:remote};
+ const {riskPanelSha256:_,...onlyRemote}=both;
+ expect(auditedClose(day,onlyRemote,'',remote)).toBe(true);
+ expect(auditedClose(day,onlyRemote,'',panel)).toBe(false);
+ expect(auditedClose(day,onlyRemote,remote)).toBe(false);
+ expect(auditedClose(day,both,panel,remote)).toBe(true);
+ expect(auditedClose(day,both,'',remote)).toBe(false);
+ expect(auditedClose(day,both,panel)).toBe(false);
+ expect(auditedClose(day,{...onlyRemote,valid:93,expected:93},'',remote)).toBe(false);
+ expect(auditedClose(day,coverage,'e'.repeat(64))).toBe(false);
+ for(const changes of [{researchAsOf:'2026-12-07T16:00:00Z'},{researchAsOf:day+'T06:59:59Z'},{unavailable:{}},
+   {researchOnly:false},{originalCoverage:{valid:99,expected:99}},{componentIssues:['历史数据缺失']}]){
+   expect(auditedClose(day,{...coverage,...changes},panel)).toBe(false);
+ }
+});
+
+it('carries the final buy into live trading only for an uninterrupted pre-open creation',async()=>{
+ const {dir,...input}=sample();
+ const {WaveFund}=await import('../src/strategies/fund.js');
+ const {simulateCreation,verifiedCarry}=await import('../src/strategies/creation-history.js');
+ try{
+  const day=dates[0]!,next=dates[1]!;
+  const result=await simulateCreation(dir,'last-order',1,{...input,through:day,opening:()=>undefined,
+   plan:async d=>d.candidates.map(c=>({code:c.code,budget:50000,reason:'试买'}))});
+  const ledger=verifiedCarry(dir,'last-order',result,day);
+  expect(ledger[0]!.pending[0]?.side).toBe('买入');
+  for(const paused of [false,true]){
+   const acc=()=>new WaveFund('',dir,paused?'paused_fund':'new_fund','turtle');
+   acc().change('clone',new Date(next+'T08:00:00+08:00'),ledger);
+   if(paused){
+    acc().change('pause',new Date(next+'T08:10:00+08:00'));
+    acc().change('resume',new Date(next+'T08:30:00+08:00'));
+   }
+   await acc().tick(()=>new Date(stamp(next)),dates,async()=>undefined,input.daily,
+    async()=>[priced(next,10)],async()=>[]);
+   const r=acc().report();
+   expect(r.last?.positions.length).toBe(paused?0:1);
+   expect(r.curve).toHaveLength(1);
+  }
+ }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
+it('does not count a previous signal targeting today as a new close decision',async()=>{
+ const {dir,...input}=sample();
+ const signals:(string|undefined)[]=[];
+ try{
+  await replayFund({...input,opening:day=>({at:stamp(day),source:'隔离测试盘口',quotes:[priced(day,10)]}),
+   record:(_day,evidence)=>signals.push((evidence as {decision?:{signalDate:string}}).decision?.signalDate)});
+  expect(signals).toEqual([dates[0],undefined,undefined]);
+ }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
+it('binds reconstructed selections to the verified opening risk source of the same day',async()=>{
+ const {dir,...input}=sample();
+ try{
+  const hash='b'.repeat(64);
+  for(const trusted of [undefined,'a'.repeat(64),hash]){
+   const result=await simulateCreation(dir,'public-risk',3,{...input,through:input.from,plan:async()=>[],
+    opening:()=>undefined,verifiedOpeningRisk:day=>day===input.from?trusted:undefined,
+    load:async day=>{
+     const base=await input.load(day);
+     const coverage={...base.coverage,originalCoverage:{valid:1,expected:1},unavailable:{},
+       researchOnly:true,researchAsOf:day+'T15:59:59Z',openingRiskSha256:hash};
+     return {origin:'reconstructed',board:{...base,coverage,stocks:[]}};
+    }});
+   expect(result.allowed,result.reason).toBe(trusted===hash);
+   if(trusted!==hash)expect(result.reason).toContain(input.from);
+  }
+ }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
+it('clears only the interrupted draft on an explicit cancellation during settlement',async()=>{
+ const {dir,...input}=sample();
+ const controller=new AbortController();
+ try{
+  const root=join(dir,'history');
+  mkdirSync(join(root,'prior'),{recursive:true});
+  let days=0;
+  await expect(simulateCreation(root,'cancel',3,{...input,signal:controller.signal,through:dates[1]!,
+   checkpoint:async()=>{if(++days===2)controller.abort();},
+   opening:day=>({at:stamp(day),source:'回归行情',quotes:[priced(day,10)]}),plan:async()=>[],
+  })).rejects.toMatchObject({name:'AbortError'});
+  expect(days).toBe(2);
+  expect(readdirSync(root)).toEqual(['prior']);
+  await expect(simulateCreation(root,'failure',3,{...input,through:dates[1]!,plan:async()=>[],
+   checkpoint:async()=>{throw Error('offline');},
+  })).rejects.toThrow('offline');
+  const failed=readdirSync(root).find(id=>id!=='prior')!;
+  expect(readdirSync(join(root,failed))).toContain('interrupted.json');
+ }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
+it('stops an HTTP creation trial on disconnect and rejects late completion',async()=>{
+ const {connectedTrial}=await import('../src/strategies/creation-history.js');
+ const {createServer,get}=await import('node:http');
+ const {once}=await import('node:events');
+ const started=Promise.withResolvers<void>(),finished=Promise.withResolvers<unknown>();
+ const server=createServer((_req,res)=>{
+  void connectedTrial(res,async signal=>{
+   started.resolve();
+   await once(signal,'abort');
+   return 'late';
+  }).then(finished.resolve,finished.reject);
+ });
+ try{
+  server.listen(0,'127.0.0.1');await once(server,'listening');
+  const addr=server.address() as import('node:net').AddressInfo;
+  const req=get('http://127.0.0.1:'+addr.port+'/');
+  req.on('error',()=>{});
+  await started.promise;
+  const check=expect(finished.promise).rejects.toMatchObject({name:'AbortError'});
+  req.destroy();
+  await check;
+ }finally{server.closeAllConnections();server.close();}
 });

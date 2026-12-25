@@ -10,6 +10,18 @@ from scripts.session_calendar import extend, prepare_calendar, read_days
 
 
 class Extension(unittest.TestCase):
+    def test_2027_exchange_days(self):
+        # SSE notice 4229, 2026-12-23. Weekend make-up workdays stay closed.
+        import datetime as dt
+        seed = Path(__file__).resolve().parents[1]/"config/trade_calendar.json"
+        sessions = {day for day in read_days(seed) if day.startswith("2027-")}
+        closed = set("01-01 02-05 02-08 02-09 02-10 02-11 02-12 04-05 05-03 05-04 05-05 06-09 09-15 10-01 10-04 10-05 10-06 10-07".split())
+        self.assertEqual(len(sessions),243)
+        for offset in range(365):
+            day = dt.date(2027,1,1)+dt.timedelta(days=offset)
+            self.assertEqual(day.isoformat() in sessions,
+                             day.weekday()<5 and day.strftime("%m-%d") not in closed,day)
+
     def test_corrupt_startup(self):
         with TemporaryDirectory() as tmp:
             seed = Path(tmp)/"seed.json"
