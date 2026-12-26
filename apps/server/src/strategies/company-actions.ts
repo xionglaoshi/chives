@@ -76,6 +76,23 @@ const governanceOnly=(row:CompanyActionCorrectionIndex)=>!row.purpose
   &&row.code==='002320.SZ'&&row.filingDate==='2025-09-03'
   &&row.source==='https://static.cninfo.com.cn/finalpage/2025-09-03/1224635246.PDF'
   &&row.title==='《海南海峡航运股份有限公司利润分配管理规则》修订说明';
+// CNINFO 2025-043 only adjusts the ex-price reference for 2025-042.
+// Require both exact filings and their visibility. Never edit a booked distribution.
+function reviewedReference(review:CompanyActionCorrectionIndex,rows:readonly CompanyAction[]){
+  if(review.purpose||review.code!=='002029.SZ'||review.filingDate!=='2025-06-20'
+    ||review.source!=='https://static.cninfo.com.cn/finalpage/2025-06-20/1223935029.PDF'
+    ||review.title!=='七匹狼关于2024年年度权益分派实施的补充公告'
+    ||Date.parse(review.knownAt)!==Date.parse('2025-06-20T15:59:59Z'))return;
+  const matches=rows.filter(a=>a.id==='002029.SZ@2025-06-20');
+  const a=matches[0];
+  if(matches.length!==1||!a||a.type!=='cash-dividend'||a.code!==review.code||a.recordDate!=='2025-06-19'
+    ||a.exDate!=='2025-06-20'||a.paymentDate!==a.exDate||a.cashPerShare!==0.1
+    ||(a.cashForReference!==undefined&&a.cashForReference!==0.0955966)
+    ||a.source!=='https://static.cninfo.com.cn/finalpage/2025-06-13/1223860679.PDF'
+    ||Date.parse(a.knownAt)!==Date.parse('2025-06-13T15:59:59Z'))return;
+  return {...a,cashForReference:0.0955966,knownAt:review.knownAt,source:review.source,
+    revision:createHash('sha256').update(JSON.stringify([a.revision,review.source,0.0955966])).digest('hex')};
+}
 export function readCompanyActionIndexes(directory:string,code:string):CompanyActionCorrectionIndex[]{
   if(!common.code.safeParse(code).success)return [];
   const indexDir=companyActionIndexDirectory(directory,code);
@@ -124,8 +141,15 @@ export class CompanyActionStore {
     const unresolved=[...owned].flatMap(code=>readCompanyActionIndexes(this.directory,code))
       .filter(row=>!governanceOnly(row)&&row.filingDate<=date&&Date.parse(row.knownAt)<=+now
         &&(!row.verification||Date.parse(row.verification.checkedAt)>+now));
-    const unresolvedCodes=new Set(unresolved.map(row=>row.code));
-    const actions:CompanyAction[]=[],issues:CompanyActionIssue[]=unresolved.map(({code,filingDate,knownAt,source,purpose})=>({
+    const pending=unresolved.filter(review=>{
+      const group=filings.get(review.code+'@'+review.filingDate);
+      const revised=group&&reviewedReference(review,group);
+      if(!revised)return true;
+      filings.set(revised.id,[revised]);
+      return false;
+    });
+    const unresolvedCodes=new Set(pending.map(row=>row.code));
+    const actions:CompanyAction[]=[],issues:CompanyActionIssue[]=pending.map(({code,filingDate,knownAt,source,purpose})=>({
       code,filingDate,knownAt,source,reason:purpose==='rights-result'?'已发现配股结果索引，原文待核':'已发现权益分派更正索引，原文待核',
       revisions:[],
     }));
@@ -300,12 +324,22 @@ export function historicalDistributions(payload:unknown,local:Pick<CompanyAction
         if(gap.exDate>date||result.has(code+'@'+gap.exDate))continue;
         issues.push({...gap,knownAt:gap.filingDate+'T15:59:59.000Z',reason:'历史分派缺少已核实施条款',revisions:[]});
       }
+      const terms=byCode.get(code)??[];
+      const revisions=new Map<string,Distribution>();
       for(const review of reviews.get(code)??[]){
         if(review.filingDate>date||Date.parse(review.knownAt)>+now)continue;
+        const revised=reviewedReference(review,terms);
+        if(revised){
+          revisions.set(revised.id,revised);
+          const prior=result.get(revised.id);
+          if(prior&&reviewedReference(review,[prior]))result.set(revised.id,revised);
+          continue;
+        }
         issues.push({code,filingDate:review.filingDate,knownAt:review.knownAt,source:review.source,
           reason:'历史公告变更待核',revisions:[]});
       }
-      for(const item of byCode.get(code)??[]){
+      for(const term of terms){
+        const item=revisions.get(term.id)??term;
         if(item.exDate>date||Date.parse(item.knownAt)>+now)continue;
         const existing=result.get(item.id);
         if(!existing)result.set(item.id,item);

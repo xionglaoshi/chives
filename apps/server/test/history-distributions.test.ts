@@ -43,3 +43,41 @@ it('excludes only the reviewed governance document and keeps actual corrections 
   for(const change of [{source:item.source.replace('5246','5247')},{title:'权益分派实施更正公告'},{purpose:'rights-result'}])
     expect(assess([item,{...item,...change}])).toHaveLength(1);
 });
+
+import {mkdirSync,mkdtempSync,rmSync,writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {CompanyActionStore,companyActionIndexDirectory,companyActionIndexKey} from '../src/strategies/company-actions.js';
+
+it('uses the disclosed ex-price offset only once the exact paired supplement is visible',()=>{
+  const code='002029.SZ', exDate='2025-06-20';
+  const base={...a,code,id:code+'@'+exDate,recordDate:'2025-06-19',exDate,paymentDate:exDate,
+    knownAt:'2025-06-13T15:59:59.000Z',source:'https://static.cninfo.com.cn/finalpage/2025-06-13/1223860679.PDF'};
+  const notice={code,filingDate:exDate,knownAt:'2025-06-20T15:59:59.000Z',
+    title:'七匹狼关于2024年年度权益分派实施的补充公告',source:'https://static.cninfo.com.cn/finalpage/2025-06-20/1223935029.PDF'};
+  const data={...pack,through:'2026-11-09',actions:[base],reviews:[notice]};
+  const read=historicalDistributions(data,local);
+  const before=new Date(+new Date(notice.knownAt)-1),after=new Date(notice.knownAt);
+  expect(read(exDate,before,[code])).toEqual({actions:[base],issues:[]});
+  const revised=read(exDate,after,[code]);
+  expect(revised).toMatchObject({issues:[],actions:[{cashForReference:0.0955966,cashPerShare:0.1,
+    knownAt:notice.knownAt,source:notice.source}]});
+  expect(revised.actions[0]?.revision).not.toBe(base.revision);
+  expect(read(exDate,before,[code])).toEqual({actions:[base],issues:[]});
+  for(const changed of [{actions:[]},{actions:[{...base,cashPerShare:1}]},{actions:[base,base]},
+    {reviews:[{...notice,source:notice.source.replace('5029','5030')}]},
+    {reviews:[notice,{...notice,title:'另一次更正'}]}]){
+    expect(historicalDistributions({...data,...changed},local)(exDate,after,[code]).issues).toHaveLength(1);
+  }
+  const dir=mkdtempSync(join(tmpdir(),'paired-filing-'));
+  try{
+    const folder=companyActionIndexDirectory(dir,code);
+    mkdirSync(folder,{recursive:true});
+    writeFileSync(join(folder,companyActionIndexKey(notice.source)+'.json'),JSON.stringify(notice));
+    writeFileSync(join(dir,exDate+'.json'),JSON.stringify({version:1,actions:[base]}));
+    const store=new CompanyActionStore(dir);
+    expect(store.assess(exDate,before,[code])).toEqual({actions:[base],issues:[]});
+    expect(store.assess(exDate,after,[code])).toEqual(revised);
+    expect(historicalDistributions(data,store)(exDate,after,[code])).toEqual(revised);
+  }finally{rmSync(dir,{recursive:true,force:true});}
+});
