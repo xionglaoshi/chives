@@ -1,9 +1,10 @@
 # Chives 版本记录
 
-当前本地产品版本：**0.22.0**
+当前本地产品版本：**0.23.0**
 
 | 版本 | 日期 | 变更 | 验证 |
 |---|---|---|---|
+| `0.23.0` | 2026-12-27 | 按十秒汇总研究盘口，按日补充后续有效报价，修正首笔查询越时，增加历史股东集中度与户数。迁移：可选安装 refined 及股东私有研究表，原始日包保留 | 服务端858项通过18项跳过，研究包9项通过 |
 | `0.22.0` | 2026-12-27 | 历史研究五档接入严格撮合，增加开盘压力、日线与事件查询和逐笔资金流缓存，修正无关预检及缺数状态。迁移：私有研究缓存按需配置，不随安装包发布 | 服务端隔离通过856项、跳过18项，L2通过7项 |
 | `0.21.0` | 2026-12-26 | 新增 China A-Share Level-2 Archive MCP（cn_l2，6 工具，DuckDB 在线读 HuggingFace L2）；接入总顾问与全部 Bot 的 research_tools；数据市场免费来源首席（37）、Tushare 置顶；本地服务加 L2 卡片。迁移：无需迁移；需本机 HuggingFace read token（~/.cache/huggingface/token） | MCP stdio 6 工具列举/调用；advisor 实测 research_tools→research_call 回读 600519 09:30:02 行情；21/21 Bot profile 含 cn_l2；DataMarket 6 项通过；server 854 通过 |
 | `0.20.0` | 2026-12-26 | 历史模拟补充数据接入：chives-supplement-v1 公开索引、创建 preflight 覆盖检查与按 sha256 校验的按需下载。迁移：无需迁移；首次历史模拟读取补充数据索引并缓存 runtime/supplement | supplement 3 项、window-library 8 项、创建相关 26 项测试通过，类型检查通过 |

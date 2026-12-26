@@ -5,22 +5,34 @@ import {gunzipSync} from 'node:zlib';
 import {verifiedBook,type Tick,type OrderLevel} from './fund-execution.js';
 import type {OpeningEvidence} from './opening-evidence.js';
 
-// Private research cache. Never substitute a later snapshot for an unavailable quote.
+// Freeze both manifests for one replay. A recovered quote keeps its actual exchange time.
 export function researchBooks(root:string){
   const index=join(root,'index.json');
   let files:Record<string,{rows:number;sha256:string}>|undefined;
+  const refined=join(root,'refined','index.json');
+  let additions:Record<string,{rows:number;sha256:string;original:number;added:number}>={};
   return (day:string,wanted:ReadonlySet<string>):OpeningEvidence[]=>{
     if(!wanted.size||!/^\d{4}-\d{2}-\d{2}$/.test(day)||!existsSync(index))return [];
-    files??=JSON.parse(readFileSync(index,'utf8'));
-    const meta=files?.[day];
-    if(!meta)return [];
-    const bytes=readFileSync(join(root,day+'.json.gz'));
+    if(!files){
+      if(existsSync(refined))additions=JSON.parse(readFileSync(refined,'utf8'));
+      files=JSON.parse(readFileSync(index,'utf8'));
+    }
+    const base=files?.[day],extra=additions[day];
+    if(!base)return [];
+    if(extra&&(extra.original!==base.rows||!Number.isSafeInteger(extra.added)||extra.added<0||
+      extra.rows!==extra.original+extra.added))throw Error(day+' 开盘补证清单不一致');
+    const meta=extra??base;
+    const bytes=readFileSync(join(root,extra?'refined':'',day+'.json.gz'));
     if(createHash('sha256').update(bytes).digest('hex')!==meta.sha256)throw Error(day+' 开盘五档校验失败');
     const rows:[string,...number[]][]=JSON.parse(gunzipSync(bytes,{maxOutputLength:16*1024*1024}).toString());
     if(rows.length!==meta.rows)throw Error(day+' 开盘五档行数不符');
-    const result:OpeningEvidence[]=[];
+    // A research poll sees only quotes received by the end of that 10-second interval.
+    const frames=new Map<number,Tick[]>();
+    const seen=new Set<string>();
     for(const [code,...v] of rows){
       if(!wanted.has(code)||v.length!==26||!v.every(Number.isFinite))continue;
+      if(seen.has(code))throw Error(day+' 开盘五档证券重复');
+      seen.add(code);
       const [time,price,prev_close,volume_shares,limit_up,limit_down]=v as [number,number,number,number,number,number];
       if(!Number.isSafeInteger(time)||time<93000000||time>=93500000||time%100000>=60000||
          !(price>=limit_down&&price<=limit_up&&prev_close>0&&limit_down>0&&volume_shares>0)||!Number.isSafeInteger(volume_shares))continue;
@@ -36,9 +48,15 @@ export function researchBooks(root:string){
       const at=day+'T09:'+t.slice(2,4)+':'+t.slice(4,6)+'.'+t.slice(6)+'+08:00';
       const order_book={bids:level(6),asks:level(16)};
       const tick:Tick={code,price,prev_close,volume_shares,limit_up,limit_down,quote_time:at,order_book};
-      if(verifiedBook(tick)&&(order_book.bids.length||order_book.asks.length))
-        result.push({source:'HF China A-Share Level-2 Archive / '+meta.sha256,at,quotes:[tick]});
+      if(!verifiedBook(tick)||!(order_book.bids.length||order_book.asks.length))continue;
+      const cutoff=Math.floor(Date.parse(at)/10000)*10000+9999;
+      const group=frames.get(cutoff)??[];
+      group.push(tick);
+      frames.set(cutoff,group);
     }
-    return result;
+    return [...frames].sort(([a],[b])=>a-b).map(([cutoff,quotes])=>({
+      source:'HF China A-Share Level-2 Archive / '+meta.sha256,
+      at:new Date(cutoff).toISOString(),quotes
+    }));
   };
 }

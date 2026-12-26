@@ -252,25 +252,24 @@ def opening_snapshot(date: str, code: str) -> dict[str, Any]:
     day = _day(date)
     url = f"{HF}/{_qdate(day)}/行情.parquet"
     cols = ", ".join(QUOTE_DEFAULT)
-    sql = (f"SELECT {cols}, time AS time_int FROM read_parquet({_q(url)}) WHERE {_code_pred(code)} "
-           f"AND time >= 93000000 AND time < 93500000 ORDER BY time LIMIT 3")
+    sql = (f"SELECT {cols}, time AS time_int, count(*) OVER (PARTITION BY time) AS same_count "
+           f"FROM read_parquet({_q(url)}) WHERE {_code_pred(code)} "
+           "AND time >= 93000000 AND time < 93500000 QUALIFY time = min(time) OVER () LIMIT 3")
     con = _connect()
     try:
-        raw = con.execute(sql)
-        same = None
-        rows = _rows(raw)
-        if rows:
-            t = rows[0]["time_int"]
-            cur = con.execute(
-                f"SELECT count(*) FROM read_parquet({_q(url)}) WHERE {_code_pred(code)} AND time = {int(t)}")
-            same = cur.fetchone()[0]
+        rows = _rows(con.execute(sql))
+        same = rows[0]["same_count"] if rows else 0
+        for row in rows:
+            row.pop("same_count")
     finally:
         con.close()
     if not rows:
         return envelope("empty", {"date": day, "code": code, "message": "该日 09:30-09:35 无该证券行情（可能停牌/无交易/该日数据异常）"})
-    return envelope("ok", {"date": day, "code": code, "snapshot_count": len(rows),
-                           "same_time_rows": same, "rows": rows,
-                           "note": "最早一笔（按 time 排序，limit 3 显示同刻多条）；time 为 HH:MM:SS.mmm，价格为 CNY"})
+    return envelope("ok" if same == 1 else "partial",
+                    {"date": day, "code": code, "snapshot_count": len(rows),
+                     "same_time_rows": same, "rows": rows,
+                     "note": "仅首个时刻，最多显示三条。多条时须核对冲突，不能直接取第一条撮合。价格为元。"},
+                    warnings=["首个时刻存在多条记录"] if same > 1 else None)
 
 
 def moneyflow(code: str, start_date: str, end_date: str) -> dict[str, Any]:
@@ -391,6 +390,11 @@ def historical_factors(date: str, code: str) -> dict[str, Any]:
                    'RECEIVE_WAY_EXPLAIN, "SUM" AS source_count FROM read_parquet(?) '
                    "WHERE left(NOTICE_DATE,10)<? AND " + _code_pred(code, "SECUCODE")
                    + " ORDER BY NOTICE_DATE DESC LIMIT 10"),
+        "ownership": ("SELECT * FROM read_parquet(?) WHERE announce_date<? AND record_date<=announce_date AND "
+                      + _code_pred(code, "symbol") + " QUALIFY row_number() OVER (PARTITION BY holder_scope "
+                      "ORDER BY record_date DESC, announce_date DESC)=1 ORDER BY holder_scope"),
+        "holders-count": ("SELECT * FROM read_parquet(?) WHERE announce_date<? AND count_date<=announce_date AND "
+                          + _code_pred(code, "symbol") + " ORDER BY count_date DESC, announce_date DESC LIMIT 1"),
         "pledge": ("SELECT * FROM read_parquet(?) WHERE left(TRADE_DATE,10)<? AND "
                    + _code_pred(code, "SECUCODE") + " ORDER BY TRADE_DATE DESC LIMIT 1"),
     }
@@ -408,6 +412,6 @@ def historical_factors(date: str, code: str) -> dict[str, Any]:
                 missing.append(key)
     status = "empty" if not any(result.values()) else ("partial" if missing else "ok")
     payload = envelope(status, {"before": day, "code": code, "records": result, "missing": missing,
-                            "note": "只选指定日前的记录。质押为统计日，日线复权与调研可能事后修订，仅供研究，不作已核原始时点证据。"})
-    payload["source"] = "Chives daily bars / Eastmoney RPT_ORG_SURVEYNEW / RPT_CSDC_LIST"
+                            "note": "只选指定日前的记录。股东数据以公告日为界，前十总股东与流通股东分列，机构分类沿用来源。质押为统计日，日线复权与调研可能事后修订，仅供研究，不作已核原始时点证据。"})
+    payload["source"] = "Chives daily bars / Eastmoney RPT_ORG_SURVEYNEW / RPT_CSDC_LIST / CNEquity top_holders, shareholder_counts"
     return payload

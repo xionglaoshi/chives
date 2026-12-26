@@ -24,7 +24,7 @@ _COLUMNS = {"type": ["array", "null"], "items": {"type": "string"},
 _LIMIT = {"type": ["integer", "null"], "description": "最多返回行数（默认 200，最大 2000）"}
 
 TOOLS = [
-    types.Tool(name="cn_historical_factors", description="研究缓存中指定日期以前最近的日线动量、反转、流动性、波动、机构调研和质押统计。各项保留原始日期。",
+    types.Tool(name="cn_historical_factors", description="研究缓存中指定日期以前最近的日线动量、反转、流动性、波动、机构调研、质押、十大股东集中度和股东户数。各项保留原始日期。",
                inputSchema={"type":"object","properties":{"date":_DATE,"code":_CODE},
                             "required":["date","code"],"additionalProperties":False},
                annotations=types.ToolAnnotations(readOnlyHint=True)),
@@ -62,7 +62,7 @@ TOOLS = [
                             "required": ["date", "code"], "additionalProperties": False},
                annotations=types.ToolAnnotations(readOnlyHint=True)),
     types.Tool(name="cn_l2_opening_snapshot",
-               description="取某只证券某个交易日 09:30:00–09:35:00 内的最早一笔十档快照（开盘五档时点；DuckDB 远程按 code 过滤）。"
+               description="取某只证券某个交易日 09:30:00–09:35:00 内的最早时刻的五档快照，同刻重复会标记为部分可用。"
                            "用于盘口/封单/开盘买入模拟的开盘证据；价格 CNY。若需全市场当日全部快照，请用日度派生小表（后续接入）。",
                inputSchema={"type": "object", "properties": {"date": _DATE, "code": _CODE},
                             "required": ["date", "code"], "additionalProperties": False},

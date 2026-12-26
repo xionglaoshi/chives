@@ -816,3 +816,47 @@ it('uses verified research depth only for frozen orders when original observatio
     expect(()=>read(dates[1]!,new Set([code]))).toThrow('校验失败');
   }finally{rmSync(dir,{recursive:true,force:true});}
 });
+
+it('synchronizes private quotes at ten-second cutoffs without exposing the next print',async()=>{
+  const {researchBooks}=await import('../src/strategies/research-books.js');
+  const dir=mkdtempSync(join(tmpdir(),'hf-asof-'));
+  const day='2024-01-10';
+  try{
+    const row=(code:string,time:number)=>[code,time,10,10,5000,11,9,9.99,100,...Array(8).fill(0),10.01,200,...Array(8).fill(0)];
+    const bytes=gzipSync(JSON.stringify([row('600002.SH',93010000),row('600001.SH',93009999),
+      row('000001.SZ',93000000),row('000002.SZ',93459999)]));
+    writeFileSync(join(dir,day+'.json.gz'),bytes);
+    writeFileSync(join(dir,'index.json'),JSON.stringify({[day]:{rows:4,sha256:createHash('sha256').update(bytes).digest('hex')}}));
+    const frames=researchBooks(dir)(day,new Set(['600001.SH','600002.SH','000001.SZ','000002.SZ']));
+    expect(frames.map(f=>f.quotes.map(q=>q.code))).toEqual([['600001.SH','000001.SZ'],['600002.SH'],['000002.SZ']]);
+    for(const f of frames){
+      expect(Date.parse(f.at)).toBeLessThan(Date.parse(day+'T09:35:00+08:00'));
+      expect(f.quotes.every(q=>Date.parse(q.quote_time)<=Date.parse(f.at)&&Date.parse(f.at)-Date.parse(q.quote_time)<10000)).toBe(true);
+    }
+  }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
+it('pins the selected opening book version per replay and retains recovered times',async()=>{
+  const {researchBooks}=await import('../src/strategies/research-books.js');
+  const dir=mkdtempSync(join(tmpdir(),'hf-refined-'));
+  const day='2024-01-10',wanted=new Set(['000592.SZ']);
+  try{
+    const publish=(folder:string,rows:unknown[])=>{
+      const bytes=gzipSync(JSON.stringify(rows));
+      writeFileSync(join(folder,day+'.json.gz'),bytes);
+      writeFileSync(join(folder,'index.json'),JSON.stringify({[day]:{rows:rows.length,original:0,added:rows.length,
+        sha256:createHash('sha256').update(bytes).digest('hex')}}));
+    };
+    publish(dir,[]);
+    const initial=researchBooks(dir);
+    expect(initial(day,wanted)).toEqual([]);
+    const secondary=join(dir,'refined');
+    mkdirSync(secondary);
+    publish(secondary,[['000592.SZ',93003000,2.57,2.59,1823200,2.85,2.33,2.56,100,...Array(8).fill(0),2.57,200,...Array(8).fill(0)]]);
+    expect(initial(day,wanted)).toEqual([]);
+    const refreshed=researchBooks(dir);
+    expect(refreshed(day,wanted)[0]?.quotes[0]?.quote_time).toBe(day+'T09:30:03.000+08:00');
+    writeFileSync(join(secondary,day+'.json.gz'),'bad');
+    expect(()=>refreshed(day,wanted)).toThrow('校验失败');
+  }finally{rmSync(dir,{recursive:true,force:true});}
+});

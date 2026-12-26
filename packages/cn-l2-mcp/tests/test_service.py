@@ -84,3 +84,38 @@ def test_flow_cache_and_missing_day(tmp_path, monkeypatch):
     r = service.moneyflow("600519.SH", "2024-01-02", "2024-01-03")
     assert r["status"] == "partial" and r["data"]["rows"][0]["main_net"] == 500000
     assert r["data"]["skipped"] == [{"date": "2024-01-03", "error": "OSError"}]
+
+
+def test_opening_only_earliest_timestamp(tmp_path, monkeypatch):
+    import duckdb
+    monkeypatch.setattr(service, "HF", str(tmp_path))
+    monkeypatch.setattr(service, "_connect", duckdb.connect)
+    monkeypatch.setattr(service, "QUOTE_DEFAULT", ["wind_code", "time", "price"])
+    folder = tmp_path / service._qdate("2024-01-10")
+    folder.mkdir(parents=True)
+    duckdb.execute(f"""COPY (SELECT * FROM (VALUES
+      ('000001.SZ',93000000,100000),('000001.SZ',93003000,101000),
+      ('000002.SZ',93001000,97000),('000002.SZ',93001000,98000),
+      ('000002.SZ',93004000,99000)) t(wind_code,time,price))
+      TO '{folder}/行情.parquet' (FORMAT PARQUET)""")
+    single = service.opening_snapshot("2024-01-10", "000001.SZ")
+    assert single["status"] == "ok" and single["data"]["snapshot_count"] == 1
+    assert single["data"]["rows"][0]["price"] == 10
+    dup = service.opening_snapshot("2024-01-10", "000002.SZ")
+    assert dup["status"] == "partial" and dup["data"]["same_time_rows"] == 2
+    assert {r["time_int"] for r in dup["data"]["rows"]} == {93001000}
+
+
+def test_holder_disclosure_cutoff(tmp_path, monkeypatch):
+    import duckdb
+    monkeypatch.setattr(service, "_ROOT", tmp_path)
+    root = tmp_path / "runtime/research-factors"
+    root.mkdir(parents=True)
+    duckdb.execute(f"""COPY (SELECT * FROM (VALUES
+      ('600519.SH','2024-03-31','2024-04-16','total'),
+      ('600519.SH','2024-03-31','2024-04-17','float'),
+      ('600519.SH','2024-06-30','2024-04-12','total'))
+      t(symbol,record_date,announce_date,holder_scope))
+      TO '{root}/ownership.parquet' (FORMAT PARQUET)""")
+    data = service.historical_factors('2024-04-17', '600519.SH')['data']['records']['ownership']
+    assert len(data) == 1 and data[0]['announce_date'] == '2024-04-16'
