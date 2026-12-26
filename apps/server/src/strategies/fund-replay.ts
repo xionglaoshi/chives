@@ -38,6 +38,7 @@ export interface ReplayInput {
   valuation?:(day:string)=>ReplayValuation|undefined;
   load:(day:string)=>Promise<WaveDay|ReplayBoard|undefined>;
   opening:(day:string)=>OpeningEvidence|readonly OpeningEvidence[]|undefined;
+  researchBooks?:(day:string,wanted:ReadonlySet<string>)=>readonly OpeningEvidence[];
   openingOrigin?:(day:string)=>OpeningOrigin;
   earningsOpening?:(reference:string,session:string,asOf:Date,after?:string)=>Promise<WaveDay|ReplayOpeningBoard|undefined>;
   benchmark?:(day:string)=>number|undefined;
@@ -245,7 +246,9 @@ export async function replayFund(input:ReplayInput) {
       const opening=input.window?undefined:input.opening(day);
       const openingOrigin=input.openingOrigin?.(day)??'supplied';
       const frames:readonly OpeningEvidence[]=!opening?[]:'source' in opening?[opening]:opening;
-      const observed=openingOrigin==='archived'?frames.filter(frame=>frame.source===originalOpeningSource):frames;
+      const originalFrames=openingOrigin==='archived'?frames.filter(frame=>frame.source===originalOpeningSource):frames;
+      const research=!input.window&&!originalFrames.length?input.researchBooks?.(day,wanted):undefined;
+      const observed=research?.length?research:originalFrames;
       const deadline=new Date(day+'T09:35:00+08:00');
       const snapshots=openingSnapshots(day,observed);
       const quoted=new Set(snapshots.flatMap(s=>s.quotes.filter(q=>!priorBlocked.has(q.code)&&verifiedBook(q)).map(q=>q.code)));
@@ -332,7 +335,7 @@ export async function replayFund(input:ReplayInput) {
           ...missingReceipts.map(order=>({code:order.code,reason:'缺少撮合回执'})),
         ];
         let originalBuys=0,originalSells=0;
-        if(openingOrigin==='archived'&&observed.length){
+        if(openingOrigin==='archived'&&originalFrames.length){
           const received=openingQuoteReceipts(day,observed);
           for(const trade of settled.trades){
             if(trade.price===null||!trade.quote)continue;
@@ -354,7 +357,7 @@ export async function replayFund(input:ReplayInput) {
         if(windowBatch)fingerprints.push(createHash('sha256').update(JSON.stringify(windowBatch)).digest('hex'));
         const sources=windowBatch?windowBatch.bars.map(b=>b.source):snapshots.flatMap(snapshot=>snapshot.sources);
         observations.push({date:day,source:[...new Set(sources)].join(' · ')||null,
-          origin:windowBatch?'window':observed.length?openingOrigin:'missing',originalBuys,originalSells,
+          origin:windowBatch?'window':research?.length?'supplied':observed.length?openingOrigin:'missing',originalBuys,originalSells,
           ...(fingerprints.length?{openingHash:createHash('sha256').update(fingerprints.join('\n')).digest('hex')}:{}),
           coverage:planned?(gaps.length?(gaps.length===planned?'missing':'partial'):'verified'):(hasObservedBook?'verified':'missing'),
           planned,unquoted:gaps.length,gaps});

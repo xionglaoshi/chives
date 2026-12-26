@@ -44,3 +44,14 @@ it('fails a download whose body does not match the index sha256',async()=>{
     await expect(lib.sync('x')).rejects.toThrow('校验失败');
   }finally{rmSync(dir,{recursive:true,force:true});}
 });
+
+it('rejects AppleDouble entries, encoded paths and duplicate cache destinations',()=>{
+  for(const path of ['reference/._2024.parquet','x/%2e%2e/y','index.json','a?b']){
+    const idx=JSON.parse(pack(Buffer.from('x')).toString());
+    idx.datasets[0].files[0].path=path;
+    expect(()=>decodeSupplementIndex(Buffer.from(JSON.stringify(idx)))).toThrow('索引无效');
+  }
+  const idx=JSON.parse(pack(Buffer.from('x')).toString());
+  idx.datasets[0].files.push(idx.datasets[0].files[0]);
+  expect(()=>decodeSupplementIndex(Buffer.from(JSON.stringify(idx)))).toThrow('索引无效');
+});

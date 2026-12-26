@@ -12,7 +12,7 @@ const sha=(v:Buffer|string)=>createHash('sha256').update(v).digest('hex');
 const DAY=/^\d{4}-\d{2}-\d{2}$/;
 const QUARTER=/^\d{4}Q[1-4]$/;
 const MAX=1024*1024*1024;
-const safePath=(p:string)=>typeof p==='string'&&p.length>0&&p.length<300&&!p.startsWith('/')&&!p.includes('\\')&&p.split('/').every(s=>s&&s!=='.'&&s!=='..');
+const safePath=(p:string)=>typeof p==='string'&&p.length>0&&p.length<300&&!p.startsWith('/')&&!p.includes('\\')&&p.split('/').every(s=>s&&!s.startsWith('.')&&!/[?#%\x00-\x1f]/.test(s));
 
 /** 索引必须完整通过校验；任何坏字段直接拒绝，不能“部分可用”。 */
 export function decodeSupplementIndex(data:Buffer):SupplementIndex{
@@ -21,7 +21,9 @@ export function decodeSupplementIndex(data:Buffer):SupplementIndex{
   const idx=o as Partial<SupplementIndex>;
   if(!idx||idx.schema!=='chives-supplement-v1'||typeof idx.through!=='string'||!DAY.test(idx.through)||!Array.isArray(idx.datasets))
     throw Error('补充数据索引无效');
+  const paths=new Set<string>();
   const ids=new Set<string>();
+  if(!idx.datasets.length)throw Error('补充数据索引无效');
   for(const d of idx.datasets as SupplementDataset[]){
     if(!d||typeof d.id!=='string'||!d.id||ids.has(d.id))throw Error('补充数据索引无效');
     ids.add(d.id);
@@ -31,8 +33,9 @@ export function decodeSupplementIndex(data:Buffer):SupplementIndex{
       throw Error('补充数据索引无效');
     if(!Array.isArray(d.files)||!d.files.length)throw Error('补充数据索引无效');
     for(const f of d.files){
-      if(!f||!safePath(f.path)||!Number.isSafeInteger(f.bytes)||f.bytes<=0||f.bytes>MAX||!/^[0-9a-f]{64}$/.test(f.sha256))
+      if(!f||!safePath(f.path)||paths.has(f.path)||f.path==='index.json'||!Number.isSafeInteger(f.bytes)||f.bytes<=0||f.bytes>MAX||!/^[0-9a-f]{64}$/.test(f.sha256))
         throw Error('补充数据索引无效');
+      paths.add(f.path);
     }
   }
   return idx as SupplementIndex;
@@ -69,6 +72,7 @@ export function supplementLibrary(root:string,get:(file:string)=>Promise<Buffer>
       try{index=decodeSupplementIndex(readFileSync(indexPath));}catch{}
       refresh=refresh||!index||Date.now()-statSync(indexPath).mtimeMs>30*60*1000;
     }
+    if(index&&(!statSync(indexPath,{throwIfNoEntry:false})||Date.now()-statSync(indexPath).mtimeMs>30*60*1000))refresh=true;
     if(refresh){
       const old=index;
       try{

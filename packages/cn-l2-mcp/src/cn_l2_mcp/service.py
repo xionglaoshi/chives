@@ -104,7 +104,13 @@ def _time_int(value: str | int | None) -> int | None:
             text = text.zfill(4) + "00"
         elif len(text) <= 6:
             text = text.zfill(6)
+        elif len(text) in (8, 9):
+            text = text.zfill(9)
+        else:
+            raise ValueError("时间长度无效")
         text = text.ljust(9, "0")
+    if len(text) != 9 or int(text[:2]) > 23 or int(text[2:4]) > 59 or int(text[4:6]) > 59:
+        raise ValueError("时间超出范围")
     return int(text[:2]) * 10_000_000 + int(text[2:4]) * 100_000 + int(text[4:6]) * 1000 + int(text[6:9])
 
 
@@ -298,7 +304,7 @@ def moneyflow(code: str, start_date: str, end_date: str) -> dict[str, Any]:
             "WHEN amt < 1000000 THEN 2 ELSE 3 END")
     sql = f"""
     WITH t AS (
-      SELECT wind_code, time, bs_flag, price*volume/10000.0 AS amt, volume,
+      SELECT wind_code, time, bs_flag, CAST(price AS DOUBLE)*volume/10000.0 AS amt, volume,
              {case} AS b
       FROM read_parquet({{url}})
       WHERE {_code_pred(code)} AND COALESCE(trade_code,'') <> 'C' AND price > 0 AND volume > 0
@@ -310,26 +316,98 @@ def moneyflow(code: str, start_date: str, end_date: str) -> dict[str, Any]:
     FROM t
     """
     out, skipped = [], []
-    con = _connect()
+    import duckdb
+    con = None
     try:
         for day in days:
             url = f"{HF}/{_qdate(day)}/逐笔成交.parquet"
             try:
-                rows = _rows(con.execute(sql.format(url=_q(url))))
+                cache = _ROOT / "runtime/research-factors/flow" / (day + ".parquet")
+                if cache.is_file():
+                    with duckdb.connect(config={"threads": 1}) as local:
+                        rows = _rows(local.execute(
+                            "SELECT * EXCLUDE(date) FROM read_parquet(?) WHERE date=? AND " + _code_pred(code),
+                            [str(cache), day]))
+                    if len(rows) > 1:
+                        raise ValueError("证券代码不唯一，请指定交易所")
+                    if rows:
+                        rows[0]["origin"] = "local"
+                else:
+                    if con is None:
+                        con = _connect()
+                    rows = _rows(con.execute(sql.format(url=_q(url))))
+                    if rows:
+                        rows[0]["origin"] = "remote"
             except Exception as exc:
-                skipped.append({"date": day, "error": str(exc)[:160]})
+                skipped.append({"date": day, "error": type(exc).__name__})
                 continue
             row = rows[0] if rows else {}
             if not row.get("n_trades"):
                 continue
             row["date"] = day
-            row["wind_code"] = code
+            row.setdefault("wind_code", code)
             row["main_net"] = row.get("large_buy", 0) + row.get("xlarge_buy", 0) - row.get("large_sell", 0) - row.get("xlarge_sell", 0)
             row["main_net_ratio"] = round(row["main_net"] / row["amount"] * 100, 3) if row.get("amount") else None
             out.append(row)
     finally:
-        con.close()
-    return envelope("ok", {"code": code, "start_date": start, "end_date": end, "days": len(out),
-                           "rows": out, "skipped": skipped[:5],
+        if con is not None:
+            con.close()
+    if skipped and not out:
+        return envelope("error", {"skipped": skipped}, "incomplete", "逐笔成交读取失败，不能判断资金流")
+    return envelope("partial" if skipped else ("ok" if out else "empty"), {"code": code, "start_date": start, "end_date": end, "days": len(out),
+                           "rows": out, "skipped": skipped,
                            "bucket_note": "按单笔成交额(元)分档: small<5万, mid 5-20万, large 20-100万, xlarge>=100万; main_net=large+xlarge 主动买-主动卖",
                            "source_note": "自逐笔成交按 bs_flag 聚合（主动买/卖方向由数据源给出）；amount 为 price*volume 元"})
+
+
+def opening_pressure(date: str, code: str, as_of: str) -> dict[str, Any]:
+    """Same-day research snapshot, inclusive Shanghai observation cutoff."""
+    import duckdb
+    day, cutoff = _day(date), _time_int(as_of)
+    if cutoff is None:
+        raise ValueError("必须提供当日可见时间")
+    predicate = _code_pred(code)
+    path = _ROOT / "runtime/research-factors/opening-pressure.parquet"
+    if not path.is_file():
+        return envelope("error", error_code="missing_cache", error_message="本机未配置研究用开盘五档派生表")
+    with duckdb.connect(config={"threads": 1}) as con:
+        rows = _rows(con.execute(
+            f"SELECT wind_code, observed_time AS time, spread_bps, imbalance5, depth5_shares "
+            f"FROM read_parquet(?) WHERE date=? AND observed_time<=? AND {predicate}",
+            [str(path), day, cutoff]))
+    return envelope("ok" if rows else "empty", {"date": day, "as_of_time": _fmt_time(cutoff),
+                    "rows": rows, "note": "沪深股票首笔有效双边五档，缺失不可当作零或用于同刻成交"})
+
+
+def historical_factors(date: str, code: str) -> dict[str, Any]:
+    """Completed sessions only. Announcement-day intraday times are unknown."""
+    import duckdb
+    day = _day(date)
+    root = _ROOT / "runtime/research-factors"
+    queries = {
+        "daily": ("SELECT * FROM read_parquet(?) WHERE date<? AND " + _code_pred(code, "code")
+                  + " ORDER BY date DESC LIMIT 1"),
+        "survey": ("SELECT SECUCODE, NOTICE_DATE, RECEIVE_START_DATE, RECEIVE_END_DATE, "
+                   'RECEIVE_WAY_EXPLAIN, "SUM" AS source_count FROM read_parquet(?) '
+                   "WHERE left(NOTICE_DATE,10)<? AND " + _code_pred(code, "SECUCODE")
+                   + " ORDER BY NOTICE_DATE DESC LIMIT 10"),
+        "pledge": ("SELECT * FROM read_parquet(?) WHERE left(TRADE_DATE,10)<? AND "
+                   + _code_pred(code, "SECUCODE") + " ORDER BY TRADE_DATE DESC LIMIT 1"),
+    }
+    result, missing = {}, []
+    with duckdb.connect(config={"threads": 1}) as con:
+        for key, sql in queries.items():
+            path = root / (key + ".parquet")
+            if not path.is_file():
+                missing.append(key)
+                continue
+            cur = con.execute(sql, [str(path), day])
+            names = [d[0] for d in cur.description]
+            result[key] = [dict(zip(names, row)) for row in cur.fetchall()]
+            if not result[key]:
+                missing.append(key)
+    status = "empty" if not any(result.values()) else ("partial" if missing else "ok")
+    payload = envelope(status, {"before": day, "code": code, "records": result, "missing": missing,
+                            "note": "只选指定日前的记录。质押为统计日，日线复权与调研可能事后修订，仅供研究，不作已核原始时点证据。"})
+    payload["source"] = "Chives daily bars / Eastmoney RPT_ORG_SURVEYNEW / RPT_CSDC_LIST"
+    return payload

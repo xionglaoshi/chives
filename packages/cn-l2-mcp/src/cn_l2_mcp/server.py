@@ -24,6 +24,14 @@ _COLUMNS = {"type": ["array", "null"], "items": {"type": "string"},
 _LIMIT = {"type": ["integer", "null"], "description": "最多返回行数（默认 200，最大 2000）"}
 
 TOOLS = [
+    types.Tool(name="cn_historical_factors", description="研究缓存中指定日期以前最近的日线动量、反转、流动性、波动、机构调研和质押统计。各项保留原始日期。",
+               inputSchema={"type":"object","properties":{"date":_DATE,"code":_CODE},
+                            "required":["date","code"],"additionalProperties":False},
+               annotations=types.ToolAnnotations(readOnlyHint=True)),
+    types.Tool(name="cn_l2_opening_pressure", description="非商业研究用沪深开盘价差(bp)、五档不平衡和深度(股)，as_of 为上海当日可见时间。",
+               inputSchema={"type":"object","properties":{"date":_DATE,"code":_CODE,"as_of":_TIME},
+                            "required":["date","code","as_of"],"additionalProperties":False},
+               annotations=types.ToolAnnotations(readOnlyHint=True)),
     types.Tool(name="cn_l2_archive_info",
                description="China A-Share Level-2 Archive（Hugging Face gated, 6.61TB, 2017-2026）的说明：覆盖范围、三种流的字段/规模、"
                            "与 cn_market/cn_extra 的互补关系、多数据源复合查询建议、已知质量坑。先调用它了解怎么用。",
@@ -71,7 +79,7 @@ TOOLS = [
 
 def _result(payload: dict[str, Any]) -> types.CallToolResult:
     text = json.dumps(payload, ensure_ascii=False, allow_nan=False, default=str)
-    return types.CallToolResult(content=[types.TextContent(type="text", text=text)], isError=False)
+    return types.CallToolResult(content=[types.TextContent(type="text", text=text)], isError=not payload.get("ok", False))
 
 
 def _argument_error(message: str) -> dict[str, Any]:
@@ -81,6 +89,10 @@ def _argument_error(message: str) -> dict[str, Any]:
 def dispatch(name: str, arguments: dict[str, Any] | None) -> dict[str, Any]:
     args = arguments or {}
     try:
+        if name == "cn_historical_factors":
+            return service.historical_factors(args.get("date"), args.get("code"))
+        if name == "cn_l2_opening_pressure":
+            return service.opening_pressure(args.get("date"), args.get("code"), args.get("as_of"))
         if name == "cn_l2_archive_info":
             return service.archive_info()
         if name == "cn_l2_quotes":
@@ -100,9 +112,9 @@ def dispatch(name: str, arguments: dict[str, Any] | None) -> dict[str, Any]:
     except ValueError as exc:
         return _argument_error(str(exc))
     except Exception as exc:  # keep stdout protocol-only
-        logger.exception("cn_l2 %s failed", name)
+        logger.error("cn_l2 %s failed: %s", name, type(exc).__name__)
         return envelope("error", error_code="internal_error",
-                        error_message=f"{type(exc).__name__}: {str(exc)[:400]}")
+                        error_message=f"{type(exc).__name__}: 数据读取失败，请检查权限、缓存和网络")
 
 
 def create_server() -> Server:

@@ -792,3 +792,27 @@ it('stops an HTTP creation trial on disconnect and rejects late completion',asyn
   await check;
  }finally{server.closeAllConnections();server.close();}
 });
+
+it('uses verified research depth only for frozen orders when original observations are absent',async()=>{
+  const {researchBooks}=await import('../src/strategies/research-books.js');
+  const {dir,...input}=sample();
+  try{
+    const index:Record<string,{rows:number;sha256:string}>={};
+    for(const day of dates.slice(1)){
+      const p=day===dates[1]?10:11;
+      const levels=(step:number)=>Array.from({length:5},(_,i)=>[Math.round((p+step*(i+1))*100)/100,500000]).flat();
+      const bytes=gzipSync(JSON.stringify([[code,93002000,p,p,3000000,p*1.1,p*0.9,...levels(-0.01),...levels(0.01)]]));
+      writeFileSync(join(dir,day+'.json.gz'),bytes);
+      index[day]={rows:1,sha256:createHash('sha256').update(bytes).digest('hex')};
+    }
+    writeFileSync(join(dir,'index.json'),JSON.stringify(index));
+    const read=researchBooks(dir);
+    expect(read(dates[1]!,new Set(['000001.SZ']))).toEqual([]);
+    const report=await replayFund({...input,opening:()=>undefined,openingOrigin:()=>'archived',researchBooks:read});
+    expect(report.observations[0]).toMatchObject({origin:'supplied',originalBuys:0,unquoted:0});
+    expect(report.observations[0]?.source).toContain('HF China');
+    expect(report.trades.some(t=>t.side==='买入')).toBe(true);
+    writeFileSync(join(dir,dates[1]+'.json.gz'),'corrupt');
+    expect(()=>read(dates[1]!,new Set([code]))).toThrow('校验失败');
+  }finally{rmSync(dir,{recursive:true,force:true});}
+});
