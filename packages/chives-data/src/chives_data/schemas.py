@@ -333,7 +333,7 @@ TOOLS.extend(COMPANY_TOOLS)
 TOOLS.extend(NEWS_TOOLS)
 TOOLS.append({
     "name": "market_history_factors",
-    "description": "沪深股票历史研究。仅取指定日期以前的可用记录，含重建财报、滚动估值、动量、市场及行业宽度、行业比较、风险、开盘五分钟统计、资金流分档、指数成分、龙虎榜、大宗交易、涨停事件、调研、质押、持股和业绩。记录可能有事后修订，不作实时行情或成交依据。",
+    "description": "沪深股票历史研究。仅取指定日期以前的可用记录，含公司公告标题、重建财报、滚动估值、动量、市场及行业宽度、行业比较、风险、开盘五分钟统计、资金流分档、指数成分、龙虎榜、大宗交易、涨停事件、调研、质押、持股和业绩。记录可能有事后修订，不作实时行情或成交依据。",
     "inputSchema": {
         "type": "object", "additionalProperties": False, "required": ["date", "code"],
         "properties": {

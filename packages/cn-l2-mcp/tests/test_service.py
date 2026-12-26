@@ -272,3 +272,23 @@ def test_reconstructed_valuation_gates_each_dependency(tmp_path):
     assert r["pe_ttm"] is None and r["pcf_ttm"] is None
     assert rows("2025-05-10", "estimated")[0]["pb"] is None
     con.close()
+
+
+def test_announcements_strictly_precede_simulation(tmp_path, monkeypatch):
+    import duckdb
+    monkeypatch.setattr(service, "_ROOT", tmp_path)
+    root = tmp_path / "runtime/research-factors"
+    root.mkdir(parents=True)
+    path = root / "notices.parquet"
+    duckdb.execute("""COPY (SELECT * FROM (VALUES
+        ('300750.SZ','2026-12-02','1225704396','回购进展','unsafe'),
+        ('300750.SZ','2026-12-02','bad','invalid','unsafe'),
+        ('300751.SZ','2026-12-01','1234567890','other','unsafe'),
+        ('300750.SZ','2026-12-03','1234567891','later','unsafe')
+    ) t(code,disclosed,announcement_id,title,extra)) TO ? (FORMAT PARQUET)""", [str(path)])
+    def records(day):
+        return service.historical_factors(day, '300750.SZ')['data']['records']['notices']
+    assert not records("2026-12-02")
+    assert records("2026-12-03") == [dict(code="300750.SZ", disclosed="2026-12-02",
+                                        announcement_id="1225704396", title="回购进展")]
+    assert [x['title'] for x in records("2026-12-04")] == ["later", "回购进展"]
