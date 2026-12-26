@@ -7,6 +7,7 @@ We never download whole files: DuckDB httpfs projects columns and filters by win
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 from datetime import datetime, timedelta, timezone
@@ -394,6 +395,40 @@ def opening_pressure(date: str, code: str, as_of: str) -> dict[str, Any]:
                     "rows": rows, "note": "沪深股票首笔有效双边五档，按原时刻加三秒后可见，缺失不可当作零或用于同刻成交"})
 
 
+def _fundamentals(con, path: Path, bar: dict[str, Any]) -> list[dict[str, Any]]:
+    """Latest period observable by this stock session, including dependency dates."""
+    if not path.is_file():
+        return []
+    session = bar["date"]
+    cur = con.execute("""
+        SELECT code, period_end, disclosed, profit_ytd, revenue_ytd, operating_cash_ytd,
+               parent_equity, debt_ratio,
+               CASE WHEN ttm_disclosed<=? THEN ttm_disclosed END AS ttm_disclosed,
+               CASE WHEN ttm_disclosed<=? THEN profit_ttm END AS profit_ttm,
+               CASE WHEN ttm_disclosed<=? THEN revenue_ttm END AS revenue_ttm,
+               CASE WHEN ttm_disclosed<=? THEN operating_cash_ttm END AS operating_cash_ttm,
+               CASE WHEN prior_disclosed<=? THEN prior_disclosed END AS prior_disclosed,
+               CASE WHEN prior_disclosed<=? THEN revenue_yoy END AS revenue_yoy,
+               CASE WHEN prior_disclosed<=? THEN profit_yoy END AS profit_yoy
+        FROM read_parquet(?) WHERE code=? AND period_end<=disclosed AND disclosed<=?
+        QUALIFY dense_rank() OVER (ORDER BY period_end DESC)=1 LIMIT 2
+    """, [session] * 7 + [str(path), bar["code"], session])
+    rows = cur.fetchall()
+    if len(rows) != 1:
+        return []
+    row = dict(zip((c[0] for c in cur.description), rows[0]))
+    row.update(date=session, reconstructed=True)
+    cap = bar.get("total_mv")
+    for key, metric in (("pe_ttm", "profit_ttm"), ("pb", "parent_equity"),
+                        ("ps_ttm", "revenue_ttm"), ("pcf_ttm", "operating_cash_ttm")):
+        base = row[metric]
+        row[key] = None
+        if (bar.get("capital_basis") == "daily" and cap and base and
+                cap > 0 and base > 0 and math.isfinite(cap) and math.isfinite(base)):
+            row[key] = cap / base
+    return [row]
+
+
 def historical_factors(date: str, code: str) -> dict[str, Any]:
     """Completed sessions only. Announcement-day intraday times are unknown."""
     import duckdb
@@ -444,6 +479,7 @@ def historical_factors(date: str, code: str) -> dict[str, Any]:
         if daily:
             session = _day(daily[0]["date"])
             symbol = daily[0]["code"]
+            result["fundamentals"] = _fundamentals(con, root / "fundamentals.parquet", daily[0])
             breadth = root / "breadth.parquet"
             if breadth.is_file() and session < day:
                 industry = daily[0].get("sw3")
@@ -467,13 +503,13 @@ def historical_factors(date: str, code: str) -> dict[str, Any]:
                 rows = cur.fetchall()
                 if len(rows) == 1:
                     result["flow"] = [dict(zip(columns, rows[0]))]
-        for category in ("market-breadth", "industry-breadth"):
-            if category not in result:
+        for category in ("fundamentals", "market-breadth", "industry-breadth"):
+            if not result.get(category):
                 missing.append(category)
         if not result.get("flow"):
             missing.append("flow")
     status = "empty" if not any(result.values()) else ("partial" if missing else "ok")
     payload = envelope(status, {"before": day, "code": code, "records": result, "missing": missing,
-                            "note": "只选指定日前的记录。开盘五分钟统计只匹配本股返回的日线日期，双边样本不足时缺失，不代表零或全市场覆盖。业绩事件按来源公告日过滤，预告可早于期末，报告为最新公告版，不能当作首发版。股东数据以公告日为界，前十总股东与流通股东分列，机构分类沿用来源。质押为统计日，日线复权与调研可能事后修订，仅供研究，不作已核原始时点证据。"})
-    payload["source"] = "Chives daily bars / HF China A-Share Level-2 Archive / Eastmoney earnings, RPT_ORG_SURVEYNEW / RPT_CSDC_LIST / CNEquity top_holders, shareholder_counts"
+                            "note": "只选指定日前的记录。财报和估值以返回日线日期为界，属于事后重建，不证明首次披露内容。开盘五分钟统计只匹配本股返回的日线日期，双边样本不足时缺失，不代表零或全市场覆盖。业绩事件按来源公告日过滤，预告可早于期末，报告为最新公告版，不能当作首发版。股东数据以公告日为界，前十总股东与流通股东分列，机构分类沿用来源。质押为统计日，日线复权与调研可能事后修订，仅供研究，不作已核原始时点证据。"})
+    payload["source"] = "Chives daily bars / HF China A-Share Level-2 Archive / Eastmoney earnings, RPT_ORG_SURVEYNEW / RPT_CSDC_LIST / CNEquity financial_statement_items, top_holders, shareholder_counts"
     return payload

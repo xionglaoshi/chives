@@ -244,3 +244,31 @@ def test_breadth_matches_completed_date_and_industry_only(tmp_path, monkeypatch)
                      TO '{root}/dup.parquet' (FORMAT PARQUET)""")
     (root / "dup.parquet").replace(root / "breadth.parquet")
     assert "industry-breadth" in query("2024-01-04")["missing"]
+
+
+def test_reconstructed_valuation_gates_each_dependency(tmp_path):
+    import duckdb
+    path = tmp_path / "fundamentals.parquet"
+    con = duckdb.connect()
+    con.execute("""COPY (SELECT '600519.SH' AS code,period_end,disclosed,2 profit_ytd,
+        6 revenue_ytd,3 operating_cash_ytd,10 parent_equity,0.2 debt_ratio,
+        '2025-05-10' ttm_disclosed,-1 profit_ttm,12 revenue_ttm,0 operating_cash_ttm,
+        '2025-05-07' prior_disclosed,0.5 revenue_yoy,0.25 profit_yoy FROM (VALUES
+        ('2025-03-31','2025-04-30'),('2024-12-31','2025-05-06'),
+        ('2025-06-30','2025-04-30')) t(period_end,disclosed)) TO ? (FORMAT PARQUET)""", [str(path)])
+
+    def rows(day, basis="daily"):
+        return service._fundamentals(con, path, dict(code="600519.SH", date=day,
+                                                    total_mv=120, capital_basis=basis))
+
+    assert not rows("2025-04-29")
+    r, = rows("2025-05-06")
+    assert r["period_end"] == "2025-03-31" and r["pb"] == 12
+    assert all(r[k] is None for k in ("ttm_disclosed", "prior_disclosed", "revenue_yoy",
+                                     "profit_ttm", "profit_yoy", "ps_ttm"))
+    assert rows("2025-05-07")[0]["profit_yoy"] == 0.25
+    r, = rows("2025-05-10")
+    assert r["ps_ttm"] == 10 and r["profit_ttm"] == -1
+    assert r["pe_ttm"] is None and r["pcf_ttm"] is None
+    assert rows("2025-05-10", "estimated")[0]["pb"] is None
+    con.close()
