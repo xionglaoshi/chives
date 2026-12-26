@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parent.parent
 P = ROOT / "presets/finance"
 # A-share focus (T113, 2026-11-16): `openbb`, `fmp` and `x` are no longer assembled. Their overlays and packages are kept;
 # to restore one, add its name back to this list (original order: ... "cn-watch", "openbb", "fmp", "tavily", "scrape", "x", "profile" ...) and rebuild.
-OVERLAYS = ["cn-market", "cn-data", "cn-extra", "cn-research", "market-watch", "cn-watch", "tavily", "scrape", "profile", "portfolio", "hub", "trading-guard", "strategy"]
+OVERLAYS = ["cn-market", "cn-data", "cn-extra", "cn-research", "cn-l2", "market-watch", "cn-watch", "tavily", "scrape", "profile", "portfolio", "hub", "trading-guard", "strategy"]
 MARK_PERSONA = re.compile(r"      - id: persona\n        name: '@deepseek-ai/dsh-persona'\n        config:\n          prefix: [^\n]*\n")
 
 

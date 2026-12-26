@@ -1,0 +1,28 @@
+[build-system]
+requires = ['hatchling']
+build-backend = 'hatchling.build'
+
+[project]
+name = 'cn-l2-mcp'
+version = '0.1.0'
+description = 'Read-only MCP server for China A-Share Level-2 Archive (HF venvoo) via DuckDB.'
+readme = 'README.md'
+requires-python = '>=3.12'
+license = { text = 'MIT' }
+dependencies = [
+    "mcp>=1.0,<2",
+    "duckdb>=2.0,<3",
+]
+
+[project.scripts]
+cn-l2-mcp = 'cn_l2_mcp.__main__:main'
+
+[tool.hatch.build.targets.wheel]
+packages = ['src/cn_l2_mcp']
+
+[tool.pytest.ini_options]
+asyncio_mode = 'auto'
+asyncio_default_fixture_loop_scope = 'function'
+testpaths = ['tests']
+markers = ['network: hits HuggingFace; not run by default']
+addopts = "-m 'not network'"

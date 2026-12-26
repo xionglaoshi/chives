@@ -6,7 +6,7 @@ import {DataMarket,finishMarketLogin} from './DataMarket';
 afterEach(()=>{cleanup();vi.unstubAllGlobals();sessionStorage.clear();});
 
 function expectDirectory(){
-  for(const name of ['可接入的第三方数据供应商（付费） 32','Chives已接入的免费数据来源 36']){
+  for(const name of ['可接入的第三方数据供应商（付费） 32','Chives已接入的免费数据来源 37']){
     expect(screen.getByRole('heading',{name})).toBeDefined();
   }
   expect(screen.queryByRole('heading',{name:'Chives 自带数据与工具'})).toBeNull();
@@ -14,6 +14,10 @@ function expectDirectory(){
   expect(screen.getByRole('link',{name:'北京证券交易所'}).getAttribute('href')).toBe('https://www.bse.cn/');
   expect(screen.getByRole('link',{name:'东方财富-妙想'}).getAttribute('href')).toBe('https://miaoxiang.eastmoney.com/');
   expect(screen.getByText('香港交易所 · 披露易')).toBeDefined();
+  const providerCards=Array.from(document.querySelectorAll('.data-market__card .data-market__source-title')).map(a=>a.textContent);
+  expect(providerCards[0]).toBe('Tushare');
+  const freeCards=Array.from(document.querySelectorAll('.data-market__free dt .data-market__source-title')).map(a=>a.textContent);
+  expect(freeCards[0]).toBe('China A-Share Level-2 Archive');
 }
 
 it('renders every catalog section before the status request resolves',()=>{

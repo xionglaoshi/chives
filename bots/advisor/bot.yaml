@@ -8,7 +8,7 @@ persona: bots/advisor/persona.md
 avatar: {emblem: compass, tone: jade}
 model: default
 skills: [investor-lenses, research-conventions, web-reader, customer-horizon, watch-briefing, technical-signals, company-profile, financial-statement, valuation-model]
-mcp: [cn_market, cn_data, cn_research, cn_extra, tavily, scrape, strategy]
+mcp: [cn_market, cn_data, cn_research, cn_extra, cn_l2, tavily, scrape, strategy]
 strategy_alerts: false
 tools: {code: sandboxed, write: workspace-only}
 can_delegate_to: []

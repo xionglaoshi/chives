@@ -1,0 +1,13 @@
+# cn-l2: China A-Share Level-2 Archive (Hugging Face gated L2 Parquet, DuckDB online reads).
+- insert:
+    - id: fin-cn-l2
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: cn_l2
+        transport: stdio
+        command: python
+        args:
+          - -m
+          - cn_l2_mcp
+        cwd: "{CHIVES_ROOT}/packages/cn-l2-mcp"
+        failOnStartupError: true

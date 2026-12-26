@@ -58,9 +58,9 @@ export class CapabilityCenter {
     // The manager can only read its own strategy. Chat cannot place orders.
     selected.skills=selected.skills.filter(id => bot.skills.includes(id));
     selected.strategies=selected.strategies.filter(id => bot.strategies!.includes(id));
-    selected.mcp=selected.mcp.filter(id => id==='cn_market'||id==='strategy'&&bot.mcp.includes('strategy')&&selected.strategies.length>0);
+    selected.mcp=selected.mcp.filter(id => id==='cn_market'||id==='cn_l2'||id==='strategy'&&bot.mcp.includes('strategy')&&selected.strategies.length>0);
     selected.databases=[];
-    selected.sources=selected.sources.filter(id=>id==='cn_market');
+    selected.sources=selected.sources.filter(id=>id==='cn_market'||id==='cn_l2');
     selected.tools=selected.tools.filter(id => [
         'remember','recall_memory','memory_read','memory_write','read_user_attributes','find_user_memory','portfolio_snapshot','user_watchlist',
         'propose_user_attribute','propose_customer_note','preview_holdings_additions','handoff_request',

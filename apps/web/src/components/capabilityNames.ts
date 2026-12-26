@@ -126,6 +126,7 @@ const names: Readonly<Record<string, string>> = {
   wave_detail: '主升浪详情',
 
   cn_data: '中国证券数据',
+  cn_l2: 'China A-Share Level-2 Archive',
   cn_extra: '中国市场扩展数据',
   cn_market: '中国市场行情',
   cn_research: '中国市场研究资料',

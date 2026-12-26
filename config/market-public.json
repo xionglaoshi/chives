@@ -405,6 +405,14 @@
   ],
   "freeSources": [
     {
+      "name": "China A-Share Level-2 Archive",
+      "text": "DuckDB 在线读取 Hugging Face 的 A 股 Level-2：2017–2026 十档行情、逐笔委托、逐笔成交，可按代码/时间查询，并派生开盘五档与资金流小表。",
+      "logos": [
+        "china-a-share-l2.svg"
+      ],
+      "website": "https://huggingface.co/datasets/venvoo/china-a-share-l2-level2-limit-order-book-tick-data"
+    },
+    {
       "name": "上海证券交易所",
       "text": "可查上交所主板及科创板上市证券代码、简称、上市日期与证券类别，核对沪市标的身份。",
       "logos": [

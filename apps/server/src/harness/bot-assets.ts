@@ -10,7 +10,7 @@ import {installed as connections} from '../settings/mcp-connections.js';
 export const localTools = ['read_skill','save_report','recall_memory','remember','inspect_database','find_research'];
 const equityTools: Record<string,{label:string;bots:string[]}> = JSON.parse(
   readFileSync(resolve(import.meta.dirname,'../../../../config/equity-tools.json'),'utf8'));
-export const researchServers = ['cn_market','cn_research','cn_extra','tavily','scrape','strategy'];
+export const researchServers = ['cn_market','cn_research','cn_extra','cn_l2','tavily','scrape','strategy'];
 export interface AssetProfile {
   skillMode?: 'all' | 'selected';
   skills: string[]; mcp: string[]; tools: string[]; databases: string[];

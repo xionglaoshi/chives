@@ -17,7 +17,7 @@ function marketPriority(provider: Provider) {
   const index=marketRegions.findIndex(([id])=>provider.regions.includes(id));
   return index<0?marketRegions.length:index;
 }
-const mainlandFirst: Record<string,number>={'eastmoney-miaoxiang':0,wind:1};
+const mainlandFirst: Record<string,number>={'tushare':0,'eastmoney-miaoxiang':1,wind:2};
 const accessLabel={oauth:'供应商登录',key:'API 密钥',free:'免密钥'};
 const stateKey='chives.market.login';
 const loginErrorKey='chives.market.login-error';

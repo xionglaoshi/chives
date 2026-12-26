@@ -1,0 +1,335 @@
+"""China A-Share Level-2 Archive: DuckDB reads on the gated Hugging Face Parquet archive.
+
+The archive has 2,424 trading days (2017-01-03..2026-12-25), three streams per day:
+行情.parquet (66 cols, ten-level quotes), 逐笔委托.parquet (orders), 逐笔成交.parquet (trades).
+We never download whole files: DuckDB httpfs projects columns and filters by wind_code/time.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+SOURCE = "China A-Share Level-2 Archive"
+REPO = "venvoo/china-a-share-l2-level2-limit-order-book-tick-data"
+HF = f"hf://datasets/{REPO}"
+TZ = timezone(timedelta(hours=8))
+MAX_LIMIT = 2000
+QUOTE_DEFAULT = ["wind_code", "time", "price", "prev_close", "open", "high", "low", "volume", "amount", "num_trades",
+                 "bid_px1", "bid_px2", "bid_px3", "bid_px4", "bid_px5",
+                 "bid_vol1", "bid_vol2", "bid_vol3", "bid_vol4", "bid_vol5",
+                 "ask_px1", "ask_px2", "ask_px3", "ask_px4", "ask_px5",
+                 "ask_vol1", "ask_vol2", "ask_vol3", "ask_vol4", "ask_vol5"]
+TRADE_DEFAULT = ["wind_code", "time", "trade_code", "bs_flag", "price", "volume", "order_code", "trade_id"]
+ORDER_DEFAULT = ["wind_code", "time", "order_type", "order_code", "price", "volume", "order_id"]
+PRICE_COLS = {"price", "prev_close", "open", "high", "low", "wavg_ask_px", "wavg_bid_px", "iopv"}
+_ROOT = Path(__file__).resolve().parents[4]
+
+
+def now_iso() -> str:
+    return datetime.now(TZ).isoformat(timespec="seconds")
+
+
+def envelope(status: str, data: Any = None, error_code: str | None = None,
+             error_message: str | None = None, warnings: list[str] | None = None) -> dict[str, Any]:
+    out: dict[str, Any] = {"ok": status != "error", "source": SOURCE, "market": "cn", "as_of": now_iso(),
+                           "status": status, "data": {} if data is None else data}
+    if error_code:
+        out["error"] = {"code": error_code, "message": error_message or ""}
+    if warnings:
+        out["warnings"] = warnings
+    return out
+
+
+def _token() -> str:
+    for name in ("HF_TOKEN", "HUGGING_FACE_HUB_TOKEN", "HUGGINGFACE_TOKEN"):
+        value = os.environ.get(name)
+        if value and value.strip():
+            return value.strip()
+    for path in (Path.home() / ".cache/huggingface/token",
+                 Path.home() / ".agents/credentials/chives/huggingface-token"):
+        try:
+            value = path.read_text().strip()
+            if value:
+                return value
+        except OSError:
+            pass
+    raise RuntimeError("未找到 HuggingFace 读取 token（~/.cache/huggingface/token 或 HF_TOKEN）")
+
+
+def _connect():
+    import duckdb
+    con = duckdb.connect()
+    con.execute("LOAD httpfs")
+    con.execute("SET http_retries=6")
+    con.execute("SET http_retry_wait_ms=300")
+    con.execute("SET http_retry_backoff=2")
+    con.execute("SET http_timeout=60")
+    con.execute("CREATE SECRET hf (TYPE HUGGINGFACE, TOKEN '" + _token().replace("'", "''") + "')")
+    return con
+
+
+def _q(value: str) -> str:
+    return "'" + str(value).replace("'", "''") + "'"
+
+
+def _day(value: str) -> str:
+    text = str(value).strip()
+    if re.fullmatch(r"\d{8}", text):
+        text = f"{text[:4]}-{text[4:6]}-{text[6:]}"
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+        raise ValueError("日期格式应为 YYYY-MM-DD（也接受 YYYYMMDD）")
+    datetime.strptime(text, "%Y-%m-%d")
+    return text
+
+
+def _time_int(value: str | int | None) -> int | None:
+    if value is None:
+        return None
+    raw = str(value).strip()
+    if "." in raw:
+        hms, frac = raw.split(".", 1)
+        digits = hms.replace(":", "")
+        if not digits.isdigit() or not frac.isdigit():
+            raise ValueError("时间格式应为 HH:MM[:SS] 或 HHMMSS")
+        text = digits.zfill(6) + (frac + "000")[:3]
+    else:
+        text = raw.replace(":", "")
+        if not text.isdigit():
+            raise ValueError("时间格式应为 HH:MM[:SS] 或 HHMMSS")
+        if len(text) <= 4:
+            text = text.zfill(4) + "00"
+        elif len(text) <= 6:
+            text = text.zfill(6)
+        text = text.ljust(9, "0")
+    return int(text[:2]) * 10_000_000 + int(text[2:4]) * 100_000 + int(text[4:6]) * 1000 + int(text[6:9])
+
+
+def _fmt_time(v: Any) -> str:
+    s = f"{int(v):09d}"
+    return f"{s[:2]}:{s[2:4]}:{s[4:6]}.{s[6:]}"
+
+
+def _code_pred(code: str, column: str = "wind_code") -> str:
+    text = str(code).strip().upper()
+    if re.fullmatch(r"\d{6}\.(SH|SZ|BJ)", text):
+        lower = text[:-3] + text[-3:].lower()
+        return f"({column} = {_q(text)} OR {column} = {_q(lower)})"
+    if re.fullmatch(r"\d{6}", text):
+        return f"{column} LIKE {_q(text + '%')}"
+    raise ValueError("证券代码格式应为 600519、600519.SH 或 000001.SZ")
+
+
+def _columns(value: Any, default: list[str]) -> str:
+    if value is None or value == []:
+        return ", ".join(default)
+    if not isinstance(value, list) or not all(isinstance(x, str) and re.fullmatch(r"[a-z][a-z0-9_]*", x) for x in value):
+        raise ValueError("columns 应为小写字段名数组")
+    if len(value) > 40:
+        raise ValueError("columns 最多 40 个")
+    return ", ".join(value)
+
+
+def _limit(value: Any, default: int = 200) -> int:
+    if value is None:
+        return default
+    n = int(value)
+    if n <= 0:
+        raise ValueError("limit 必须大于 0")
+    return min(n, MAX_LIMIT)
+
+
+def _rows(cur) -> list[dict[str, Any]]:
+    names = [d[0] for d in cur.description]
+    out: list[dict[str, Any]] = []
+    for row in cur.fetchall():
+        item: dict[str, Any] = {}
+        for name, value in zip(names, row):
+            if name == "time" and value is not None:
+                item["time"] = _fmt_time(value)
+            elif name == "date" and value is not None:
+                s = str(int(value))
+                item["date"] = f"{s[:4]}-{s[4:6]}-{s[6:]}" if re.fullmatch(r"\d{8}", s) else value
+            elif (name in PRICE_COLS or re.fullmatch(r"(bid|ask)_px\d+", name)) and isinstance(value, (int, float)) and value is not None:
+                item[name] = round(value / 10000.0, 6)
+            elif isinstance(value, float) and value != value:
+                item[name] = None
+            else:
+                item[name] = value
+        out.append(item)
+    return out
+
+
+def _qdate(date: str) -> str:
+    return date.replace("-", "")
+
+
+def archive_info() -> dict[str, Any]:
+    data = {
+        "repository": "https://huggingface.co/datasets/" + REPO,
+        "coverage": {"from": "2017-01-03", "to": "2026-12-25", "trading_days": 2424},
+        "size_bytes": 6_610_000_000_000,
+        "access": "gated research-use-only; token required (HF_TOKEN or ~/.cache/huggingface/token)",
+        "layout": "hf://datasets/" + REPO + "/{YYYYMMDD}/{行情.parquet|逐笔委托.parquet|逐笔成交.parquet}",
+        "streams": {
+            "quotes": {"file": "行情.parquet", "rows": 42_905_444_709, "columns": 66,
+                       "content": "十档快照，约每 3 秒一条/证券；price/prev_close/open/high/low/ask_px1..10/bid_px1..10 等",
+                       "note": "价格字段需 ÷10000 得 CNY（本工具已换算成 CNY）；time 为 HHMMSSmmm 整数"},
+            "orders": {"file": "逐笔委托.parquet", "rows": 287_847_312_166, "columns": 10,
+                       "content": "逐笔委托 order_id/order_type/order_code(=B/S)/price/volume"},
+            "trades": {"file": "逐笔成交.parquet", "rows": 225_101_951_708, "columns": 12,
+                       "content": "逐笔成交 trade_code/bs_flag/price/volume；trade_code='C' 是深市撤单（默认排除）"},
+        },
+        "usage": {
+            "当用_本工具": "需要 A 股 Level-2 十档盘口（尤其 09:30-09:35 开盘五档）、逐笔委托、逐笔成交、大单/主力资金流时。",
+            "数据互补": "日常日线/分钟/公告/财报仍优先用 cn_market / cn_extra / cn_data；本工具只覆盖价格与盘口微观结构。",
+            "复合策略": "多数据源复合查询：同一问题先看哪个快（快照表/摘要）再用哪个全（远程逐笔/十档扫查）。结论注明来源、日期、时点。",
+            "费用": "远程 DuckDB 读取按列裁剪；按 code 过滤会利用 row-group 统计大幅减少读取。全市场扫描较慢（约 1-2 分钟/日），尽量先按 code 或时间窗收窄。",
+        },
+        "caveats": [
+            "research-use-only 许可，仅限学术/非商业研究；数据权利归原权利人。",
+            "上交所逐笔委托自 2021-07-23 起才有；2017-2021 的沪市订单缺失。",
+            "wind_code 后缀不一定等于交易所（沪市 ETF/债券可为 .SZ）；ex_code 也不是交易所代码，需用日期适配的证券参考表。",
+            "部分交易日只有单市或重复行（2024-01-02/02-06/02-08/05-17 已见异常）。",
+            "1) 行情时间 08:00 开始；集合竞价在 09:25。2) 逐笔成交含深市撤单 trade_code='C'。3) 数值字段可能出现哨兵/无符号负值，需检查量级。",
+        ],
+    }
+    return envelope("ok", data)
+
+
+def _stream_query(stream: str, date: str, code: str, columns: list[str] | None, default: list[str],
+                  start_time: Any, end_time: Any, limit: int, extra_where: str = "") -> dict[str, Any]:
+    day = _day(date)
+    url = f"{HF}/{_qdate(day)}/{stream}"
+    where = [_code_pred(code)]
+    t0 = _time_int(start_time)
+    t1 = _time_int(end_time)
+    if t0 is not None:
+        where.append(f"time >= {t0}")
+    if t1 is not None:
+        where.append(f"time < {t1}")
+    if extra_where:
+        where.append(extra_where)
+    sql = (f"SELECT {_columns(columns, default)} FROM read_parquet({_q(url)}) WHERE "
+           + " AND ".join(where) + f" ORDER BY wind_code, time LIMIT {limit}")
+    con = _connect()
+    try:
+        cur = con.execute(sql)
+        rows = _rows(cur)
+    finally:
+        con.close()
+    return envelope("ok", {"date": day, "stream": stream, "row_count": len(rows), "rows": rows,
+                           "price_unit": "CNY", "note": "时间字段 time 为 HH:MM:SS.mmm（北京时间）；最多返回 limit 行"})
+
+
+def quotes(date: str, code: str, start_time: Any = None, end_time: Any = None,
+           columns: list[str] | None = None, limit: Any = None) -> dict[str, Any]:
+    return _stream_query("行情.parquet", date, code, columns, QUOTE_DEFAULT, start_time, end_time, _limit(limit))
+
+
+def trades(date: str, code: str, start_time: Any = None, end_time: Any = None,
+           columns: list[str] | None = None, limit: Any = None, include_cancels: bool = False) -> dict[str, Any]:
+    extra = "" if include_cancels else "COALESCE(trade_code,'') <> 'C'"
+    return _stream_query("逐笔成交.parquet", date, code, columns, TRADE_DEFAULT, start_time, end_time, _limit(limit), extra)
+
+
+def orders(date: str, code: str, start_time: Any = None, end_time: Any = None,
+           columns: list[str] | None = None, limit: Any = None) -> dict[str, Any]:
+    return _stream_query("逐笔委托.parquet", date, code, columns, ORDER_DEFAULT, start_time, end_time, _limit(limit))
+
+
+def opening_snapshot(date: str, code: str) -> dict[str, Any]:
+    """Earliest quote in 09:30:00-09:35:00 for one code (row-group pruning applies)."""
+    day = _day(date)
+    url = f"{HF}/{_qdate(day)}/行情.parquet"
+    cols = ", ".join(QUOTE_DEFAULT)
+    sql = (f"SELECT {cols}, time AS time_int FROM read_parquet({_q(url)}) WHERE {_code_pred(code)} "
+           f"AND time >= 93000000 AND time < 93500000 ORDER BY time LIMIT 3")
+    con = _connect()
+    try:
+        raw = con.execute(sql)
+        same = None
+        rows = _rows(raw)
+        if rows:
+            t = rows[0]["time_int"]
+            cur = con.execute(
+                f"SELECT count(*) FROM read_parquet({_q(url)}) WHERE {_code_pred(code)} AND time = {int(t)}")
+            same = cur.fetchone()[0]
+    finally:
+        con.close()
+    if not rows:
+        return envelope("empty", {"date": day, "code": code, "message": "该日 09:30-09:35 无该证券行情（可能停牌/无交易/该日数据异常）"})
+    return envelope("ok", {"date": day, "code": code, "snapshot_count": len(rows),
+                           "same_time_rows": same, "rows": rows,
+                           "note": "最早一笔（按 time 排序，limit 3 显示同刻多条）；time 为 HH:MM:SS.mmm，价格为 CNY"})
+
+
+def moneyflow(code: str, start_date: str, end_date: str) -> dict[str, Any]:
+    """Daily money flow from the trade stream, by trade amount bucket (CNY)."""
+    start = _day(start_date)
+    end = _day(end_date)
+    a = datetime.strptime(start, "%Y-%m-%d")
+    b = datetime.strptime(end, "%Y-%m-%d")
+    if b < a:
+        raise ValueError("end_date 不能早于 start_date")
+    days: list[str] = []
+    d = a
+    while d <= b:
+        days.append(d.strftime("%Y-%m-%d"))
+        d += timedelta(days=1)
+    if len(days) > 30:
+        raise ValueError("一次最多 30 个自然日；请分多次查询")
+    calendar = _ROOT / "config" / "trade_calendar.json"
+    if calendar.exists():
+        try:
+            cal = set(json.loads(calendar.read_text()))
+            days = [x for x in days if x in cal]
+        except Exception:
+            pass
+
+    fields = []
+    for bucket, name in enumerate(("small", "mid", "large", "xlarge")):
+        fields.append(f"sum(CASE WHEN bs_flag='B' AND b={bucket} THEN amt ELSE 0 END) {name}_buy")
+        fields.append(f"sum(CASE WHEN bs_flag='S' AND b={bucket} THEN amt ELSE 0 END) {name}_sell")
+    case = ("CASE WHEN amt < 50000 THEN 0 WHEN amt < 200000 THEN 1 "
+            "WHEN amt < 1000000 THEN 2 ELSE 3 END")
+    sql = f"""
+    WITH t AS (
+      SELECT wind_code, time, bs_flag, price*volume/10000.0 AS amt, volume,
+             {case} AS b
+      FROM read_parquet({{url}})
+      WHERE {_code_pred(code)} AND COALESCE(trade_code,'') <> 'C' AND price > 0 AND volume > 0
+    )
+    SELECT count(*) n_trades, sum(volume) volume, sum(amt) amount,
+      sum(CASE WHEN bs_flag='B' THEN amt ELSE 0 END) buy_amount,
+      sum(CASE WHEN bs_flag='S' THEN amt ELSE 0 END) sell_amount,
+      {', '.join(fields)}
+    FROM t
+    """
+    out, skipped = [], []
+    con = _connect()
+    try:
+        for day in days:
+            url = f"{HF}/{_qdate(day)}/逐笔成交.parquet"
+            try:
+                rows = _rows(con.execute(sql.format(url=_q(url))))
+            except Exception as exc:
+                skipped.append({"date": day, "error": str(exc)[:160]})
+                continue
+            row = rows[0] if rows else {}
+            if not row.get("n_trades"):
+                continue
+            row["date"] = day
+            row["wind_code"] = code
+            row["main_net"] = row.get("large_buy", 0) + row.get("xlarge_buy", 0) - row.get("large_sell", 0) - row.get("xlarge_sell", 0)
+            row["main_net_ratio"] = round(row["main_net"] / row["amount"] * 100, 3) if row.get("amount") else None
+            out.append(row)
+    finally:
+        con.close()
+    return envelope("ok", {"code": code, "start_date": start, "end_date": end, "days": len(out),
+                           "rows": out, "skipped": skipped[:5],
+                           "bucket_note": "按单笔成交额(元)分档: small<5万, mid 5-20万, large 20-100万, xlarge>=100万; main_net=large+xlarge 主动买-主动卖",
+                           "source_note": "自逐笔成交按 bs_flag 聚合（主动买/卖方向由数据源给出）；amount 为 price*volume 元"})

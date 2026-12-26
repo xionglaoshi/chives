@@ -4,6 +4,7 @@ import { BotAvatar } from '../brand/BotAvatar';
 import { DeskIcon } from './SettingsNav';
 
 const systems: Record<string, [icon: string, description: string]> = {
+  l2: ['history', 'China A-Share Level-2 Archive：DuckDB 在线读取 Hugging Face 的 A 股 Level-2 十档行情、逐笔委托、逐笔成交，并派生开盘五档与资金流小表。'],
   core: ['kernels', '这是 Chives 的主服务，负责连接工作台与后台。它接收页面请求，管理会话、账户与任务调度，并把运行结果送回界面。工作台、总顾问、各基金经理和系统设置都通过核心服务工作。'],
   doctor: ['permissions', '这是 Chives 的健康巡检服务，定期检查引擎、数据目录、磁盘与配置状态。发现异常时，它会在工作台提供诊断和修复线索。本地服务页、工作台通知和本机用户用它排查运行故障。'],
   sync: ['appearance', '定期刷新动态看板和机会榜单，同步持仓、自选股、市场资讯及公司行动公告，供工作台、总顾问和基金经理使用。公开 Bot 的策略、研究和模拟交易由本机工作台自动同步到官方市场。私人持仓保留在本机。'],

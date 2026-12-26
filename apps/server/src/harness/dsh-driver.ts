@@ -258,13 +258,13 @@ export class DshDriver implements HarnessDriver, TemporaryPromptDriver, HiddenPr
         ? { strategies: bot.strategies ?? [] }
         : { paperStateDir: this.options.paperStateDir, strategies: bot.strategies ?? [] },
     );
-    if(task.delegated)return servers.filter(s=>['chives','cn_market','cn_extra','cn_data','cn_research','strategy','tavily','yahoo_finance','firecrawl','scrape','fmp','openbb'].includes(s.name));
+    if(task.delegated)return servers.filter(s=>['chives','cn_market','cn_extra','cn_l2','cn_data','cn_research','strategy','tavily','yahoo_finance','firecrawl','scrape','fmp','openbb'].includes(s.name));
     const extra = this.options.extraServers?.(bot,chives.api,issued ?? '') ?? [];
     const bridge = extra.find(server => server.name === 'bot_assets');
     if (!bridge || !('env' in bridge)) return servers.concat(extra);
     // Research providers are independent and stateless. Discover them on demand so an
     // offline feed cannot prevent a conversation. The broker retains its native approval path.
-    const research = new Set(['cn_data','cn_extra','cn_research','tavily','scrape','x','firecrawl','yahoo_finance','fmp','openbb']);
+    const research = new Set(['cn_data','cn_extra','cn_l2','cn_research','tavily','scrape','x','firecrawl','yahoo_finance','fmp','openbb']);
     const deferred = servers.filter(server => research.has(server.name));
     bridge.env.push({name:'CHIVES_RESEARCH_SERVERS',value:JSON.stringify(deferred)});
     return servers.filter(server => !research.has(server.name)).concat(extra);
@@ -478,7 +478,7 @@ export class DshDriver implements HarnessDriver, TemporaryPromptDriver, HiddenPr
     const pool=this.getPool(spec),client=await this.acquire(pool,key,spec);
     this.configure(bot,client,key);
     const effective=this.options.effectiveBot?.(bot)??bot;
-    const allowed=new Set(['cn_market','cn_data','cn_extra','cn_research','tavily','scrape','strategy','firecrawl','yahoo_finance','x','openbb','fmp']);
+    const allowed=new Set(['cn_market','cn_data','cn_extra','cn_l2','cn_research','tavily','scrape','strategy','firecrawl','yahoo_finance','x','openbb','fmp']);
     const servers=options.meetingResearch?buildMcpServers({...effective,mcp:effective.mcp.filter(n=>allowed.has(n))},
       mcpEnvironment(this.options.env??process.env,this.options.dshHome),this.options.repoRoot,{}, {strategies:effective.strategies??[]}).filter(s=>allowed.has(s.name)):[];
     if(options.meetingResearch){

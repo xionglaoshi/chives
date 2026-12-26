@@ -26,7 +26,7 @@ it('inherits six shared groups for the advisor and limits the fund manager to st
   expect(original.mcp).not.toContain('portfolio');
   const groups={skills:original.skills[0],tools:'propose_user_attribute',databases:'daily.sqlite',strategies:'zhushenglang',mcp:'profile',sources:'cn_market'};
   const fund=await profile('wave_fund');
-  expect(fund).toMatchObject({mcp:expect.arrayContaining(['strategy','cn_market']),strategies:['zhushenglang'],databases:[],sources:['cn_market']});
+  expect(fund).toMatchObject({mcp:expect.arrayContaining(['strategy','cn_market']),strategies:['zhushenglang'],databases:[],sources:expect.arrayContaining(['cn_market','cn_l2'])});
   expect(fund.tools).toEqual(expect.arrayContaining(['read_user_attributes','remember','recall_memory']));
   expect(fund.tools).toContain('propose_user_attribute');
   expect(fund.tools).not.toContain('routine_create');

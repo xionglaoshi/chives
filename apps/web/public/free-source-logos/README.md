@@ -43,3 +43,5 @@
 - 雪球 [RayFi 收录的透明底图形](https://rayfi.top/assets/xueqiu-logo.png)，与[雪球官方 App](https://apps.apple.com/cn/search?term=%E9%9B%AA%E7%90%83)图形核对
 
 第三方供应商穆迪使用[官网矢量字标](https://www.moodys.com/web/en/us/v3/images/header/v3-header-logo.svg)，在本地以深色背景呈现白色字标。
+
+- China A-Share Level-2 Archive：自绘 SVG（Hugging Face gated 数据集，HuggingFace 链接见数据市场卡片）

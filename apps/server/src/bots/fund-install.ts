@@ -220,7 +220,7 @@ function packageManifest(id:string,name:string,pkg:FundPackage) {
       id,name,english_name:id,permanent:false,role:pkg.strategy.summary,portrait_id:pkg.portrait,
       persona:'persona.md',avatar:{emblem:'peak',tone:'gold'},model:'default',
       skills:[...skills],
-      mcp:['cn_market','strategy'],strategies:[id],strategy_alerts:false,
+      mcp:['cn_market','strategy','cn_l2'],strategies:[id],strategy_alerts:false,
       tools:{code:'sandboxed',write:'workspace-only'},
       can_delegate_to:[],routines:[],memory:{user:'read',bot:'read-write'},background:false,
       trading_guard:false,panels:['strategy:'+id],
