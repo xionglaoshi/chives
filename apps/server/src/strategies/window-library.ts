@@ -190,7 +190,23 @@ export function windowLibrary(root:string,daily:string,cache:string,signal:Abort
       save(dest,b);return b;
     });
   }
-  return {stats,preflight,prepareDistributions,sessionRisk:(day:string)=>riskSnapshot?.(day),
+  // Finish downloading and checking every requested month before the first
+  // billed decision. Keep only one monthly buffer in memory during matching.
+  async function prepareTrial(days:readonly string[],first=days[0]){
+    await preflight(days,first);
+    const months=new Map(days.map(day=>[day.slice(0,7),day] as const));
+    for(const [key,day] of months){
+      signal.throwIfAborted();
+      try{
+        if(!await month(key,day))throw Error('缺少月份');
+      }catch(cause){
+        signal.throwIfAborted();
+        throw Error('历史撮合月包未就绪 '+key+'，尚未开始模型分配，请检查网络或缓存后重试',{cause});
+      }
+      signal.throwIfAborted();
+    }
+  }
+  return {stats,preflight,prepareTrial,prepareDistributions,sessionRisk:(day:string)=>riskSnapshot?.(day),
     corporateActions:(day:string,at:Date,codes:readonly string[])=>combined?.(day,at,codes)??{actions:[],issues:[]},
     close(){db?.close();db=undefined;},async load(day:string,codes:readonly string[]):Promise<WindowBatch>{
     signal.throwIfAborted();

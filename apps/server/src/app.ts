@@ -1331,7 +1331,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
         ...range,calendar:desk.dates,daily:waves.daily,repoRoot:config.repoRoot,strategy:spec.id,configuration:spec,
         ...(windows?{window:windows.load,windowStats:windows.stats}:{}),
         preflight:async(dayList:readonly string[])=>{
-          if(windows)await windows.preflight(dayList,range.from);
+          if(windows)await windows.prepareTrial(dayList,range.from);
           else await evidence.prepareDistributions(through,range.from,dayList);},
         signal,
         earningsOpening:async(ref,day,at,after)=>{

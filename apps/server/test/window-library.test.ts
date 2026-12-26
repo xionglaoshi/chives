@@ -172,3 +172,31 @@ it('refreshes a lagging distribution cutoff without waiting for cache expiry',as
   expect(calls).toEqual(['index.json','index.json','distributions.json.gz']);
  }finally{rmSync(dir,{recursive:true,force:true});}
 });
+
+it('checks even the last trial month before planning and reuses only valid files on retry',async()=>{
+  const dir=mkdtempSync(join(tmpdir(),'trial-preflight-'));
+  const dates=['2026-11-27','2026-11-30','2026-12-01'];
+  const data=Buffer.alloc(24,3);
+  const meta={bytes:24,sha256:createHash('sha256').update(data).digest('hex')};
+  const index=Buffer.from(JSON.stringify({schema:'opening-impact-v1',through:dates[2],
+    months:{'2026-11':meta,'2026-12':meta}}));
+  const calls:string[]=[];
+  let broken=true;
+  const client=()=>windowLibrary(repoRoot,'unused',dir,new AbortController().signal,'standard',async file=>{
+    calls.push(file);
+    if(file==='index.json')return index;
+    return broken&&file==='2026-12.bin'?Buffer.alloc(24,9):data;
+  });
+  try{
+    await expect(client().prepareTrial(dates)).rejects.toThrow('月包未就绪 2026-12');
+    expect(calls).toEqual(['index.json','2026-11.bin','2026-12.bin']);
+    broken=false;
+    await client().prepareTrial(dates);
+    expect(calls.slice(3)).toEqual(['2026-12.bin']);
+    await client().prepareTrial(dates);
+    expect(calls).toHaveLength(4);
+    writeFileSync(join(dir,'2026-11.bin'),Buffer.alloc(24));
+    await client().prepareTrial(dates);
+    expect(calls.slice(4)).toEqual(['2026-11.bin']);
+  }finally{rmSync(dir,{recursive:true,force:true});}
+});
