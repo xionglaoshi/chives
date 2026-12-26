@@ -206,6 +206,16 @@ def archive_info() -> dict[str, Any]:
     return envelope("ok", data)
 
 
+# Some archive partitions mix HHMMSS and HHMMSSmmm between exchanges.
+# Canonicalize before filtering, ranking duplicate ticks or computing opening flow.
+_ARCHIVE_TIME = ("CASE WHEN time BETWEEN 70000 AND 235959 AND time%100<60 "
+                 "AND time//100%100<60 THEN time*1000 ELSE time END")
+
+
+def _archive_rows(url: str) -> str:
+    return f"(SELECT * REPLACE ({_ARCHIVE_TIME} AS time) FROM read_parquet({_q(url)}))"
+
+
 def _stream_query(stream: str, date: str, code: str, columns: list[str] | None, default: list[str],
                   start_time: Any, end_time: Any, limit: int, extra_where: str = "") -> dict[str, Any]:
     day = _day(date)
@@ -219,7 +229,7 @@ def _stream_query(stream: str, date: str, code: str, columns: list[str] | None, 
         where.append(f"time < {t1}")
     if extra_where:
         where.append(extra_where)
-    sql = (f"SELECT {_columns(columns, default)} FROM read_parquet({_q(url)}) WHERE "
+    sql = (f"SELECT {_columns(columns, default)} FROM {_archive_rows(url)} WHERE "
            + " AND ".join(where) + f" ORDER BY wind_code, time LIMIT {limit}")
     con = _connect()
     try:
@@ -253,7 +263,7 @@ def opening_snapshot(date: str, code: str) -> dict[str, Any]:
     url = f"{HF}/{_qdate(day)}/行情.parquet"
     cols = ", ".join(QUOTE_DEFAULT)
     sql = (f"SELECT {cols}, time AS time_int, count(*) OVER (PARTITION BY time) AS same_count "
-           f"FROM read_parquet({_q(url)}) WHERE {_code_pred(code)} "
+           f"FROM {_archive_rows(url)} WHERE {_code_pred(code)} "
            "AND time >= 93000000 AND time < 93500000 QUALIFY time = min(time) OVER () LIMIT 3")
     con = _connect()
     try:
@@ -305,7 +315,7 @@ def moneyflow(code: str, start_date: str, end_date: str) -> dict[str, Any]:
             "WHEN amt < 1000000 THEN 2 ELSE 3 END")
     sql = f"""
     WITH t AS (
-      SELECT wind_code, time, bs_flag, CAST(price AS DOUBLE)*volume/10000.0 AS amt, volume,
+      SELECT wind_code, {_ARCHIVE_TIME} AS time, bs_flag, CAST(price AS DOUBLE)*volume/10000.0 AS amt, volume,
              {case} AS b
       FROM read_parquet({{url}})
       WHERE {_code_pred(code)} AND COALESCE(trade_code,'') <> 'C' AND price > 0 AND volume > 0

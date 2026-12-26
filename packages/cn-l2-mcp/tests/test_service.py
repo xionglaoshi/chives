@@ -168,8 +168,8 @@ def test_remote_flow_never_merges_exchanges_and_matches_opening_buckets(tmp_path
     folder = tmp_path / service._qdate(day)
     folder.mkdir(parents=True)
     duckdb.execute(f"""COPY (SELECT * FROM (VALUES
-        ('588000.SH',93000000,10000,200000,'B',NULL),
-        ('588000.SH',93500000,10000,1000000,'S','T'),
+        ('588000.SH',93000,10000,200000,'B',NULL),
+        ('588000.SH',93500,10000,1000000,'S','T'),
         ('588000.SH',93300000,10000,50000,'S','C'),
         ('588000.SZ',93001000,10000,49999,'B','T'))
         t(wind_code,time,price,volume,bs_flag,trade_code))
@@ -195,3 +195,24 @@ def test_flow_mixed_market_range_and_missing_record(tmp_path, monkeypatch):
     assert out["status"] == "partial"
     assert out["data"]["no_trade_records"] == ["2024-01-03"]
     assert out["data"]["days"] == 1
+
+
+def test_mixed_archive_time_units(tmp_path, monkeypatch):
+    import duckdb
+    monkeypatch.setattr(service, "HF", str(tmp_path))
+    monkeypatch.setattr(service, "_connect", duckdb.connect)
+    monkeypatch.setattr(service, "QUOTE_DEFAULT", ["wind_code", "time", "price"])
+    day = "2024-02-06"
+    folder = tmp_path / service._qdate(day)
+    folder.mkdir(parents=True)
+    duckdb.execute(f"""COPY (SELECT * FROM (VALUES
+      ('601665.SH',92959,100000),('601665.SH',93001,101000),
+      ('601665.SH',93001000,102000),('601665.SH',93500,103000),
+      ('000001.SZ',93001023,100000)) t(wind_code,time,price))
+      TO '{folder}/行情.parquet' (FORMAT PARQUET)""")
+    rows = service.quotes(day, "601665.SH", "09:30", "09:35")["data"]["rows"]
+    assert [r["time"] for r in rows] == ["09:30:01.000"] * 2
+    assert not service.quotes(day, "601665.SH", "09:30:01.001", "09:35")["data"]["rows"]
+    dup = service.opening_snapshot(day, "601665.SH")
+    assert dup["status"] == "partial" and dup["data"]["same_time_rows"] == 2
+    assert service.opening_snapshot(day, "000001.SZ")["data"]["rows"][0]["time_int"] == 93001023
