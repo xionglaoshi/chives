@@ -97,3 +97,7 @@ store.close()
 ```bash
 .venv/bin/python -m pytest -q
 ```
+
+### 换码研究档案
+
+[中航电测变更公告](https://static.cninfo.com.cn/finalpage/2025-02-15/1222544408.PDF)明确 2025-02-17 起改用 302132.SZ。历史股票池以生效日划分两代码，保留首次上市日期。研究库可在 daily.sqlite 同目录提供 300114.SZ-history.json 和同名 .sha256。JSON 保存 code、notice、带时区的 observedAt，bars 依日期升序保存日期、开高低收、成交股数、成交额、复权因子。读取时核验摘要、观测截止日和量价。只进入研究连接的临时视图，原始日线优先。盘后恢复资料不能作为当时已持有的原始证据。

@@ -183,6 +183,14 @@ def listing_universes(conn: sqlite3.Connection, sessions: Iterable[str], *, as_o
         for listing in listing_intervals.values():
             if not listing.includes(day):
                 continue
+            # CNINFO 1222544408. Preserve the IPO date without revealing a future transition.
+            if listing.code == "302132.SZ" and day < "2025-02-17":
+                listing = Listing("300114.SZ", listing.board, listing.listed_on, None)
+            elif listing.code == "300114.SZ" and day >= "2025-02-17":
+                continue
+            if (listing.code == "300114.SZ" and listing.code in active
+                    and active[listing.code].listed_on == listing.listed_on):
+                continue
             if listing.code in active:
                 ambiguous.add(listing.code)
             active[listing.code] = listing

@@ -1,3 +1,4 @@
+import { sessionCode } from './security-transition.js';
 import {readdirSync,readFileSync} from 'node:fs';
 import {basename,dirname,join} from 'node:path';
 import type {ExecutionPolicy} from '../api/execution.js';
@@ -19,7 +20,7 @@ export function controls(policy:ExecutionPolicy|undefined,calendar:readonly stri
       const age=end-calendar.indexOf(day.date);
       if(age<1||age>longest)continue;
       for(const t of day.trades)if(t.side==='卖出'&&t.shares>0&&
-        (age<=(policy.cooldownSessions??0)||((t.realizedPnl??0)<0&&age<=(policy.lossCooldownSessions??0))))blocked.add(t.code);
+        (age<=(policy.cooldownSessions??0)||((t.realizedPnl??0)<0&&age<=(policy.lossCooldownSessions??0))))blocked.add(sessionCode(t.code,target!));
     }
   }
   if(policy.buyWeekdays&&(!target||!policy.buyWeekdays.includes(new Date(target+'T00:00:00Z').getUTCDay())))blocked.add('*');

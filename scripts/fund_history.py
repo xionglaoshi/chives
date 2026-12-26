@@ -22,6 +22,7 @@ from cn_daily_store.limits import (
     limit_price_from,
 )
 from cn_daily_store.listing_history import listing_universes
+from cn_daily_store.ended_history import renamed_history
 
 
 def names(db, days, cut):
@@ -226,8 +227,12 @@ def prepare(path, end, all_rules=True, cache=None, risk_dir=None, public_risk=No
             "select date,open,low,high,close,adj_factor,volume,amount from bars where code=? and date between ? and ? order by date",
             (code, start, last),
         ).fetchall()
-        if code in recovered:
+        if code in recovered or code == "300114.SZ":
             extra = {}
+            if code == "300114.SZ":
+                for d, o, h, l, close, volume, amount, factor in renamed_history(db, as_of=cut):
+                    if start <= d <= last:
+                        extra[d] = (d, o, l, h, close, factor, volume, amount)
             for digest in recovered[code]:
                 for r in db.execute(
                     "select date,open,low,high,close,adj_factor,volume,amount from ended_history_bar where archive_sha256=? and date between ? and ?",

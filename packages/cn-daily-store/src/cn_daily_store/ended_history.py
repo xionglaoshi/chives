@@ -109,12 +109,49 @@ def collect_episode(item: Listing, bars_source: TencentKlineSource, factors_sour
             "bars": bars, "factors": factors}
 
 
+def renamed_history(conn: sqlite3.Connection, *, as_of: datetime) -> list[tuple]:
+    """Read a dated research supplement without importing rows into the live store."""
+    if as_of.utcoffset() is None:
+        raise ValueError("换码档案截止时点须带时区")
+    database = next((r[2] for r in conn.execute("PRAGMA database_list") if r[1] == "main"), "")
+    if not database:
+        return []
+    path = Path(database).parent / "300114.SZ-history.json"
+    if not path.is_file():
+        return []
+    if path.stat().st_size > 2_000_000:
+        raise ValueError("换码档案过大")
+    data = path.read_bytes()
+    if hashlib.sha256(data).hexdigest() != path.with_suffix(".sha256").read_text().strip():
+        raise ValueError("换码档案摘要不符")
+    doc = json.loads(data)
+    observed = datetime.fromisoformat(doc["observedAt"])
+    if observed.utcoffset() is None or doc["code"] != "300114.SZ" or doc["notice"] != "1222544408":
+        raise ValueError("换码档案来源不符")
+    if observed > as_of:
+        return []
+    rows = []
+    previous = ""
+    for d, o, h, l, c, v, amount, factor in doc["bars"]:
+        if (not previous < d < "2025-02-17" or date.fromisoformat(d).isoformat() != d
+                or not all(math.isfinite(n) and n > 0 for n in (o,h,l,c,v,amount,factor))
+                or not l <= min(o,c) <= max(o,c) <= h or int(v) != v):
+            raise ValueError("换码日线无效")
+        rows.append((d,o,h,l,c,v,amount,factor))
+        previous = d
+    return rows
+
+
 def attach_ended_history(conn: sqlite3.Connection, *, as_of: datetime) -> None:
     """Overlay only verified research archives. Already captured daily bars take priority."""
     if as_of.utcoffset() is None:
         raise ValueError("研究回放截止时点须带时区")
     if not conn.execute("SELECT 1 FROM sqlite_master WHERE name='ended_history_archive'").fetchone():
         return
+    conn.execute("CREATE TEMP TABLE renamed_bars AS SELECT * FROM main.bars WHERE 0")
+    conn.executemany("INSERT INTO renamed_bars(code,date,open,high,low,close,volume,amount,adj_factor) "
+                     "VALUES('300114.SZ',?,?,?,?,?,?,?,?)", renamed_history(conn, as_of=as_of))
+    conn.execute("CREATE UNIQUE INDEX temp.renamed_key ON renamed_bars(code,date)")
     conn.execute("CREATE TEMP TABLE ended_history_cutoff(value TEXT NOT NULL)")
     conn.execute("INSERT INTO ended_history_cutoff VALUES(?)",
                  (as_of.astimezone(SHANGHAI).isoformat(timespec="microseconds"),))
@@ -122,9 +159,13 @@ def attach_ended_history(conn: sqlite3.Connection, *, as_of: datetime) -> None:
         CREATE TEMP VIEW bars AS
         SELECT * FROM main.bars
         UNION ALL
+        SELECT r.* FROM renamed_bars r WHERE NOT EXISTS (
+            SELECT 1 FROM main.bars current WHERE current.code=r.code AND current.date=r.date)
+        UNION ALL
         SELECT a.code,b.date,b.open,b.high,b.low,b.close,b.volume,b.amount,b.adj_factor
         FROM ended_history_bar b JOIN ended_history_archive a ON a.sha256=b.archive_sha256
         WHERE a.observed_at <= (SELECT value FROM ended_history_cutoff)
+        AND NOT EXISTS (SELECT 1 FROM renamed_bars r WHERE r.code=a.code AND r.date=b.date)
         AND NOT EXISTS (SELECT 1 FROM main.bars current WHERE current.code=a.code AND current.date=b.date)
         AND NOT EXISTS (SELECT 1 FROM ended_history_archive newer
             JOIN ended_history_bar replacement ON replacement.archive_sha256=newer.sha256 AND replacement.date=b.date

@@ -9,6 +9,8 @@ import type {OpeningEvidence} from './opening-evidence.js';
 export function researchBooks(root:string){
   const index=join(root,'index.json');
   let files:Record<string,{rows:number;sha256:string}>|undefined;
+  const supplement=join(root,'symbol-302','index.json');
+  let symbols:Record<string,{rows:number;sha256:string;limitBasis:string}>={};
   const refined=join(root,'refined','index.json');
   const missingDays=join(root,'additional','index.json');
   let standalone:Record<string,{rows:number;sha256:string;limitBasis:string}>={};
@@ -16,6 +18,7 @@ export function researchBooks(root:string){
   return (day:string,wanted:ReadonlySet<string>):OpeningEvidence[]=>{
     if(!wanted.size||!/^\d{4}-\d{2}-\d{2}$/.test(day)||!existsSync(index))return [];
     if(!files){
+      if(existsSync(supplement))symbols=JSON.parse(readFileSync(supplement,'utf8'));
       if(existsSync(missingDays))standalone=JSON.parse(readFileSync(missingDays,'utf8'));
       if(existsSync(refined))additions=JSON.parse(readFileSync(refined,'utf8'));
       files=JSON.parse(readFileSync(index,'utf8'));
@@ -32,6 +35,18 @@ export function researchBooks(root:string){
     if(createHash('sha256').update(bytes).digest('hex')!==meta.sha256)throw Error(day+' 开盘五档校验失败');
     const rows:[string,...number[]][]=JSON.parse(gunzipSync(bytes,{maxOutputLength:16*1024*1024}).toString());
     if(rows.length!==meta.rows)throw Error(day+' 开盘五档行数不符');
+    // This layer only fills a missing symbol. A day with no base still stays unavailable.
+    const patch=symbols[day];
+    if(patch&&wanted.has('302132.SZ')&&!rows.some(r=>r[0]==='302132.SZ')){
+      if(day<'2025-02-17'||patch.rows!==1||patch.limitBasis!=='official')throw Error(day+' 换码补证范围或限价无效');
+      const data=readFileSync(join(root,'symbol-302',day+'.json.gz'));
+      if(createHash('sha256').update(data).digest('hex')!==patch.sha256)throw Error(day+' 换码补证校验失败');
+      const delta=JSON.parse(gunzipSync(data,{maxOutputLength:4096}).toString());
+      if(!Array.isArray(delta)||delta.length!==1||!Array.isArray(delta[0])||delta[0][0]!=='302132.SZ'||
+         delta[0].length!==27||!delta[0].slice(1).every(Number.isFinite))
+        throw Error(day+' 换码补证证券不符');
+      rows.push(['302132.SZ',...delta[0].slice(1)]);
+    }
     // A research poll sees only quotes received by the end of that 10-second interval.
     const frames=new Map<number,Tick[]>();
     const seen=new Set<string>();
@@ -64,7 +79,7 @@ export function researchBooks(root:string){
       frames.set(cutoff,group);
     }
     return [...frames].sort(([a],[b])=>a-b).map(([cutoff,quotes])=>({
-      source:'HF China A-Share Level-2 Archive / '+meta.sha256,
+      source:'HF China A-Share Level-2 Archive / '+meta.sha256+(rows.length>meta.rows?' / '+patch!.sha256:''),
       at:new Date(cutoff).toISOString(),quotes
     }));
   };

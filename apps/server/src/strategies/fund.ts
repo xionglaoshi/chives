@@ -1,3 +1,4 @@
+import { carrySecurity, sessionCode, signalBarCode } from './security-transition.js';
 import {assertFixedLimits} from '../api/execution.js';
 import {withIndustries,controls,room,universeIssue,withinLimits,policyExit,type Controls} from './fund-limits.js';
 import {researchJournal} from './fund-research.js';
@@ -327,7 +328,7 @@ export function openingQuoteReceipts(date:string,observations:readonly OpeningEv
 
 function auditOpeningBalances(day:FundDay,history:readonly FundDay[]){
   const prior=history.at(-1),priorCash=prior?.cash??initial;
-  const positions=new Map((prior?.positions??[]).map(({code,shares,cost})=>[code,{shares,cost}]));
+  const positions=new Map(carrySecurity(prior?.positions??[],prior?.date,day.date).map(({code,shares,cost})=>[code,{shares,cost}]));
   const apply=(code:string,shares:number,cost:number)=>{
     const previous=positions.get(code)??{shares:0,cost:0};
     positions.set(code,{shares:previous.shares+shares,cost:cent(previous.cost+cost)});
@@ -449,7 +450,8 @@ function summarizePerformance(
 function blank(date:string,last?:FundDay,valuations?:State['valuations']):FundDay{
   const basis=last&&withValuation(last,valuations);
   return {date,generated:'',cash:basis?.cash??initial,equity:basis?basis.equity:initial,
-    positions:structuredClone(basis?.positions??[]),pending:structuredClone(basis?.pending??[]),
+    positions:structuredClone(carrySecurity(basis?.positions??[],last?.date,date)),
+    pending:structuredClone(carrySecurity(basis?.pending??[],last?.date,date)),
     ...(basis?.receivables?.length?{receivables:structuredClone(basis.receivables)}:{}),
     trades:[],omissions:[],gaps:[],snapshot:'',previous:last?digest(last):'',evidence:[],review:[]};
 }
@@ -771,9 +773,9 @@ export class WaveFund {
     const opening=s.opening?.date===sessionDay&&s.opening.revision===s.revision?s.opening:undefined;
     const orders=s.status==='running'?[...(live?.pending??closed?.pending??[]),...opening?.orders??[]]:[];
     const candidates=closed&&s.status==='running'&&closed.date===closedDay?closed.evidence.filter(row=>
-      (this.executor==='zhushenglang'?waveEntryQualification(row):row.events.includes('可买入'))).map(row=>row.code):[];
-    return {positions:(live??closed)?.positions.map(row=>row.code)??[],candidates,
-      orders:orders.filter(row=>row.side==='卖出'||row.signal===closedDay).map(row=>row.code)};
+      (this.executor==='zhushenglang'?waveEntryQualification(row):row.events.includes('可买入'))).map(row=>sessionCode(row.code,sessionDay)):[];
+    return {positions:(live??closed)?.positions.map(row=>sessionCode(row.code,sessionDay))??[],candidates,
+      orders:orders.filter(row=>row.side==='卖出'||row.signal===closedDay).map(row=>sessionCode(row.code,sessionDay))};
   }
   hasOpeningOrders(closedDay:string|undefined,sessionDay:string){
     const state=this.state;
@@ -1296,9 +1298,9 @@ export class WaveFund {
             pos.close=row.close;pos.factor=row.factor;
             if(this.executor==='volume'&&pos.entry?.signalHigh!=null&&pos.entry.signalVolume==null){
               const purchase=s.days.find(record=>record.date===pos.bought)?.trades.find(trade=>
-                trade.code===pos.code&&trade.side==='买入'&&trade.price!==null);
+                sessionCode(trade.code,d)===pos.code&&trade.side==='买入'&&trade.price!==null);
               if(purchase&&book){
-                const bar=readClose(book.select,pos.code,purchase.signal);
+                const bar=readClose(book.select,signalBarCode(pos.code,purchase.signal),purchase.signal);
                 if(bar&&bar.factor===pos.entry.factor)archivedVolumes.set(pos.code,bar.volume);
               }
             }

@@ -1,3 +1,4 @@
+import { carrySecurity, sessionCode } from './security-transition.js';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -181,7 +182,9 @@ export async function replayFund(input:ReplayInput) {
     for(const [i,day] of days.entries()){
       await input.checkpoint?.();
       const previous=account.report().last;
-      let orders=previous?.pending??[];
+      const heldAtOpen=carrySecurity(previous?.positions??[],previous?.date,day);
+      let orders=carrySecurity(previous?.pending??[],previous?.date,day);
+      priorBlocked=new Set([...priorBlocked].map(code=>sessionCode(code,day)));
       if(earnings&&i>0){
         const reference=days[i-1]!;
         const asOf=new Date(day+'T09:29:54+08:00');
@@ -232,7 +235,7 @@ export async function replayFund(input:ReplayInput) {
         const verified=preopen.plannedOpening?.date===day;
         const decision=account.decisionEvidence(day);
         const decisionComplete=verified&&!componentIssues?.length&&(!decision||decision.outcome==='complete');
-        orders=preopen.last?.pending??orders;
+        orders=carrySecurity(preopen.last?.pending??orders,previous?.date,day);
         const reconstructed=provenance.source==='reconstructed';
         earningsChecks.push({date:day,reference,asOf:asOf.toISOString(),
           status:verified?(reconstructed||!decisionComplete?'partial':'verified'):'missing',orders:orders.length,
@@ -240,7 +243,7 @@ export async function replayFund(input:ReplayInput) {
             reconstructed?{reason:'按当时可见的历史公告重算'}:{}):{reason})});
       }
       // Freeze orders first. A window run never falls back to an order book or vice versa.
-      const wanted=new Set([...orders.map(o=>o.code),...(previous?.positions.map(p=>p.code)??[])].filter(c=>!priorBlocked.has(c)));
+      const wanted=new Set([...orders.map(o=>o.code),...heldAtOpen.map(p=>p.code)].filter(c=>!priorBlocked.has(c)));
       const windowBatch=input.window&&i>0?await input.window(day,[...wanted]):undefined;
       if(windowBatch)windowBatch.bars=windowBatch.bars.filter(b=>wanted.has(b.code));
       const opening=input.window?undefined:input.opening(day);
@@ -308,7 +311,7 @@ export async function replayFund(input:ReplayInput) {
           if(prices.has(row.code))blocked.set(row.code,'重复估值记录');
           prices.set(row.code,row);
         }
-        for(const pos of previous?.positions??[]){
+        for(const pos of heldAtOpen){
           const row=prices.get(pos.code);
           if(!row?.close||!row.adj_factor||!row.volume)blocked.set(pos.code,'持仓缺有效量价');
         }

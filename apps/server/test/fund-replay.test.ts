@@ -914,3 +914,73 @@ it('keeps only prior valuation prices for 60 seconds and invalidates conflicting
   const conflict=openingSnapshots(day,[frame(0,[tick]),frame(1,[{...tick,price:11}]),frame(2,[])],new Set([code]));
   expect(conflict.every(f=>!f.marks.length)).toBe(true);
 });
+
+it('carries a position and pending exit across the verified 2025 code change without rewriting the entry',async()=>{
+  const {dir,daily,load}=sample();
+  const calendar=['2025-02-13','2025-02-14','2025-02-17'];
+  const symbols=['300114.SZ','300114.SZ','302132.SZ'];
+  try{
+    const db=new DatabaseSync(daily);
+    dates.forEach((d,i)=>db.prepare('UPDATE bars SET date=?,code=? WHERE date=?').run(calendar[i]!,symbols[i]!,d));
+    db.close();
+    const report=await replayFund({daily,calendar,from:calendar[0]!,through:calendar[2]!,strategy:'turtle',
+      load:async day=>{
+        const i=calendar.indexOf(day),board=await load(dates[i]!);
+        return {...board,date:day,generated:day,stocks:board.stocks.map(s=>({...s,code:symbols[i]!,name:i===2?'中航成飞':'中航电测'}))};
+      },
+      opening:()=>undefined,researchBooks:(day,wanted)=>{
+        const i=calendar.indexOf(day);
+        if(i===2)expect([...wanted]).toEqual(['302132.SZ']);
+        return [{at:stamp(day),source:'模拟输入',quotes:[{...priced(day,i===2?11.6:10,i===2?11:10),code:symbols[i]!}]}];
+      }});
+    const [sell,buy]=report.trades;
+    expect(buy).toMatchObject({code:'300114.SZ',date:'2025-02-14',side:'买入'});
+    expect(sell).toMatchObject({code:'302132.SZ',name:'中航成飞',side:'卖出',openedOn:'2025-02-14',
+      signal:'2025-02-14',date:'2025-02-17',shares:buy!.shares});
+    expect(sell!.soldCost).toBeCloseTo(buy!.matching!.gross+buy!.cost,2);
+    expect(report.metrics).toMatchObject({completedSales:1,averageHoldingSessions:1});
+    expect(report.observations.every(o=>o.unquoted===0)).toBe(true);
+  }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
+it('keeps a code transition idempotent and refuses to merge two accounts for a symbol',async()=>{
+  const {carrySecurity}=await import('../src/strategies/security-transition.js');
+  const original={code:'300114.SZ',name:'中航电测',shares:800,cost:48100,bought:'2025-02-13'};
+  const prior=carrySecurity([original],'2025-02-13','2025-02-14');
+  const next=carrySecurity(prior,'2025-02-14','2025-02-17');
+  expect(next).toEqual([{...original,name:'中航成飞',code:'302132.SZ'}]);
+  expect(prior[0]!.code).toBe('300114.SZ');
+  expect(carrySecurity(next,'2025-02-17','2025-02-18')).toEqual(next);
+  expect(()=>carrySecurity([...prior,...next],'2025-02-14','2025-02-17')).toThrow('同时存在');
+});
+
+it('checks the symbol supplement and never replaces a primary quote',async()=>{
+  const {researchBooks}=await import('../src/strategies/research-books.js');
+  const dir=mkdtempSync(join(tmpdir(),'symbol-overlay-'));
+  const day='2025-02-17',symbol='302132.SZ',wanted=new Set([symbol]);
+  try{
+    const put=(path:string,code:string,price:number)=>{
+      mkdirSync(path,{recursive:true});
+      const data=gzipSync(JSON.stringify([[code,93003000,price,10,1000,12,8,9.99,100,...Array(8).fill(0),10.01,100,...Array(8).fill(0)]]));
+      writeFileSync(join(path,day+'.json.gz'),data);
+      writeFileSync(join(path,'index.json'),JSON.stringify({[day]:{rows:1,limitBasis:'official',sha256:createHash('sha256').update(data).digest('hex')}}));
+    };
+    const extra=join(dir,'symbol-302');
+    put(dir,'000001.SZ',10);put(extra,symbol,10);
+    expect(researchBooks(dir)(day,wanted)[0]?.quotes[0]?.code).toBe(symbol);
+    put(extra,'000001.SZ',10);
+    expect(()=>researchBooks(dir)(day,wanted)).toThrow('证券不符');
+    put(dir,symbol,10);
+    expect(researchBooks(dir)(day,wanted)[0]?.quotes[0]?.price).toBe(10);
+  }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
+it('looks up old volume bars and carries a sell cooldown through the transition',async()=>{
+  const {signalBarCode}=await import('../src/strategies/security-transition.js');
+  const {controls}=await import('../src/strategies/fund-limits.js');
+  expect(signalBarCode('302132.SZ','2025-02-14')).toBe('300114.SZ');
+  expect(signalBarCode('302132.SZ','2025-02-17')).toBe('302132.SZ');
+  const policy={cooldownSessions:1} as Parameters<typeof controls>[0];
+  const history=[{date:'2025-02-14',trades:[{code:'300114.SZ',side:'卖出',shares:100}]}] as unknown as Parameters<typeof controls>[3];
+  expect(controls(policy,['2025-02-14','2025-02-17'],'2025-02-17',history)?.blocked).toEqual(['302132.SZ']);
+});
