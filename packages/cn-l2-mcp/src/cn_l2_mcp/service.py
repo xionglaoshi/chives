@@ -296,9 +296,11 @@ def moneyflow(code: str, start_date: str, end_date: str) -> dict[str, Any]:
             pass
 
     fields = []
-    for bucket, name in enumerate(("small", "mid", "large", "xlarge")):
-        fields.append(f"sum(CASE WHEN bs_flag='B' AND b={bucket} THEN amt ELSE 0 END) {name}_buy")
-        fields.append(f"sum(CASE WHEN bs_flag='S' AND b={bucket} THEN amt ELSE 0 END) {name}_sell")
+    for prefix, condition in (("", "true"), ("open_", "time>=93000000 AND time<93500000")):
+        for bucket, name in enumerate(("small", "mid", "large", "xlarge")):
+            for side, flag in (("buy", "B"), ("sell", "S")):
+                fields.append(f"sum(CASE WHEN {condition} AND bs_flag='{flag}' AND b={bucket} "
+                              f"THEN amt ELSE 0 END) {prefix}{name}_{side}")
     case = ("CASE WHEN amt < 50000 THEN 0 WHEN amt < 200000 THEN 1 "
             "WHEN amt < 1000000 THEN 2 ELSE 3 END")
     sql = f"""
@@ -308,13 +310,13 @@ def moneyflow(code: str, start_date: str, end_date: str) -> dict[str, Any]:
       FROM read_parquet({{url}})
       WHERE {_code_pred(code)} AND COALESCE(trade_code,'') <> 'C' AND price > 0 AND volume > 0
     )
-    SELECT count(*) n_trades, sum(volume) volume, sum(amt) amount,
+    SELECT wind_code, count(*) n_trades, sum(volume) volume, sum(amt) amount,
       sum(CASE WHEN bs_flag='B' THEN amt ELSE 0 END) buy_amount,
       sum(CASE WHEN bs_flag='S' THEN amt ELSE 0 END) sell_amount,
       {', '.join(fields)}
-    FROM t
+    FROM t GROUP BY wind_code
     """
-    out, skipped = [], []
+    out, skipped, no_trades = [], [], []
     import duckdb
     con = None
     try:
@@ -327,8 +329,6 @@ def moneyflow(code: str, start_date: str, end_date: str) -> dict[str, Any]:
                         rows = _rows(local.execute(
                             "SELECT * EXCLUDE(date) FROM read_parquet(?) WHERE date=? AND " + _code_pred(code),
                             [str(cache), day]))
-                    if len(rows) > 1:
-                        raise ValueError("证券代码不唯一，请指定交易所")
                     if rows:
                         rows[0]["origin"] = "local"
                 else:
@@ -340,8 +340,12 @@ def moneyflow(code: str, start_date: str, end_date: str) -> dict[str, Any]:
             except Exception as exc:
                 skipped.append({"date": day, "error": type(exc).__name__})
                 continue
+            if len(rows) > 1 or (rows and out and rows[0]["wind_code"].upper() != out[0]["wind_code"].upper()):
+                return envelope("error", {"date": day, "code": code}, "ambiguous_code",
+                                "资金流对应多个市场或缓存重复，请指定交易所并核对数据")
             row = rows[0] if rows else {}
             if not row.get("n_trades"):
+                no_trades.append(day)
                 continue
             row["date"] = day
             row.setdefault("wind_code", code)
@@ -353,8 +357,8 @@ def moneyflow(code: str, start_date: str, end_date: str) -> dict[str, Any]:
             con.close()
     if skipped and not out:
         return envelope("error", {"skipped": skipped}, "incomplete", "逐笔成交读取失败，不能判断资金流")
-    return envelope("partial" if skipped else ("ok" if out else "empty"), {"code": code, "start_date": start, "end_date": end, "days": len(out),
-                           "rows": out, "skipped": skipped,
+    return envelope("partial" if skipped or (out and no_trades) else ("ok" if out else "empty"), {"code": code, "start_date": start, "end_date": end, "days": len(out),
+                           "rows": out, "skipped": skipped, "no_trade_records": no_trades,
                            "bucket_note": "按单笔成交额(元)分档: small<5万, mid 5-20万, large 20-100万, xlarge>=100万; main_net=large+xlarge 主动买-主动卖",
                            "source_note": "自逐笔成交按 bs_flag 聚合（主动买/卖方向由数据源给出）；amount 为 price*volume 元"})
 

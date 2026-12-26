@@ -70,7 +70,7 @@ TOOLS = [
     types.Tool(name="cn_l2_moneyflow",
                description="从逐笔成交聚合日度资金流（最多 30 个自然日/次）：按单笔成交额分 small<5万 / mid 5-20万 / large 20-100万 / xlarge≥100万，"
                            "按 bs_flag 主动买卖统计买入卖出额，返回 amount、buy/sell_amount、4 档 buy/sell、main_net 与 main_net_ratio。"
-                           "补 Chives 缺的三年资金流；与现有资金源复合：先用派生表，慢时再改用本地缓存。",
+                           "优先读取本地派生表，缺日包时在线聚合。open_ 为开盘五分钟分档，多市场重码须指定交易所。",
                inputSchema={"type": "object", "properties": {"code": _CODE, "start_date": _DATE, "end_date": _DATE},
                             "required": ["code", "start_date", "end_date"], "additionalProperties": False},
                annotations=types.ToolAnnotations(readOnlyHint=True)),

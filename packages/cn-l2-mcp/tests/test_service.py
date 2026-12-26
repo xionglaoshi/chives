@@ -157,3 +157,41 @@ def test_profile_requires_same_completed_bar(tmp_path, monkeypatch):
     assert query("2024-01-03")["records"]["opening-profile"] == [
         {"date": "2024-01-02", "wind_code": "600519.SH"}]
     assert "opening-profile" in query("2024-01-04")["missing"]
+
+
+def test_remote_flow_never_merges_exchanges_and_matches_opening_buckets(tmp_path, monkeypatch):
+    import duckdb
+    monkeypatch.setattr(service, "_ROOT", tmp_path)
+    monkeypatch.setattr(service, "HF", str(tmp_path))
+    monkeypatch.setattr(service, "_connect", duckdb.connect)
+    day = "2024-01-02"
+    folder = tmp_path / service._qdate(day)
+    folder.mkdir(parents=True)
+    duckdb.execute(f"""COPY (SELECT * FROM (VALUES
+        ('588000.SH',93000000,10000,200000,'B',NULL),
+        ('588000.SH',93500000,10000,1000000,'S','T'),
+        ('588000.SH',93300000,10000,50000,'S','C'),
+        ('588000.SZ',93001000,10000,49999,'B','T'))
+        t(wind_code,time,price,volume,bs_flag,trade_code))
+        TO '{folder}/逐笔成交.parquet' (FORMAT PARQUET)""")
+    assert service.moneyflow("588000", day, day)["status"] == "error"
+    row = service.moneyflow("588000.SH", day, day)["data"]["rows"][0]
+    assert row["wind_code"] == "588000.SH" and row["amount"] == 1200000
+    assert row["open_large_buy"] == 200000 and row["open_xlarge_sell"] == 0
+    assert row["main_net"] == -800000 and row["open_mid_sell"] == 0
+    assert service.moneyflow("600519", day, day)["data"]["no_trade_records"] == [day]
+
+
+def test_flow_mixed_market_range_and_missing_record(tmp_path, monkeypatch):
+    import duckdb
+    monkeypatch.setattr(service, "_ROOT", tmp_path)
+    root = tmp_path / "runtime/research-factors/flow"
+    root.mkdir(parents=True)
+    for day, suffix in (("2024-01-02", "SH"), ("2024-01-03", "SZ")):
+        duckdb.execute(f"""COPY (SELECT '{day}' AS date, '588000.{suffix}' wind_code,
+            1 n_trades, 12 amount, 12 small_buy) TO '{root}/{day}.parquet' (FORMAT PARQUET)""")
+    assert service.moneyflow("588000", "2024-01-02", "2024-01-03")["status"] == "error"
+    out = service.moneyflow("588000.SH", "2024-01-02", "2024-01-03")
+    assert out["status"] == "partial"
+    assert out["data"]["no_trade_records"] == ["2024-01-03"]
+    assert out["data"]["days"] == 1
