@@ -40,3 +40,7 @@ earnings-events.parquet 的 period_end 来自原始分季文件名，disclosed �
 PYTHONPATH=src python -m cn_l2_mcp          # stdio MCP server
 PYTHONPATH=src pytest -q                    # 单元测试（默认不联网）
 ```
+
+### 开盘五分钟流动性
+
+`cn_historical_factors` 的 `opening-profile` 从本机 runtime/research-factors/opening-profile.parquet 读取，只匹配指定日以前返回的本股日线日期。以沪深 09:30（含）至 09:35（不含）双边五档快照等权统计，排除重复时刻，至少 30 个观测并覆盖首末分钟。samples、first_time、last_time 给出样本数与首末时刻。median_spread_bps 为相对中间价的价差中位数，median_depth_shares 为双边五档总股数中位数，mean_imbalance5 为买卖深度差除以总深度的均值，bid_dominance_fraction 为买方深度较大时的样本比例，midpoint_change_bps 为首末中间价变化基点。缺失、停牌和单边盘口不能按零处理。只作历史研究，不用作成交凭据。来源为 [HF China A-Share Level-2 Archive](https://huggingface.co/datasets/venvoo/china-a-share-l2-level2-limit-order-book-tick-data)。

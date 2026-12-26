@@ -139,3 +139,21 @@ def test_earnings_visibility_distinguishes_forecast_from_reports(tmp_path, monke
     assert not rows('2024-10-11')
     assert [r['event_type'] for r in rows('2024-10-12')] == ['forecast']
     assert [r['event_type'] for r in rows('2024-10-13')] == ['report', 'forecast']
+
+
+def test_profile_requires_same_completed_bar(tmp_path, monkeypatch):
+    import duckdb
+    monkeypatch.setattr(service, "_ROOT", tmp_path)
+    root = tmp_path / "runtime/research-factors"
+    root.mkdir(parents=True)
+    duckdb.execute(f"""COPY (SELECT * FROM (VALUES ('600519.SH','2024-01-02'),
+      ('600519.SH','2024-01-03')) t(code,date)) TO '{root}/daily.parquet' (FORMAT PARQUET)""")
+    duckdb.execute(f"""COPY (SELECT * FROM (VALUES ('600519.SH','2024-01-02'),
+      ('600519.SH','2024-01-04'),('600518.SH','2024-01-03')) t(wind_code,date))
+      TO '{root}/opening-profile.parquet' (FORMAT PARQUET)""")
+    def query(day):
+        return service.historical_factors(day, "600519")["data"]
+    assert "opening-profile" in query("2024-01-02")["missing"]
+    assert query("2024-01-03")["records"]["opening-profile"] == [
+        {"date": "2024-01-02", "wind_code": "600519.SH"}]
+    assert "opening-profile" in query("2024-01-04")["missing"]

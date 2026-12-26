@@ -388,6 +388,7 @@ def historical_factors(date: str, code: str) -> dict[str, Any]:
     queries = {
         "daily": ("SELECT * FROM read_parquet(?) WHERE date<? AND " + _code_pred(code, "code")
                   + " ORDER BY date DESC LIMIT 1"),
+        "opening-profile": ("SELECT * FROM read_parquet(?) WHERE date=? AND " + _code_pred(code)),
         "survey": ("SELECT SECUCODE, NOTICE_DATE, RECEIVE_START_DATE, RECEIVE_END_DATE, "
                    'RECEIVE_WAY_EXPLAIN, "SUM" AS source_count FROM read_parquet(?) '
                    "WHERE left(NOTICE_DATE,10)<? AND " + _code_pred(code, "SECUCODE")
@@ -411,13 +412,21 @@ def historical_factors(date: str, code: str) -> dict[str, Any]:
             if not path.is_file():
                 missing.append(key)
                 continue
-            cur = con.execute(sql, [str(path), day])
+            boundary = day
+            if key == "opening-profile":
+                daily = result.get("daily")
+                if not daily:
+                    missing.append(key)
+                    continue
+                # Sparse coverage must never substitute a different stock session.
+                boundary = daily[0]["date"]
+            cur = con.execute(sql, [str(path), boundary])
             names = [d[0] for d in cur.description]
             result[key] = [dict(zip(names, row)) for row in cur.fetchall()]
             if not result[key]:
                 missing.append(key)
     status = "empty" if not any(result.values()) else ("partial" if missing else "ok")
     payload = envelope(status, {"before": day, "code": code, "records": result, "missing": missing,
-                            "note": "只选指定日前的记录。业绩事件按来源公告日过滤，预告可早于期末，报告为最新公告版，不能当作首发版。股东数据以公告日为界，前十总股东与流通股东分列，机构分类沿用来源。质押为统计日，日线复权与调研可能事后修订，仅供研究，不作已核原始时点证据。"})
-    payload["source"] = "Chives daily bars / Eastmoney earnings, RPT_ORG_SURVEYNEW / RPT_CSDC_LIST / CNEquity top_holders, shareholder_counts"
+                            "note": "只选指定日前的记录。开盘五分钟统计只匹配本股返回的日线日期，双边样本不足时缺失，不代表零或全市场覆盖。业绩事件按来源公告日过滤，预告可早于期末，报告为最新公告版，不能当作首发版。股东数据以公告日为界，前十总股东与流通股东分列，机构分类沿用来源。质押为统计日，日线复权与调研可能事后修订，仅供研究，不作已核原始时点证据。"})
+    payload["source"] = "Chives daily bars / HF China A-Share Level-2 Archive / Eastmoney earnings, RPT_ORG_SURVEYNEW / RPT_CSDC_LIST / CNEquity top_holders, shareholder_counts"
     return payload
