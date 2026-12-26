@@ -444,6 +444,21 @@ def historical_factors(date: str, code: str) -> dict[str, Any]:
         if daily:
             session = _day(daily[0]["date"])
             symbol = daily[0]["code"]
+            breadth = root / "breadth.parquet"
+            if breadth.is_file() and session < day:
+                industry = daily[0].get("sw3")
+                cur = con.execute(
+                    "SELECT date,scope,observed,comparable,advances::INTEGER AS advances,"
+                    "declines::INTEGER AS declines,unchanged::INTEGER AS unchanged,"
+                    "median_ret1,dispersion1,comparable20,positive20::INTEGER AS positive20 "
+                    "FROM read_parquet(?) WHERE date=? AND scope IN ('market', ?) QUALIFY count(*) OVER (PARTITION BY scope)=1",
+                    [str(breadth), session, str(industry) if industry else None])
+                cols = [col[0] for col in cur.description]
+                data = [dict(zip(cols, row)) for row in cur.fetchall()]
+                for key, scope in (("market-breadth", "market"), ("industry-breadth", industry)):
+                    matches = [r for r in data if r["scope"] == scope]
+                    if len(matches) == 1 and (key == "market-breadth" or scope != "market"):
+                        result[key] = matches
             flow = root / "flow" / (session + ".parquet")
             if flow.is_file() and session < day:
                 cur = con.execute("SELECT * FROM read_parquet(?) WHERE date=? AND wind_code=? LIMIT 2",
@@ -452,6 +467,9 @@ def historical_factors(date: str, code: str) -> dict[str, Any]:
                 rows = cur.fetchall()
                 if len(rows) == 1:
                     result["flow"] = [dict(zip(columns, rows[0]))]
+        for category in ("market-breadth", "industry-breadth"):
+            if category not in result:
+                missing.append(category)
         if not result.get("flow"):
             missing.append("flow")
     status = "empty" if not any(result.values()) else ("partial" if missing else "ok")

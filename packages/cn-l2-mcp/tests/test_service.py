@@ -216,3 +216,31 @@ def test_mixed_archive_time_units(tmp_path, monkeypatch):
     dup = service.opening_snapshot(day, "601665.SH")
     assert dup["status"] == "partial" and dup["data"]["same_time_rows"] == 2
     assert service.opening_snapshot(day, "000001.SZ")["data"]["rows"][0]["time_int"] == 93001023
+
+
+def test_breadth_matches_completed_date_and_industry_only(tmp_path, monkeypatch):
+    import duckdb
+    monkeypatch.setattr(service, "_ROOT", tmp_path)
+    root = tmp_path / "runtime/research-factors"
+    root.mkdir(parents=True)
+    duckdb.execute(f"""COPY (SELECT '600519.SH' code,'2024-01-02' AS date,'123456' sw3)
+                     TO '{root}/daily.parquet' (FORMAT PARQUET)""")
+
+    def query(day):
+        return service.historical_factors(day, "600519")["data"]
+
+    assert "market-breadth" in query("2024-01-03")["missing"]
+    duckdb.execute(f"""COPY (SELECT *,12 observed,11 comparable,6 advances,4 declines,1 unchanged,
+                        0.01 median_ret1,0.02 dispersion1,10 comparable20,5 positive20
+                        FROM (VALUES ('2024-01-02','market'),('2024-01-02','123456'),
+                        ('2024-01-02','654321'),('2024-01-03','market')) t(date,scope))
+                        TO '{root}/breadth.parquet' (FORMAT PARQUET)""")
+    assert "market-breadth" in query("2024-01-02")["missing"]
+    r = query("2024-01-04")["records"]
+    assert [v["scope"] for v in r["industry-breadth"]] == ["123456"]
+    assert [v["date"] for v in r["market-breadth"]] == ["2024-01-02"]
+    duckdb.execute(f"""COPY (SELECT * FROM '{root}/breadth.parquet' UNION ALL
+                     SELECT * FROM '{root}/breadth.parquet' WHERE scope='123456')
+                     TO '{root}/dup.parquet' (FORMAT PARQUET)""")
+    (root / "dup.parquet").replace(root / "breadth.parquet")
+    assert "industry-breadth" in query("2024-01-04")["missing"]

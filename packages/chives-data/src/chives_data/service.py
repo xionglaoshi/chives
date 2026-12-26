@@ -332,6 +332,7 @@ class GatewayService:
                         data={"before": day.isoformat(), "code": code, "records": records,
                               "research_only": True, "sessions": sessions},
                         basis_items=[basis("date", "仅取指定日以前的数据，逐项查看记录日期。停牌可能返回较早日线。"),
+                                     basis("breadth", "市场和当日申万三级行业涨跌家数仅计相邻交易日有可比收益的样本。20日上涨占比用 positive20 除以 comparable20，分母为零时缺失。"),
                                      basis("sessions", "按日线日期核对指数成分、龙虎榜、大宗交易和涨停事件。空列表仅表示该表未查到，龙虎榜多条原因的金额不可累加。"),
                                      basis("records", "公告和复权数据可能事后修订，仅作研究，不证明当时可成交。开盘统计和资金流仅匹配返回的日线日期。")],
                         missing_items=gaps)
