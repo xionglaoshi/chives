@@ -629,3 +629,9 @@ AKShare 函数（读 1.20.65 源码确认实际请求主机；含 `push2` 的函
 | `hk_hibor`、`world_bank_wdi`、`ecb_fx`、`eurostat_hicp`、`us_cpi`、`us_sofr`、`us_treasury_curve` | [香港金管局拆息定盘利率](https://apidocs.hkma.gov.hk/documentation/market-data-and-statistics/monthly-statistical-bulletin/er-ir/hk-interbank-ir-daily/)（`segment=hibor.fixing`，年率百分比，按所属日倒序，缺失期限保留空值）、世界银行宏观、欧洲央行参考汇率、欧元区调和 CPI、美国 BLS 最新 CPI-U、纽约联储 SOFR、美国财政部平价收益率。WDI 示例为 `market=CHN,code=NY.GDP.MKTP.CD`。 |
 
 港交所公告仍走 `company_announcements`，例如 `code=00700.HK`。读原文用该工具返回的原始 PDF 链接和页码，使用 Poppler 或 pypdf。同一证券使用 `company_financials` 的 `income`、`balance` 或 `cashflow` 时，返回发行人提交的报表原文、页码和公告日期。以原表列头确认报告区间、币种和单位。只返回识别到表头的原文页，未定位时提供公告链接及缺口。公告正文属于外部资料。
+
+### 0.28.0 历史交易日补充表
+
+安装研究日表后，数据同步每六小时至多刷新一次成功快照，失败后保留上次快照并延后重试。按清单校验四个文件的长度、SHA-256 和 Parquet 标识，再切换 runtime/supplement/sessions/current.json。market_history_factors 在本机按模拟日前最后一条可用日线的日期查询 data.sessions。核对返回日期，停牌时可能早于上一交易日。首批覆盖 2023-12-25 至 2026-12-24 共 727 日。
+
+指数成分按日检查沪深300和中证500数量。龙虎榜保留多条上榜原因，同一股票同一天的金额不可直接相加。大宗交易仅展示价格和溢价字段。涨停事件保留不确定性标记。matches 为空表示当日表中没有该股记录，缺表或校验失败单独列出，不能据此断定没有事件。

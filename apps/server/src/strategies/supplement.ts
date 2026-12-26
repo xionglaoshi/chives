@@ -110,3 +110,40 @@ export function supplementLibrary(root:string,get:(file:string)=>Promise<Buffer>
   }
   return {stats,manifest,preflight,sync,close(){index=undefined;}};
 }
+
+// Only research installations opt in. A partial refresh must leave the previous selection usable.
+export const sessionTables={
+  'index-members':'reference/index-members-csi300-csi500.parquet',
+  'block-trades':'extra/block_trades.parquet',
+  'lhb-detail':'lhb/lhb-detail.parquet',
+  'limit-up-events':'limit-up/limit-up-events.parquet',
+} as const;
+export async function syncSessionTables(root:string,get=readSupplementRemote){
+  const library=supplementLibrary(root,get);
+  try{
+    const index=await library.manifest(true);
+    const selected=Object.entries(sessionTables).map(([id,path])=>{
+      const d=index.datasets.find(item=>item.id===id);
+      if(!d||d.files.length!==1||d.files[0]?.path!==path||d.files[0].bytes>32*1024*1024||
+        !DAY.test(d.from)||!DAY.test(d.to)||!d.rows)throw Error('研究日表索引不完整 '+id);
+      return d;
+    });
+    const dir=join(root,'sessions');
+    mkdirSync(dir,{recursive:true,mode:0o700});
+    for(const d of selected){
+      await library.sync(d.id);
+      const f=d.files[0]!;
+      const data=readFileSync(join(root,f.path));
+      if(data.length!==f.bytes||sha(data)!==f.sha256||data.subarray(0,4).toString()!=='PAR1'||
+          data.subarray(-4).toString()!=='PAR1')throw Error('研究日表内容无效 '+d.id);
+      const path=join(dir,f.sha256+'.parquet');
+      if(!statSync(path,{throwIfNoEntry:false})||sha(readFileSync(path))!==f.sha256)save(path,data);
+    }
+    const pointer=join(dir,'current.json');
+    const previous=statSync(pointer,{throwIfNoEntry:false})?decodeSupplementIndex(readFileSync(pointer)):undefined;
+    if(previous&&previous.datasets.some(d=>selected.some(s=>s.id===d.id&&s.to<d.to)))
+      throw Error('研究日表日期倒退');
+    save(pointer,Buffer.from(JSON.stringify({...index,datasets:selected})));
+    return library.stats;
+  }finally{library.close();}
+}

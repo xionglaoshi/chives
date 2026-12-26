@@ -1,9 +1,9 @@
 import {createHash} from 'node:crypto';
-import {mkdtempSync,rmSync} from 'node:fs';
+import {mkdtempSync,rmSync,readFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {expect,it} from 'vitest';
-import {decodeSupplementIndex,supplementLibrary} from '../src/strategies/supplement.js';
+import {decodeSupplementIndex,supplementLibrary,sessionTables,syncSessionTables} from '../src/strategies/supplement.js';
 
 const sha=(b:Buffer)=>createHash('sha256').update(b).digest('hex');
 const pack=(body:Buffer,extra:Record<string,unknown>={})=>Buffer.from(JSON.stringify({schema:'chives-supplement-v1',through:'2026-12-24',
@@ -54,4 +54,30 @@ it('rejects AppleDouble entries, encoded paths and duplicate cache destinations'
   const idx=JSON.parse(pack(Buffer.from('x')).toString());
   idx.datasets[0].files.push(idx.datasets[0].files[0]);
   expect(()=>decodeSupplementIndex(Buffer.from(JSON.stringify(idx)))).toThrow('索引无效');
+});
+
+it('only publishes a complete research selection and preserves the previous one on a failed refresh',async()=>{
+  const root=mkdtempSync(join(tmpdir(),'station-session-'));
+  try{
+    const pointer=join(root,'sessions','current.json');
+    const sync=(tag:string,broken=false,to='2026-12-24')=>{
+      const data=(path:string)=>Buffer.from('PAR1'+tag+path+'PAR1');
+      const datasets=Object.entries(sessionTables).map(([id,path])=>({
+        id,dateColumn:'date',from:'2024-01-02',to,rows:10,required:false,
+        files:[{path,bytes:data(path).length,sha256:sha(data(path))}],
+      }));
+      return syncSessionTables(root,async path=>path==='index.json'?pack(Buffer.alloc(0),{datasets})
+        :broken&&path===sessionTables['limit-up-events']?Buffer.from('bad'):data(path));
+    };
+    expect((await sync('a')).requests).toBe(5);
+    const before=readFileSync(pointer);
+    expect(decodeSupplementIndex(before).datasets).toHaveLength(4);
+    expect((await sync('a')).requests).toBe(1);
+    await expect(sync('b',true)).rejects.toThrow('校验失败');
+    expect(readFileSync(pointer)).toEqual(before);
+    await expect(sync('b',false,'2026-12-23')).rejects.toThrow('日期倒退');
+    expect(readFileSync(pointer)).toEqual(before);
+    await sync('b');
+    expect(readFileSync(pointer)).not.toEqual(before);
+  }finally{rmSync(root,{recursive:true,force:true});}
 });

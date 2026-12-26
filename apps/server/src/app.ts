@@ -230,6 +230,7 @@ import { MarketCompass } from './dashboard/compass.js';
 import { FundStrategyScan, fundCatalog, fundExecutor, fundRuleTemplate, fundScanKey, type FundStrategy } from './strategies/catalog.js';
 import {replayInstallHistoryCases} from './strategies/fund-history-cases.js';
 import { compareBotNetAssetValues, type FundPerformanceSummary } from './api/protocol.js';
+import {syncSessionTables} from './strategies/supplement.js';
 import {researchBooks} from './strategies/research-books.js';
 import { captureOpeningEvidence, readOpeningEvidence } from './strategies/opening-evidence.js';
 import { originalOpeningSource } from './strategies/fund-execution.js';
@@ -2293,8 +2294,17 @@ export function createApp(options: CreateAppOptions): ChivesApp {
   const receiptKey=(id:string)=>'fund.hub.installed/'+remoteMarket?.ownerId+'/'+id;
   const confirmInstalled=remoteMarket&&installationReceipts(remoteMarket.installed,
     id=>store.settings.get(receiptKey(id))===true,id=>store.settings.set(receiptKey(id),true));
+  let nextSessionSync=0,sessionSyncRunning=false;
   const dataSync = new BackgroundService(config.repoRoot, 'data-sync', 60_000, async () => {
     market?.sync();
+    if(!sessionSyncRunning&&Date.now()>=nextSessionSync&&
+      existsSync(joinPath(config.repoRoot,'runtime','research-factors','daily.parquet'))){
+      sessionSyncRunning=true;
+      nextSessionSync=Date.now()+6*60*60_000;
+      void syncSessionTables(joinPath(config.repoRoot,'runtime','supplement'))
+        .catch(()=>{nextSessionSync=Date.now()+30*60_000;console.warn('[history] 研究日表刷新失败，继续使用已校验版本');})
+        .finally(()=>{sessionSyncRunning=false;});
+    }
     if(stage)void import(pathToFileURL(joinPath(config.repoRoot,'market','upload.mjs')).href)
       .then(async module=>module.syncFunds(localFunds,await stage.client.syncOptions(stageAllowed),stage.dir,now(),stage.client.send))
       .catch(()=>console.warn('[hub] 官方账本同步待重试'));
