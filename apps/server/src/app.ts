@@ -4,6 +4,7 @@ import {pathToFileURL} from 'node:url';
 import {hubClient,installationReceipts,stageLedger} from './bots/hub-client.js';
 import {hypothesis,rulesOnly,evolutionVerdict} from './strategies/fund-evolution.js';
 import {needsDepth,windowLibrary} from './strategies/window-library.js';
+import {supplementLibrary} from './strategies/supplement.js';
 import {historyEngineStatus} from './strategies/history-engine.js';
 import {FundLab,verifiedEdit} from './strategies/fund-lab.js';
 import {canonicalPortraitId} from './bots/portrait-ids.js';
@@ -1312,6 +1313,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
     const evidence=windowLibrary(config.repoRoot,waves.daily,
       joinPath(config.repoRoot,'runtime','research-factors','windows'),signal,'standard',undefined,through,
       (day,at,codes)=>companyActions.assess(day,at,codes));
+    const supplement=supplementLibrary(joinPath(config.repoRoot,'runtime','supplement'));
     const windows=needsDepth(spec)?undefined:evidence;
     const temp=trialTemp(joinPath(trialTmpdir(),'chives-trial-'));
     try{
@@ -1328,7 +1330,10 @@ export function createApp(options: CreateAppOptions): ChivesApp {
       return await simulateCreation(joinPath(config.dataDir,'creation-history'),
         binding,years,{
         ...range,calendar:desk.dates,daily:waves.daily,repoRoot:config.repoRoot,strategy:spec.id,configuration:spec,
-        ...(windows?{window:windows.load,windowStats:windows.stats,preflight:days=>windows.preflight(days,range.from)}:{preflight:days=>evidence.prepareDistributions(through,range.from,days)}),
+        ...(windows?{window:windows.load,windowStats:windows.stats}:{}),
+        preflight:async(dayList:readonly string[])=>{await supplement.preflight(dayList);
+          if(windows)await windows.preflight(dayList,range.from);
+          else await evidence.prepareDistributions(through,range.from,dayList);},
         signal,
         earningsOpening:async(ref,day,at,after)=>{
           const old=readEarningsOpeningEvidence(strategyEvidenceDirectory,ref,day,at,after,key);
