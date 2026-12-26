@@ -24,7 +24,7 @@ _COLUMNS = {"type": ["array", "null"], "items": {"type": "string"},
 _LIMIT = {"type": ["integer", "null"], "description": "最多返回行数（默认 200，最大 2000）"}
 
 TOOLS = [
-    types.Tool(name="cn_historical_factors", description="研究缓存中指定日期以前最近的日线动量、反转、流动性、波动、机构调研、质押、十大股东集中度和股东户数。各项保留原始日期。",
+    types.Tool(name="cn_historical_factors", description="研究缓存中指定日期以前最近的日线动量、反转、流动性、波动、机构调研、质押、十大股东集中度、股东户数及按公告日查询的预告、快报和业绩报告。各项保留原始日期。",
                inputSchema={"type":"object","properties":{"date":_DATE,"code":_CODE},
                             "required":["date","code"],"additionalProperties":False},
                annotations=types.ToolAnnotations(readOnlyHint=True)),

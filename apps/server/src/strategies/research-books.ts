@@ -5,24 +5,30 @@ import {gunzipSync} from 'node:zlib';
 import {verifiedBook,type Tick,type OrderLevel} from './fund-execution.js';
 import type {OpeningEvidence} from './opening-evidence.js';
 
-// Freeze both manifests for one replay. A recovered quote keeps its actual exchange time.
+// Freeze the manifests for one replay. A recovered quote keeps its actual exchange time.
 export function researchBooks(root:string){
   const index=join(root,'index.json');
   let files:Record<string,{rows:number;sha256:string}>|undefined;
   const refined=join(root,'refined','index.json');
+  const missingDays=join(root,'additional','index.json');
+  let standalone:Record<string,{rows:number;sha256:string;limitBasis:string}>={};
   let additions:Record<string,{rows:number;sha256:string;original:number;added:number}>={};
   return (day:string,wanted:ReadonlySet<string>):OpeningEvidence[]=>{
     if(!wanted.size||!/^\d{4}-\d{2}-\d{2}$/.test(day)||!existsSync(index))return [];
     if(!files){
+      if(existsSync(missingDays))standalone=JSON.parse(readFileSync(missingDays,'utf8'));
       if(existsSync(refined))additions=JSON.parse(readFileSync(refined,'utf8'));
       files=JSON.parse(readFileSync(index,'utf8'));
     }
-    const base=files?.[day],extra=additions[day];
+    const added=standalone[day];
+    if(added&&(files?.[day]||additions[day]||added.limitBasis!=='official'||!Number.isSafeInteger(added.rows)||added.rows<=0))
+      throw Error(day+' 开盘补充日包冲突或限价未核');
+    const base=files?.[day]??added,extra=additions[day];
     if(!base)return [];
     if(extra&&(extra.original!==base.rows||!Number.isSafeInteger(extra.added)||extra.added<0||
       extra.rows!==extra.original+extra.added))throw Error(day+' 开盘补证清单不一致');
     const meta=extra??base;
-    const bytes=readFileSync(join(root,extra?'refined':'',day+'.json.gz'));
+    const bytes=readFileSync(join(root,extra?'refined':added?'additional':'',day+'.json.gz'));
     if(createHash('sha256').update(bytes).digest('hex')!==meta.sha256)throw Error(day+' 开盘五档校验失败');
     const rows:[string,...number[]][]=JSON.parse(gunzipSync(bytes,{maxOutputLength:16*1024*1024}).toString());
     if(rows.length!==meta.rows)throw Error(day+' 开盘五档行数不符');
@@ -49,7 +55,10 @@ export function researchBooks(root:string){
       const order_book={bids:level(6),asks:level(16)};
       const tick:Tick={code,price,prev_close,volume_shares,limit_up,limit_down,quote_time:at,order_book};
       if(!verifiedBook(tick)||!(order_book.bids.length||order_book.asks.length))continue;
-      const cutoff=Math.floor(Date.parse(at)/10000)*10000+9999;
+      // Quote stamps and trade prints are not clock-synchronous. Never use
+      // the per-symbol offset inferred after the session for an earlier fill.
+      const cutoff=Math.floor((Date.parse(at)+3000)/10000)*10000+9999;
+      if(cutoff>=Date.parse(day+'T09:35:00+08:00'))continue;
       const group=frames.get(cutoff)??[];
       group.push(tick);
       frames.set(cutoff,group);

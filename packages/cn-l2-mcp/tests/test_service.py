@@ -41,7 +41,9 @@ def test_pressure_clock(monkeypatch, tmp_path):
     def query(t):
         return dispatch("cn_l2_opening_pressure", dict(date="2024-01-03", code="600519", as_of=t))
     assert query("09:30:01.999")["status"] == "empty"
-    assert query("09:30:02")["data"]["rows"][0]["depth5_shares"] == 300
+    assert query("09:30:04.999")["status"] == "empty"
+    assert query("09:31:00")["status"] == "ok"
+    assert query("09:30:05")["data"]["rows"][0]["depth5_shares"] == 300
     assert service._time_int(93002000) == 93002000
     with pytest.raises(ValueError):
         service._time_int("25:00")
@@ -119,3 +121,21 @@ def test_holder_disclosure_cutoff(tmp_path, monkeypatch):
       TO '{root}/ownership.parquet' (FORMAT PARQUET)""")
     data = service.historical_factors('2024-04-17', '600519.SH')['data']['records']['ownership']
     assert len(data) == 1 and data[0]['announce_date'] == '2024-04-16'
+
+
+def test_earnings_visibility_distinguishes_forecast_from_reports(tmp_path, monkeypatch):
+    import duckdb
+    monkeypatch.setattr(service, "_ROOT", tmp_path)
+    root = tmp_path / "runtime/research-factors"
+    root.mkdir(parents=True)
+    duckdb.execute(f"""COPY (SELECT * FROM (VALUES
+      ('600519.SH','2024-12-31','2024-10-11','forecast','EPS'),
+      ('600519.SH','2024-12-31','2024-10-11','report',null),
+      ('600519.SH','2024-09-30','2024-10-12','report',null))
+      t(code,period_end,disclosed,event_type,indicator))
+      TO '{root}/earnings-events.parquet' (FORMAT PARQUET)""")
+    def rows(day):
+        return service.historical_factors(day,'600519.SH')['data']['records']['earnings-events']
+    assert not rows('2024-10-11')
+    assert [r['event_type'] for r in rows('2024-10-12')] == ['forecast']
+    assert [r['event_type'] for r in rows('2024-10-13')] == ['report', 'forecast']

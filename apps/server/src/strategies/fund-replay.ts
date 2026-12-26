@@ -246,9 +246,22 @@ export async function replayFund(input:ReplayInput) {
       const opening=input.window?undefined:input.opening(day);
       const openingOrigin=input.openingOrigin?.(day)??'supplied';
       const frames:readonly OpeningEvidence[]=!opening?[]:'source' in opening?[opening]:opening;
-      const originalFrames=openingOrigin==='archived'?frames.filter(frame=>frame.source===originalOpeningSource):frames;
-      const research=!input.window&&!originalFrames.length?input.researchBooks?.(day,wanted):undefined;
-      const observed=research?.length?research:originalFrames;
+      const archived=openingOrigin==='archived'?frames.filter(frame=>frame.source===originalOpeningSource):frames;
+      const originalFrames=openingOrigin==='archived'&&input.researchBooks
+        ?archived.map(f=>({...f,quotes:f.quotes.filter(q=>wanted.has(q.code))})).filter(f=>f.quotes.length)
+        :archived;
+      // An unrelated archive print must not suppress the whole research universe.
+      // Compare arrival times per symbol. A later archive cannot change an earlier decision.
+      const firstSeen=new Map<string,number>();
+      for(const frame of originalFrames)for(const q of frame.quotes){
+        const at=Date.parse(frame.at);
+        if(wanted.has(q.code))firstSeen.set(q.code,Math.min(firstSeen.get(q.code)??Infinity,at));
+      }
+      const available=!input.window&&(!originalFrames.length||openingOrigin==='archived')
+        ?input.researchBooks?.(day,wanted):undefined;
+      const research=(available??[]).map(frame=>({...frame,quotes:frame.quotes.filter(q=>
+        wanted.has(q.code)&&Date.parse(frame.at)<(firstSeen.get(q.code)??Infinity))})).filter(f=>f.quotes.length);
+      const observed=research.length?[...originalFrames,...research]:originalFrames;
       const deadline=new Date(day+'T09:35:00+08:00');
       const snapshots=openingSnapshots(day,observed);
       const quoted=new Set(snapshots.flatMap(s=>s.quotes.filter(q=>!priorBlocked.has(q.code)&&verifiedBook(q)).map(q=>q.code)));
@@ -339,6 +352,8 @@ export async function replayFund(input:ReplayInput) {
           const received=openingQuoteReceipts(day,observed);
           for(const trade of settled.trades){
             if(trade.price===null||!trade.quote)continue;
+            if(research.some(f=>Date.parse(f.at)===Date.parse(trade.at)&&
+              f.quotes.some(q=>q.code===trade.code&&q.quote_time===trade.quote?.quote_time)))continue;
             if(!received(trade.quote,trade.at))gaps.push({code:trade.code,reason:'成交盘口未与原始档案对上'});
             else if(trade.side==='买入')originalBuys++;
             else originalSells++;

@@ -17,12 +17,14 @@ Chives 的只读 MCP 服务：用 DuckDB 的 httpfs 直接在线读取 Hugging F
 | `cn_l2_orders` | 逐笔委托（上交所 2021-07-23 起） |
 | `cn_l2_opening_snapshot` | 09:30–09:35 最早时刻的五档，首个时刻多条时标记 partial 且最多列出三条，不返回更晚快照 |
 | `cn_l2_moneyflow` | 逐笔成交→日度资金流（small/mid/large/xlarge，main_net） |
-| `cn_l2_opening_pressure` | date、code、as_of，查当日截至上海时间可见的首笔价差、深度和五档不平衡 |
+| `cn_l2_opening_pressure` | date、code、as_of，延后三秒查当日截至上海时间可见的首笔价差、深度和五档不平衡 |
 | `cn_historical_factors` | date、code，查指定日以前的日线因子、调研、质押、前十持股集中度和股东户数。返回各自的数据日和缺项 |
 
 本机私有目录 `runtime/research-factors` 下的 daily.parquet、survey.parquet、pledge.parquet 与 opening-pressure.parquet 分别对应四类记录。缺文件或无观察时保留缺项。日线按有成交的观测计算，20 期统计要求 20 个有效收益。调研按公告日，质押按统计日，仅作研究。复权和公告修订尚无逐版证据。
 
 ownership.parquet 仅纳入十个不重复名次、十个不同持有人且占比合计不超过 100% 的披露组，按总股东、流通股东分开取值。holders-count.parquet 剔除公告早于统计日的记录。两个表均只取指定日前已公告的记录，按统计日再按公告日取最新。仅按公告日隔离无法证明不存在事后修订。
+
+earnings-events.parquet 的 period_end 来自原始分季文件名，disclosed 来自公告日期或最新公告日期。cn_historical_factors 对预告、快报、业绩报告各取指定日期之前可见的最近四个报告期。预告可早于报告期末，其他两类须在期末或之后公告。只保留研究样本日线中代码与交易所能唯一对应的证券。报告最新公告版不能充当首次发布的原件。
 
 资金流先查 flow/YYYY-MM-DD.parquet，未预制的交易日再请求 HF。整日数据只供收盘后使用。逐笔分档是成交规模代理，不能辨认投资人身份。部分交易日读取失败返回 partial，全部读取失败返回 error。研究工具的日期来自调用者，模拟隔离由回放引擎负责。
 

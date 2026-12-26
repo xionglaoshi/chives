@@ -366,6 +366,8 @@ def opening_pressure(date: str, code: str, as_of: str) -> dict[str, Any]:
     if cutoff is None:
         raise ValueError("必须提供当日可见时间")
     predicate = _code_pred(code)
+    visible = datetime.strptime(_fmt_time(cutoff), "%H:%M:%S.%f") - timedelta(seconds=3)
+    visible_cutoff = int(visible.strftime("%H%M%S%f")[:9]) if cutoff >= 3000 else -1
     path = _ROOT / "runtime/research-factors/opening-pressure.parquet"
     if not path.is_file():
         return envelope("error", error_code="missing_cache", error_message="本机未配置研究用开盘五档派生表")
@@ -373,9 +375,9 @@ def opening_pressure(date: str, code: str, as_of: str) -> dict[str, Any]:
         rows = _rows(con.execute(
             f"SELECT wind_code, observed_time AS time, spread_bps, imbalance5, depth5_shares "
             f"FROM read_parquet(?) WHERE date=? AND observed_time<=? AND {predicate}",
-            [str(path), day, cutoff]))
+            [str(path), day, visible_cutoff]))
     return envelope("ok" if rows else "empty", {"date": day, "as_of_time": _fmt_time(cutoff),
-                    "rows": rows, "note": "沪深股票首笔有效双边五档，缺失不可当作零或用于同刻成交"})
+                    "rows": rows, "note": "沪深股票首笔有效双边五档，按原时刻加三秒后可见，缺失不可当作零或用于同刻成交"})
 
 
 def historical_factors(date: str, code: str) -> dict[str, Any]:
@@ -390,6 +392,10 @@ def historical_factors(date: str, code: str) -> dict[str, Any]:
                    'RECEIVE_WAY_EXPLAIN, "SUM" AS source_count FROM read_parquet(?) '
                    "WHERE left(NOTICE_DATE,10)<? AND " + _code_pred(code, "SECUCODE")
                    + " ORDER BY NOTICE_DATE DESC LIMIT 10"),
+        "earnings-events": ("SELECT * FROM read_parquet(?) WHERE disclosed<? AND "
+                            "(event_type='forecast' OR period_end<=disclosed) AND " + _code_pred(code, "code")
+                            + " QUALIFY dense_rank() OVER (PARTITION BY event_type ORDER BY period_end DESC)<=4 "
+                            "ORDER BY disclosed DESC, period_end DESC, event_type, indicator"),
         "ownership": ("SELECT * FROM read_parquet(?) WHERE announce_date<? AND record_date<=announce_date AND "
                       + _code_pred(code, "symbol") + " QUALIFY row_number() OVER (PARTITION BY holder_scope "
                       "ORDER BY record_date DESC, announce_date DESC)=1 ORDER BY holder_scope"),
@@ -412,6 +418,6 @@ def historical_factors(date: str, code: str) -> dict[str, Any]:
                 missing.append(key)
     status = "empty" if not any(result.values()) else ("partial" if missing else "ok")
     payload = envelope(status, {"before": day, "code": code, "records": result, "missing": missing,
-                            "note": "只选指定日前的记录。股东数据以公告日为界，前十总股东与流通股东分列，机构分类沿用来源。质押为统计日，日线复权与调研可能事后修订，仅供研究，不作已核原始时点证据。"})
-    payload["source"] = "Chives daily bars / Eastmoney RPT_ORG_SURVEYNEW / RPT_CSDC_LIST / CNEquity top_holders, shareholder_counts"
+                            "note": "只选指定日前的记录。业绩事件按来源公告日过滤，预告可早于期末，报告为最新公告版，不能当作首发版。股东数据以公告日为界，前十总股东与流通股东分列，机构分类沿用来源。质押为统计日，日线复权与调研可能事后修订，仅供研究，不作已核原始时点证据。"})
+    payload["source"] = "Chives daily bars / Eastmoney earnings, RPT_ORG_SURVEYNEW / RPT_CSDC_LIST / CNEquity top_holders, shareholder_counts"
     return payload

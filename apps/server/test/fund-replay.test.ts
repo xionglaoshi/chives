@@ -828,10 +828,10 @@ it('synchronizes private quotes at ten-second cutoffs without exposing the next 
     writeFileSync(join(dir,day+'.json.gz'),bytes);
     writeFileSync(join(dir,'index.json'),JSON.stringify({[day]:{rows:4,sha256:createHash('sha256').update(bytes).digest('hex')}}));
     const frames=researchBooks(dir)(day,new Set(['600001.SH','600002.SH','000001.SZ','000002.SZ']));
-    expect(frames.map(f=>f.quotes.map(q=>q.code))).toEqual([['600001.SH','000001.SZ'],['600002.SH'],['000002.SZ']]);
+    expect(frames.map(f=>f.quotes.map(q=>q.code))).toEqual([['000001.SZ'],['600002.SH','600001.SH']]);
     for(const f of frames){
       expect(Date.parse(f.at)).toBeLessThan(Date.parse(day+'T09:35:00+08:00'));
-      expect(f.quotes.every(q=>Date.parse(q.quote_time)<=Date.parse(f.at)&&Date.parse(f.at)-Date.parse(q.quote_time)<10000)).toBe(true);
+      expect(f.quotes.every(q=>Date.parse(q.quote_time)+3000<=Date.parse(f.at)&&Date.parse(f.at)-Date.parse(q.quote_time)<13000)).toBe(true);
     }
   }finally{rmSync(dir,{recursive:true,force:true});}
 });
@@ -858,5 +858,44 @@ it('pins the selected opening book version per replay and retains recovered time
     expect(refreshed(day,wanted)[0]?.quotes[0]?.quote_time).toBe(day+'T09:30:03.000+08:00');
     writeFileSync(join(secondary,day+'.json.gz'),'bad');
     expect(()=>refreshed(day,wanted)).toThrow('校验失败');
+  }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
+it('keeps earlier research fills independent of later or unrelated archived quotes',async()=>{
+  const {dir,...input}=sample();
+  const get=(day:string,source:string,time:string,symbol=code)=>{
+    const at=day+'T'+time+'+08:00';
+    return {source,at,quotes:[{...priced(day,day===dates[1]?10:11,day===dates[1]?10:11),quote_time:at,code:symbol}]};
+  };
+  try{
+    const run=(time:string,symbol=code)=>replayFund({...input,openingOrigin:()=>'archived',
+      opening:day=>[get(day,originalOpeningSource,time,symbol)],
+      researchBooks:day=>[get(day,'HF research','09:30:09.999')]});
+    for(const report of [await run('09:30:15'),await run('09:30:01','000001.SZ')]){
+      expect(report.observations[0]).toMatchObject({origin:'supplied',unquoted:0,originalBuys:0});
+      expect(report.trades.find(t=>t.side==='买入')?.at).toBe(dates[1]+'T01:30:09.999Z');
+    }
+    const same=await run('09:30:09.999');
+    expect(same.observations[0]).toMatchObject({origin:'archived',originalBuys:1,unquoted:0});
+  }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
+it('reads a separate hash-checked day only with official limits and no conflicting base',async()=>{
+  const {researchBooks}=await import('../src/strategies/research-books.js');
+  const dir=mkdtempSync(join(tmpdir(),'hf-new-day-'));
+  const day='2026-11-03',wanted=new Set(['000592.SZ']);
+  const secondary=join(dir,'additional');
+  try{
+    mkdirSync(secondary);
+    const data=gzipSync(JSON.stringify([['000592.SZ',93003000,2.57,2.59,500,2.85,2.33,2.56,100,...Array(8).fill(0),2.57,200,...Array(8).fill(0)]]));
+    writeFileSync(join(dir,'index.json'),'{}');
+    writeFileSync(join(secondary,day+'.json.gz'),data);
+    const manifest=(limitBasis:string)=>JSON.stringify({[day]:{limitBasis,rows:1,sha256:createHash('sha256').update(data).digest('hex')}});
+    writeFileSync(join(secondary,'index.json'),manifest('computed'));
+    expect(()=>researchBooks(dir)(day,wanted)).toThrow('限价未核');
+    writeFileSync(join(secondary,'index.json'),manifest('official'));
+    expect(researchBooks(dir)(day,wanted)[0]?.quotes[0]?.price).toBe(2.57);
+    writeFileSync(join(dir,'index.json'),manifest('official'));
+    expect(()=>researchBooks(dir)(day,wanted)).toThrow('冲突');
   }finally{rmSync(dir,{recursive:true,force:true});}
 });
