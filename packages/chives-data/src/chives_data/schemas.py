@@ -331,6 +331,17 @@ TOOLS.append({
 })
 TOOLS.extend(COMPANY_TOOLS)
 TOOLS.extend(NEWS_TOOLS)
+TOOLS.append({
+    "name": "market_history_factors",
+    "description": "沪深股票历史研究。仅取指定日期以前的可用记录，含动量、行业比较、风险、开盘五分钟统计、资金流分档、调研、质押、持股和业绩。记录可能有事后修订，不作实时行情或成交依据。",
+    "inputSchema": {
+        "type": "object", "additionalProperties": False, "required": ["date", "code"],
+        "properties": {
+            "code": {"type": "string", "description": "完整沪深 A 股代码，例如 600519.SH、000001.SZ"},
+            "date": {"type": "string", "description": "不含当天的日期上界，YYYY-MM-DD，不得晚于今天"},
+        },
+    },
+})
 
 
 def static_tools() -> list[dict[str, Any]]:

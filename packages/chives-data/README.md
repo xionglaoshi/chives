@@ -1,6 +1,12 @@
 # Chives 数据站
 
-正式程序名为 `chives-data`，生产服务监听本机 8868。由 `scripts/chives.sh start --engines` 启动，通过设置页「内核设置」查看状态。配置中的旧标识、MCP 工具名和已有数据目录用于兼容升级。
+本机工作台通过 start.py 启动数据站，在 runtime/instance.json 的 gateway 字段登记回环端口。scripts/chives_mcp.py 自动读取当前实例。独立运行时按实际启动参数连接。
+
+## 历史研究
+
+工作台的 `market_history_factors` 使用完整代码和日期，如 `{"code":"600519.SH","date":"2026-12-25"}`。数据站只读本机 runtime/research-factors 下已安装的研究数据，复用仓库 packages/cn-l2-mcp 的读取器和 DuckDB。缺少缓存不会触发下载、访问实时行情或索取令牌。旧版升级时由根目录 requirements.txt 补齐依赖。
+
+仅取指定日期以前的记录。日线按最近有数据的交易日返回，开盘五分钟统计及逐笔成交分档只匹配该日该证券。业绩和股东事项按公告日截断，质押按统计日读取。返回 research_only 标记，各项保留自己的统计日期。缺失记录不填零，部分可用时查看 missing 列表。不得将历史修订资料当成原始时点凭证，盲测不自动引入外部查询。字段定义见[研究缓存说明](../cn-l2-mcp/README.md)。
 
 本机只读数据网关。bot 只调用 `market_*` 与 `company_*` 能力工具；选源、限流、熔断、重试、换源、缓存、
 单位换算与字段合并在网关内部完成。T140 提供 `market_quote`、`market_bars`、`market_intraday`、
@@ -9,10 +15,10 @@
 T142 增加 `company_search`、`company_financials`、`company_valuation`、`company_consensus`、
 `company_reports`、`company_earnings`、`company_holders`、`company_profile`；T143 增加
 `news`、`company_announcements`、`convertible_bonds`（共 22 个工具）。
-网关实现在本包的 `src/cn_market_gateway/`。
+网关实现在本包的 `src/chives_data/`。
 
-- Python 3.12，包名 `cn_market_gateway`
-- 守护进程只监听回环，默认 `127.0.0.1:8868`
+- Python 3.12，包名 `chives_data`
+- 独立守护进程只监听回环，默认 `127.0.0.1:8868`
 - MCP 转发层无状态、不缓存、不直连上游
 - 返回外壳不出现来源名、主机名、URL、原始错误、栈或实现词
 
@@ -139,7 +145,7 @@ HTTP 接口：
 
 ## 传输层
 
-- 按主机的令牌桶 + 并发上限 + 最小间隔，全进程共享；初值见 `src/cn_market_gateway/config.py`
+- 按主机的令牌桶 + 并发上限 + 最小间隔，全进程共享；初值见 `src/chives_data/config.py`
 - 主机白名单只含本任务用到的主机；任何含 `push2` 的主机直接拒绝
 - 熔断：同一主机连续 3 次连接重置/超时/429/空响应 → 打开 300 秒 → 半开放行 1 次
 - 同请求合并：相同 `(tool, 规范化 args)` 同时只打一次上游
@@ -443,9 +449,9 @@ HTTP 接口：
 
 | 用途 | 主机/路径 | 证据 |
 |---|---|---|
-| 名称/拼音/代码检索 | `searchapi.eastmoney.com/api/suggest/get` | `src/cn_market_gateway/company_sources.py:169-183` 的 `CompanySources.search` |
-| 公司概况与概念板块 | `datacenter.eastmoney.com/securities/api/data/v1/get`，报表 `RPT_F10_BASIC_ORGINFO`、`RPT_F10_CORETHEME_BOARDTYPE` | `src/cn_market_gateway/company_sources.py:285-289` 的 `CompanySources.org_info` / `concepts` |
-| 全市场限售解禁 | `datacenter-web.eastmoney.com/api/data/v1/get`，报表 `RPT_LIFT_STAGE` | `src/cn_market_gateway/company_sources.py:242-283` 的 `CompanySources.lockup_market` |
+| 名称/拼音/代码检索 | `searchapi.eastmoney.com/api/suggest/get` | `src/chives_data/company_sources.py:169-183` 的 `CompanySources.search` |
+| 公司概况与概念板块 | `datacenter.eastmoney.com/securities/api/data/v1/get`，报表 `RPT_F10_BASIC_ORGINFO`、`RPT_F10_CORETHEME_BOARDTYPE` | `src/chives_data/company_sources.py:285-289` 的 `CompanySources.org_info` / `concepts` |
+| 全市场限售解禁 | `datacenter-web.eastmoney.com/api/data/v1/get`，报表 `RPT_LIFT_STAGE` | `src/chives_data/company_sources.py:242-283` 的 `CompanySources.lockup_market` |
 
 所有主机都已加入 `config.HOST_POLICIES`，沿用按主机令牌桶、并发上限、最小间隔、300 秒熔断与
 20 秒 AKShare 硬超时。任何名称含禁用主机标记的主机仍在白名单校验前直接拒绝。
@@ -583,10 +589,10 @@ AKShare 函数（读 1.20.65 源码确认实际请求主机；含 `push2` 的函
 
 | 用途 | 主机/路径 | 证据 |
 |---|---|---|
-| 公告检索与代码→orgId | `www.cninfo.com.cn/new/hisAnnouncement/query`、`/new/data/szse_stock.json` | `src/cn_market_gateway/news_sources.py:136-237` |
-| 公告 PDF 下载 | `static.cninfo.com.cn/finalpage/...` | `src/cn_market_gateway/news_sources.py:330-360` |
-| 可转债条款与行情列 | `datacenter-web.eastmoney.com/api/data/v1/get`，报表 `RPT_BOND_CB_LIST` | `src/cn_market_gateway/news_sources.py:239-292` |
-| 可转债未转股余额 | 同一主机，报表 `RPTA_WEB_KZZ_LS` | `src/cn_market_gateway/news_sources.py:294-328` |
+| 公告检索与代码→orgId | `www.cninfo.com.cn/new/hisAnnouncement/query`、`/new/data/szse_stock.json` | `src/chives_data/news_sources.py:136-237` |
+| 公告 PDF 下载 | `static.cninfo.com.cn/finalpage/...` | `src/chives_data/news_sources.py:330-360` |
+| 可转债条款与行情列 | `datacenter-web.eastmoney.com/api/data/v1/get`，报表 `RPT_BOND_CB_LIST` | `src/chives_data/news_sources.py:239-292` |
+| 可转债未转股余额 | 同一主机，报表 `RPTA_WEB_KZZ_LS` | `src/chives_data/news_sources.py:294-328` |
 
 以上主机全部加入 `config.HOST_POLICIES`，沿用按主机令牌桶、并发上限、最小间隔、300 秒熔断与
 20 秒 AKShare 硬超时；下载 PDF 另有 25 秒超时与 25 MB 上限。

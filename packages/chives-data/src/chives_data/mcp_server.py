@@ -120,6 +120,8 @@ def build_server(
         'cro': common | {'market_global', 'market_sectors', 'market_fund_flow', 'market_limit_pool', 'market_trading_activity','market_overview','company_financials', 'company_announcements', 'news', 'company_holders'},
         'cio': common | {'market_global', 'market_overview', 'market_movers', 'market_limit_pool','market_sectors', 'market_fund_flow', 'market_northbound','news','company_financials','company_announcements','company_profile','company_holders'},
     }
+    for role in ('wave_fund', 'hqr', 'mmo', 'cio', 'cro'):
+        by_desk[role].add('market_history_factors')
     director_tools = {'market_macro', 'policy_events', 'company_risk'}
     for director in ('cio', 'cro'):
         by_desk[director].update(director_tools)

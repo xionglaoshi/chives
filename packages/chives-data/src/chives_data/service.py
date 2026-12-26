@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import sqlite3
 import secrets
+import re
 import threading
 import logging
 import time
@@ -128,6 +129,7 @@ class GatewayService:
             "market_fund_flow": self.market.market_fund_flow,
             "market_trading_activity": self.market.market_trading_activity,
             "market_northbound": self.market.market_northbound,
+            "market_history_factors": self._history_factors,
             "market_macro": self.macro.market_macro,
             "policy_events": self.policy.policy_events,
             "company_risk": self.risk.company_risk,
@@ -150,7 +152,7 @@ class GatewayService:
                 "未知工具；可选 market_quote、market_bars、market_intraday、market_global、"
                 "market_overview、market_movers、market_limit_pool、market_sectors、"
                 "market_fund_flow、market_trading_activity、market_northbound、"
-                "market_macro、policy_events、company_risk、company_search、company_financials、company_valuation、company_consensus、"
+                "market_history_factors、market_macro、policy_events、company_risk、company_search、company_financials、company_valuation、company_consensus、"
                 "company_reports、company_earnings、company_holders、company_profile、news、"
                 "company_announcements、convertible_bonds、public_market_data",
             )
@@ -190,6 +192,7 @@ class GatewayService:
                 "market_fund_flow",
                 "market_trading_activity",
                 "market_northbound",
+                "market_history_factors",
                 "market_macro",
                 "policy_events",
                 "company_risk",
@@ -299,6 +302,33 @@ class GatewayService:
         return self.company.company_financials(args)
 
     # ------------------------------------------------------------------ quote
+    def _history_factors(self, args: dict[str, Any]) -> dict[str, Any]:
+        """Only previously completed observations. No live fallback or network fetch."""
+        stamp = now_iso(self.now())
+        if set(args) != {"code", "date"}:
+            raise ToolError("请只提供 code 和 date，日期为查询上界，不含当天。")
+        day = self._parse_date(args["date"], "date")
+        if day.isoformat() != args["date"] or day.isoformat() > stamp[:10]:
+            raise ToolError("请提供不晚于今天的 YYYY-MM-DD 日期。")
+        code = str(args["code"]).strip().upper()
+        if not re.fullmatch(r"(?:(?:60[0135]|68[89])[0-9]{3}\.SH|(?:00[0123]|30[012])[0-9]{3}\.SZ)", code):
+            raise ToolError("请提供含市场后缀的沪深 A 股代码，例如 600519.SH。")
+        try:
+            from cn_l2_mcp.service import historical_factors
+            payload = historical_factors(day.isoformat(), code)["data"]
+        except Exception:
+            return unavailable(stamp, "本机历史研究数据暂不可读，请检查数据安装与完整性。")
+        records = payload["records"]
+        if not any(records.values()):
+            return unavailable(stamp, "指定日期以前暂无该证券的研究数据，不能用实时行情代替。")
+        gaps = [missing(k, "本项无可用历史记录，不能当作零。") for k in payload["missing"]]
+        return envelope("partial" if gaps else "ok", as_of=stamp,
+                        data={"before": day.isoformat(), "code": code, "records": records,
+                              "research_only": True},
+                        basis_items=[basis("date", "仅取指定日以前的数据，逐项查看记录日期。停牌可能返回较早日线。"),
+                                     basis("records", "公告和复权数据可能事后修订，仅作研究，不证明当时可成交。开盘统计和资金流仅匹配返回的日线日期。")],
+                        missing_items=gaps)
+
     def _market_quote(self, args: dict[str, Any]) -> dict[str, Any]:
         raw = args.get("codes")
         if not isinstance(raw, list) or isinstance(raw, (str, bytes)):

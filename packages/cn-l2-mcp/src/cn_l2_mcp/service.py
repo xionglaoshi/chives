@@ -439,6 +439,21 @@ def historical_factors(date: str, code: str) -> dict[str, Any]:
             result[key] = [dict(zip(names, row)) for row in cur.fetchall()]
             if not result[key]:
                 missing.append(key)
+        daily = result.get("daily")
+        # Never call moneyflow here: its normal cache miss may fetch the remote stream.
+        if daily:
+            session = _day(daily[0]["date"])
+            symbol = daily[0]["code"]
+            flow = root / "flow" / (session + ".parquet")
+            if flow.is_file() and session < day:
+                cur = con.execute("SELECT * FROM read_parquet(?) WHERE date=? AND wind_code=? LIMIT 2",
+                                  [str(flow), session, symbol])
+                columns = [d[0] for d in cur.description]
+                rows = cur.fetchall()
+                if len(rows) == 1:
+                    result["flow"] = [dict(zip(columns, rows[0]))]
+        if not result.get("flow"):
+            missing.append("flow")
     status = "empty" if not any(result.values()) else ("partial" if missing else "ok")
     payload = envelope(status, {"before": day, "code": code, "records": result, "missing": missing,
                             "note": "只选指定日前的记录。开盘五分钟统计只匹配本股返回的日线日期，双边样本不足时缺失，不代表零或全市场覆盖。业绩事件按来源公告日过滤，预告可早于期末，报告为最新公告版，不能当作首发版。股东数据以公告日为界，前十总股东与流通股东分列，机构分类沿用来源。质押为统计日，日线复权与调研可能事后修订，仅供研究，不作已核原始时点证据。"})

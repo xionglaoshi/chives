@@ -11,6 +11,7 @@ requires-python = '>=3.12'
 license = { text = 'MIT' }
 dependencies = [
     "mcp>=1.0,<2",
+    "duckdb>=2.0,<3",
     "akshare>=1.20.65,<2",
     "openpyxl>=3.1,<4",
     "xlrd>=2,<3",

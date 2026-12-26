@@ -89,7 +89,7 @@ export class HostDriver implements HarnessDriver{
     const port=new URL(this.gateway).port;
     const bridge=join(this.root,'scripts/chives_mcp.py');
     const tools=['market_bars','market_quote','company_search','market_overview','market_macro','company_announcements','company_profile','company_financials','news','market_sectors','market_intraday','company_valuation','market_limit_pool','market_fund_flow','market_global','public_market_data',
-      'market_movers','market_trading_activity','market_northbound','policy_events','company_risk',
+      'market_history_factors','market_movers','market_trading_activity','market_northbound','policy_events','company_risk',
       'company_consensus','company_reports','company_earnings','company_holders','convertible_bonds'];
     const extra:string[]=[];
     if(context&&agent==='codex'){

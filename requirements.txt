@@ -9,6 +9,7 @@ lxml>=5,<7
 tzdata; sys_platform == "win32"
 pydantic>=2,<3
 pandas>=2.2.2
+duckdb>=2.0,<3
 PyYAML>=6
 yfinance==1.7.0
 exchange-calendars>=4.13.2,<5

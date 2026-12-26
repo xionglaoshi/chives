@@ -11,6 +11,7 @@ from fakes import FakeSources, make_service, tencent_fixture_rows
 
 EXPECTED_TOOLS = {
     "public_market_data",
+    "market_history_factors",
     "market_macro",
     "policy_events",
     "company_risk",
@@ -177,3 +178,36 @@ def test_forwarder_reports_truncated_response(monkeypatch):
     monkeypatch.setattr("chives_data.mcp_server._opener", lambda: opener)
     answer = forward_call("market_bars", {})
     assert answer["status"] == "unavailable" and "传输中断" in answer["message"]
+
+
+def test_history_factors_exclude_session_and_do_not_mix_market_or_fetch(tmp_path, monkeypatch):
+    import duckdb
+    from pathlib import Path
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "cn-l2-mcp/src"))
+    from cn_l2_mcp import service
+    monkeypatch.setattr(service, "_ROOT", tmp_path)
+    monkeypatch.setattr(service, "_connect", lambda: pytest.fail("unexpected network"))
+    root = tmp_path / "runtime/research-factors"
+    (root / "flow").mkdir(parents=True)
+    duckdb.execute(f"""copy (select * from (values
+        ('2024-01-02','600519.SH',1), ('2024-01-03','600519.SH',2))
+        t(date,code,ret1)) to '{root}/daily.parquet' (format parquet)""")
+    duckdb.execute(f"""copy (select * from (values
+        ('2024-01-02','600519.SH',10), ('2024-01-02','600519.SZ',99), ('2024-01-03','600519.SH',88))
+        t(date,wind_code,amount)) to '{root}/flow/2024-01-02.parquet' (format parquet)""")
+    daemon, _ = _daemon()
+    try:
+        def read(day, code="600519.SH", **extra):
+            return forward_call("market_history_factors", {"code": code, "date": day, **extra}, port=daemon.port)
+        r = read("2024-01-03")
+        assert r["status"] == "partial" and r["data"]["research_only"]
+        assert r["data"]["records"]["daily"][0]["ret1"] == 1
+        assert r["data"]["records"]["flow"] == [{"date":"2024-01-02","wind_code":"600519.SH","amount":10}]
+        assert "flow" not in read("2024-01-04")["data"]["records"]
+        assert read("2024-01-02")["status"] == "unavailable"
+        assert read("2099-01-01")["status"] == "unavailable"
+        assert read("2024-01-03","600519")["status"] == "unavailable"
+        assert read("2024-01-03",path="/tmp/other")["status"] == "unavailable"
+        assert str(root) not in json.dumps(r)
+    finally:
+        daemon.stop()
