@@ -71,6 +71,11 @@ const supersedes=(row:CompanyAction,hold:ActionReviewHold)=>hold.revision===row.
 
 export const companyActionIndexDirectory=(directory:string,code:string)=>join(directory,'announcement-index',code);
 export const companyActionIndexKey=(source:string)=>createHash('sha256').update(source).digest('hex');
+// Reviewed CNINFO document compares governance clauses only. Keep every other notice pending.
+const governanceOnly=(row:CompanyActionCorrectionIndex)=>!row.purpose
+  &&row.code==='002320.SZ'&&row.filingDate==='2025-09-03'
+  &&row.source==='https://static.cninfo.com.cn/finalpage/2025-09-03/1224635246.PDF'
+  &&row.title==='《海南海峡航运股份有限公司利润分配管理规则》修订说明';
 export function readCompanyActionIndexes(directory:string,code:string):CompanyActionCorrectionIndex[]{
   if(!common.code.safeParse(code).success)return [];
   const indexDir=companyActionIndexDirectory(directory,code);
@@ -117,7 +122,7 @@ export class CompanyActionStore {
       }
     }
     const unresolved=[...owned].flatMap(code=>readCompanyActionIndexes(this.directory,code))
-      .filter(row=>row.filingDate<=date&&Date.parse(row.knownAt)<=+now
+      .filter(row=>!governanceOnly(row)&&row.filingDate<=date&&Date.parse(row.knownAt)<=+now
         &&(!row.verification||Date.parse(row.verification.checkedAt)>+now));
     const unresolvedCodes=new Set(unresolved.map(row=>row.code));
     const actions:CompanyAction[]=[],issues:CompanyActionIssue[]=unresolved.map(({code,filingDate,knownAt,source,purpose})=>({
@@ -282,6 +287,7 @@ export function historicalDistributions(payload:unknown,local:Pick<CompanyAction
   for(const row of pack.reviews){
     verify(row.source,row.filingDate,row.knownAt);
     if(row.verification)throw Error('公共索引不能自行解除复核');
+    if(governanceOnly(row))continue;
     const group=reviews.get(row.code)??[];
     group.push(row);reviews.set(row.code,group);
   }

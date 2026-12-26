@@ -899,3 +899,18 @@ it('reads a separate hash-checked day only with official limits and no conflicti
     expect(()=>researchBooks(dir)(day,wanted)).toThrow('冲突');
   }finally{rmSync(dir,{recursive:true,force:true});}
 });
+
+it('keeps only prior valuation prices for 60 seconds and invalidates conflicting prints',async()=>{
+  const {openingSnapshots}=await import('../src/strategies/opening-evidence.js');
+  const day=dates[1]!,start=Date.parse(day+'T09:30:00+08:00');
+  const frame=(ms:number,quotes:Tick[])=>({at:new Date(start+ms).toISOString(),quotes,source:'sample'});
+  const tick={...priced(day,10),quote_time:frame(0,[]).at};
+  const frames=openingSnapshots(day,[frame(60001,[]),frame(60000,[]),frame(0,[tick])],new Set([code]));
+  expect(frames[0]?.marks).toEqual([]);
+  expect(frames[1]?.quotes).toEqual([]);
+  expect(frames[1]?.marks[0]?.price).toBe(10);
+  expect(frames[1]?.marks[0]?.order_book).toBeUndefined();
+  expect(frames[2]?.marks).toEqual([]);
+  const conflict=openingSnapshots(day,[frame(0,[tick]),frame(1,[{...tick,price:11}]),frame(2,[])],new Set([code]));
+  expect(conflict.every(f=>!f.marks.length)).toBe(true);
+});

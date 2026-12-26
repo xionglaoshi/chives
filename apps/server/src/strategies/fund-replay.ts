@@ -263,12 +263,14 @@ export async function replayFund(input:ReplayInput) {
         wanted.has(q.code)&&Date.parse(frame.at)<(firstSeen.get(q.code)??Infinity))})).filter(f=>f.quotes.length);
       const observed=research.length?[...originalFrames,...research]:originalFrames;
       const deadline=new Date(day+'T09:35:00+08:00');
-      const snapshots=openingSnapshots(day,observed);
+      const snapshots=openingSnapshots(day,observed,wanted);
       const quoted=new Set(snapshots.flatMap(s=>s.quotes.filter(q=>!priorBlocked.has(q.code)&&verifiedBook(q)).map(q=>q.code)));
       verifiedOpeningOrders+=orders.filter(o=>quoted.has(o.code)).length;
       if(i>0){
         for(const snapshot of snapshots)
-          await account.tick(()=>snapshot.at,input.calendar,async()=>undefined,replayDaily,async codes=>snapshot.quotes.filter(q=>codes.includes(q.code)&&!priorBlocked.has(q.code)),input.plan??baseline,undefined,undefined,input.corporateActions);
+          await account.tick(()=>snapshot.at,input.calendar,async()=>undefined,replayDaily,async (codes,request)=>
+            [...snapshot.quotes,...snapshot.marks.filter(q=>!request?.orders.includes(q.code))]
+              .filter(q=>codes.includes(q.code)&&!priorBlocked.has(q.code)),input.plan??baseline,undefined,undefined,input.corporateActions);
         await account.tick(()=>deadline,input.calendar,async()=>undefined,replayDaily,async()=>[],input.plan??baseline,undefined,undefined,input.corporateActions,
           undefined,undefined,undefined,undefined,windowBatch?'isolated-replay':'live',undefined,windowBatch);
       }

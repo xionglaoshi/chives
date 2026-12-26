@@ -49,7 +49,7 @@ export function readOpeningEvidence(path:string,day:string):OpeningEvidence[]|un
   });
 }
 
-export function openingSnapshots(day:string,records:readonly OpeningEvidence[]){
+export function openingSnapshots(day:string,records:readonly OpeningEvidence[],holdings?:ReadonlySet<string>){
   const start=Date.parse(day+'T09:30:00+08:00');
   const cutoff=Date.parse(day+'T09:35:00+08:00');
   const frames=new Map<number,{sources:Set<string>;quotes:Tick[]}>();
@@ -66,7 +66,22 @@ export function openingSnapshots(day:string,records:readonly OpeningEvidence[]){
     }
   }
   const observations=new OpeningQuoteObservations();
-  return [...frames].sort(([a],[b])=>a-b).map(([time,frame])=>({
-    at:new Date(time),sources:[...frame.sources],quotes:observations.select(frame.quotes),
-  }));
+  const seen=new Map<string,Tick>();
+  return [...frames].sort(([a],[b])=>a-b).map(([time,frame])=>{
+    const quotes=observations.select(frame.quotes);
+    const marks:Tick[]=[];
+    if(holdings){
+      const current=new Set(frame.quotes.map(q=>q.code));
+      for(const code of current)seen.delete(code);
+      for(const [code,q] of seen){
+        if(time-Date.parse(q.quote_time)>60_000||!observations.accepts(q))seen.delete(code);
+        else marks.push(q);
+      }
+      for(const q of quotes)if(holdings.has(q.code)){
+        const {order_book,...price}=q;
+        seen.set(q.code,price);
+      }
+    }
+    return {at:new Date(time),sources:[...frame.sources],quotes,marks};
+  });
 }

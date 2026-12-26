@@ -33,3 +33,13 @@ it('isolates a missing filing to the affected issuer and ex date, including prio
   expect(assess(a.exDate,at,[gap.code,code])).toMatchObject({issues:[gap],actions:[a]});
   expect(assess(a.exDate,at,[code]).issues).toEqual([]);
 });
+it('excludes only the reviewed governance document and keeps actual corrections binding',()=>{
+  const item={code:'002320.SZ',filingDate:'2025-09-03',knownAt:'2025-09-03T15:59:59.000Z',
+    source:'https://static.cninfo.com.cn/finalpage/2025-09-03/1224635246.PDF',
+    title:'《海南海峡航运股份有限公司利润分配管理规则》修订说明'};
+  const assess=(reviews:unknown[])=>historicalDistributions({...pack,through:'2026-12-25',reviews},local)(
+    '2026-12-21',new Date('2026-12-21T01:35Z'),[item.code]).issues;
+  expect(assess([item])).toEqual([]);
+  for(const change of [{source:item.source.replace('5246','5247')},{title:'权益分派实施更正公告'},{purpose:'rights-result'}])
+    expect(assess([item,{...item,...change}])).toHaveLength(1);
+});
