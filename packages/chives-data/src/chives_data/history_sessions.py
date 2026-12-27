@@ -141,3 +141,34 @@ def selected_references(day: str, code: str) -> tuple[dict, list[str]]:
             except (OSError, TypeError, KeyError, ValueError, duckdb.Error):
                 absent.append(key)
     return found, absent
+
+
+def selected_industry(day: str, code: str) -> dict | None:
+    """Only show changes known by the completed session. Never expose the next change."""
+    import duckdb
+    try:
+        if date.fromisoformat(day).isoformat() != day or not re.fullmatch(
+                r"(?:6[0-9]{5}\.SH|(?:00|30)[0-9]{4}\.SZ)", code):
+            return None
+        idx = json.loads((ROOT / "current.json").read_bytes())
+        item = idx["industry"]
+        meta, = item["files"]
+        if (idx["schema"] != "chives-supplement-v1" or item["id"] != "sw-history"
+                or meta["path"] != "reference/sw-history.parquet" or item["dateColumn"] != "known"
+                or not item["from"] <= day <= item["to"]):
+            return None
+        path = _verified_file(ROOT, meta, 4)
+        with duckdb.connect(config={"threads": 1}) as con:
+            rows = con.execute(
+                "SELECT industry_code, start_date, update_time, known FROM read_parquet(?) "
+                "WHERE symbol=? AND known<=? ORDER BY known DESC LIMIT 2",
+                [str(path), code[:6], day]).fetchall()
+        if not rows or (len(rows) == 2 and rows[0][3] == rows[1][3]):
+            return None
+        sw3, start, updated, known = rows[0]
+        if (not re.fullmatch(r"[0-9]{6}", sw3) or max(start, updated) != known
+                or any(date.fromisoformat(v).isoformat() != v for v in (start, updated))):
+            return None
+        return dict(date=day, code=code, sw3=sw3, start_date=start, update_date=updated, known=known)
+    except (OSError, KeyError, TypeError, ValueError, duckdb.Error):
+        return None

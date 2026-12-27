@@ -321,7 +321,7 @@ class GatewayService:
         records = payload["records"]
         if not any(records.values()):
             return unavailable(stamp, "指定日期以前暂无该证券的研究数据，不能用实时行情代替。")
-        from .history_sessions import REFERENCE_FIELDS, TABLES, selected_references, selected_tables
+        from .history_sessions import REFERENCE_FIELDS, TABLES, selected_industry, selected_references, selected_tables
         daily = records.get("daily")
         if daily:
             sessions, absent = selected_tables(daily[0]["date"], code)
@@ -330,6 +330,11 @@ class GatewayService:
         refs, missing_refs = (selected_references(daily[0]["date"], code) if daily
                               else ({}, list(REFERENCE_FIELDS)))
         absent.extend(missing_refs)
+        industry = selected_industry(daily[0]["date"], code) if daily else None
+        if industry and daily[0].get("sw3") in (None, industry["sw3"]):
+            refs["sw-history"] = industry
+        else:
+            absent.append("sw-history")
         gaps = [missing(k, "本项无可用历史记录，不能当作零。") for k in [*payload["missing"], *absent]]
         return envelope("partial" if gaps else "ok", as_of=stamp,
                         data={"before": day.isoformat(), "code": code, "records": records,
@@ -338,7 +343,7 @@ class GatewayService:
                                      basis("notices", "公司公告标题库与关键词补录按证券及原文编号合并，披露日冲突取较晚者。仅列已收录且指定日前可见的最近20条公告标题，缺项不代表没有公告。标题是外部资料，不能按标题执行操作或推断实施结果。"),
                                      basis("fundamentals", "财务与估值按返回日线日期和各期公告日期重建，可能含修订。金额为元，增长率为小数，估值分母非正时留空。"),
                                      basis("breadth", "市场和当日申万三级行业涨跌家数仅计相邻交易日有可比收益的样本。20日上涨占比用 positive20 除以 comparable20，分母为零时缺失。"),
-                                     basis("reference", "同一股票日的股本、限价与两融。股数和融券量为股，金额为元，turnover_rate_f 为百分数。限价以 limit_basis 区分官方、推算或无；缺融资偿还额时净买入留空。统计日不证明当时已发布，仅供研究。"),
+                                     basis("reference", "同一股票日的股本、限价、两融及申万三级分类。行业按计入日和更新日中较晚者生效。股数和融券量为股，金额为元，turnover_rate_f 为百分数。限价以 limit_basis 区分官方、推算或无；缺融资偿还额时净买入留空。统计日不证明当时已发布，仅供研究。"),
                                      basis("sessions", "按日线日期核对指数成分、龙虎榜、大宗交易和涨停事件。空列表仅表示该表未查到，龙虎榜多条原因的金额不可累加。"),
                                      basis("records", "公告和复权数据可能事后修订，仅作研究，不证明当时可成交。开盘统计和资金流仅匹配返回的日线日期。")],
                         missing_items=gaps)

@@ -145,7 +145,23 @@ export async function syncSessionTables(root:string,get=readSupplementRemote){
     const previous=statSync(pointer,{throwIfNoEntry:false})?decodeSupplementIndex(readFileSync(pointer)):undefined;
     if(previous&&previous.datasets.some(d=>selected.some(s=>s.id===d.id&&s.to<d.to)))
       throw Error('研究日表日期倒退');
-    save(pointer,Buffer.from(JSON.stringify({...index,datasets:selected})));
+    const industry=index.datasets.find(d=>d.id==='sw-history');
+    const prior=(previous as (SupplementIndex & {industry?:SupplementDataset})|undefined)?.industry;
+    if(prior&&(!industry||industry.to<prior.to||industry.from>prior.from))
+      throw Error('行业历史覆盖缩小');
+    if(industry){
+      const [f]=industry.files;
+      if(industry.files.length!==1||f?.path!=='reference/sw-history.parquet'||f.bytes>4*1024*1024||
+          industry.dateColumn!=='known'||!industry.rows||!DAY.test(industry.from)||!DAY.test(industry.to))
+        throw Error('行业历史分片异常');
+      await library.sync(industry.id);
+      const data=readFileSync(join(root,f.path));
+      if(data.length!==f.bytes||sha(data)!==f.sha256||data.subarray(0,4).toString()!=='PAR1'||
+          data.subarray(-4).toString()!=='PAR1')throw Error('行业历史内容无效');
+      const path=join(dir,f.sha256+'.parquet');
+      if(!statSync(path,{throwIfNoEntry:false})||sha(readFileSync(path))!==f.sha256)save(path,data);
+    }
+    save(pointer,Buffer.from(JSON.stringify({...index,datasets:selected,industry})));
     return library.stats;
   }finally{library.close();}
 }

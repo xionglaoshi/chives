@@ -83,3 +83,30 @@ def test_block_daily_units_and_legacy_cache(tmp_path):
         if extra:
             assert record["derived_vwap"] and record["volume_shares"] == 101100
             assert record["trade_count"] == 3 and float(record["amount_yuan"]) == 1234567.89
+
+
+def test_industry_waits_for_both_dates_and_hides_the_next_change(tmp_path):
+    from chives_data.history_sessions import selected_industry
+    root = tmp_path / "sessions"
+    root.mkdir()
+    path = root / "input.parquet"
+    duckdb.execute("""COPY (SELECT * FROM (VALUES
+        ('000001','440101','1991-04-03','2015-10-27','2015-10-27'),
+        ('000001','480101','2014-02-21','2024-09-27','2024-09-27'),
+        ('000001','480301','2025-12-15','2025-12-12','2025-12-15'))
+        t(symbol,industry_code,start_date,update_time,known)) TO ? (FORMAT PARQUET)""",[str(path)])
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    meta = dict(path='reference/sw-history.parquet',sha256=digest,bytes=path.stat().st_size)
+    path = path.replace(root / (digest + ".parquet"))
+    (root / 'current.json').write_text(json.dumps({'schema':'chives-supplement-v1','industry':{
+        'id':'sw-history','files':[meta],'dateColumn':'known','from':'2023-12-25','to':'2026-12-25'}}))
+    for day, expected in [('2024-09-26','440101'),('2024-09-27','480101'),
+                          ('2025-12-12','480101'),('2025-12-15','480301')]:
+        value = selected_industry(day,'000001.SZ')
+        assert value['sw3'] == expected and value['known'] <= day
+        assert all(v <= day for k,v in value.items() if k.endswith('date'))
+        assert set(value) == {'code','date','sw3','known','start_date','update_date'}
+    assert selected_industry('2026-12-26','000001.SZ') is None
+    assert selected_industry('2024-09-26','000001.SH') is None
+    path.write_bytes(b'x'*meta['bytes'])
+    assert selected_industry('2024-09-26','000001.SZ') is None

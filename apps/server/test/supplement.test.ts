@@ -140,3 +140,27 @@ it('pins the reference years, resumes cached files and keeps old pointers on fai
   expect(readFileSync(pointer)).toEqual(saved);
  }finally{rmSync(dir,{recursive:true,force:true});}
 });
+
+it('adds a verified industry history without breaking the four-table session pointer',async()=>{
+  const root=mkdtempSync(join(tmpdir(),'sw-session-'));
+  try{
+    const data=Buffer.from('PAR1testPAR1');
+    const pointer=join(root,'sessions','current.json');
+    const sync=(extra:string)=>syncSessionTables(root,async path=>{
+      if(path!=='index.json')return data;
+      const entries=Object.entries(sessionTables) as [string,string][];
+      if(extra)entries.push(['sw-history',extra]);
+      return pack(data,{datasets:entries.map(([id,path])=>({
+        id,dateColumn:id==='sw-history'?'known':'date',from:'2024-01-02',to:'2026-12-25',
+        rows:10,required:false,files:[{path,bytes:data.length,sha256:sha(data)}],
+      }))});
+    });
+    await sync('reference/sw-history.parquet');
+    const before=readFileSync(pointer);
+    expect(decodeSupplementIndex(before).datasets).toHaveLength(4);
+    expect(JSON.parse(before.toString()).industry.id).toBe('sw-history');
+    await expect(sync('reference/sw-industry-daily.parquet')).rejects.toThrow('分片异常');
+    await expect(sync('')).rejects.toThrow('覆盖缩小');
+    expect(readFileSync(pointer)).toEqual(before);
+  }finally{rmSync(root,{recursive:true,force:true});}
+});
