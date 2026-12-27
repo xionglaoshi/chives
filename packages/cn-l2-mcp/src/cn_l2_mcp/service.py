@@ -314,12 +314,28 @@ def moneyflow(code: str, start_date: str, end_date: str) -> dict[str, Any]:
             for side, flag in (("buy", "B"), ("sell", "S")):
                 fields.append(f"sum(CASE WHEN {condition} AND bs_flag='{flag}' AND b={bucket} "
                               f"THEN amt ELSE 0 END) {prefix}{name}_{side}")
+    # Keep unknown direction separate, including auction prints. Never infer a side.
+    unknown = "coalesce(bs_flag,'') not in ('B','S')"
+    fields.extend([
+        f"count(*) filter(where {unknown}) unclassified_trades",
+        f"sum(case when {unknown} then amt else 0 end) unclassified_yuan",
+        f"sum(case when {unknown} and time>=93000000 and time<93500000 then amt else 0 end) open_unclassified_yuan",
+        f"count(*) filter(where {unknown} and time<93000000) unclassified_before_open",
+        f"count(*) filter(where {unknown} and time>=145700000) unclassified_at_close",
+    ])
+    for prefix, lo, hi in (("auction", 92500000, 93000000), ("open5", 93000000, 93500000),
+                           ("last30", 143000000, 150001000)):
+        where = f"filter(where time>={lo} and time<{hi} and time%100000<60000)"
+        amount, volume = f"sum(amt) {where}", f"sum(volume) {where}"
+        fields.extend([f"count(*) {where} {prefix}_trades", f"({volume})::bigint {prefix}_shares",
+                       f"round({amount},2) {prefix}_yuan", f"({amount})/nullif(({volume}),0) {prefix}_vwap",
+                       f"min(px) {where} {prefix}_low", f"max(px) {where} {prefix}_high"])
     case = ("CASE WHEN amt < 50000 THEN 0 WHEN amt < 200000 THEN 1 "
             "WHEN amt < 1000000 THEN 2 ELSE 3 END")
     sql = f"""
     WITH t AS (
       SELECT wind_code, {_ARCHIVE_TIME} AS time, bs_flag, CAST(price AS DOUBLE)*volume/10000.0 AS amt, volume,
-             {case} AS b
+             price/10000.0 AS px, {case} AS b
       FROM read_parquet({{url}})
       WHERE {_code_pred(code)} AND COALESCE(trade_code,'') <> 'C' AND price > 0 AND volume > 0
     )
@@ -696,6 +712,57 @@ def _opening_trades(con, root: Path, session: str, symbol: str) -> list[dict]:
         return []
 
 
+def _flow_opening(row: dict) -> list[dict]:
+    """Expose the two opening windows only when the local summary is internally consistent."""
+    result = dict(date=row["date"], code=row["wind_code"])
+    count = volume = 0
+    amount = 0.0
+    try:
+        for prefix in ("auction", "open5"):
+            n, shares, yuan, vwap, low, high = (
+                row[prefix + "_" + k] for k in ("trades", "shares", "yuan", "vwap", "low", "high"))
+            if type(n) is not int or n < 0:
+                return []
+            if prefix == "open5":
+                result["open5_trades"] = n
+            if not n:
+                if any(x is not None for x in (shares, yuan, vwap, low, high)):
+                    return []
+                continue
+            if type(shares) is not int or shares < n or not all(
+                type(v) in (int, float) and math.isfinite(v) and v > 0 for v in (yuan, low, vwap, high)
+            ):
+                return []
+            if low - 1e-7 > vwap or vwap > high + 1e-7 or abs(shares * vwap - yuan) > .02:
+                return []
+            count += n
+            volume += shares
+            amount += yuan
+            for field in ("shares", "yuan", "vwap", "low", "high"):
+                key = prefix + "_" + field
+                result[key] = row[key]
+        if not (0 < count <= row["n_trades"] and volume <= row["volume"]
+                and math.isfinite(row["amount"]) and amount <= row["amount"] + .02):
+            return []
+    except (KeyError, TypeError, OverflowError, ValueError):
+        return []
+    return [result]
+
+
+def _daily_flow(con, path: Path, session: str, symbol: str) -> list[dict]:
+    import duckdb
+    try:
+        cur = con.execute("SELECT * FROM read_parquet(?) WHERE date=? AND wind_code=? LIMIT 2",
+                          [str(path), session, symbol])
+        columns = [d[0] for d in cur.description]
+        rows = cur.fetchall()
+        if len(rows) == 1:
+            return [dict(zip(columns, rows[0]))]
+    except (OSError, ValueError, duckdb.Error):
+        pass
+    return []
+
+
 def historical_factors(date: str, code: str) -> dict[str, Any]:
     """Completed sessions only. Announcement-day intraday times are unknown."""
     import duckdb
@@ -787,12 +854,14 @@ def historical_factors(date: str, code: str) -> dict[str, Any]:
                     result["opening-trades"] = observed
             flow = root / "flow" / (session + ".parquet")
             if flow.is_file() and session < day:
-                cur = con.execute("SELECT * FROM read_parquet(?) WHERE date=? AND wind_code=? LIMIT 2",
-                                  [str(flow), session, symbol])
-                columns = [d[0] for d in cur.description]
-                rows = cur.fetchall()
-                if len(rows) == 1:
-                    result["flow"] = [dict(zip(columns, rows[0]))]
+                summary = _daily_flow(con, flow, session, symbol)
+                if summary:
+                    result["flow"] = summary
+                    # A failed audit must not silently select a second source.
+                    if not (root / "hf-opening-audit" / flow.name).exists():
+                        windows = _flow_opening(summary[0])
+                        if windows:
+                            result["opening-trades"] = windows
         for category in ("fundamentals", "market-breadth", "industry-breadth", "opening-trades"):
             if not result.get(category):
                 missing.append(category)

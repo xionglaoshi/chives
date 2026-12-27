@@ -345,7 +345,7 @@ class GatewayService:
                                      basis("breadth", "市场和当日申万三级行业涨跌家数仅计相邻交易日有可比收益的样本。20日上涨占比用 positive20 除以 comparable20，分母为零时缺失。"),
                                      basis("reference", "同一股票日的股本、限价、两融及申万三级分类。行业按计入日和更新日中较晚者生效。股数和融券量为股，金额为元，turnover_rate_f 为百分数。限价以 limit_basis 区分官方、推算或无；缺融资偿还额时净买入留空。统计日不证明当时已发布，仅供研究。"),
                                      basis("sessions", "按日线日期核对指数成分、龙虎榜、大宗交易和涨停事件。空列表仅表示该表未查到，龙虎榜多条原因的金额不可累加。"),
-                                     basis("records", "公告和复权数据可能事后修订，仅作研究，不证明当时可成交。开盘统计和资金流仅匹配返回的日线日期。opening-review 为盘后缺价诊断，独立量价不能用于撮合。opening-trades 分列集合竞价与连续竞价前五分钟，仅供复盘。flow 的可选 last30 含收盘竞价。无记录不等于零成交。")],
+                                     basis("records", "公告和复权数据可能事后修订，仅作研究，不证明当时可成交。开盘统计和资金流仅匹配返回的日线日期。opening-review 为盘后缺价诊断，独立量价不能用于撮合。opening-trades 分列集合竞价与连续竞价前五分钟，仅供复盘。flow 的可选 last30 含收盘竞价，unclassified_yuan 是未归入买卖方向的成交额。无记录不等于零成交。")],
                         missing_items=gaps)
 
     def _market_quote(self, args: dict[str, Any]) -> dict[str, Any]:

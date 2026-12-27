@@ -519,3 +519,55 @@ def test_daily_path_risk_and_newer_local_bar_take_precedence(tmp_path, monkeypat
     db.commit()
     db.close()
     assert read()["records"]["daily"] == [dict(date=dates[59], code="600519.SH", ret1=7)]
+
+
+def test_flow_windows_round_trip_and_never_bridge_a_rejected_audit(tmp_path, monkeypatch):
+    import duckdb
+    monkeypatch.setattr(service, "_ROOT", tmp_path)
+    monkeypatch.setattr(service, "HF", str(tmp_path))
+    monkeypatch.setattr(service, "_connect", duckdb.connect)
+    day, symbol = "2024-01-02", "600519.SH"
+    folder = tmp_path / service._qdate(day)
+    folder.mkdir(parents=True)
+    duckdb.execute("""COPY (SELECT * FROM (VALUES
+        ('600519.SH',92500,101000,100,NULL,'T'),
+        ('600519.SH',93000,100000,200,'B','T'),
+        ('600519.SH',93459999,102000,100,'N','T'),
+        ('600519.SH',93500,98000,300,'S','T'),
+        ('600519.SH',143000,110000,10,'S','T'),
+        ('600519.SH',150000000,120000,5,'','T'),
+        ('600519.SH',150001000,120000,5,'B','T'))
+        t(wind_code,time,price,volume,bs_flag,trade_code))
+        TO ? (FORMAT PARQUET)""", [str(folder / '逐笔成交.parquet')])
+    row, = service.moneyflow(symbol, day, day)['data']['rows']
+    assert (row['auction_shares'], row['open5_shares'], row['last30_shares']) == (100, 300, 15)
+    assert row['unclassified_trades'] == 3 and row['unclassified_yuan'] == 2090
+    assert row['open_unclassified_yuan'] == 1020 and row['open5_yuan'] == 3020
+    assert row['buy_amount'] + row['sell_amount'] + row['unclassified_yuan'] == row['amount']
+    assert row['unclassified_before_open'] == row['unclassified_at_close'] == 1
+    root = tmp_path / 'runtime/research-factors'
+    (root / 'flow').mkdir(parents=True)
+    path = root / 'flow' / (day + '.parquet')
+    duckdb.execute("copy (select ? as date, ? as code) to ? (format parquet)",
+                   [day, symbol, str(root / 'daily.parquet')])
+    def write(n):
+        duckdb.execute("copy (select " + ",".join('?'+' as "' + k + '"' for k in row)
+                       + " from range(?)) to ? (format parquet)", [*row.values(), n, str(path)])
+    def read(date='2024-01-03'):
+        return service.historical_factors(date, symbol)['data']
+    write(1)
+    assert 'opening-trades' in read(day)['missing']
+    item, = read()['records']['opening-trades']
+    assert item['open5_shares'] == 300 and item['auction_shares'] == 100
+    assert not any(k.startswith('last30') for k in item)
+    for bad in [dict(open5_vwap=15), dict(open5_yuan=1), dict(open5_low=float('nan')),
+                dict(volume=1), dict(auction_trades=0), dict(open5_shares=-1), dict(n_trades=1)]:
+        assert not service._flow_opening({**row, **bad})
+    assert not service._flow_opening(dict(date=day, wind_code=symbol))
+    (root / 'hf-opening-audit').mkdir()
+    (root / 'hf-opening-audit' / path.name).write_bytes(b'broken')
+    assert 'opening-trades' in read()['missing']
+    write(2)
+    assert 'flow' in read()['missing']
+    path.write_bytes(b'broken')
+    assert 'flow' in read()['missing'] and read()['records']['daily']
