@@ -155,7 +155,8 @@ def test_profile_requires_same_completed_bar(tmp_path, monkeypatch):
         return service.historical_factors(day, "600519")["data"]
     assert "opening-profile" in query("2024-01-02")["missing"]
     assert query("2024-01-03")["records"]["opening-profile"] == [
-        {"date": "2024-01-02", "wind_code": "600519.SH"}]
+        {"date": "2024-01-02", "wind_code": "600519.SH",
+         "research_only": True, "eligible_for_fill": False}]
     assert "opening-profile" in query("2024-01-04")["missing"]
 
 
@@ -427,6 +428,7 @@ def test_historical_opening_trade_windows_are_separate_and_optional(tmp_path, mo
     assert not read('2024-07-31')
     row, = read()
     assert row['auction_vwap'] == 59.6 and row['open5_vwap'] == 60
+    assert row['research_only'] is True and row['eligible_for_fill'] is False
     assert row['open5_shares'] == 150 and row['open5_yuan'] == 9000
     write(0)
     assert 'auction_shares' not in read()[0]
