@@ -230,7 +230,7 @@ import { MarketCompass } from './dashboard/compass.js';
 import { FundStrategyScan, fundCatalog, fundExecutor, fundRuleTemplate, fundScanKey, type FundStrategy } from './strategies/catalog.js';
 import {replayInstallHistoryCases} from './strategies/fund-history-cases.js';
 import { compareBotNetAssetValues, type FundPerformanceSummary } from './api/protocol.js';
-import {syncSessionTables} from './strategies/supplement.js';
+import {syncSessionTables,syncNoticeTables} from './strategies/supplement.js';
 import {researchBooks} from './strategies/research-books.js';
 import { captureOpeningEvidence, readOpeningEvidence } from './strategies/opening-evidence.js';
 import { originalOpeningSource } from './strategies/fund-execution.js';
@@ -2297,13 +2297,20 @@ export function createApp(options: CreateAppOptions): ChivesApp {
   let nextSessionSync=0,sessionSyncRunning=false;
   const dataSync = new BackgroundService(config.repoRoot, 'data-sync', 60_000, async () => {
     market?.sync();
+    const historyRoot=joinPath(config.repoRoot,'runtime','research-factors');
+    const hasHistory=existsSync(joinPath(historyRoot,'daily.parquet'));
     if(!sessionSyncRunning&&Date.now()>=nextSessionSync&&
-      existsSync(joinPath(config.repoRoot,'runtime','research-factors','daily.parquet'))){
+      (hasHistory||localFunds.size>0||existsSync(joinPath(historyRoot,'windows','index.json')))){
       sessionSyncRunning=true;
-      nextSessionSync=Date.now()+6*60*60_000;
-      void syncSessionTables(joinPath(config.repoRoot,'runtime','supplement'))
-        .catch(()=>{nextSessionSync=Date.now()+30*60_000;console.warn('[history] 研究日表刷新失败，继续使用已校验版本');})
-        .finally(()=>{sessionSyncRunning=false;});
+      const root=joinPath(config.repoRoot,'runtime','supplement');
+      void (async()=>{
+        let retry=false;
+        if(hasHistory)try{await syncSessionTables(root);}
+        catch{retry=true;console.warn('[history] 研究日表刷新失败，继续使用已校验版本');}
+        try{await syncNoticeTables(root);}
+        catch{retry=true;console.warn('[history] 公告标题刷新失败，继续使用已校验版本');}
+        nextSessionSync=Date.now()+(retry?30:360)*60_000;
+      })().finally(()=>{sessionSyncRunning=false;});
     }
     if(stage)void import(pathToFileURL(joinPath(config.repoRoot,'market','upload.mjs')).href)
       .then(async module=>module.syncFunds(localFunds,await stage.client.syncOptions(stageAllowed),stage.dir,now(),stage.client.send))

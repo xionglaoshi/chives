@@ -1,3 +1,4 @@
+import {DatabaseSync} from 'node:sqlite';
 import {createHash,randomUUID} from 'node:crypto';
 import {mkdirSync,readFileSync,statSync,renameSync,rmSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
@@ -42,11 +43,12 @@ export function decodeSupplementIndex(data:Buffer):SupplementIndex{
 }
 
 export async function readSupplementRemote(file:string){
-  const r=await fetch(SUPPLEMENT_URL+file,{redirect:'error',signal:AbortSignal.timeout(20000)});
+  const title=noticeYear.test(file);
+  const r=await fetch(SUPPLEMENT_URL+file,{redirect:'error',signal:AbortSignal.timeout(title?180000:20000)});
   if(!r.ok||!r.body)throw Error('补充数据暂不可用 '+r.status);
   const chunks:Uint8Array[]=[];let size=0;
   for await(const chunk of r.body){
-    size+=chunk.byteLength;if(size>(file==='index.json'?2*1024*1024:MAX))throw Error('补充数据文件超限');
+    size+=chunk.byteLength;if(size>(file==='index.json'?2*1024*1024:title?noticeLimit:MAX))throw Error('补充数据文件超限');
     chunks.push(chunk);
   }
   return Buffer.concat(chunks);
@@ -144,6 +146,68 @@ export async function syncSessionTables(root:string,get=readSupplementRemote){
     if(previous&&previous.datasets.some(d=>selected.some(s=>s.id===d.id&&s.to<d.to)))
       throw Error('研究日表日期倒退');
     save(pointer,Buffer.from(JSON.stringify({...index,datasets:selected})));
+    return library.stats;
+  }finally{library.close();}
+}
+
+const noticeYear=/^news-corpus\/announcements\/(20[0-9]{2})\.parquet$/;
+const noticeLimit=32*1024*1024;
+
+function indexedNoticeYears(root:string){
+  const dbPath=join(root,'..','research-factors','notice-archive.sqlite');
+  const covered=new Map<string,string>();
+  if(!statSync(dbPath,{throwIfNoEntry:false})?.isFile())return covered;
+  const db=new DatabaseSync(dbPath,{readOnly:true});
+  try{
+    db.exec('PRAGMA trusted_schema=OFF');
+    if(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='work'").get()){
+      for(const row of db.prepare("SELECT substr(month,1,4) AS year, min(sha) AS hash FROM work GROUP BY 1 HAVING count(DISTINCT month)=12 AND min(sha)=max(sha)").all())
+        covered.set(String(row.year),String(row.hash));
+    }
+  }finally{db.close();}
+  return covered;
+}
+
+/** Only annual title partitions. Do not fetch the news articles or the full corpus. */
+export async function syncNoticeTables(root:string,get=readSupplementRemote){
+  const library=supplementLibrary(root,get);
+  try{
+    const index=await library.manifest();
+    const data=index.datasets.find(d=>d.id==='news-corpus');
+    if(!data||!DAY.test(data.from)||!DAY.test(data.to))throw Error('公告标题清单不可用');
+    const files=data.files.filter(f=>noticeYear.test(f.path)).sort((a,b)=>b.path.localeCompare(a.path));
+    const end=Number(data.to.slice(0,4)),start=Number(data.from.slice(0,4));
+    if(!files.length||files.length>20||files.length!==end-start+1||
+       files.some((f,i)=>Number(noticeYear.exec(f.path)?.[1])!==end-i||f.bytes<8||f.bytes>noticeLimit))
+      throw Error('公告标题年度分片不完整');
+    const directory=join(root,'notices'),pointer=join(directory,'current.json');
+    mkdirSync(directory,{recursive:true,mode:0o700});
+    const previous=statSync(pointer,{throwIfNoEntry:false})?decodeSupplementIndex(readFileSync(pointer)):undefined;
+    const prior=previous?.datasets.find(d=>d.id===data.id);
+    if(prior&&(prior.to>data.to||prior.from<data.from))throw Error('公告标题日期范围缩小');
+    const covered=indexedNoticeYears(root);
+    for(const file of files){
+      const year=noticeYear.exec(file.path)![1]!;
+      if(covered.get(year)===file.sha256){library.stats.cacheHits++;continue;}
+      const dest=join(directory,file.sha256+'.parquet');
+      const valid=(b:Buffer)=>b.length===file.bytes&&sha(b)===file.sha256&&
+        b.subarray(0,4).toString()==='PAR1'&&b.subarray(-4).toString()==='PAR1';
+      let found=false;
+      for(const path of [dest,join(root,file.path)]){
+        if(statSync(path,{throwIfNoEntry:false})?.size!==file.bytes)continue;
+        const cached=readFileSync(path);
+        if(valid(cached)){
+          if(path!==dest)save(dest,cached);
+          found=true;library.stats.cacheHits++;break;
+        }
+      }
+      if(found)continue;
+      const bytes=await get(file.path);library.stats.requests++;
+      if(!valid(bytes))throw Error('公告标题年度分片校验失败 '+year);
+      save(dest,bytes);
+    }
+    const next=Buffer.from(JSON.stringify({...index,datasets:[{...data,files}]}));
+    if(!previous||!next.equals(readFileSync(pointer)))save(pointer,next);
     return library.stats;
   }finally{library.close();}
 }

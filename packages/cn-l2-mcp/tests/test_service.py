@@ -321,3 +321,44 @@ def test_archived_notices_merge_before_cutoff(tmp_path, monkeypatch):
     assert read("2025-07-14") == []
     assert [x["title"] for x in read("2025-07-15")] == ["停牌"]
     assert [x["title"] for x in read("2025-07-16")] == ["继续停牌", "停牌"]
+
+
+def test_annual_title_files_are_offline_verified_and_time_scoped(tmp_path, monkeypatch):
+    import hashlib
+    import json
+    import duckdb
+    import pytest
+    monkeypatch.setattr(service, "_ROOT", tmp_path)
+    monkeypatch.setattr(service, "_connect", lambda: pytest.fail("network fetch"))
+    directory = tmp_path / "runtime/supplement/notices"
+    directory.mkdir(parents=True)
+    tmp = directory / "fixture"
+    duckdb.execute("""COPY (SELECT * FROM (VALUES
+       ('300841.XSHE', DATE '2025-07-14','停牌','https://static.cninfo.com.cn/finalpage/2025-07-14/1224146075.PDF'),
+       ('300841.XSHE', DATE '2025-07-13','错期','https://static.cninfo.com.cn/finalpage/2025-07-14/1224146076.PDF'),
+       ('300841.XSHE', DATE '2025-07-15','续停','https://static.cninfo.com.cn/finalpage/2025-07-15/1224176991.pdf'),
+       ('300842.XSHE', DATE '2025-07-12','别股','https://static.cninfo.com.cn/finalpage/2025-07-12/1224146075.PDF')
+    ) t(symbol,ann_date,title,url)) TO ? (FORMAT PARQUET)""", [str(tmp)])
+    raw = tmp.read_bytes()
+    digest = hashlib.sha256(raw).hexdigest()
+    dest = directory / (digest + ".parquet")
+    tmp.rename(dest)
+    part = dict(path='news-corpus/announcements/2025.parquet', bytes=len(raw), sha256=digest)
+    pointer = directory / 'current.json'
+    pointer.write_text(json.dumps(dict(schema='chives-supplement-v1', datasets=[dict(id='news-corpus', files=[part])])))
+    def read(day):
+        return service.historical_factors(day, '300841.SZ')['data']['records']['notices']
+    assert not read('2025-07-14')
+    assert read('2025-07-15') == [dict(code='300841.SZ', disclosed='2025-07-14', announcement_id='1224146075', title='停牌')]
+    assert [r['title'] for r in read('2025-07-16')] == ['续停', '停牌']
+    hits = service._annual_rows.cache_info().hits
+    assert read('2025-07-14') == []
+    assert service._annual_rows.cache_info().hits == hits + 1
+    dest.write_bytes(raw[:-1] + b'X')
+    root = tmp_path / 'runtime/research-factors'
+    root.mkdir()
+    duckdb.execute("COPY (SELECT '300841.SZ' AS code,'2025-07-11' AS date) TO ? (FORMAT PARQUET)",
+                   [str(root / 'daily.parquet')])
+    damaged = service.historical_factors('2025-07-16', '300841.SZ')['data']
+    assert not damaged['records']['notices'] and 'notices' in damaged['missing']
+    assert damaged['records']['daily'][0]['date'] == '2025-07-11'

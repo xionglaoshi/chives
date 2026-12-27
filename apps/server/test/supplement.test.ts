@@ -81,3 +81,35 @@ it('only publishes a complete research selection and preserves the previous one 
     expect(readFileSync(pointer)).not.toEqual(before);
   }finally{rmSync(root,{recursive:true,force:true});}
 });
+
+it('fetches title files only, reuses offline and preserves the last complete selection',async()=>{
+ const {syncNoticeTables}=await import('../src/strategies/supplement.js');
+ const {unlinkSync}=await import('node:fs');
+ const dir=mkdtempSync(join(tmpdir(),'chives-title-'));
+ const file=(year:number)=>'news-corpus/announcements/'+year+'.parquet';
+ const body=(year:number)=>Buffer.from('PAR1'+year+'PAR1');
+ const idx=(years:number[],rev=0)=>pack(Buffer.alloc(0),{datasets:[{
+   id:'news-corpus',from:'2025-01-01',to:'2026-12-25',dateColumn:'date',required:true,rows:10,
+   files:[...years.map(y=>({path:file(y),bytes:12,sha256:sha(body(y+rev))})),
+     {path:'news-corpus/flash_news/2025/2025-01.parquet',bytes:1,sha256:'a'.repeat(64)}],
+ }]});
+ try{
+   const calls:string[]=[];
+   const get=async(p:string)=>{
+     calls.push(p);
+     if(p==='index.json')return idx([2025,2026]);
+     if(p===file(2026))return body(2026);
+     if(p===file(2025))return body(2025);
+     throw Error('unexpected');
+   };
+   await syncNoticeTables(dir,get);
+   expect(calls).toEqual(['index.json',file(2026),file(2025)]);
+   expect((await syncNoticeTables(dir,async()=>{throw Error('offline');})).requests).toBe(0);
+   const pointer=join(dir,'notices','current.json'),orig=readFileSync(pointer);
+   unlinkSync(join(dir,'index.json'));
+   await expect(syncNoticeTables(dir,async()=>idx([2026]))).rejects.toThrow('分片不完整');
+   unlinkSync(join(dir,'index.json'));
+   await expect(syncNoticeTables(dir,async p=>p==='index.json'?idx([2025,2026],2):body(9999))).rejects.toThrow('校验失败');
+   expect(readFileSync(pointer)).toEqual(orig);
+ }finally{rmSync(dir,{recursive:true,force:true});}
+});

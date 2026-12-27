@@ -10,7 +10,9 @@ import json
 import math
 import os
 import re
+import sqlite3
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -429,9 +431,61 @@ def _fundamentals(con, path: Path, bar: dict[str, Any]) -> list[dict[str, Any]]:
     return [row]
 
 
+@lru_cache(maxsize=32)
+def _notice_digest(path: Path, version: tuple[int, ...]) -> str:
+    # File identity, size and both timestamps key the cache after atomic refreshes.
+    import hashlib
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def _notice_files(root: Path, day: str, indexed: dict[str, str]) -> dict[str, str]:
+    directory = root.parent / "supplement" / "notices"
+    pointer = directory / "current.json"
+    if not pointer.is_file():
+        return {}
+    manifest = json.loads(pointer.read_bytes())
+    if manifest.get("schema") != "chives-supplement-v1":
+        raise ValueError("公告索引版本无效")
+    dataset, = manifest["datasets"]
+    if dataset["id"] != "news-corpus" or not 1 <= len(dataset["files"]) <= 20:
+        raise ValueError("公告索引内容无效")
+    files = {}
+    for item in dataset["files"]:
+        match = re.fullmatch(r"news-corpus/announcements/(20[0-9]{2})[.]parquet", item["path"])
+        digest = item["sha256"]
+        if not match or not re.fullmatch(r"[a-f0-9]{64}", digest):
+            raise ValueError("公告分片路径无效")
+        year = match[1]
+        if year + "-01-01" >= day or indexed.get(year) == digest:
+            continue
+        path = directory / (digest + ".parquet")
+        stat = path.stat()
+        version = (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+        if (not 8 <= stat.st_size <= 32 * 1024**2 or stat.st_size != item["bytes"]
+                or _notice_digest(path, version) != digest or year in files):
+            raise ValueError("公告分片不完整")
+        files[year] = str(path)
+    return files
+
+
+@lru_cache(maxsize=48)
+def _annual_rows(paths: tuple[str, ...], symbols: tuple[str, ...]) -> tuple:
+    # Paths contain verified content digests. Never cache the cutoff or the merged result.
+    import duckdb
+    slots = ",".join("?" for _ in symbols)
+    with duckdb.connect(config={"threads": 1}) as con:
+        return tuple(con.execute(r"""
+                SELECT left(symbol,6)||if(right(symbol,4)='XSHE','.SZ','.SH'), ann_date::varchar,
+                       split_part(split_part(url,'/',6),'.',1), trim(regexp_replace(title,'[\p{C}\s]+',' ','g'))
+                FROM read_parquet(?) WHERE symbol IN (""" + slots + r""")
+                AND regexp_full_match(url,'https://static[.]cninfo[.]com[.]cn/finalpage/[0-9]{4}-[0-9]{2}-[0-9]{2}/[0-9]{6,20}[.](PDF|pdf)')
+                AND split_part(url,'/',5)=ann_date::varchar
+            """, [list(paths), *symbols]).fetchall())
+
+
 def _historical_notices(con, root: Path, day: str, code: str) -> list[dict[str, str]]:
     """Resolve conflicting dates before applying the strict simulation cutoff."""
-    import sqlite3
     from contextlib import closing
 
     archive = root / "notice-archive.sqlite"
@@ -460,11 +514,22 @@ def _historical_notices(con, root: Path, day: str, code: str) -> list[dict[str, 
             if key not in selected or selected[key]["disclosed"] <= disclosed:
                 selected[key] = dict(code=stock, disclosed=disclosed, announcement_id=identifier, title=title)
 
+    indexed = {}
+    archived = []
     if archive.is_file():
         with closing(sqlite3.connect(archive.resolve().as_uri() + "?mode=ro", uri=True)) as db:
             db.execute("PRAGMA trusted_schema=OFF")
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='work'").fetchone():
+                indexed = dict(db.execute("SELECT substr(month,1,4), min(sha) FROM work GROUP BY 1 "
+                                          "HAVING count(DISTINCT month)=12 AND min(sha)=max(sha)"))
             for stock in codes:
-                merge(db.execute("SELECT code, disclosed, announcement_id, title FROM notices WHERE code=?", (stock,)))
+                archived.extend(db.execute("SELECT code, disclosed, announcement_id, title FROM notices WHERE code=?", (stock,)))
+    files = _notice_files(root, day, indexed)
+    merge(row for row in archived if str(row[1])[:4] not in files)
+    if files:
+        symbols = [x[:6] + (".XSHG" if x.endswith(".SH") else ".XSHE") for x in codes if not x.endswith(".BJ")]
+        if symbols:
+            merge(_annual_rows(tuple(files.values()), tuple(symbols)))
     if supplement.is_file():
         merge(con.execute("SELECT code, disclosed, announcement_id, title FROM read_parquet(?) WHERE "
                           + predicate, [str(supplement)]).fetchall())
@@ -499,7 +564,11 @@ def historical_factors(date: str, code: str) -> dict[str, Any]:
     }
     result, missing = {}, []
     with duckdb.connect(config={"threads": 1}) as con:
-        result["notices"] = _historical_notices(con, root, day, code)
+        try:
+            result["notices"] = _historical_notices(con, root, day, code)
+        except (OSError, ValueError, TypeError, KeyError, sqlite3.Error, duckdb.Error):
+            # A broken optional title file must not discard other verified observations.
+            result["notices"] = []
         if not result["notices"]:
             missing.append("notices")
         for key, sql in queries.items():
