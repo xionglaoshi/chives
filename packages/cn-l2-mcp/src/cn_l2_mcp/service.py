@@ -1285,6 +1285,20 @@ def historical_factors(date: str, code: str) -> dict[str, Any]:
                   + " QUALIFY dense_rank() OVER (ORDER BY date DESC)=1 LIMIT 2"),
         "opening-profile": ("SELECT * FROM read_parquet(?) WHERE date=? AND " + _code_pred(code)),
         "survey": _survey_query(code),
+        "dividend-history": ("SELECT code, report_period, declared, record_date, ex_date, payment_date, "
+                             "cash_per_share, stock_per_share, announcement_id, revision, "
+                             "true AS research_only, false AS eligible_for_fill "
+                             "FROM read_parquet(?) WHERE greatest(declared,ex_date)<? AND "
+                             "try_cast(report_period AS DATE)::VARCHAR=report_period AND try_cast(declared AS DATE)::VARCHAR=declared "
+                             "AND try_cast(record_date AS DATE)::VARCHAR=record_date AND try_cast(ex_date AS DATE)::VARCHAR=ex_date "
+                             "AND try_cast(payment_date AS DATE)::VARCHAR=payment_date AND "
+                             "report_period<=declared AND declared<=record_date AND record_date<=ex_date "
+                             "AND ex_date<=payment_date AND regexp_full_match(announcement_id,'[0-9]{6,20}') "
+                             "AND regexp_full_match(revision,'[a-f0-9]{64}') AND cash_per_share>=0 "
+                             "AND stock_per_share>=0 AND isfinite(cash_per_share) AND isfinite(stock_per_share) "
+                             "AND cash_per_share+stock_per_share>0 AND " + _code_pred(code, "code")
+                             + " QUALIFY count(*) OVER (PARTITION BY code,report_period,ex_date)=1 "
+                             "ORDER BY ex_date DESC, report_period DESC LIMIT 24"),
         "earnings-events": ("SELECT * FROM read_parquet(?) WHERE disclosed<? AND "
                             "(event_type='forecast' OR period_end<=disclosed) AND " + _code_pred(code, "code")
                             + " QUALIFY dense_rank() OVER (PARTITION BY event_type ORDER BY period_end DESC)<=4 "

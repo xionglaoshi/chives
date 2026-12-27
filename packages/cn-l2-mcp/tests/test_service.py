@@ -1064,3 +1064,28 @@ def test_pressure_completed_session_and_corrupt_rows(tmp_path, monkeypatch):
     path.write_bytes(b'broken')
     assert query()['records']['daily'][0]['date']==day
     assert service.opening_pressure(day,code,'09:35:05')['status']=='empty'
+
+
+def test_dividend_history_only_after_completed_ex_date(tmp_path, monkeypatch):
+    import duckdb
+    monkeypatch.setattr(service, "_ROOT", tmp_path)
+    root = tmp_path / "runtime/research-factors"
+    root.mkdir(parents=True)
+    path = root / "dividend-history.parquet"
+    conn = duckdb.connect()
+    conn.execute("""CREATE TABLE dividends AS SELECT '688496.SH' AS code,
+        '2022-12-31' AS report_period, '2023-06-06' AS declared, '2023-06-09' AS record_date,
+        '2023-06-12' AS ex_date, '2023-06-12' AS payment_date, .066::DOUBLE AS cash_per_share,
+        0::DOUBLE AS stock_per_share, '1216992436' AS announcement_id, repeat('a',64) AS revision""")
+    def export():
+        conn.execute("COPY dividends TO ? (FORMAT PARQUET)", [str(path)])
+    def query(day):
+        return service.historical_factors(day, "688496.SH")["data"]["records"].get("dividend-history", [])
+    export()
+    assert not query("2023-06-12")
+    row, = query("2023-06-13")
+    assert row["cash_per_share"] == .066 and row["research_only"] is True and row["eligible_for_fill"] is False
+    conn.execute("INSERT INTO dividends SELECT * REPLACE (.07::DOUBLE AS cash_per_share) FROM dividends")
+    export()
+    assert not query("2023-06-13")
+    conn.close()
