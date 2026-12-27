@@ -1,3 +1,4 @@
+import {researchBooks} from '../src/strategies/research-books.js';
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -983,4 +984,37 @@ it('looks up old volume bars and carries a sell cooldown through the transition'
   const policy={cooldownSessions:1} as Parameters<typeof controls>[0];
   const history=[{date:'2025-02-14',trades:[{code:'300114.SZ',side:'卖出',shares:100}]}] as unknown as Parameters<typeof controls>[3];
   expect(controls(policy,['2025-02-14','2025-02-17'],'2025-02-17',history)?.blocked).toEqual(['302132.SZ']);
+});
+
+it('keeps the server sample separate and never exposes depth before receipt',()=>{
+ const dir=mkdtempSync(join(tmpdir(),'received-')),day='2026-12-25',code='605507.SH';
+ const folder=join(dir,'server-capture');
+ const q={price:15.70,prev_close:15.71,limit_up:17.28,limit_down:14.14,volume_lots:69,
+  order_book:{bids:[{price:15.68,shares:5800}],asks:[{price:15.7,shares:600}]},
+  quote_time:day+'T09:30:03+08:00',received_at:day+'T09:30:04.769131+08:00'};
+ const wanted=new Set([code]);
+ mkdirSync(folder);
+ const write=(patch:object={})=>{
+  const b=gzipSync(JSON.stringify({slot:day+'T09:30:00+08:00',source:'qt.gtimg.cn',quality:{valid:1},quotes:{[code]:{...q,...patch}}}));
+  writeFileSync(join(folder,day+'.json.gz'),b);
+  writeFileSync(join(folder,'index.json'),JSON.stringify({[day]:{rows:1,sha256:createHash('sha256').update(b).digest('hex')}}));
+ };
+ try{
+  write();
+  const read=researchBooks(dir);
+  const frames=read(day,wanted);
+  expect(frames).toHaveLength(1);
+  expect(frames[0]?.at).toBe('2026-12-25T01:30:04.770Z');
+  expect(frames[0]?.source).not.toBe(originalOpeningSource);
+  expect(frames[0]?.quotes[0]).toMatchObject({code,volume_shares:6900,quote_time:q.quote_time});
+  expect(read(day,new Set(['000001.SZ']))).toEqual([]);
+  expect(read('2026-12-24',wanted)).toEqual([]);
+  for(const patch of [{received_at:day+'T09:30:02.999999+08:00'},{received_at:day+'T09:31:00+08:00'},
+    {volume_lots:0},{limit_up:null},{limit_down:15.69},{order_book:null},
+    {quote_time:day+'T09:30:04.769132+08:00'}]){
+   write(patch);
+   expect(researchBooks(dir)(day,wanted)).toEqual([]);
+  }
+  expect(()=>read(day,wanted)).toThrow('摘要不符');
+ }finally{rmSync(dir,{recursive:true,force:true});}
 });

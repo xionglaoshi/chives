@@ -5,9 +5,50 @@ import {gunzipSync} from 'node:zlib';
 import {verifiedBook,type Tick,type OrderLevel} from './fund-execution.js';
 import type {OpeningEvidence} from './opening-evidence.js';
 
+type CaptureMeta={sha256:string;rows:number};
+type Received=Omit<Tick,'code'|'volume_shares'>&{volume_lots:number;received_at:string};
+
+function capturedOpening(root:string,day:string,meta:CaptureMeta,wanted:ReadonlySet<string>):OpeningEvidence[]{
+  const bytes=readFileSync(join(root,'server-capture',day+'.json.gz'));
+  if(createHash('sha256').update(bytes).digest('hex')!==meta.sha256)throw Error(day+' 服务器开盘摘要不符');
+  const file=JSON.parse(gunzipSync(bytes,{maxOutputLength:16*1024*1024}).toString());
+  const slot=day+'T09:30:00+08:00',start=Date.parse(slot);
+  if(file.source!=='qt.gtimg.cn'||file.slot!==slot||!file.quotes||!Number.isSafeInteger(meta.rows)||
+     meta.rows<=0||Object.keys(file.quotes).length!==meta.rows||file.quality?.valid!==meta.rows)
+    throw Error(day+' 服务器开盘来源、时段或行数不符');
+  const frames=new Map<number,Tick[]>();
+  const timestamp=(v:string)=>{
+    if(typeof v!=='string'||!v.startsWith(day+'T09:30:')||!/^\d{4}-\d\d-\d\dT09:30:[0-5]\d(?:\.\d{1,6})?\+08:00$/.test(v))return NaN;
+    const fraction=(v.split('.')[1]?.split('+')[0]??'').padEnd(6,'0');
+    return Date.parse(v)*1000+Number(fraction.slice(3));
+  };
+  for(const code of wanted){
+    const q:Received=file.quotes[code];
+    if(!q||!/^(?:(?:60[0135]|68[89])\d{3}\.SH|(?:00[0123]|30[012])\d{3}\.SZ)$/.test(code))continue;
+    const exchange=timestamp(q.quote_time),received=timestamp(q.received_at);
+    const at=Math.ceil(received/1000);
+    if(!(exchange>=start*1000&&exchange<=received&&at<start+60000))continue;
+    const {price,prev_close,limit_down,limit_up,quote_time,order_book}=q;
+    if(!order_book||![price,prev_close,limit_down,limit_up].every(x=>Number.isFinite(x)&&x>0&&Math.abs(x*100-Math.round(x*100))<1e-6)
+      ||price<limit_down||price>limit_up||limit_down>=limit_up||!Number.isSafeInteger(q.volume_lots)||q.volume_lots<=0)continue;
+    const tick:Tick={code,price,prev_close,limit_down,limit_up,quote_time,order_book,volume_shares:q.volume_lots*100};
+    const book=verifiedBook(tick);
+    if(!book||!Number.isSafeInteger(tick.volume_shares)||!(book.bids.length||book.asks.length)||
+       [...book.bids,...book.asks].some(level=>level.price<limit_down||level.price>limit_up))continue;
+    const quotes=frames.get(at)??[];
+    quotes.push(tick);
+    frames.set(at,quotes);
+  }
+  return [...frames].sort(([a],[b])=>a-b).map(([at,quotes])=>({
+    at:new Date(at).toISOString(),quotes,source:'qt.gtimg.cn / server capture / '+meta.sha256
+  }));
+}
+
 // Freeze the manifests for one replay. A recovered quote keeps its actual exchange time.
 export function researchBooks(root:string){
   const index=join(root,'index.json');
+  const capture=join(root,'server-capture','index.json');
+  let received:Record<string,CaptureMeta>={};
   let files:Record<string,{rows:number;sha256:string}>|undefined;
   const supplement=join(root,'symbol-302','index.json');
   let symbols:Record<string,{rows:number;sha256:string;limitBasis:string}>={};
@@ -16,18 +57,19 @@ export function researchBooks(root:string){
   let standalone:Record<string,{rows:number;sha256:string;limitBasis:string}>={};
   let additions:Record<string,{rows:number;sha256:string;original:number;added:number}>={};
   return (day:string,wanted:ReadonlySet<string>):OpeningEvidence[]=>{
-    if(!wanted.size||!/^\d{4}-\d{2}-\d{2}$/.test(day)||!existsSync(index))return [];
+    if(!wanted.size||!/^\d{4}-\d{2}-\d{2}$/.test(day))return [];
     if(!files){
       if(existsSync(supplement))symbols=JSON.parse(readFileSync(supplement,'utf8'));
       if(existsSync(missingDays))standalone=JSON.parse(readFileSync(missingDays,'utf8'));
       if(existsSync(refined))additions=JSON.parse(readFileSync(refined,'utf8'));
-      files=JSON.parse(readFileSync(index,'utf8'));
+      if(existsSync(capture))received=JSON.parse(readFileSync(capture,'utf8'));
+      files=existsSync(index)?JSON.parse(readFileSync(index,'utf8')):{};
     }
     const added=standalone[day];
     if(added&&(files?.[day]||additions[day]||added.limitBasis!=='official'||!Number.isSafeInteger(added.rows)||added.rows<=0))
       throw Error(day+' 开盘补充日包冲突或限价未核');
     const base=files?.[day]??added,extra=additions[day];
-    if(!base)return [];
+    if(!base)return received[day]?capturedOpening(root,day,received[day]!,wanted):[];
     if(extra&&(extra.original!==base.rows||!Number.isSafeInteger(extra.added)||extra.added<0||
       extra.rows!==extra.original+extra.added))throw Error(day+' 开盘补证清单不一致');
     const meta=extra??base;
