@@ -659,3 +659,22 @@ def test_subsidiary_does_not_advance_parent_report():
                 ("2025-04-26", "中国平安2025年第一季度报告")])]
     assert service._disclosure_events(rows[:2]) == []
     assert service._disclosure_events(rows) == [dict(rows[2], kind="report", report_period="2025Q1")]
+
+
+def test_report_full_name_requires_unique_prior_board_dates():
+    issuer = "北京金隅集团股份有限公司"
+    other = "唐山冀东水泥股份有限公司"
+    def filing(day, name, number, suffix="第七届董事会第九次会议决议公告", code="601992.SH"):
+        return dict(code=code, disclosed=day, announcement_id=str(number), title=name+suffix)
+    first = filing("2024-05-01", issuer, 1210001)
+    second = filing("2025-01-08", issuer, 1210002)
+    parent = filing("2025-04-30", issuer, 1210003, "2025年第一季度报告")
+    child = filing("2025-04-29", other, 1210004, "2025年第一季度报告")
+    expected = dict(parent, kind="report", report_period="2025Q1", issuer_evidence=["1210001", "1210002"])
+    assert service._disclosure_events([first, second, child, parent]) == [expected]
+    for invalid in (dict(first, disclosed="2024-04-28"), dict(first, disclosed=second["disclosed"]),
+                    dict(first, code="600613.SH"), dict(first, disclosed=parent["disclosed"])):
+        assert not service._disclosure_events([invalid, second, parent])
+    competing = [filing("2025-02-01", other, 1210005), filing("2025-03-01", other, 1210006)]
+    assert not service._disclosure_events([first, second, *competing, child, parent])
+    assert not service._disclosure_events([second, parent, dict(first, disclosed="2025-05-01")])

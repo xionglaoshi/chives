@@ -502,13 +502,32 @@ def _annual_rows(paths: tuple[str, ...], symbols: tuple[str, ...]) -> tuple:
 
 def _disclosure_events(rows):
     """Classify already visible titles. No joins to revised schedules."""
-    reports, unlocks = {}, {}
+    from datetime import date, timedelta
+
+    reports, unlocks, boards = {}, {}, {}
+    company = r"[A-Za-z0-9（）()\u4e00-\u9fff]{2,32}股份有限公司"
     for row in rows:
         title = re.sub(r"\s+", "", row["title"])
-        # A parent may also file a subsidiary's report. Accept a single
-        # short issuer label, never two names or a full company name.
+        # A parent may file a subsidiary’s report. Require independent issuer evidence.
         if re.search("H股|境外|海外|子公司|控股股东", title):
             continue
+        evidence = None
+        if "股份有限公司" in title:
+            board = re.fullmatch(f"({company})(?:第.{{1,8}}届)?董事会.{{0,18}}决议公告", title)
+            if board:
+                boards.setdefault(row["code"], {}).setdefault(board[1], {})[row["disclosed"]] = row["announcement_id"]
+                continue
+            full = re.fullmatch(f"({company})(20[0-9]{{2}}年(?:年度|半年度|第?[一三]季度)报告)", title)
+            if full:
+                cutoff = (date.fromisoformat(row["disclosed"]) - timedelta(days=365)).isoformat()
+                names = {}
+                for name, filings in boards.get(row["code"], {}).items():
+                    ids = [v for d, v in filings.items() if cutoff <= d < row["disclosed"]]
+                    if len(ids) >= 2:
+                        names[name] = ids[-2:]
+                if list(names) != [full[1]]:
+                    continue
+                title, evidence = full[2], names[full[1]]
         title = re.sub(r"^[^：:]{1,8}[：:](?=20[0-9]{2}年|关于)", "", title)
         report = re.fullmatch(r"[A-Za-z0-9*\u4e00-\u9fff-]{0,6}?(20[0-9]{2})年(年度|半年度|第?[一三]季度)报告", title)
         if report and re.search("公司|公告|关于|修订|更正|取消|补充|延期|撤销|审议|意见|提示|摘要|英文|更新|披露|审计", title):
@@ -519,7 +538,10 @@ def _disclosure_events(rows):
             if row["disclosed"] <= f"{year}-{quarter * 3:02d}-{31 if quarter in (1, 4) else 30}":
                 continue
             period = f"{year}Q{quarter}"
-            reports.setdefault((row["code"], period), dict(row, kind="report", report_period=period))
+            event = dict(row, kind="report", report_period=period)
+            if evidence:
+                event["issuer_evidence"] = evidence
+            reports.setdefault((row["code"], period), event)
         elif (re.fullmatch(r".*限售.*上市流通(?:的)?(?:提示性)?公告", title)
               and not re.search("取消|更正|修订|补充|延期|暂缓|推迟|撤销|风险|核查|意见|终止", title)):
             unlocks.setdefault((row["code"], row["disclosed"], title), dict(row, kind="unlock_notice"))
