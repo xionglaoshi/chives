@@ -81,3 +81,35 @@ it('uses the disclosed ex-price offset only once the exact paired supplement is 
     expect(historicalDistributions(data,store)(exDate,after,[code])).toEqual(revised);
   }finally{rmSync(dir,{recursive:true,force:true});}
 });
+
+it('does not turn verified charter amendments into permanent dividend holds',()=>{
+  for(const item of [
+    {
+        "code": "000895.SZ",
+        "filingDate": "2024-03-27",
+        "knownAt": "2024-03-27T15:59:59.000Z",
+        "source": "https://static.cninfo.com.cn/finalpage/2024-03-27/1219409395.PDF",
+        "title": "关于调整利润分配政策及修订《公司章程》的公告"
+    },
+    {
+        "code": "600715.SH",
+        "filingDate": "2024-06-18",
+        "knownAt": "2024-06-18T15:59:59.000Z",
+        "source": "https://static.cninfo.com.cn/finalpage/2024-06-18/1220377646.PDF",
+        "title": "文投控股股份有限公司关于修订公司《章程》及利润分配政策相关条款的公告"
+    },
+    {
+        "code": "688389.SH",
+        "filingDate": "2025-04-11",
+        "knownAt": "2025-04-11T15:59:59.000Z",
+        "source": "https://static.cninfo.com.cn/finalpage/2025-04-11/1223058459.PDF",
+        "title": "深圳普门科技股份有限公司关于变更公司注册资本、调整利润分配政策、修订《公司章程》并办理工商变更登记的公告"
+    }
+]){
+    const assess=(review:typeof item)=>historicalDistributions({...pack,actions:[],through:'2026-12-25',reviews:[review]},local)(
+      '2025-08-26',new Date('2025-08-26T01:35Z'),[item.code]);
+    expect(assess(item)).toEqual({actions:[],issues:[]});
+    expect(assess({...item,title:item.title+'（更正）'}).issues).toHaveLength(1);
+    expect(assess({...item,source:item.source.replace('.PDF','0.PDF')}).issues).toHaveLength(1);
+  }
+});

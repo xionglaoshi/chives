@@ -71,11 +71,16 @@ const supersedes=(row:CompanyAction,hold:ActionReviewHold)=>hold.revision===row.
 
 export const companyActionIndexDirectory=(directory:string,code:string)=>join(directory,'announcement-index',code);
 export const companyActionIndexKey=(source:string)=>createHash('sha256').update(source).digest('hex');
-// Reviewed CNINFO document compares governance clauses only. Keep every other notice pending.
+// 已核原文仅涉及治理、章程或注册资本，没有变更股东分派实施条款。
+const governanceNotices=[
+  ['002320.SZ','2025-09-03','1224635246','《海南海峡航运股份有限公司利润分配管理规则》修订说明'],
+  ['000895.SZ','2024-03-27','1219409395','关于调整利润分配政策及修订《公司章程》的公告'],
+  ['600715.SH','2024-06-18','1220377646','文投控股股份有限公司关于修订公司《章程》及利润分配政策相关条款的公告'],
+  ['688389.SH','2025-04-11','1223058459','深圳普门科技股份有限公司关于变更公司注册资本、调整利润分配政策、修订《公司章程》并办理工商变更登记的公告'],
+] as const;
 const governanceOnly=(row:CompanyActionCorrectionIndex)=>!row.purpose
-  &&row.code==='002320.SZ'&&row.filingDate==='2025-09-03'
-  &&row.source==='https://static.cninfo.com.cn/finalpage/2025-09-03/1224635246.PDF'
-  &&row.title==='《海南海峡航运股份有限公司利润分配管理规则》修订说明';
+  &&governanceNotices.some(([code,date,id,title])=>row.code===code&&row.filingDate===date
+    &&row.source===`https://static.cninfo.com.cn/finalpage/${date}/${id}.PDF`&&row.title===title);
 // CNINFO 2025-043 only adjusts the ex-price reference for 2025-042.
 // Require both exact filings and their visibility. Never edit a booked distribution.
 function reviewedReference(review:CompanyActionCorrectionIndex,rows:readonly CompanyAction[]){
