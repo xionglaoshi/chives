@@ -335,7 +335,9 @@ class GatewayService:
             refs["sw-history"] = industry
         else:
             absent.append("sw-history")
-        gaps = [missing(k, "本项无可用历史记录，不能当作零。") for k in [*payload["missing"], *absent]]
+        gaps = [missing(k, "逐笔汇总与同股同日日线量额不符或数值无效，已隔离资金流及其派生窗口。"
+                        if k == "flow-daily-conflict" else "本项无可用历史记录，不能当作零。")
+                for k in [*payload["missing"], *absent]]
         return envelope("partial" if gaps else "ok", as_of=stamp,
                         data={"before": day.isoformat(), "code": code, "records": records,
                               "research_only": True, "sessions": sessions, "reference": refs},

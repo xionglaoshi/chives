@@ -285,6 +285,41 @@ def opening_snapshot(date: str, code: str) -> dict[str, Any]:
                     warnings=["首个时刻存在多条记录"] if same > 1 else None)
 
 
+def _flow_conflict(row: dict, session: str, symbol: str, local: list[dict] | None = None) -> bool:
+    """Compare like-for-like daily totals. Missing independent evidence is not a conflict."""
+    if not local or local[0]["date"] != session or local[0]["code"] != symbol:
+        from contextlib import closing
+        path = _ROOT / "runtime/marketdata/daily.sqlite"
+        if not path.is_file():
+            return False
+        try:
+            with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=1)) as db:
+                db.execute("PRAGMA trusted_schema=OFF")
+                ref_rows = db.execute("SELECT volume,amount FROM bars WHERE code=? AND date=? LIMIT 2",
+                                      (symbol, session)).fetchall()
+                if not ref_rows:
+                    ref_rows = db.execute(
+                        "SELECT b.volume,b.amount FROM ended_history_bar b JOIN ended_history_archive a "
+                        "ON b.archive_sha256=a.sha256 WHERE a.code=? AND b.date=? "
+                        "AND b.date>=a.listed_on AND b.date<a.removed_on LIMIT 2", (symbol, session)).fetchall()
+        except (sqlite3.Error, OSError):
+            return False
+        if not ref_rows:
+            return False
+        if len(ref_rows) != 1:
+            return True
+        local = [dict(zip(("volume", "amount"), ref_rows[0]))]
+    for key in ("volume", "amount"):
+        ref = local[0][key]
+        if type(ref) not in (float, int) or not math.isfinite(ref) or ref <= 0:
+            continue
+        value = row.get(key)
+        if (type(value) not in (float, int) or not math.isfinite(value) or value <= 0
+                or abs(value - ref) > max(100, ref * 0.001)):
+            return True
+    return False
+
+
 def moneyflow(code: str, start_date: str, end_date: str) -> dict[str, Any]:
     """Daily money flow from the trade stream, by trade amount bucket (CNY)."""
     start = _day(start_date)
@@ -378,6 +413,9 @@ def moneyflow(code: str, start_date: str, end_date: str) -> dict[str, Any]:
                 continue
             row["date"] = day
             row.setdefault("wind_code", code)
+            if _flow_conflict(row, day, row["wind_code"]):
+                skipped.append({"date": day, "error": "daily_totals_conflict"})
+                continue
             row["main_net"] = row.get("large_buy", 0) + row.get("xlarge_buy", 0) - row.get("large_sell", 0) - row.get("xlarge_sell", 0)
             row["main_net_ratio"] = round(row["main_net"] / row["amount"] * 100, 3) if row.get("amount") else None
             out.append(row)
@@ -1058,7 +1096,9 @@ def historical_factors(date: str, code: str) -> dict[str, Any]:
             flow = root / "flow" / (session + ".parquet")
             if flow.is_file() and session < day:
                 summary = _daily_flow(con, flow, session, symbol)
-                if summary:
+                if summary and _flow_conflict(summary[0], session, symbol, local or None):
+                    missing.append("flow-daily-conflict")
+                elif summary:
                     result["flow"] = summary
                     # A failed audit must not silently select a second source.
                     if not (root / "hf-opening-audit" / flow.name).exists():

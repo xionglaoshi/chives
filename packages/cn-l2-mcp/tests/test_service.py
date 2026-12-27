@@ -740,3 +740,56 @@ def test_optional_damage_does_not_erase_independent_history(tmp_path, monkeypatc
             con.execute("copy (select '600519.SH' code, ? as date from range(?)) to ? (format parquet)",
                         [day, count, str(root / "daily.parquet")])
         check()
+
+
+def test_daily_flow_conflict_isolated_in_both_tools(tmp_path, monkeypatch):
+    import duckdb
+    import sqlite3
+    monkeypatch.setattr(service, "_ROOT", tmp_path)
+    root = tmp_path / "runtime/research-factors/flow"
+    root.mkdir(parents=True)
+    market = tmp_path / "runtime/marketdata"
+    market.mkdir()
+    symbol = "600000.SH"
+    day = "2024-01-02"
+    db = sqlite3.connect(market / "daily.sqlite")
+    db.execute("create table bars(code,date,open,high,low,close,volume,amount)")
+    db.executemany("insert into bars values(?,?,10,10,10,10,?,?)",
+                   [(symbol, day, 100000, 1000000), (symbol, "2024-01-03", 1, 10)])
+    db.commit()
+    db.close()
+    for vol, amt, conflict in [(99900, 999000, False), (99899, 1000000, True),
+                               (100000, 998999, True), (100000, float("nan"), True)]:
+        duckdb.execute("copy (select ? as date,? as wind_code,12 n_trades,? as volume,? as amount) "
+                       "to ? (format parquet)", [day, symbol, vol, amt, str(root / (day + ".parquet"))])
+        data = service.historical_factors("2024-01-03", symbol)["data"]
+        assert data["records"]["daily"][0]["date"] == day
+        assert ("flow-daily-conflict" in data["missing"]) == conflict
+        assert ("flow" in data["records"]) != conflict
+        answer = service.moneyflow(symbol, day, day)
+        if conflict:
+            assert answer["data"]["skipped"] == [{"date": day, "error": "daily_totals_conflict"}]
+            assert answer["status"] == "error"
+        else:
+            assert answer["data"]["rows"][0]["volume"] == vol
+
+
+def test_ended_flow_reference_respects_listing_period(tmp_path, monkeypatch):
+    import sqlite3
+    monkeypatch.setattr(service, "_ROOT", tmp_path)
+    market = tmp_path / "runtime/marketdata"
+    market.mkdir(parents=True)
+    db = sqlite3.connect(market / "daily.sqlite")
+    db.executescript("""
+        create table bars(code,date,volume,amount);
+        create table ended_history_bar(archive_sha256,date,volume,amount);
+        create table ended_history_archive(sha256,code,listed_on,removed_on);
+        insert into ended_history_archive values('x','301139.SZ','2026-10-12','2026-10-13');
+        insert into ended_history_bar values('x','2026-10-12',12260700,10341800);
+        insert into ended_history_bar values('x','2026-10-13',12260700,10341800);
+    """)
+    db.close()
+    row = dict(volume=12170287, amount=10262393.95)
+    assert service._flow_conflict(row, '2026-10-12', '301139.SZ')
+    assert not service._flow_conflict(row, '2026-10-13', '301139.SZ')
+    assert not service._flow_conflict(row, '2026-10-12', '301139.SH')
