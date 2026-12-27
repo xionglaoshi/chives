@@ -94,3 +94,9 @@ PYTHONPATH=src pytest -q                    # 单元测试（默认不联网）
 可选私有文件 runtime/research-factors/opening-review.parquet 按 trade_date、wind_code 唯一匹配返回的日线。records.opening-review 的 reason 对应标准月包未匹配原因。amount 代表成交额无效，volume 代表股数无效，different-open 代表开盘价不一致，outside-vwap 代表均价越界，absent 代表无记录，other-invalid 代表未通过其他校验。reference_open 为审计时日线开盘价。
 
 independent_0935 仅在存在经核对的不复权五分钟记录时返回，私有表内的 source 记录来源和文件 SHA-256，网关不返回该字段，shares 为股，yuan 为元。它是 BaoStock 的 09:35 行情，不能当作 HF 连续竞价窗口。记录涉及盘后复核，eligible_for_fill 恒为 false。无此文件或行不表示标准行情完整。该文件不随公共安装包分发。
+
+### 交易日路径风险
+
+market_history_factors 选取查询日之前的本股最后有效日线。私有因子表缺失、没有该股或日期落后时，使用本机 daily.sqlite 的更新记录。daily_only 表示只以本机日线计算，daily-factors 缺项仍保留。不能用旧日线的行业、资金流或估值填补新日期。
+
+path_mdd20、path_mdd60 为窗口内相对先前最高复权收盘价的最大跌幅，记为非正小数。downside_rms60 为 60 日收益负部的均方根，不年化。worst3_mean60 为其中最差三天平均收益，peak_age60 为距离最近一次最高复权收盘的交易日数。20 和 60 日分别需要连续 21、61 个收盘，停牌或缺少复权因子不填零。普通安装仅用同一代码历史，换码前后缺少连续证据时不跨码补算。

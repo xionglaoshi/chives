@@ -472,3 +472,50 @@ def test_opening_review_diagnostics_are_optional_strict_and_post_session(tmp_pat
         assert not read(), change
     path.write_bytes(b"damaged")
     assert not read()
+
+
+def test_daily_path_risk_and_newer_local_bar_take_precedence(tmp_path, monkeypatch):
+    import json
+    import sqlite3
+    import duckdb
+    import math
+    from datetime import date, timedelta
+    monkeypatch.setattr(service, "_ROOT", tmp_path)
+    dates = [(date(2025, 1, 1) + timedelta(days=i)).isoformat() for i in range(62)]
+    calendar = tmp_path / "config/trade_calendar.json"
+    calendar.parent.mkdir()
+    calendar.write_text(json.dumps(dates))
+    path = tmp_path / "runtime/marketdata/daily.sqlite"
+    path.parent.mkdir(parents=True)
+    root = tmp_path / "runtime/research-factors"
+    root.mkdir()
+    db = sqlite3.connect(path)
+    db.execute("create table bars(code,date,open,high,low,close,volume,amount,adj_factor)")
+    for i, stamp in enumerate(dates):
+        value = {10: 60, 50: 80, 61: 1}.get(i, 100)
+        factor = 2 if i >= 25 else 1
+        db.execute("insert into bars values(?,?,?,?,?,?,?,?,?)",
+                   ("600519.SH", stamp, *([value / factor] * 4), 1000, 100000, factor))
+    db.commit()
+    def read():
+        return service.historical_factors(dates[61], "600519.SH")["data"]
+    row, = read()["records"]["daily"]
+    assert row["date"] == dates[60] and row["daily_only"]
+    assert math.isclose(row["path_mdd20"], -.2) and math.isclose(row["path_mdd60"], -.4)
+    assert math.isclose(row["downside_rms60"], math.sqrt(.2 / 60))
+    assert math.isclose(row["worst3_mean60"], -.2) and row["peak_age60"] == 0
+    duckdb.execute("copy (select ? as date, '600519.SH' as code, 7 as ret1) to ? (format parquet)",
+                   [dates[59], str(root / "daily.parquet")])
+    result = read()
+    assert result["records"]["daily"] == [row] and "daily-factors" in result["missing"]
+    db.execute("update bars set volume=0 where date=?", (dates[20],))
+    db.commit()
+    r = read()["records"]["daily"][0]
+    assert "path_mdd60" not in r and r["path_mdd20"] == row["path_mdd20"]
+    db.execute("update bars set adj_factor=0 where date=?", (dates[53],))
+    db.commit()
+    assert "path_mdd20" not in read()["records"]["daily"][0]
+    db.execute("delete from bars where date=?", (dates[60],))
+    db.commit()
+    db.close()
+    assert read()["records"]["daily"] == [dict(date=dates[59], code="600519.SH", ret1=7)]

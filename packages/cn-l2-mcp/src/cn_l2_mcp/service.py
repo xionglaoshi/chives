@@ -541,6 +541,58 @@ def _historical_notices(con, root: Path, day: str, code: str) -> list[dict[str, 
     return sorted(visible, key=lambda row: (row["disclosed"], row["announcement_id"]), reverse=True)[:20]
 
 
+def _daily_path_risk(db: sqlite3.Connection, code: str, stamp: str) -> dict:
+    """Only contiguous adjusted closes ending at the requested local session."""
+    try:
+        days = json.loads((_ROOT / "config/trade_calendar.json").read_text())
+        if not isinstance(days, list) or days != sorted(set(days)) or stamp not in days:
+            return {}
+        end = days.index(stamp)
+        dates = days[max(0, end - 60):end + 1]
+        if len(dates) < 21 or any(_day(d) != d for d in dates):
+            return {}
+        rows = db.execute(
+            "SELECT date,close,adj_factor,volume,amount FROM bars "
+            "WHERE code=? AND date BETWEEN ? AND ? ORDER BY date DESC LIMIT 62",
+            (code, dates[0], stamp)).fetchall()
+        values = []
+        for i, (d, price, factor, volume, amount) in enumerate(rows):
+            if i >= len(dates) or d != dates[-1-i]:
+                break
+            if not all(type(x) in (float, int) and math.isfinite(x) and x > 0
+                       for x in (price, factor, volume, amount)):
+                break
+            adjusted = price * factor
+            if not math.isfinite(adjusted) or adjusted <= 0:
+                break
+            values.append(adjusted)
+        if len(values) < 21 or (len(rows) > len(values) and rows[len(values)][0] == dates[-len(values)]):
+            return {}
+        values.reverse()
+        result = {}
+        for period in (20, 60):
+            if len(values) <= period:
+                continue
+            window = values[-period-1:]
+            peak, age, worst = window[0], 0, 0.0
+            for price in window[1:]:
+                if price >= peak:
+                    peak, age = price, 0
+                else:
+                    age += 1
+                    worst = min(worst, price / peak - 1)
+            result[f"path_mdd{period}"] = worst
+            if period == 60:
+                returns = [b / a - 1 for a, b in zip(window, window[1:])]
+                if not all(math.isfinite(v) and v > -1 for v in returns):
+                    return {}
+                result.update(peak_age60=age, worst3_mean60=sum(sorted(returns)[:3]) / 3,
+                              downside_rms60=math.sqrt(sum(min(r, 0)**2 for r in returns) / 60))
+        return result if all(math.isfinite(v) for v in result.values()) else {}
+    except (OSError, sqlite3.Error, ValueError, TypeError, OverflowError, AttributeError):
+        return {}
+
+
 def _stock_session(path: Path, day: str, code: str) -> list[dict]:
     """The standard local daily cache can anchor reference tables without private factors."""
     from contextlib import closing
@@ -559,7 +611,8 @@ def _stock_session(path: Path, day: str, code: str) -> list[dict]:
                     or not 0 < low <= min(close, op) <= max(close, op) <= high or amount < 0):
                 return []
             return [dict(date=stamp, code=code, open=op, high=high, low=low, close=close,
-                         volume=volume, amount=amount, daily_only=True)]
+                         volume=volume, amount=amount, daily_only=True,
+                         **_daily_path_risk(db, code, stamp))]
     except (ValueError, TypeError, sqlite3.Error, OSError):
         return []
 
@@ -679,10 +732,12 @@ def historical_factors(date: str, code: str) -> dict[str, Any]:
             missing.append("notices")
         for key, sql in queries.items():
             path = root / (key + ".parquet")
-            if key == "daily" and not path.is_file():
-                result[key] = _stock_session(_ROOT / "runtime/marketdata/daily.sqlite", day, code)
-                missing.append("daily-factors" if result[key] else "daily")
-                continue
+            if key == "daily":
+                local = _stock_session(_ROOT / "runtime/marketdata/daily.sqlite", day, code)
+                if not path.is_file():
+                    result[key] = local
+                    missing.append("daily-factors" if local else "daily")
+                    continue
             if not path.is_file():
                 missing.append(key)
                 continue
@@ -697,6 +752,9 @@ def historical_factors(date: str, code: str) -> dict[str, Any]:
             cur = con.execute(sql, [str(path), boundary])
             names = [d[0] for d in cur.description]
             result[key] = [dict(zip(names, row)) for row in cur.fetchall()]
+            if key == "daily" and local and (not result[key] or local[0]["date"] > result[key][0]["date"]):
+                result[key] = local
+                missing.append("daily-factors")
             if not result[key]:
                 missing.append(key)
         daily = result.get("daily")
