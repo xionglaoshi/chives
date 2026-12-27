@@ -707,3 +707,36 @@ def test_benchmarks_need_consecutive_closes_and_same_session(tmp_path, monkeypat
         assert [r["symbol"] for r in service._benchmark_returns(con, root, days[61])] == ["sh000300"]
         path.write_bytes(b"broken")
         assert not service._benchmark_returns(con, root, days[60])
+
+
+def test_optional_damage_does_not_erase_independent_history(tmp_path, monkeypatch):
+    import sqlite3
+    import duckdb
+    monkeypatch.setattr(service, "_ROOT", tmp_path)
+    root = tmp_path / "runtime/research-factors"
+    root.mkdir(parents=True)
+    path = root.parent / "marketdata"
+    path.mkdir()
+    db = sqlite3.connect(path / "daily.sqlite")
+    db.execute("create table bars(code,date,open,high,low,close,volume,amount)")
+    db.execute("insert into bars values('600519.SH','2025-07-11',8,9,7,8,200,1600)")
+    db.commit()
+    db.close()
+    with duckdb.connect() as con:
+        con.execute("copy (select '600519.SH' code, '2025-07-10' disclosed, "
+                    "'1234567' announcement_id, '公告' title) to ? (format parquet)", [str(root / "notices.parquet")])
+    for key in ("daily", "opening-profile", "survey", "fundamentals", "breadth", "pledge",
+                "earnings-events", "ownership", "holders-count"):
+        (root / (key + ".parquet")).write_bytes(b"broken")
+    def check():
+        result = service.historical_factors("2025-07-15", "600519.SH")["data"]
+        assert result["records"]["daily"][0]["daily_only"]
+        assert result["records"]["notices"][0]["announcement_id"] == "1234567"
+        assert {"daily-factors", "survey", "opening-profile", "fundamentals",
+                "market-breadth", "industry-breadth"} <= set(result["missing"])
+    check()
+    for day, count in (("2025-07-12", 2), ("2025-07-1!", 1)):
+        with duckdb.connect() as con:
+            con.execute("copy (select '600519.SH' code, ? as date from range(?)) to ? (format parquet)",
+                        [day, count, str(root / "daily.parquet")])
+        check()

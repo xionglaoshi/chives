@@ -948,7 +948,7 @@ def historical_factors(date: str, code: str) -> dict[str, Any]:
     root = _ROOT / "runtime/research-factors"
     queries = {
         "daily": ("SELECT * FROM read_parquet(?) WHERE date<? AND " + _code_pred(code, "code")
-                  + " ORDER BY date DESC LIMIT 1"),
+                  + " QUALIFY dense_rank() OVER (ORDER BY date DESC)=1 LIMIT 2"),
         "opening-profile": ("SELECT * FROM read_parquet(?) WHERE date=? AND " + _code_pred(code)),
         "survey": ("SELECT SECUCODE, NOTICE_DATE, RECEIVE_START_DATE, RECEIVE_END_DATE, "
                    'RECEIVE_WAY_EXPLAIN, "SUM" AS source_count FROM read_parquet(?) '
@@ -996,9 +996,21 @@ def historical_factors(date: str, code: str) -> dict[str, Any]:
                     continue
                 # Sparse coverage must never substitute a different stock session.
                 boundary = daily[0]["date"]
-            cur = con.execute(sql, [str(path), boundary])
-            names = [d[0] for d in cur.description]
-            result[key] = [dict(zip(names, row)) for row in cur.fetchall()]
+            try:
+                cur = con.execute(sql, [str(path), boundary])
+                names = [d[0] for d in cur.description]
+                data = [dict(zip(names, row)) for row in cur.fetchall()]
+                if key in ("daily", "opening-profile") and len(data) > 1:
+                    data = []
+                if key == "daily" and data:
+                    stamp = data[0]["date"]
+                    if not isinstance(stamp, str) or _day(stamp) != stamp or stamp >= day:
+                        data = []
+                result[key] = data
+            except (OSError, ValueError, TypeError, OverflowError, duckdb.Error):
+                # Each supplemental table is independent. Keep the normal
+                # daily fallback and never fetch a current substitute.
+                result[key] = []
             if key == "daily" and local and (not result[key] or local[0]["date"] > result[key][0]["date"]):
                 result[key] = local
                 missing.append("daily-factors")
@@ -1014,18 +1026,24 @@ def historical_factors(date: str, code: str) -> dict[str, Any]:
                 split = _session_returns(con, root, daily[0], local)
                 if split:
                     result["session-returns"] = split
-            result["fundamentals"] = _fundamentals(con, root / "fundamentals.parquet", daily[0])
+            try:
+                result["fundamentals"] = _fundamentals(con, root / "fundamentals.parquet", daily[0])
+            except (OSError, ValueError, TypeError, OverflowError, duckdb.Error):
+                result["fundamentals"] = []
             breadth = root / "breadth.parquet"
             if breadth.is_file() and session < day:
                 industry = daily[0].get("sw3")
-                cur = con.execute(
-                    "SELECT date,scope,observed,comparable,advances::INTEGER AS advances,"
-                    "declines::INTEGER AS declines,unchanged::INTEGER AS unchanged,"
-                    "median_ret1,dispersion1,comparable20,positive20::INTEGER AS positive20 "
-                    "FROM read_parquet(?) WHERE date=? AND scope IN ('market', ?) QUALIFY count(*) OVER (PARTITION BY scope)=1",
-                    [str(breadth), session, str(industry) if industry else None])
-                cols = [col[0] for col in cur.description]
-                data = [dict(zip(cols, row)) for row in cur.fetchall()]
+                try:
+                    cur = con.execute(
+                        "SELECT date,scope,observed,comparable,advances::INTEGER AS advances,"
+                        "declines::INTEGER AS declines,unchanged::INTEGER AS unchanged,"
+                        "median_ret1,dispersion1,comparable20,positive20::INTEGER AS positive20 "
+                        "FROM read_parquet(?) WHERE date=? AND scope IN ('market', ?) QUALIFY count(*) OVER (PARTITION BY scope)=1",
+                        [str(breadth), session, str(industry) if industry else None])
+                    cols = [col[0] for col in cur.description]
+                    data = [dict(zip(cols, row)) for row in cur.fetchall()]
+                except (OSError, ValueError, TypeError, OverflowError, duckdb.Error):
+                    data = []
                 for key, scope in (("market-breadth", "market"), ("industry-breadth", industry)):
                     matches = [r for r in data if r["scope"] == scope]
                     if len(matches) == 1 and (key == "market-breadth" or scope != "market"):
