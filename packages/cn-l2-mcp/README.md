@@ -88,3 +88,9 @@ PYTHONPATH=src pytest -q                    # 单元测试（默认不联网）
 历史工具只读本机 runtime/research-factors/hf-opening-audit/YYYY-MM-DD.parquet，按前一有效日线日期和证券代码精确匹配。records.opening-trades 中 auction 是 09:25 到 09:30 前的成交，open5 是 09:30 到 09:35 前的连续成交。shares 为股、yuan 为元、vwap 为成交额除以股数，low 和 high 为观察区间的成交价界限。未观察到集合竞价时省略对应字段。重复记录、价格越界、损坏文件不作证据。仅部分日期有此表。
 
 新版私有 flow 日包可带相同前缀，以及 last30 尾盘字段，覆盖 14:30 至 15:00:00 整秒，包含收盘集合竞价。旧包不补零。分时字段只能在该日完成以后使用，不可替代当日事前可见信号。原始 HF 授权与研究用途限制不变。
+
+### 开盘缺价诊断
+
+可选私有文件 runtime/research-factors/opening-review.parquet 按 trade_date、wind_code 唯一匹配返回的日线。records.opening-review 的 reason 对应标准月包未匹配原因。amount 代表成交额无效，volume 代表股数无效，different-open 代表开盘价不一致，outside-vwap 代表均价越界，absent 代表无记录，other-invalid 代表未通过其他校验。reference_open 为审计时日线开盘价。
+
+independent_0935 仅在存在经核对的不复权五分钟记录时返回，私有表内的 source 记录来源和文件 SHA-256，网关不返回该字段，shares 为股，yuan 为元。它是 BaoStock 的 09:35 行情，不能当作 HF 连续竞价窗口。记录涉及盘后复核，eligible_for_fill 恒为 false。无此文件或行不表示标准行情完整。该文件不随公共安装包分发。

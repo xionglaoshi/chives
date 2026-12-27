@@ -195,6 +195,11 @@ def test_history_factors_exclude_session_and_do_not_mix_market_or_fetch(tmp_path
     duckdb.execute(f"""copy (select * from (values
         ('2024-01-02','600519.SH',10), ('2024-01-02','600519.SZ',99), ('2024-01-03','600519.SH',88))
         t(date,wind_code,amount)) to '{root}/flow/2024-01-02.parquet' (format parquet)""")
+    duckdb.execute("""copy (select '2024-01-02' as trade_date, '600519.SH' as wind_code,
+        'amount' as reason, 10::double as daily_open, true as review_only, 10::double as price,
+        9 as low, 11 as high, 200 as volume_shares, 2000 as amount,
+        'BaoStock-private-audit/5m-unadjusted/' || repeat('a',64) as source)
+        to ? (format parquet)""", [str(root / "opening-review.parquet")])
     daemon, _ = _daemon()
     try:
         def read(day, code="600519.SH", **extra):
@@ -203,6 +208,10 @@ def test_history_factors_exclude_session_and_do_not_mix_market_or_fetch(tmp_path
         assert r["status"] == "partial" and r["data"]["research_only"]
         assert r["data"]["records"]["daily"][0]["ret1"] == 1
         assert r["data"]["records"]["flow"] == [{"date":"2024-01-02","wind_code":"600519.SH","amount":10}]
+        diagnostic, = r["data"]["records"]["opening-review"]
+        assert diagnostic["independent_0935"]["shares"] == 200
+        assert "source" not in diagnostic["independent_0935"] and not diagnostic["eligible_for_fill"]
+        assert "opening-review" not in read("2024-01-04")["data"]["records"]
         assert "flow" not in read("2024-01-04")["data"]["records"]
         assert read("2024-01-02")["status"] == "unavailable"
         assert read("2099-01-01")["status"] == "unavailable"

@@ -436,3 +436,39 @@ def test_historical_opening_trade_windows_are_separate_and_optional(tmp_path, mo
     assert not read()
     path.write_bytes(b'broken')
     assert not read()
+
+
+def test_opening_review_diagnostics_are_optional_strict_and_post_session(tmp_path, monkeypatch):
+    import duckdb
+    monkeypatch.setattr(service, "_ROOT", tmp_path)
+    root = tmp_path / "runtime/research-factors"
+    root.mkdir(parents=True)
+    duckdb.execute("copy (select '2025-06-16' as date,'601718.SH' as code) to ? (format parquet)",
+                   [str(root / "daily.parquet")])
+    path = root / "opening-review.parquet"
+    def read(day="2025-06-17"):
+        return service.historical_factors(day, "601718.SH")["data"]["records"].get("opening-review", [])
+    def write(n=1, **changes):
+        values = dict(trade_date="2025-06-16", wind_code="601718.SH", reason="amount",
+                      daily_open=2.91, review_only=True, price=2.91, low=2.88, high=2.94,
+                      volume_shares=1000, amount=2910., source="BaoStock-private-audit/5m-unadjusted/"+"a"*64)
+        values.update(changes)
+        cols = ",".join('? as "'+k+'"' for k in values)
+        duckdb.execute(f"copy (select {cols} from range({n})) to ? (format parquet)",
+                       [*values.values(), str(path)])
+    assert not read()
+    write()
+    assert not read("2025-06-16")
+    row, = read()
+    assert row["research_only"] and not row["eligible_for_fill"]
+    assert row["independent_0935"]["vwap"] == 2.91
+    write(price=None, low=None, high=None, volume_shares=None, amount=None, source=None)
+    assert "independent_0935" not in read()[0]
+    for change in (dict(n=2), dict(trade_date="2025-06-15"), dict(wind_code="601718.SZ"),
+                   dict(reason="unknown"), dict(price=2.90), dict(amount=float("nan")),
+                   dict(volume_shares=0), dict(source="unverified"), dict(review_only=False),
+                   dict(low=3.), dict(amount=9999.), dict(amount=None)):
+        write(**change)
+        assert not read(), change
+    path.write_bytes(b"damaged")
+    assert not read()
