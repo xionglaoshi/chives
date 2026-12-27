@@ -285,8 +285,35 @@ def opening_snapshot(date: str, code: str) -> dict[str, Any]:
                     warnings=["首个时刻存在多条记录"] if same > 1 else None)
 
 
+def _rounded_daily_verified(row: dict, session: str, symbol: str, bar: dict) -> bool:
+    """A coarse daily amount alone cannot clear a conflict. Require exact independent totals."""
+    import duckdb
+    from decimal import Decimal
+    shares = bar.get("volume")
+    if (type(shares) not in (int, float) or not math.isfinite(shares) or shares <= 0
+            or abs(shares - row["volume"]) > 50 or bar["amount"] % 10000
+            or abs(bar["amount"] - row["amount"]) > 5000):
+        return False
+    path = _ROOT / "runtime/research-factors/bao-totals.parquet"
+    try:
+        if not path.is_file():
+            return False
+        with duckdb.connect(config={"threads": 1}) as con:
+            matches = con.execute(
+                "SELECT volume,amount_fen FROM read_parquet(?) WHERE date=? AND code=? LIMIT 2",
+                [str(path), session, symbol]).fetchall()
+        if len(matches) != 1:
+            return False
+        volume, fen = matches[0]
+        return (type(volume) is int and type(fen) is int and volume == row["volume"]
+                and fen > 0 and abs(Decimal(str(row["amount"])) * 100 - fen) < Decimal("0.5"))
+    except (OSError, ValueError, duckdb.Error):
+        return False
+
+
 def _flow_conflict(row: dict, session: str, symbol: str, local: list[dict] | None = None) -> bool:
     """Compare like-for-like daily totals. Missing independent evidence is not a conflict."""
+    row.pop("totals_check", None)
     if not local or local[0]["date"] != session or local[0]["code"] != symbol:
         from contextlib import closing
         path = _ROOT / "runtime/marketdata/daily.sqlite"
@@ -314,8 +341,12 @@ def _flow_conflict(row: dict, session: str, symbol: str, local: list[dict] | Non
         if type(ref) not in (float, int) or not math.isfinite(ref) or ref <= 0:
             continue
         value = row.get(key)
-        if (type(value) not in (float, int) or not math.isfinite(value) or value <= 0
-                or abs(value - ref) > max(100, ref * 0.001)):
+        if type(value) not in (float, int) or not math.isfinite(value) or value <= 0:
+            return True
+        if abs(value - ref) > max(100, ref * 0.001):
+            if key == "amount" and _rounded_daily_verified(row, session, symbol, local[0]):
+                row["totals_check"] = "baostock_exact_daily_rounded"
+                continue
             return True
     return False
 

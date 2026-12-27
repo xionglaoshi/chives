@@ -793,3 +793,34 @@ def test_ended_flow_reference_respects_listing_period(tmp_path, monkeypatch):
     assert service._flow_conflict(row, '2026-10-12', '301139.SZ')
     assert not service._flow_conflict(row, '2026-10-13', '301139.SZ')
     assert not service._flow_conflict(row, '2026-10-12', '301139.SH')
+
+
+def test_coarse_amount_needs_independent_exact_totals(tmp_path, monkeypatch):
+    import duckdb
+    monkeypatch.setattr(service, "_ROOT", tmp_path)
+    folder = tmp_path / "runtime/research-factors"
+    folder.mkdir(parents=True)
+    p = folder / "bao-totals.parquet"
+    day, code = "2026-12-25", "000838.SZ"
+    def check(vol=458800, amount=146816, daily=150000):
+        row = dict(volume=vol, amount=amount, totals_check="untrusted")
+        ref = dict(code=code, date=day, volume=458800, amount=daily)
+        blocked = service._flow_conflict(row, day, code, [ref])
+        assert row.get("totals_check") == (None if blocked else "baostock_exact_daily_rounded")
+        return blocked
+    def write(d=day, c=code, n=1):
+        duckdb.execute("copy (select ? as date,? as code,458800 volume,14681600 amount_fen "
+                       "from range(?)) to ? (format parquet)", [d,c,n,str(p)])
+    assert check()
+    p.write_bytes(b"bad")
+    assert check()
+    write(d="2026-12-26")
+    assert check()
+    write(c="000838.SH")
+    assert check()
+    write(n=2)
+    assert check()
+    write()
+    assert not check() and not check(amount=146815.9999999)
+    assert check(vol=458801) and check(amount=146816.01) and check(amount=146816.005)
+    assert check(daily=149900) and check(daily=160000)
