@@ -860,3 +860,51 @@ def test_market_seconds_dates_markets_lunch_and_invalid_proofs(tmp_path, monkeyp
         write(**bad)
         result = history()
         assert "market-seconds" not in result and result["flow"]
+
+
+def test_separate_regular_and_after_hours_requires_proof(tmp_path, monkeypatch):
+    import duckdb
+    monkeypatch.setattr(service, "_ROOT", tmp_path)
+    root = tmp_path / "runtime/research-factors/post-close"
+    root.mkdir(parents=True)
+    day, code = "2026-10-28", "600340.SH"
+    path = root / (day + ".parquet")
+    values = dict(n_trades=105, volume=10500, amount=105000, buy_amount=60000,
+                  sell_amount=40000, unclassified_trades=5, unclassified_yuan=5000)
+    for side in ("buy","sell"):
+        for size in ("small","mid","large","xlarge"):
+            values[size+"_"+side] = values[side+"_amount"] if size == "small" else 0
+    raw = dict(date=day,wind_code=code,**values,unclassified_at_close=4,unclassified_before_open=1)
+    proof = dict(date=day,wind_code=code,n_trades=105,volume=10500,amount=105000,
+                 post_start=150500000,post_end=153000000,post_low=100000,post_high=100000,
+                 post_other=0, **{"post_"+k:0 for k in values})
+    proof.update(post_volume=500,post_amount=5000,post_n_trades=5,post_buy_amount=3000,
+                 post_small_buy=3000,post_unclassified_trades=2,post_unclassified_yuan=2000)
+    ref = dict(date=day,code=code,volume=10000,amount=100000,close=10)
+    def write(n=1,**changes):
+        data={**proof,**changes}
+        duckdb.execute("copy (select "+",".join('? as "' + k + '"' for k in data)+
+                       " from range(?)) to ? (format parquet)",[*data.values(),n,str(path)])
+    def reject():
+        row = raw.copy()
+        assert service._flow_conflict(row,day,code,[ref]) and row == raw
+    reject()
+    path.write_bytes(b'broken')
+    reject()
+    for bad in [dict(n=2),dict(post_other=1),dict(date='2026-10-29'),dict(wind_code='600340.SZ'),
+                dict(post_start=150459999),dict(post_end=153001000),dict(post_start=150560000),
+                dict(post_high=110000),dict(post_low=float('nan')),dict(post_small_buy=1),
+                dict(post_volume=501),dict(post_volume=-1),dict(post_unclassified_trades=5),
+                dict(post_amount=5001),dict(amount=106000),dict(post_n_trades=105)]:
+        write(**bad)
+        reject()
+    write()
+    row=raw.copy()
+    assert not service._flow_conflict(row,day,code,[ref])
+    assert row['totals_check']=='regular_session_verified'
+    assert (row['volume'],row['amount'],row['n_trades'])==(10000,100000,100)
+    assert row['small_buy']==row['buy_amount']==57000 and row['after_hours']['small_buy']==3000
+    assert row['unclassified_at_close']==2 and row['unclassified_trades']==3
+    assert row['unclassified_yuan']==3000 and row['after_hours']['unclassified_yuan']==2000
+    assert service._flow_conflict(raw.copy(),day,code,[{**ref,'amount':100101}])
+    assert service._flow_conflict(raw.copy(),day,code,[{**ref,'volume':10101}])

@@ -356,9 +356,99 @@ def _rounded_daily_verified(row: dict, session: str, symbol: str, bar: dict) -> 
         return False
 
 
+def _separate_after_hours(row: dict, session: str, symbol: str, bar: dict) -> bool:
+    """Use a verified Shanghai A-share partition only when regular totals match the bar."""
+    import duckdb
+    if session < "2026-07-06" or not re.fullmatch(r"(?:60[0135]|68[89])\d{3}\.SH", symbol):
+        return False
+    proof = _ROOT / "runtime/research-factors/post-close" / (session + ".parquet")
+    if not proof.is_file() or proof.is_symlink():
+        return False
+    try:
+        with duckdb.connect(config={"threads": 1}) as con:
+            cur = con.execute("SELECT * FROM read_parquet(?) WHERE date=? AND wind_code=? LIMIT 2",
+                              [str(proof), session, symbol])
+            names = [f[0] for f in cur.description]
+            matches = cur.fetchall()
+        if len(matches) != 1:
+            return False
+        item = dict(zip(names, matches[0]))
+        if (row.get("wind_code") != symbol or row.get("date") != session
+                or item["post_other"] != 0 or item["n_trades"] != row["n_trades"]
+                or item["volume"] != row["volume"] or not abs(item["amount"] - row["amount"]) < .005):
+            return False
+        start, end = item["post_start"], item["post_end"]
+        if not (type(start) is int and type(end) is int and 150500000 <= start <= end <= 153000999
+                and start % 100000 < 60000 and end % 100000 < 60000):
+            return False
+        if "close" not in bar:
+            local = _stock_session(_ROOT / "runtime/marketdata/daily.sqlite",
+                                   (datetime.fromisoformat(session) + timedelta(days=1)).date().isoformat(), symbol)
+            if not local or local[0]["date"] != session or any(local[0][k] != bar[k] for k in ("volume", "amount")):
+                return False
+            bar = local[0]
+        price = item["post_low"] / 10000
+        if not (0 < price == item["post_high"] / 10000 == bar["close"] and math.isfinite(price)):
+            return False
+        fields = ["n_trades", "volume", "amount", "unclassified_trades", "unclassified_yuan"]
+        buckets = ("small", "mid", "large", "xlarge")
+        for side in ("buy", "sell"):
+            fields.append(side + "_amount")
+            fields.extend(k + "_" + side for k in buckets)
+        post = {k: item["post_" + k] for k in fields}
+        regular = row.copy()
+        for key in fields:
+            left, right = row[key], post[key]
+            if not all(type(x) in (int, float) and math.isfinite(x) and x >= 0 for x in (left, right)):
+                return False
+            diff = left - right
+            if key in ("n_trades", "volume", "unclassified_trades"):
+                if diff < 0 or int(left) != left or int(right) != right:
+                    return False
+                regular[key] = int(diff)
+            else:
+                if diff <= -.005:
+                    return False
+                regular[key] = round(diff, 2)
+        regular["unclassified_at_close"] -= post["unclassified_trades"]
+        if not (0 <= regular["unclassified_at_close"] <= regular["unclassified_trades"]
+                - regular["unclassified_before_open"]):
+            return False
+        for part in (post, regular):
+            if not (0 < part["n_trades"] <= part["volume"] and part["amount"] > 0
+                    and 0 <= part["unclassified_trades"] <= part["n_trades"]
+                    and (part["unclassified_trades"] == 0) == (part["unclassified_yuan"] == 0)):
+                return False
+            if abs(part["buy_amount"] + part["sell_amount"] + part["unclassified_yuan"] - part["amount"]) >= .005:
+                return False
+            for side in ("buy", "sell"):
+                if abs(sum(part[k + "_" + side] for k in buckets) - part[side + "_amount"]) >= .005:
+                    return False
+        if not (abs(price * post["volume"] - post["amount"]) < .005
+                and bar["volume"] > 0 and bar["amount"] > 0
+                and abs(regular["volume"] - bar["volume"]) <= 100
+                and abs(regular["amount"] - bar["amount"]) <= 100):
+            return False
+        for key, suffix in (("volume", "shares"), ("amount", "yuan"), ("n_trades", "trades")):
+            if sum(regular.get(k + "_" + suffix) or 0 for k in ("auction", "open5", "last30")) > regular[key] + .001:
+                return False
+        for side in ("buy", "sell"):
+            for bucket in buckets:
+                key = bucket + "_" + side
+                if regular.get("open_" + key, 0) > regular[key] + .005:
+                    return False
+        post.update(price=price, first_ms=start, last_ms=end)
+        regular.update(after_hours=post, totals_check="regular_session_verified")
+        row.update(regular)
+        return True
+    except (KeyError, TypeError, ValueError, OverflowError, OSError, duckdb.Error):
+        return False
+
+
 def _flow_conflict(row: dict, session: str, symbol: str, local: list[dict] | None = None) -> bool:
     """Compare like-for-like daily totals. Missing independent evidence is not a conflict."""
     row.pop("totals_check", None)
+    row.pop("after_hours", None)
     if not local or local[0]["date"] != session or local[0]["code"] != symbol:
         from contextlib import closing
         path = _ROOT / "runtime/marketdata/daily.sqlite"
@@ -381,6 +471,8 @@ def _flow_conflict(row: dict, session: str, symbol: str, local: list[dict] | Non
         if len(ref_rows) != 1:
             return True
         local = [dict(zip(("volume", "amount"), ref_rows[0]))]
+    if _separate_after_hours(row, session, symbol, local[0]):
+        return False
     for key in ("volume", "amount"):
         ref = local[0][key]
         if type(ref) not in (float, int) or not math.isfinite(ref) or ref <= 0:
@@ -507,7 +599,7 @@ def moneyflow(code: str, start_date: str, end_date: str) -> dict[str, Any]:
                            "market_seconds": coverage,
                            "coverage_note": "仅沪深各市场连续竞价有成交记录的秒数统计，缺秒不能证明断流，未统计不等于零缺秒。",
                            "bucket_note": "按单笔成交额(元)分档: small<5万, mid 5-20万, large 20-100万, xlarge>=100万; main_net=large+xlarge 主动买-主动卖",
-                           "source_note": "自逐笔成交按 bs_flag 聚合（主动买/卖方向由数据源给出）；amount 为 price*volume 元"})
+                           "source_note": "有 after_hours 时该部分单列，外层量额、分档和净额均不含它。自逐笔成交按 bs_flag 聚合（主动买/卖方向由数据源给出）；amount 为 price*volume 元"})
 
 
 def opening_pressure(date: str, code: str, as_of: str) -> dict[str, Any]:
