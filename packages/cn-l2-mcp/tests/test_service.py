@@ -158,6 +158,16 @@ def test_profile_requires_same_completed_bar(tmp_path, monkeypatch):
         {"date": "2024-01-02", "wind_code": "600519.SH",
          "research_only": True, "eligible_for_fill": False}]
     assert "opening-profile" in query("2024-01-04")["missing"]
+    duckdb.execute("""COPY (SELECT '2024-01-02' AS date,'600519.SH' AS code,
+        100 AS samples,93000000 AS first_time,93457000 AS last_time,10.0 AS median_spread_bps,
+        .1 AS mean_imbalance1,repeat('a',64) AS raw_sha256,true AS research_only,
+        false AS eligible_for_fill) TO ? (FORMAT PARQUET)""", [str(root/"opening-quote-profile.parquet")])
+    assert "opening-quote-profile" in query("2024-01-02")["missing"]
+    observed, = query("2024-01-03")["records"]["opening-quote-profile"]
+    assert observed["date"] == "2024-01-02" and observed["samples"] == 100
+    assert observed["research_only"] and not observed["eligible_for_fill"]
+    assert observed["limit_basis"] == "official_limit_missing"
+    assert "opening-quote-profile" in query("2024-01-04")["missing"]
 
 
 def test_remote_flow_never_merges_exchanges_and_matches_opening_buckets(tmp_path, monkeypatch):

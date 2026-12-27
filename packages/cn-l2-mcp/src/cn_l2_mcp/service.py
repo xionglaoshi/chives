@@ -1284,6 +1284,15 @@ def historical_factors(date: str, code: str) -> dict[str, Any]:
         "daily": ("SELECT * FROM read_parquet(?) WHERE date<? AND " + _code_pred(code, "code")
                   + " QUALIFY dense_rank() OVER (ORDER BY date DESC)=1 LIMIT 2"),
         "opening-profile": ("SELECT * FROM read_parquet(?) WHERE date=? AND " + _code_pred(code)),
+        "opening-quote-profile": ("SELECT date,code,samples,first_time,last_time,median_spread_bps, "
+                                  "mean_imbalance1,raw_sha256,true AS research_only,false AS eligible_for_fill, "
+                                  "'official_limit_missing' AS limit_basis "
+                                  "FROM read_parquet(?) WHERE date=? AND research_only AND NOT eligible_for_fill "
+                                  "AND samples>0 AND first_time>=93000000 AND last_time<93500000 AND first_time<=last_time "
+                                  "AND isfinite(median_spread_bps) AND median_spread_bps>=0 "
+                                  "AND mean_imbalance1 BETWEEN -1 AND 1 "
+                                  "AND regexp_full_match(raw_sha256,'[a-f0-9]{64}') AND " + _code_pred(code, "code")
+                                  + " QUALIFY count(*) OVER (PARTITION BY date,code)=1 LIMIT 2"),
         "survey": _survey_query(code),
         "dividend-history": ("SELECT code, report_period, declared, record_date, ex_date, payment_date, "
                              "cash_per_share, stock_per_share, announcement_id, revision, "
@@ -1334,7 +1343,7 @@ def historical_factors(date: str, code: str) -> dict[str, Any]:
                 missing.append(key)
                 continue
             boundary = day
-            if key == "opening-profile":
+            if key in ("opening-profile", "opening-quote-profile"):
                 daily = result.get("daily")
                 if not daily:
                     missing.append(key)
@@ -1345,7 +1354,7 @@ def historical_factors(date: str, code: str) -> dict[str, Any]:
                 cur = con.execute(sql, [str(path), boundary])
                 names = [d[0] for d in cur.description]
                 data = [dict(zip(names, row)) for row in cur.fetchall()]
-                if key in ("daily", "opening-profile") and len(data) > 1:
+                if key in ("daily", "opening-profile", "opening-quote-profile") and len(data) > 1:
                     data = []
                 if key == "daily" and data:
                     stamp = data[0]["date"]
