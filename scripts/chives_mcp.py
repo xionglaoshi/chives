@@ -8,7 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from start import restore_user_site
+from start import restore_user_site, wait_for_instance_file
 sys.path.pop(0)
 restore_user_site()
 # Do not shadow the installed mcp SDK with this entry point.
@@ -41,7 +41,7 @@ if __name__ == "__main__":
         os.environ["CHIVES_MCP_ASSIST"]=agent
     if "--port" not in sys.argv:
         location=Path(os.environ.get("CHIVESMCP_HOME", ROOT))/"runtime/instance.json"
-        if not location.is_file():
+        if not wait_for_instance_file(location):
             raise SystemExit("请先启动本机 Chives，再重新连接。")
         sys.path.insert(0,str(ROOT))
         from start import load_address

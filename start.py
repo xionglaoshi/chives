@@ -126,6 +126,19 @@ def bind(port: int) -> socket.socket:
         raise
 
 
+def wait_for_instance_file(location: Path) -> bool:
+    """Allow the launcher to publish its atomic address after HTTP becomes ready."""
+    if location.is_file():
+        return True
+    if not location.with_name("service.lock").is_file():
+        return False
+    for _ in range(20):
+        time.sleep(0.1)
+        if location.is_file():
+            return True
+    return False
+
+
 def load_address() -> dict:
     try:
         address = json.loads(ADDRESS.read_text(encoding="utf-8"))

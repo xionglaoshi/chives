@@ -12,6 +12,24 @@ from scripts.release import allowed,portable_names
 
 
 class ServicePaths(unittest.TestCase):
+    def test_instance_publication_gap_is_bounded(self):
+        import start
+        with tempfile.TemporaryDirectory() as tmp, patch.object(start.time, "sleep") as sleep:
+            f = Path(tmp) / "instance.json"
+            self.assertFalse(start.wait_for_instance_file(f))
+            sleep.assert_not_called()
+            (f.parent / "service.lock").touch()
+            self.assertFalse(start.wait_for_instance_file(f))
+            self.assertEqual(sleep.call_count, 20)
+            sleep.reset_mock()
+            sleep.side_effect = lambda seconds: f.write_text("{}", encoding="utf-8")
+            self.assertTrue(start.wait_for_instance_file(f))
+            sleep.assert_called_once_with(0.1)
+            with patch.object(start, "ADDRESS", f):
+                self.assertEqual(start.load_address(), {})
+            self.assertTrue(start.wait_for_instance_file(f))
+            self.assertEqual(sleep.call_count, 1)
+
     def test_manual_queue_only_for_disposable_local_profiles(self):
         import os, start
         key = "CHIVES_TEST_MANUAL_TASKS"
