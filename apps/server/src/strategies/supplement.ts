@@ -43,12 +43,12 @@ export function decodeSupplementIndex(data:Buffer):SupplementIndex{
 }
 
 export async function readSupplementRemote(file:string){
-  const title=noticeYear.test(file);
-  const r=await fetch(SUPPLEMENT_URL+file,{redirect:'error',signal:AbortSignal.timeout(title?180000:20000)});
+  const title=noticeYear.test(file),reference=referencePaths.test(file);
+  const r=await fetch(SUPPLEMENT_URL+file,{redirect:'error',signal:AbortSignal.timeout(reference?900000:title?180000:20000)});
   if(!r.ok||!r.body)throw Error('补充数据暂不可用 '+r.status);
   const chunks:Uint8Array[]=[];let size=0;
   for await(const chunk of r.body){
-    size+=chunk.byteLength;if(size>(file==='index.json'?2*1024*1024:title?noticeLimit:MAX))throw Error('补充数据文件超限');
+    size+=chunk.byteLength;if(size>(file==='index.json'?2*1024*1024:reference?referenceLimit:title?noticeLimit:MAX))throw Error('补充数据文件超限');
     chunks.push(chunk);
   }
   return Buffer.concat(chunks);
@@ -208,6 +208,57 @@ export async function syncNoticeTables(root:string,get=readSupplementRemote){
     }
     const next=Buffer.from(JSON.stringify({...index,datasets:[{...data,files}]}));
     if(!previous||!next.equals(readFileSync(pointer)))save(pointer,next);
+    return library.stats;
+  }finally{library.close();}
+}
+
+const referenceIds=['price-limits','share-capital-daily','margin-detail'] as const;
+const referenceLimit=96*1024*1024;
+const referencePaths=/^(?:margin\/margin-detail|reference\/(?:share_capital_daily|price_limits)\/20[0-9]{2})\.parquet$/;
+
+/** The daily references are independent of event/notice coverage and never include the news corpus. */
+export async function syncReferenceTables(root:string,get=readSupplementRemote){
+  const library=supplementLibrary(root,get);
+  try{
+    const index=await library.manifest();
+    const dir=join(root,'reference-days'),pointer=join(dir,'current.json');
+    mkdirSync(dir,{recursive:true,mode:0o700});
+    const old=statSync(pointer,{throwIfNoEntry:false})?decodeSupplementIndex(readFileSync(pointer)):undefined;
+    const selected=referenceIds.map(id=>{
+      const d=index.datasets.find(item=>item.id===id);
+      if(!d||!d.rows||d.dateColumn!=='date'||!DAY.test(d.from)||!DAY.test(d.to))throw Error('缺历史参考表 '+id);
+      const from=Number(d.from.slice(0,4)),to=Number(d.to.slice(0,4));
+      if(to-from>19||d.files.length!==(id==='margin-detail'?1:to-from+1))throw Error('参考表分片数量异常 '+id);
+      const paths=d.files.map(f=>f.path).sort();
+      for(const [i,path] of paths.entries()){
+        const expected=id==='margin-detail'?'margin/margin-detail.parquet':
+          'reference/'+(id==='price-limits'?'price_limits':'share_capital_daily')+'/'+(from+i)+'.parquet';
+        if(path!==expected)throw Error('参考表路径不匹配 '+id);
+      }
+      if(d.files.some(f=>f.bytes<8||f.bytes>(id==='margin-detail'?referenceLimit:noticeLimit)))throw Error('参考表分片超限 '+id);
+      const previous=old?.datasets.find(item=>item.id===id);
+      if(previous&&(previous.from<d.from||previous.to>d.to))throw Error('参考表覆盖缩小 '+id);
+      return d;
+    });
+    for(const d of selected)for(const f of d.files){
+      const dest=join(dir,f.sha256+'.parquet');
+      const valid=(body:Buffer)=>body.length===f.bytes&&sha(body)===f.sha256&&
+        body.subarray(0,4).toString()==='PAR1'&&body.subarray(-4).toString()==='PAR1';
+      let hit=false;
+      for(const path of [dest,join(root,f.path)]){
+        if(statSync(path,{throwIfNoEntry:false})?.size!==f.bytes)continue;
+        const body=readFileSync(path);
+        if(!valid(body))continue;
+        if(path!==dest)save(dest,body);
+        hit=true;library.stats.cacheHits++;break;
+      }
+      if(hit)continue;
+      const body=await get(f.path);library.stats.requests++;
+      if(!valid(body))throw Error('参考表校验失败 '+d.id);
+      save(dest,body);
+    }
+    const body=Buffer.from(JSON.stringify({...index,datasets:selected}));
+    if(!old||!body.equals(readFileSync(pointer)))save(pointer,body);
     return library.stats;
   }finally{library.close();}
 }

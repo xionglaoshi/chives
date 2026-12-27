@@ -362,3 +362,24 @@ def test_annual_title_files_are_offline_verified_and_time_scoped(tmp_path, monke
     damaged = service.historical_factors('2025-07-16', '300841.SZ')['data']
     assert not damaged['records']['notices'] and 'notices' in damaged['missing']
     assert damaged['records']['daily'][0]['date'] == '2025-07-11'
+
+
+def test_standard_daily_cache_before_simulation_without_private_factors(tmp_path, monkeypatch):
+    import sqlite3
+    monkeypatch.setattr(service, '_ROOT', tmp_path)
+    path = tmp_path / 'runtime/marketdata'
+    path.mkdir(parents=True)
+    db = sqlite3.connect(path / 'daily.sqlite')
+    db.execute('create table bars(code,date,open,high,low,close,volume,amount)')
+    db.executemany('insert into bars values(?,?,?,?,?,?,?,?)', [
+        ('600519.SH','2025-07-11',8,9,7,8,200,1600),
+        ('600519.SH','2025-07-14',8,9,7,8,0,0),
+        ('600519.SZ','2025-07-14',10,11,9,10,200,2000),
+        ('600519.SH','2025-07-15',10,11,9,10,200,2000),
+    ])
+    db.commit()
+    db.close()
+    r = service.historical_factors('2025-07-15', '600519.SH')['data']
+    assert r['records']['daily'][0]['date'] == '2025-07-11'
+    assert r['records']['daily'][0]['daily_only'] and 'daily-factors' in r['missing']
+    assert not service.historical_factors('2025-07-11', '600519.SH')['data']['records']['daily']

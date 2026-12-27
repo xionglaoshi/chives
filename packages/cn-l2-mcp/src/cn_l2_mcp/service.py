@@ -537,6 +537,29 @@ def _historical_notices(con, root: Path, day: str, code: str) -> list[dict[str, 
     return sorted(visible, key=lambda row: (row["disclosed"], row["announcement_id"]), reverse=True)[:20]
 
 
+def _stock_session(path: Path, day: str, code: str) -> list[dict]:
+    """The standard local daily cache can anchor reference tables without private factors."""
+    from contextlib import closing
+    if not path.is_file() or not re.fullmatch(r"[0-9]{6}[.](SH|SZ)", code):
+        return []
+    try:
+        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=1)) as db:
+            db.execute("PRAGMA trusted_schema=OFF")
+            row = db.execute("SELECT date,open,high,low,close,volume,amount FROM bars "
+                             "WHERE code=? AND date<? AND volume>0 ORDER BY date DESC LIMIT 1",
+                             (code, day)).fetchone()
+            if not row or _day(row[0]) != row[0] or row[0] >= day:
+                return []
+            stamp, op, high, low, close, volume, amount = row
+            if (not all(isinstance(v, (int, float)) and math.isfinite(v) for v in row[1:])
+                    or not 0 < low <= min(close, op) <= max(close, op) <= high or amount < 0):
+                return []
+            return [dict(date=stamp, code=code, open=op, high=high, low=low, close=close,
+                         volume=volume, amount=amount, daily_only=True)]
+    except (ValueError, TypeError, sqlite3.Error, OSError):
+        return []
+
+
 def historical_factors(date: str, code: str) -> dict[str, Any]:
     """Completed sessions only. Announcement-day intraday times are unknown."""
     import duckdb
@@ -573,6 +596,10 @@ def historical_factors(date: str, code: str) -> dict[str, Any]:
             missing.append("notices")
         for key, sql in queries.items():
             path = root / (key + ".parquet")
+            if key == "daily" and not path.is_file():
+                result[key] = _stock_session(_ROOT / "runtime/marketdata/daily.sqlite", day, code)
+                missing.append("daily-factors" if result[key] else "daily")
+                continue
             if not path.is_file():
                 missing.append(key)
                 continue

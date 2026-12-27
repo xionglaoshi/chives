@@ -33,3 +33,33 @@ def test_checked_sessions_do_not_mix_no_hit_and_missing_or_read_the_future(tmp_p
     meta = next(x for x in rows if x["id"]=="lhb-detail")["files"][0]
     (folder/(meta["sha256"]+".parquet")).write_bytes(b'x'*meta["bytes"])
     assert selected_tables("2024-02-05","600519.SH")[0] == {}
+
+
+def test_reference_margin_is_market_and_session_specific(tmp_path, monkeypatch):
+    from chives_data import history_sessions as h
+    monkeypatch.setattr(h, "ROOT", tmp_path / "sessions")
+    folder = tmp_path / 'reference-days'
+    folder.mkdir()
+    path = folder / 'data'
+    duckdb.execute("""copy (select * from (values
+      ('2026-12-24','szse','000001',100,50,NULL,10,2,NULL,20,120),
+      ('2026-12-24','sse','000001',999,999,100,1,9,11,NULL,NULL),
+      ('2026-12-24','sse','600519',100,50,30,1,9,11,NULL,NULL),
+      ('2026-12-25','sse','600519',200,80,40,4,12,11,NULL,NULL))
+      t(date,market,code,financing_balance,financing_buy,financing_repay,short_quantity,short_sell,
+      short_repay,short_balance,margin_balance)) to ? (format parquet)""",[str(path)])
+    body = path.read_bytes()
+    digest = hashlib.sha256(body).hexdigest()
+    p = path.rename(folder / (digest + '.parquet'))
+    datasets = [dict(id=k, to='2026-12-24', files=[], **{'from':'2026-12-01'}) for k in h.REFERENCE_FIELDS]
+    next(x for x in datasets if x['id']=='margin-detail')['files'] = [
+        dict(path='margin/margin-detail.parquet', bytes=len(body), sha256=digest)]
+    (folder / 'current.json').write_text(json.dumps(dict(schema='chives-supplement-v1', datasets=datasets)))
+    def get(day, code):
+        return h.selected_references(day,code)[0].get('margin-detail')
+    assert get('2026-12-24','000001.SZ')['financing_net_buy'] is None
+    assert get('2026-12-24','600519.SH')['financing_net_buy']==20
+    assert not get('2026-12-25','600519.SH')
+    assert not get('2026-12-23','600519.SH')
+    p.write_bytes(body[:-1]+b'X')
+    assert not get('2026-12-24','600519.SH')

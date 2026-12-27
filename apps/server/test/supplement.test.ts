@@ -113,3 +113,30 @@ it('fetches title files only, reuses offline and preserves the last complete sel
    expect(readFileSync(pointer)).toEqual(orig);
  }finally{rmSync(dir,{recursive:true,force:true});}
 });
+
+it('pins the reference years, resumes cached files and keeps old pointers on failed refresh',async()=>{
+ const {syncReferenceTables}=await import('../src/strategies/supplement.js');
+ const {unlinkSync}=await import('node:fs');
+ const dir=mkdtempSync(join(tmpdir(),'chives-reference-'));
+ const paths=['reference/price_limits/2026.parquet','reference/share_capital_daily/2026.parquet','margin/margin-detail.parquet'];
+ const ids=['price-limits','share-capital-daily','margin-detail'];
+ const body=(path:string)=>Buffer.from('PAR1'+path+'PAR1');
+ const meta=(path:string)=>({path,bytes:body(path).length,sha256:sha(body(path))});
+ const datasets=ids.map((id,i)=>({id,dateColumn:'date',required:true,from:'2026-01-01',to:'2026-12-24',rows:1,files:[meta(paths[i]!)]}));
+ const index=()=>pack(Buffer.alloc(0),{datasets});
+ try{
+  const calls:string[]=[];
+  await syncReferenceTables(dir,async f=>{calls.push(f);return f==='index.json'?index():body(f);});
+  expect(calls).toEqual(['index.json',...paths]);
+  const pointer=join(dir,'reference-days','current.json'),saved=readFileSync(pointer);
+  expect((await syncReferenceTables(dir,async()=>{throw Error('offline');})).requests).toBe(0);
+  unlinkSync(join(dir,'index.json'));
+  datasets[0]!.files[0]!.sha256='0'.repeat(64);
+  await expect(syncReferenceTables(dir,async f=>f==='index.json'?index():body(f))).rejects.toThrow('校验失败');
+  expect(readFileSync(pointer)).toEqual(saved);
+  unlinkSync(join(dir,'index.json'));
+  datasets[0]!.files=[meta('reference/price_limits/2025.parquet')];
+  await expect(syncReferenceTables(dir,async()=>index())).rejects.toThrow('路径不匹配');
+  expect(readFileSync(pointer)).toEqual(saved);
+ }finally{rmSync(dir,{recursive:true,force:true});}
+});
