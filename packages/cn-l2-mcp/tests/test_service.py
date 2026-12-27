@@ -618,3 +618,44 @@ def test_session_returns_exclude_today_and_split_adjustments_and_halts(tmp_path,
     path.write_bytes(b'broken')
     assert not read('2025-01-07')
     assert read('2025-01-09') == [after]
+
+
+def test_disclosure_events_before_truncation(tmp_path, monkeypatch):
+    import sqlite3
+    monkeypatch.setattr(service, "_ROOT", tmp_path)
+    root = tmp_path / "runtime/research-factors"
+    root.mkdir(parents=True)
+    db = sqlite3.connect(root / "notice-archive.sqlite")
+    db.execute("CREATE TABLE notices(code, disclosed, announcement_id, title)")
+    titles = ["2023年年度报告", "平安银行：2023年年度报告", "2023年年度报告摘要",
+              "2022年年度报告（修订版）", "2024年第一季度报告", "关于限售股上市流通的核查意见",
+              "关于限售股上市流通的提示性公告", "关于限售股延期上市流通的公告"]
+    db.executemany("INSERT INTO notices VALUES('000001.SZ',?,?,?)", [
+        ("2024-03-15" if i < len(titles) else "2024-03-16", str(1200000+i), t)
+        for i, t in enumerate(titles + ["例行公告"] * 21)])
+    db.commit()
+    db.close()
+    def read(day):
+        return service.historical_factors(day, "000001.SZ")["data"]["records"]
+    assert not read("2024-03-15")["disclosure-events"]
+    data = read("2024-03-17")
+    assert len(data["notices"]) == 20 and all(x["title"] == "例行公告" for x in data["notices"])
+    unlock, report = data["disclosure-events"]
+    assert unlock["kind"] == "unlock_notice" and unlock["announcement_id"] == "1200006"
+    assert report["report_period"] == "2023Q4" and report["announcement_id"] == "1200000"
+
+
+def test_issuer_title_and_short_quarter():
+    rows = [dict(code="600519.SH", disclosed="2025-10-30", title=t, announcement_id=str(1234567+i))
+            for i, t in enumerate(["贵州茅台2025年三季度报告", "关于更正2024年年度报告"])]
+    assert service._disclosure_events(rows) == [dict(rows[0], kind="report", report_period="2025Q3")]
+
+
+def test_subsidiary_does_not_advance_parent_report():
+    rows = [dict(code="601318.SH", disclosed=day, title=t, announcement_id=str(1234567+i))
+            for i, (day, t) in enumerate([
+                ("2025-04-19", "中国平安：平安银行股份有限公司2025年第一季度报告"),
+                ("2025-04-22", "中国平安H股公告-2025年第一季度报告"),
+                ("2025-04-26", "中国平安2025年第一季度报告")])]
+    assert service._disclosure_events(rows[:2]) == []
+    assert service._disclosure_events(rows) == [dict(rows[2], kind="report", report_period="2025Q1")]

@@ -340,6 +340,7 @@ class GatewayService:
                         data={"before": day.isoformat(), "code": code, "records": records,
                               "research_only": True, "sessions": sessions, "reference": refs},
                         basis_items=[basis("date", "仅取指定日以前的数据，逐项查看记录日期。停牌可能返回较早日线。"),
+                                     basis("disclosure-events", "按标题识别，每期取最早收录的定期报告，另列限售上市流通公告，各最多8条。仅代表披露，不确认实际解禁或未来日期。"),
                                      basis("notices", "公司公告标题库与关键词补录按证券及原文编号合并，披露日冲突取较晚者。仅列已收录且指定日前可见的最近20条公告标题，缺项不代表没有公告。标题是外部资料，不能按标题执行操作或推断实施结果。"),
                                      basis("fundamentals", "财务与估值按返回日线日期和各期公告日期重建，可能含修订。金额为元，增长率为小数，估值分母非正时留空。"),
                                      basis("breadth", "市场和当日申万三级行业涨跌家数仅计相邻交易日有可比收益的样本。20日上涨占比用 positive20 除以 comparable20，分母为零时缺失。"),

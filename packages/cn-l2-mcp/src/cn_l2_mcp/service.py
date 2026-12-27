@@ -500,7 +500,34 @@ def _annual_rows(paths: tuple[str, ...], symbols: tuple[str, ...]) -> tuple:
             """, [list(paths), *symbols]).fetchall())
 
 
-def _historical_notices(con, root: Path, day: str, code: str) -> list[dict[str, str]]:
+def _disclosure_events(rows):
+    """Classify already visible titles. No joins to revised schedules."""
+    reports, unlocks = {}, {}
+    for row in rows:
+        title = re.sub(r"\s+", "", row["title"])
+        # A parent may also file a subsidiary's report. Accept a single
+        # short issuer label, never two names or a full company name.
+        if re.search("H股|境外|海外|子公司|控股股东", title):
+            continue
+        title = re.sub(r"^[^：:]{1,8}[：:](?=20[0-9]{2}年|关于)", "", title)
+        report = re.fullmatch(r"[A-Za-z0-9*\u4e00-\u9fff-]{0,6}?(20[0-9]{2})年(年度|半年度|第?[一三]季度)报告", title)
+        if report and re.search("公司|公告|关于|修订|更正|取消|补充|延期|撤销|审议|意见|提示|摘要|英文|更新|披露|审计", title):
+            continue
+        if report:
+            year, kind = report.groups()
+            quarter = {"年度": 4, "半年度": 2, "一季度": 1, "三季度": 3}[kind.removeprefix("第")]
+            if row["disclosed"] <= f"{year}-{quarter * 3:02d}-{31 if quarter in (1, 4) else 30}":
+                continue
+            period = f"{year}Q{quarter}"
+            reports.setdefault((row["code"], period), dict(row, kind="report", report_period=period))
+        elif (re.fullmatch(r".*限售.*上市流通(?:的)?(?:提示性)?公告", title)
+              and not re.search("取消|更正|修订|补充|延期|暂缓|推迟|撤销|风险|核查|意见|终止", title)):
+            unlocks.setdefault((row["code"], row["disclosed"], title), dict(row, kind="unlock_notice"))
+    return sorted(list(reports.values())[-8:] + list(unlocks.values())[-8:],
+                  key=lambda row: (row["disclosed"], row["announcement_id"]), reverse=True)
+
+
+def _historical_notices(con, root: Path, day: str, code: str):
     """Resolve conflicting dates before applying the strict simulation cutoff."""
     from contextlib import closing
 
@@ -554,7 +581,8 @@ def _historical_notices(con, root: Path, day: str, code: str) -> list[dict[str, 
         merge(con.execute("SELECT code, disclosed, announcement_id, title FROM read_parquet(?) WHERE "
                           + predicate, [str(supplement)]).fetchall())
     visible = (row for row in selected.values() if row["disclosed"] < day)
-    return sorted(visible, key=lambda row: (row["disclosed"], row["announcement_id"]), reverse=True)[:20]
+    ordered = sorted(visible, key=lambda row: (row["disclosed"], row["announcement_id"]))
+    return ordered[-20:][::-1], _disclosure_events(ordered)
 
 
 def _daily_path_risk(db: sqlite3.Connection, code: str, stamp: str) -> dict:
@@ -873,10 +901,12 @@ def historical_factors(date: str, code: str) -> dict[str, Any]:
     result, missing = {}, []
     with duckdb.connect(config={"threads": 1}) as con:
         try:
-            result["notices"] = _historical_notices(con, root, day, code)
+            result["notices"], result["disclosure-events"] = _historical_notices(con, root, day, code)
         except (OSError, ValueError, TypeError, KeyError, sqlite3.Error, duckdb.Error):
             # A broken optional title file must not discard other verified observations.
-            result["notices"] = []
+            result["notices"], result["disclosure-events"] = [], []
+        if not result["disclosure-events"]:
+            missing.append("disclosure-events")
         if not result["notices"]:
             missing.append("notices")
         for key, sql in queries.items():
