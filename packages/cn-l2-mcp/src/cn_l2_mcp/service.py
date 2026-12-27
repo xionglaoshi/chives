@@ -356,6 +356,31 @@ def _rounded_daily_verified(row: dict, session: str, symbol: str, bar: dict) -> 
         return False
 
 
+def _verified_close_boundary(item: dict, regular: dict, price: float) -> bool:
+    """Reconcile a single late timestamp with both daily and final six bar totals."""
+    stamp, n = item["other_first"], item["post_other"]
+    shares, yuan = item["other_volume"], item["other_amount"]
+    if not (type(stamp) is int and 150001000 <= stamp < 150002000 and stamp == item["other_last"]
+            and type(n) is int and n > 0 and type(shares) in (float, int) and int(shares) == shares >= n
+            and item["other_low"] == item["other_high"] == item["post_low"]
+            and abs(yuan - shares * price) < .005 and item["tail_count"] == 6
+            and item["tail_close"] == price and regular["volume"] == item["ref_volume"]
+            and abs(regular["amount"] - item["ref_amount"]) < .005):
+        return False
+    v, a, trades = regular["last30_shares"], regular["last30_yuan"], regular["last30_trades"]
+    low, high = regular["last30_low"], regular["last30_high"]
+    if not (0 < trades <= v and int(v) == v and 0 < low <= a / v + 1e-7
+            and a / v <= high + 1e-7 and v + shares == item["tail_volume"]
+            and abs(a + yuan - item["tail_amount"]) <= 3.000001):
+        return False
+    regular.update(last30_trades=trades + n, last30_shares=int(v + shares),
+                   last30_yuan=round(a + yuan, 2), last30_vwap=(a + yuan) / (v + shares),
+                   last30_low=min(low, price), last30_high=max(high, price),
+                   close_boundary=dict(time_ms=stamp, trades=n, volume=int(shares),
+                                       amount=yuan, price=price, included_in_last30=True))
+    return True
+
+
 def _separate_after_hours(row: dict, session: str, symbol: str, bar: dict) -> bool:
     """Use a verified Shanghai A-share partition only when regular totals match the bar."""
     import duckdb
@@ -374,7 +399,7 @@ def _separate_after_hours(row: dict, session: str, symbol: str, bar: dict) -> bo
             return False
         item = dict(zip(names, matches[0]))
         if (row.get("wind_code") != symbol or row.get("date") != session
-                or item["post_other"] != 0 or item["n_trades"] != row["n_trades"]
+                or item["n_trades"] != row["n_trades"]
                 or item["volume"] != row["volume"] or not abs(item["amount"] - row["amount"]) < .005):
             return False
         start, end = item["post_start"], item["post_end"]
@@ -429,6 +454,8 @@ def _separate_after_hours(row: dict, session: str, symbol: str, bar: dict) -> bo
                 and abs(regular["volume"] - bar["volume"]) <= 100
                 and abs(regular["amount"] - bar["amount"]) <= 100):
             return False
+        if item["post_other"] != 0 and not _verified_close_boundary(item, regular, price):
+            return False
         for key, suffix in (("volume", "shares"), ("amount", "yuan"), ("n_trades", "trades")):
             if sum(regular.get(k + "_" + suffix) or 0 for k in ("auction", "open5", "last30")) > regular[key] + .001:
                 return False
@@ -477,6 +504,7 @@ def _flow_conflict(row: dict, session: str, symbol: str, local: list[dict] | Non
     """Compare like-for-like daily totals. Missing independent evidence is not a conflict."""
     row.pop("totals_check", None)
     row.pop("after_hours", None)
+    row.pop("close_boundary", None)
     if not local or local[0]["date"] != session or local[0]["code"] != symbol:
         ref_rows = _daily_totals(session, symbol)
         if not ref_rows:
@@ -616,7 +644,7 @@ def moneyflow(code: str, start_date: str, end_date: str) -> dict[str, Any]:
                            "market_seconds": coverage,
                            "coverage_note": "仅沪深各市场连续竞价有成交记录的秒数统计，缺秒不能证明断流，未统计不等于零缺秒。",
                            "bucket_note": "按单笔成交额(元)分档: small<5万, mid 5-20万, large 20-100万, xlarge>=100万; main_net=large+xlarge 主动买-主动卖",
-                           "source_note": "有 after_hours 时该部分单列，外层量额、分档和净额均不含它。自逐笔成交按 bs_flag 聚合（主动买/卖方向由数据源给出）；amount 为 price*volume 元"})
+                           "source_note": "close_boundary 已计入尾盘和盘中总额，不重复相加。有 after_hours 时该部分单列，外层量额、分档和净额均不含它。自逐笔成交按 bs_flag 聚合（主动买/卖方向由数据源给出）；amount 为 price*volume 元"})
 
 
 def opening_pressure(date: str, code: str, as_of: str) -> dict[str, Any]:

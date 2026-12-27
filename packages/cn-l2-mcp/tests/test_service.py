@@ -909,6 +909,22 @@ def test_separate_regular_and_after_hours_requires_proof(tmp_path, monkeypatch):
     assert service._flow_conflict(raw.copy(),day,code,[{**ref,'amount':100101}])
     assert service._flow_conflict(raw.copy(),day,code,[{**ref,'volume':10101}])
 
+    raw.update(last30_shares=500,last30_yuan=5000,last30_trades=5,last30_low=10,last30_high=10,last30_vwap=10)
+    boundary=dict(post_other=2,other_first=150001200,other_last=150001200,other_volume=200,
+                  other_amount=2000,other_low=100000,other_high=100000,tail_count=6,tail_close=10,
+                  ref_volume=10000,ref_amount=100000,tail_volume=700,tail_amount=7003)
+    for bad in [dict(other_last=150001201),dict(other_first=150002000,other_last=150002000),
+                dict(other_low=99999),dict(tail_count=5),dict(tail_close=9),dict(tail_volume=701),
+                dict(tail_amount=7003.01),dict(ref_amount=100000.01),dict(ref_volume=9999),
+                dict(other_amount=1999),dict(post_other=201)]:
+        write(**{**boundary,**bad})
+        reject()
+    write(**boundary)
+    row=raw.copy()
+    assert not service._flow_conflict(row,day,code,[ref])
+    assert row['close_boundary']['time_ms']==150001200 and row['volume']==10000
+    assert (row['last30_shares'],row['last30_yuan'],row['last30_trades'],row['last30_vwap'])==(700,7000,7,10)
+
 
 def test_missing_flow_with_active_bar_is_not_no_trades(tmp_path, monkeypatch):
     import duckdb
