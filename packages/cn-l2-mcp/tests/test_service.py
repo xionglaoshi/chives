@@ -571,3 +571,50 @@ def test_flow_windows_round_trip_and_never_bridge_a_rejected_audit(tmp_path, mon
     assert 'flow' in read()['missing']
     path.write_bytes(b'broken')
     assert 'flow' in read()['missing'] and read()['records']['daily']
+
+
+def test_session_returns_exclude_today_and_split_adjustments_and_halts(tmp_path, monkeypatch):
+    import json
+    import math
+    import sqlite3
+    import duckdb
+    monkeypatch.setattr(service, "_ROOT", tmp_path)
+    calendar = tmp_path / 'config/trade_calendar.json'
+    calendar.parent.mkdir()
+    calendar.write_text(json.dumps(['2025-01-03', '2025-01-06', '2025-01-07', '2025-01-08']))
+    raw = tmp_path / 'runtime/marketdata/daily.sqlite'
+    raw.parent.mkdir(parents=True)
+    with sqlite3.connect(raw) as db:
+        db.execute('create table bars(code,date,open,high,low,close,volume,amount,adj_factor)')
+        db.executemany("insert into bars values('600519.SH',?,?,?,?,?,100,1000,?)", [
+            ('2025-01-03', 20,20,20,20,1), ('2025-01-06', 11,12,10,12,2),
+            ('2025-01-08', 16,16,16,16,2)])
+    def read(day):
+        return service.historical_factors(day, '600519.SH')['data']['records'].get('session-returns', [])
+    first, = read('2025-01-06')
+    assert first['date'] == '2025-01-03' and 'close_location' not in first and 'overnight_return' not in first
+    row, = read('2025-01-07')
+    assert math.isclose(row['overnight_return'], .1) and math.isclose(row['intraday_return'], 1/11)
+    assert row['gap_reached'] and row['close_location'] == 1 and row['previous_session'] == '2025-01-03'
+    after, = read('2025-01-09')
+    assert 'overnight_return' not in after and 'gap_reached' not in after and after['intraday_return'] == 0
+    root = tmp_path/'runtime/research-factors'
+    root.mkdir()
+    duckdb.execute("copy (select '2025-01-06' as date, '600519.SH' code, 0.2 ret1) to ? (format parquet)",
+                   [str(root/'daily.parquet')])
+    path = root/'session-returns.parquet'
+    def write(previous='2025-01-03', n=1, gap=.1):
+        duckdb.execute("""copy (select '2025-01-06' as date,'600519.SH' code,1/11 intraday_return,
+                       2/11 range_over_open,1 close_location,? previous_session,? overnight_return,
+                       true gap_reached from range(?)) to ? (format parquet)""",[previous,gap,n,str(path)])
+    write()
+    assert read('2025-01-07')[0]['gap_reached']
+    write('2025-01-07')
+    assert not read('2025-01-07')
+    write(n=2)
+    assert not read('2025-01-07')
+    write(gap=.2)
+    assert not read('2025-01-07')
+    path.write_bytes(b'broken')
+    assert not read('2025-01-07')
+    assert read('2025-01-09') == [after]
