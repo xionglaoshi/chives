@@ -201,3 +201,25 @@ class Execution(unittest.TestCase):
         row["knownAt"]="2024-12-25T15:59:59.000Z"
         with self.assertRaises(ValueError):
             distribution_index(gzip.compress(json.dumps(pack).encode()),day)
+
+
+class ReviewedDistributions(unittest.TestCase):
+    def test_reviewed_gaps_only(self):
+        import gzip, json
+        from opening_windows import distribution_index
+        code, day = '603237.SH', '2026-06-09'
+        gap = dict(code=code, exDate=day, filingDate='2026-06-03')
+
+        def read(items):
+            body = dict(schema='chives-distributions-v1', through=day, actions=[], missing=items, reviews=[])
+            return distribution_index(gzip.compress(json.dumps(body).encode()), day)
+
+        actions, missing, _ = read([gap, dict(code=code, exDate='2024-07-08', filingDate='2024-07-02')])
+        self.assertFalse(missing)
+        self.assertEqual(actions[day, code]['cashForReference'], 0.495)
+        self.assertEqual(actions['2024-07-08', code]['stockForReference'], 0.39)
+        for gaps in ([gap, gap], [dict(gap, filingDate='2026-06-04')]):
+            actions, missing, _ = read(gaps)
+            self.assertFalse(actions)
+            self.assertIn((day, code), missing)
+        self.assertFalse(read([])[0])

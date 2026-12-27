@@ -287,8 +287,20 @@ const historicalPack=z.object({
   reviews:z.array(correctionIndex).max(60000),
   missing:z.array(z.object({code:common.code,filingDate:day,exDate:day}).strict()).max(60000),
 }).strict();
-export function historicalDistributions(payload:unknown,local:Pick<CompanyActionStore,'assess'>){
+export function historicalDistributions(payload:unknown,local:Pick<CompanyActionStore,'assess'>,checked?:Buffer){
   const pack=historicalPack.parse(payload);
+  if(checked){
+    if(createHash('sha256').update(checked).digest('hex')!=='d2a868f6600a1c3bf0819d4e0abd4ba3eff0b749186188965bbcaee21b241667')
+      throw Error('已核分派记录摘要不符');
+    const rows=z.array(distributionAction).parse(JSON.parse(checked.toString('utf8')));
+    for(const term of rows){
+      const gaps=pack.missing.filter(g=>g.code===term.code&&g.exDate===term.exDate);
+      if(gaps.length!==1||gaps[0]!.filingDate!==publicationDay(term)||term.exDate>pack.through||
+         pack.actions.some(a=>a.id===term.id))continue;
+      pack.actions.push(term);
+      pack.missing=pack.missing.filter(g=>g!==gaps[0]);
+    }
+  }
   const byCode=new Map<string,Distribution[]>(),reviews=new Map<string,CompanyActionCorrectionIndex[]>();
   function verify(source:string,date:string,at:string){
     historicalSource.parse(source);

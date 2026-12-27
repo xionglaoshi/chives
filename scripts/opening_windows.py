@@ -218,6 +218,18 @@ def distribution_index(blob, through, advertised=None):
     if pack["schema"] != "chives-distributions-v1" or pack["through"] < through:
         raise ValueError("分派文件未覆盖研究截止日")
     actions, missing, reviews = {}, set(), {}
+    file = ROOT / "config" / "reviewed-distributions.json"
+    if file.is_file():
+        verified = file.read_bytes()
+        if hashlib.sha256(verified).hexdigest() != "d2a868f6600a1c3bf0819d4e0abd4ba3eff0b749186188965bbcaee21b241667":
+            raise ValueError("已核分派记录摘要不符")
+        for term in json.loads(verified):
+            gaps = [g for g in pack["missing"] if (g["code"],g["exDate"]) == (term["code"],term["exDate"])]
+            if (len(gaps) != 1 or gaps[0]["filingDate"] != term["knownAt"][:10]
+                    or term["exDate"] > pack["through"] or any(a["id"] == term["id"] for a in pack["actions"])):
+                continue
+            pack["missing"].remove(gaps[0])
+            pack["actions"].append(term)
     for key in ("actions", "missing", "reviews"):
         if not isinstance(pack[key], list) or len(pack[key]) > 60000:
             raise ValueError("分派文件条数无效")

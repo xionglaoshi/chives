@@ -1,5 +1,5 @@
 import {createHash,randomUUID} from 'node:crypto';
-import {mkdirSync,readFileSync,statSync,renameSync,rmSync,writeFileSync} from 'node:fs';
+import {existsSync,mkdirSync,readFileSync,statSync,renameSync,rmSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import type {HistoricalBar,WindowPolicy,WindowBatch} from './fund-execution.js';
@@ -165,7 +165,10 @@ export function windowLibrary(root:string,daily:string,cache:string,signal:Abort
     const {payload,commit}=await auxiliary('distributions.json.gz',item);
     if(item.through&&payload.through!==item.through)throw Error('分派文件与索引截止日不一致');
     if(payload.through<last)throw Error('公共分派复核未覆盖模拟截止日');
-    combined=historicalDistributions(payload,{assess});
+    const verifiedPath=join(root,'config','reviewed-distributions.json');
+    const checked=existsSync(verifiedPath)?readFileSync(verifiedPath):undefined;
+    combined=historicalDistributions(payload,{assess},checked);
+    if(checked)Object.assign(stats,{reviewedDistributionHash:sha(checked).toString('hex')});
     commit();
     Object.assign(stats,{distributionHash:item.sha256,distributionCount:payload.actions.length});
   }

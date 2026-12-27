@@ -1,0 +1,31 @@
+[
+  {
+    "code": "603237.SH",
+    "id": "603237.SH@2024-07-08",
+    "recordDate": "2024-07-05",
+    "exDate": "2024-07-08",
+    "paymentDate": "2024-07-08",
+    "cashPerShare": 1,
+    "cashForReference": 0.97,
+    "type": "stock-distribution",
+    "knownAt": "2024-07-02T15:59:59.000Z",
+    "source": "https://static.cninfo.com.cn/finalpage/2024-07-02/1220512649.PDF",
+    "revision": "c49c7152b46dfc8e7a5bd99b4e9f910e4e7712badf17fd48bd938acb0531e2b4",
+    "listingDate": "2024-07-08",
+    "stockPerShare": 0.4,
+    "stockForReference": 0.39
+  },
+  {
+    "code": "603237.SH",
+    "id": "603237.SH@2026-06-09",
+    "recordDate": "2026-06-08",
+    "exDate": "2026-06-09",
+    "paymentDate": "2026-06-09",
+    "cashPerShare": 0.5,
+    "cashForReference": 0.495,
+    "type": "cash-dividend",
+    "knownAt": "2026-06-03T15:59:59.000Z",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-06-03/1225346174.PDF",
+    "revision": "294c687b2648674ac33ee757d89afb33502a754b5c2724ae941cf09c1eed0b1f"
+  }
+]
