@@ -32,6 +32,17 @@ it('pins a monthly pack, excludes changed inputs and does not fetch again for an
    expect(await run()).toHaveLength(1);
    db.exec("update bars set open=11 where date='2026-12-08'");
    expect(await run()).toEqual([]);
+   const probe=library();
+   try{
+     const result=await probe.load('2026-12-08',['600000.SH','600001.SH','600001.SH']);
+     expect(result.bars).toEqual([]);
+     expect(probe.stats.missing).toBe(2);
+     expect(probe.stats.missingByReason).toEqual({'月包未匹配日线开盘价':1,'缺当日日线':1});
+     expect(probe.stats.missingSamples[0]).toEqual({day:'2026-12-08',code:'600000.SH',reason:'月包未匹配日线开盘价'});
+     await probe.load('2026-12-08',Array.from({length:501},(_,i)=>String(601000+i)+'.SH'));
+     expect(probe.stats.missing).toBe(503);
+     expect(probe.stats.missingSamples).toHaveLength(500);
+   }finally{probe.close();}
    writeFileSync(join(dir,'2026-12.bin'),'corrupt');
    await run();expect(calls).toHaveLength(3);
  }finally{db.close();rmSync(dir,{recursive:true,force:true});}
@@ -138,6 +149,7 @@ it('blocks unknown risk, protects ST sell prices and refuses ST buys',async()=>{
   expect(client.sessionRisk(dates[0]!)).toEqual({day:dates[0],sha256:item(risk).sha256,states:{[code]:'0'}});
   expect(client.sessionRisk(dates[1]!)?.states).toEqual({[code]:'2'});
   expect((await client.load(dates[0]!,[code])).bars).toHaveLength(0);
+  expect(client.stats.missingByReason).toEqual({'未核实开盘风险状态':1});
   const {bars,policy}=await client.load(dates[1]!,[code]);
   expect(bars[0]).toMatchObject({riskWarning:true,limit_down:9.5,limit_up:10.5});
   expect(matchWindow(bars[0]!,policy,lot(code)!,false,0,10000,0)).toHaveProperty('failure');

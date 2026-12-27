@@ -80,7 +80,8 @@ export function windowLibrary(root:string,daily:string,cache:string,signal:Abort
   const calibration=config.calibration;
   mkdirSync(cache,{recursive:true,mode:0o700});
   const path=join(cache,'index.json');
-  const stats={requests:0,cacheHits:0,matched:0,missing:0,months:[] as string[]};
+  const stats={requests:0,cacheHits:0,matched:0,missing:0,months:[] as string[],
+    missingByReason:{} as Record<string,number>,missingSamples:[] as {day:string;code:string;reason:string}[]};
   let index:Index|undefined,current='',data:Buffer|undefined,db:DatabaseSync|undefined;
   async function manifest(day:string){
     signal.throwIfAborted();
@@ -217,38 +218,46 @@ export function windowLibrary(root:string,daily:string,cache:string,signal:Abort
     const policy={scenario,slipBps,capacityBps};
     const bars:HistoricalBar[]=[];
     if(!codes.length)return {bars,policy};
+    const unique=[...new Set(codes)];
+    // Diagnostics stay outside the signed inputs used for historical matching.
+    function miss(code:string,reason:string){
+      stats.missing++;
+      stats.missingByReason[reason]=(stats.missingByReason[reason]??0)+1;
+      if(stats.missingSamples.length<500)stats.missingSamples.push({day,code,reason});
+    }
     const key=day.slice(0,7);
     if(key!==current){data=await month(key,day);current=key;stats.months.push(key);}
     signal.throwIfAborted();
-    if(!data||!index||day>index.through){stats.missing+=codes.length;return {bars,policy};}
+    if(!data||!index||day>index.through){for(const code of unique)miss(code,'月包不可用或日期超出覆盖');return {bars,policy};}
     await prepareRisk(index);
     db??=new DatabaseSync(daily,{readOnly:true});
     const opening=db.prepare('SELECT open,adj_factor FROM bars WHERE date=? AND code=?');
     const previousBar=db.prepare('SELECT close,adj_factor FROM bars WHERE code=? AND date<? AND volume>0 ORDER BY date DESC LIMIT 1');
     const cutoff=new Date(day+'T09:30:00+08:00');
-    const assessment=combined?.(day,cutoff,codes);
-    for(const code of new Set(codes)){
+    const assessment=combined?.(day,cutoff,unique);
+    for(const code of unique){
       const state=risk?.(day,code);
-      if(risk&&state!=='1'&&state!=='2')continue;
+      if(risk&&state!=='1'&&state!=='2'){miss(code,'未核实开盘风险状态');continue;}
       const o=opening.get(day,code),prev=previousBar.get(code,day);
-      if(!o||!prev)continue;
+      if(!o){miss(code,'缺当日日线');continue;}
+      if(!prev){miss(code,'缺前次有效收盘');continue;}
       const price=Number(o.open),previous=Number(prev.close);
-      if(!(price>0&&previous>0&&Number(o.adj_factor)>0&&Number(prev.adj_factor)>0))continue;
-      if(assessment?.issues.some(i=>i.code===code&&(!i.exDate||i.exDate===day)))continue;
+      if(!(price>0&&previous>0&&Number(o.adj_factor)>0&&Number(prev.adj_factor)>0)){miss(code,'开盘价、前收或复权因子无效');continue;}
+      if(assessment?.issues.some(i=>i.code===code&&(!i.exDate||i.exDate===day))){miss(code,'公司行动公告待核');continue;}
       const known=assessment?.actions.filter(a=>a.code===code&&a.exDate===day&&Date.parse(a.knownAt)<=+cutoff)??[];
-      if(known.length>1||(!known.length&&o.adj_factor!==prev.adj_factor))continue;
+      if(known.length>1||(!known.length&&o.adj_factor!==prev.adj_factor)){miss(code,'分派冲突或复权因子变动缺公告');continue;}
       const prior=exclusionReference(previous,known,code,day);
       // Adjustment ratios can corroborate a filing, never replace one.
-      if(known.length&&Math.abs(previous*Number(prev.adj_factor)/Number(o.adj_factor)-prior)>.011)continue;
+      if(known.length&&Math.abs(previous*Number(prev.adj_factor)/Number(o.adj_factor)-prior)>.011){miss(code,'除权参考价与复权因子不符');continue;}
       const impact=findImpact(data,day,code,Math.round(price*100));
-      if(!impact)continue;
+      if(!impact){miss(code,'月包未匹配日线开盘价');continue;}
       const rate=/^(30|68)/.test(code)?20:state==='2'&&day<'2026-07-06'?5:10;
       const bound=(n:number)=>Math.round(Math.round(prior*100)*(100+n)/100)/100;
       bars.push({code,price,...(state==='2'?{riskWarning:true as const}:{}),prev_close:prior,quote_time:day+'T09:35:00+08:00',limit_down:bound(-rate),limit_up:bound(rate),
         source:'opening-impact-v1/'+key+'/'+index!.months[key]!.sha256,volume_shares:impact.lots*100,
         impactPpm:impact.ppm});
     }
-    stats.matched+=bars.length;stats.missing+=codes.length-bars.length;
+    stats.matched+=bars.length;
     return {bars,policy};
   }};
 }
