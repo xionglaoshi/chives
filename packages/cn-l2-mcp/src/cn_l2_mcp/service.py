@@ -445,27 +445,40 @@ def _separate_after_hours(row: dict, session: str, symbol: str, bar: dict) -> bo
         return False
 
 
+def _daily_totals(session: str, symbol: str) -> list[tuple]:
+    """Use the same dated active or delisted bar for missing and conflicting prints."""
+    from contextlib import closing
+    path = _ROOT / "runtime/marketdata/daily.sqlite"
+    if not path.is_file():
+        return []
+    try:
+        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=1)) as db:
+            db.execute("PRAGMA trusted_schema=OFF")
+            ref_rows = db.execute("SELECT volume,amount FROM bars WHERE code=? AND date=? LIMIT 2",
+                                  (symbol, session)).fetchall()
+            if not ref_rows:
+                ref_rows = db.execute(
+                    "SELECT b.volume,b.amount FROM ended_history_bar b JOIN ended_history_archive a "
+                    "ON b.archive_sha256=a.sha256 WHERE a.code=? AND b.date=? "
+                    "AND b.date>=a.listed_on AND b.date<a.removed_on LIMIT 2", (symbol, session)).fetchall()
+    except (sqlite3.Error, OSError):
+        return []
+    return ref_rows
+
+
+def _daily_traded(session: str, symbol: str) -> bool:
+    code = str(symbol).strip().upper()
+    markets = [code] if "." in code else [code + suffix for suffix in (".SH", ".SZ", ".BJ")]
+    return any(type(value) in (int, float) and math.isfinite(value) and value > 0
+               for market in markets for pair in _daily_totals(session, market) for value in pair)
+
+
 def _flow_conflict(row: dict, session: str, symbol: str, local: list[dict] | None = None) -> bool:
     """Compare like-for-like daily totals. Missing independent evidence is not a conflict."""
     row.pop("totals_check", None)
     row.pop("after_hours", None)
     if not local or local[0]["date"] != session or local[0]["code"] != symbol:
-        from contextlib import closing
-        path = _ROOT / "runtime/marketdata/daily.sqlite"
-        if not path.is_file():
-            return False
-        try:
-            with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=1)) as db:
-                db.execute("PRAGMA trusted_schema=OFF")
-                ref_rows = db.execute("SELECT volume,amount FROM bars WHERE code=? AND date=? LIMIT 2",
-                                      (symbol, session)).fetchall()
-                if not ref_rows:
-                    ref_rows = db.execute(
-                        "SELECT b.volume,b.amount FROM ended_history_bar b JOIN ended_history_archive a "
-                        "ON b.archive_sha256=a.sha256 WHERE a.code=? AND b.date=? "
-                        "AND b.date>=a.listed_on AND b.date<a.removed_on LIMIT 2", (symbol, session)).fetchall()
-        except (sqlite3.Error, OSError):
-            return False
+        ref_rows = _daily_totals(session, symbol)
         if not ref_rows:
             return False
         if len(ref_rows) != 1:
@@ -578,8 +591,11 @@ def moneyflow(code: str, start_date: str, end_date: str) -> dict[str, Any]:
                 return envelope("error", {"date": day, "code": code}, "ambiguous_code",
                                 "资金流对应多个市场或缓存重复，请指定交易所并核对数据")
             row = rows[0] if rows else {}
-            if not row.get("n_trades"):
-                no_trades.append(day)
+            if type(row.get("n_trades")) is not int or row["n_trades"] <= 0:
+                if _daily_traded(day, row.get("wind_code") or code):
+                    skipped.append({"date": day, "error": "missing_trade_evidence"})
+                else:
+                    no_trades.append(day)
                 continue
             row["date"] = day
             row.setdefault("wind_code", code)
@@ -593,7 +609,8 @@ def moneyflow(code: str, start_date: str, end_date: str) -> dict[str, Any]:
         if con is not None:
             con.close()
     if skipped and not out:
-        return envelope("error", {"skipped": skipped, "market_seconds": coverage}, "incomplete", "逐笔成交读取失败，不能判断资金流")
+        return envelope("error", {"skipped": skipped, "market_seconds": coverage,
+                                  "no_trade_records": no_trades}, "incomplete", "逐笔成交读取失败，不能判断资金流")
     return envelope("partial" if skipped or (out and no_trades) else ("ok" if out else "empty"), {"code": code, "start_date": start, "end_date": end, "days": len(out),
                            "rows": out, "skipped": skipped, "no_trade_records": no_trades,
                            "market_seconds": coverage,
@@ -1271,7 +1288,12 @@ def historical_factors(date: str, code: str) -> dict[str, Any]:
                 if seconds:
                     result["market-seconds"] = seconds
                 summary = _daily_flow(con, flow, session, symbol)
-                if summary and _flow_conflict(summary[0], session, symbol, local or None):
+                # Older research summaries may contain an amount without a trade count.
+                if not summary or ("n_trades" in summary[0] and
+                                   (type(summary[0]["n_trades"]) is not int or summary[0]["n_trades"] <= 0)):
+                    if _daily_traded(session, symbol):
+                        missing.append("flow-missing-trades")
+                elif summary and _flow_conflict(summary[0], session, symbol, local or None):
                     missing.append("flow-daily-conflict")
                 elif summary:
                     result["flow"] = summary

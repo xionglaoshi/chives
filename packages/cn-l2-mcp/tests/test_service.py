@@ -908,3 +908,59 @@ def test_separate_regular_and_after_hours_requires_proof(tmp_path, monkeypatch):
     assert row['unclassified_yuan']==3000 and row['after_hours']['unclassified_yuan']==2000
     assert service._flow_conflict(raw.copy(),day,code,[{**ref,'amount':100101}])
     assert service._flow_conflict(raw.copy(),day,code,[{**ref,'volume':10101}])
+
+
+def test_missing_flow_with_active_bar_is_not_no_trades(tmp_path, monkeypatch):
+    import duckdb
+    import sqlite3
+    monkeypatch.setattr(service, "_ROOT", tmp_path)
+    root = tmp_path / "runtime/research-factors/flow"
+    root.mkdir(parents=True)
+    market = tmp_path / "runtime/marketdata"
+    market.mkdir()
+    day, next_day = "2024-01-02", "2024-01-03"
+    with sqlite3.connect(market / "daily.sqlite") as db:
+        db.execute("create table bars(code,date,open,high,low,close,volume,amount)")
+        db.executemany("insert into bars values('000001.SZ',?,10,10,10,10,?,?)",
+                       [(day, 1000, 10000), (next_day, 0, 0)])
+    for stamp in (day, next_day):
+        duckdb.execute("copy (select ? as date,'600000.SH' wind_code,1 n_trades) to ? (format parquet)",
+                       [stamp, str(root / (stamp + ".parquet"))])
+    for symbol in ("000001.SZ", "000001.sz", "000001"):
+        result = service.moneyflow(symbol, day, next_day)
+        assert result["status"] == "error"
+        assert result["data"]["skipped"] == [{"date": day, "error": "missing_trade_evidence"}]
+        assert result["data"]["no_trade_records"] == [next_day]
+    assert service.moneyflow("000001.SH", day, day)["status"] == "empty"
+    assert service.moneyflow("000001.SZ", next_day, next_day)["status"] == "empty"
+    data = service.historical_factors(next_day, "000001.SZ")["data"]
+    assert "flow-missing-trades" in data["missing"] and "flow" not in data["records"]
+    assert "flow-missing-trades" not in service.historical_factors(day, "000001.SZ")["data"]["missing"]
+    duckdb.execute("copy (select ? as date,'000001.SZ' wind_code,0 n_trades,1000 volume,10000 amount) "
+                   "to ? (format parquet)", [day, str(root / (day + ".parquet"))])
+    data = service.historical_factors(next_day, "000001.SZ")["data"]
+    assert "flow-missing-trades" in data["missing"] and "flow" not in data["records"]
+
+
+def test_missing_flow_uses_delisted_bar_only_before_removal(tmp_path, monkeypatch):
+    import duckdb
+    import sqlite3
+    monkeypatch.setattr(service, "_ROOT", tmp_path)
+    root = tmp_path / "runtime/research-factors/flow"
+    root.mkdir(parents=True)
+    market = tmp_path / "runtime/marketdata"
+    market.mkdir()
+    with sqlite3.connect(market / "daily.sqlite") as db:
+        db.executescript("""
+            create table bars(code,date,volume,amount);
+            create table ended_history_archive(code,sha256,listed_on,removed_on);
+            create table ended_history_bar(archive_sha256,date,volume,amount);
+            insert into ended_history_archive values('000001.SZ','a','2024-01-02','2024-01-03');
+            insert into ended_history_bar values('a','2024-01-02',900,9000),('a','2024-01-03',900,9000);
+        """)
+    for stamp in ("2024-01-02", "2024-01-03"):
+        duckdb.execute("copy (select ? as date, '000001.SZ' wind_code,0 n_trades) to ? (format parquet)",
+                       [stamp, str(root / (stamp + ".parquet"))])
+    data = service.moneyflow("000001.SZ", "2024-01-02", "2024-01-03")["data"]
+    assert data["no_trade_records"] == ["2024-01-03"]
+    assert data["skipped"] == [{"date": "2024-01-02", "error": "missing_trade_evidence"}]

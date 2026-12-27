@@ -120,3 +120,5 @@ path_mdd20、path_mdd60 为窗口内相对先前最高复权收盘价的最大�
 ### 指数基准
 
 选装 runtime/research-factors/benchmark-closes.parquet 后，历史因子 benchmarks 按返回的股票日线日期查询，不向后借用指数。symbol 带交易所前缀，date 为交易日，close 为指数点位。数据制作时核对新浪与腾讯收盘值，绝对差不超过 0.011 点才保留新浪值。ret1、ret5、ret20、ret60 用区间两端收盘之比减一，要求中间每个交易日都有唯一有效记录。指数价格收益未计股息再投资，不能直接作为基金分红再投资收益。文件缺失或损坏时其他研究项仍可查询。
+
+当日线显示有交易但逐笔未返回可用成交时，资金流在 skipped 中标记 missing_trade_evidence。历史查询在已有日包无法给出有效汇总时标记 flow-missing-trades。no_trade_records 只描述本次没有匹配记录；它不能证明当日停牌。混合日期查询按日区分上述情况。

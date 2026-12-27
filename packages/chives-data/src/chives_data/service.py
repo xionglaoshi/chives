@@ -336,7 +336,9 @@ class GatewayService:
         else:
             absent.append("sw-history")
         gaps = [missing(k, "逐笔汇总与同股同日日线量额不符或数值无效，已隔离资金流及其派生窗口。"
-                        if k == "flow-daily-conflict" else "本项无可用历史记录，不能当作零。")
+                        if k == "flow-daily-conflict" else
+                        "同股同日日线有成交，逐笔日包缺少可核实的汇总，不能据此判定停牌或零成交。"
+                        if k == "flow-missing-trades" else "本项无可用历史记录，不能当作零。")
                 for k in [*payload["missing"], *absent]]
         return envelope("partial" if gaps else "ok", as_of=stamp,
                         data={"before": day.isoformat(), "code": code, "records": records,
