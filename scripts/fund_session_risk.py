@@ -55,3 +55,36 @@ def exclusions(rows, known, conflicts, halted):
         elif code in halted or not volume:
             blocked[code] = "停牌或无成交"
     return blocked
+
+
+def reviewed_names(snapshot, day, names):
+    """Apply only the stale abbreviation identified by the bound pre-session notice."""
+    import hashlib
+    import json
+    import re
+    from pathlib import Path
+
+    if "parentSha256" not in snapshot:
+        return names
+    parent = snapshot["parentSha256"]
+    raw = (Path(__file__).resolve().parents[1] / "config/session-risk-notices.json").read_bytes()
+    binding = f"{parent}|{day}|{hashlib.sha256(raw).hexdigest()}"
+    if (not isinstance(parent, str) or not re.fullmatch("[a-f0-9]{64}", parent)
+            or hashlib.sha256(binding.encode()).hexdigest() != snapshot.get("sha256")
+            or day != snapshot.get("day")):
+        raise ValueError("风险公告摘要不一致")
+    updated = names.copy()
+    matched = False
+    for row in json.loads(raw):
+        code = row["code"]
+        if row["day"] != day or snapshot["states"].get(code) not in ("0", "2"):
+            continue
+        if (row["source"].split("/")[-2] >= day or row["was"] != "0" or row["state"] != "2"
+                or not is_st_name(row["effective_name"])):
+            raise ValueError("风险公告生效日或状态无效")
+        matched = True
+        if snapshot["states"][code] == "2" and names.get(code) == row["previous_name"]:
+            updated[code] = row["effective_name"]
+    if not matched:
+        raise ValueError("缺少当日风险公告")
+    return updated

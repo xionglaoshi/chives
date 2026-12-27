@@ -212,3 +212,25 @@ it('checks even the last trial month before planning and reuses only valid files
     expect(calls.slice(4)).toEqual(['2026-11.bin']);
   }finally{rmSync(dir,{recursive:true,force:true});}
 });
+
+it('binds notice corrections to the effective session and preserves explicit conflicts',async()=>{
+ const {gzipSync}=await import('node:zlib');
+ for(const flag of ['0','1','2']){
+  const dir=mkdtempSync(join(tmpdir(),'chives-notice-'));
+  const dates=['2026-12-08','2026-12-09','2026-12-10'],code='603778.SH';
+  const risk=gzipSync(JSON.stringify({schema:'opening-risk-v1',dates,states:{[code]:'0'+flag+'2','600000.SH':'000'}}));
+  const data=Buffer.alloc(24);
+  const item=(b:Buffer)=>({bytes:b.length,sha256:createHash('sha256').update(b).digest('hex')});
+  const index=Buffer.from(JSON.stringify({schema:'opening-impact-v1',through:dates[2],months:{'2026-12':item(data)},openingRisk:item(risk)}));
+  const client=windowLibrary(repoRoot,join(dir,'daily.sqlite'),dir,new AbortController().signal,'standard',async f=>f==='index.json'?index:f==='opening-risk.json.gz'?risk:data);
+  try{
+   await client.preflight(dates);
+   expect(client.sessionRisk(dates[0]!)).toMatchObject({sha256:item(risk).sha256,states:{[code]:'0'}});
+   expect(client.sessionRisk(dates[2]!)?.sha256).toBe(item(risk).sha256);
+   const revised=client.sessionRisk(dates[1]!)!;
+   expect(revised.states).toEqual({[code]:flag==='1'?'0':'2','600000.SH':'0'});
+   expect(revised.sha256).not.toBe(item(risk).sha256);
+   expect(revised).toHaveProperty('parentSha256',item(risk).sha256);
+  }finally{client.close();rmSync(dir,{recursive:true,force:true});}
+ }
+});

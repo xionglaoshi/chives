@@ -1,0 +1,22 @@
+[
+  {
+    "day": "2026-12-09",
+    "code": "603778.SH",
+    "was": "0",
+    "state": "2",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-12-08/1225712843.PDF",
+    "sha256": "439ab854560d755ee3427b6e1973eba9a41c469944c8c6b6981fb3c083b49b28",
+    "previous_name": "国晟科技",
+    "effective_name": "ST国晟"
+  },
+  {
+    "day": "2026-12-23",
+    "code": "603360.SH",
+    "was": "0",
+    "state": "2",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-12-22/1225737099.PDF",
+    "sha256": "ea78de403df06e1171e3cfb2f32bfc5c368a632871f1a4c17f46da8316eacce5",
+    "previous_name": "百傲化学",
+    "effective_name": "ST百傲"
+  }
+]

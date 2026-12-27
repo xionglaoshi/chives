@@ -4,6 +4,29 @@ from fund_session_risk import resolve, exclusions
 
 
 class SessionRisk(unittest.TestCase):
+    def test_reviewed_names_are_bound_to_notice_and_session(self):
+        import hashlib
+        from pathlib import Path
+        from fund_session_risk import reviewed_names
+        parent = 'a' * 64
+        day, code = '2026-12-23', '603360.SH'
+        raw = (Path(__file__).resolve().parents[1] / "config/session-risk-notices.json").read_bytes()
+        binding = f"{parent}|{day}|{hashlib.sha256(raw).hexdigest()}"
+        snap = dict(day=day, parentSha256=parent, states={code: "2"},
+                    sha256=hashlib.sha256(binding.encode()).hexdigest())
+        names = {code: '百傲化学', '600000.SH': '百傲化学'}
+        result = reviewed_names(snap, day, names)
+        self.assertEqual(result, {code: 'ST百傲', '600000.SH': '百傲化学'})
+        self.assertEqual(names[code], '百傲化学')
+        self.assertEqual(reviewed_names(snap, day, {code: '其他名称'})[code], '其他名称')
+        self.assertEqual(reviewed_names({}, day, names), names)
+        blocked = {**snap, 'states': {code: '0'}}
+        self.assertEqual(reviewed_names(blocked, day, names), names)
+        self.assertIn(code, resolve(0, {}, [(code, 10, 10, 1)], names, None, blocked['states'])[1])
+        for bad in [dict(states={code: '1'}), dict(day='2026-12-22'), dict(sha256=parent)]:
+            with self.assertRaises(ValueError):
+                reviewed_names({**snap, **bad}, day, names)
+
     def test_verified_public_slice_and_local_conflict(self):
         from fund_session_risk import session_risk
         day = "2026-12-24"

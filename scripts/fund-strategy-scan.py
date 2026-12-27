@@ -265,9 +265,10 @@ with sqlite3.connect(args.db.resolve().as_uri() + "?mode=ro", uri=True) as db:
     if args.session_risk:
         if not (args.isolate_unavailable and args.research_as_of):
             parser.error("公共风险切片仅用于历史选股")
-        from fund_session_risk import session_risk
+        from fund_session_risk import session_risk, reviewed_names
         snapshot = json.loads(args.session_risk.read_text(encoding="utf-8"))
         public_risk = session_risk(snapshot, day)
+        session_names = reviewed_names(snapshot, day, session_names)
     risk, disagreed, halted = resolve(today, panel, market_rows, session_names, archive, public_risk)
     if not args.isolate_unavailable:
         risk = {c: is_st_name(n) for c, n in session_names.items()}

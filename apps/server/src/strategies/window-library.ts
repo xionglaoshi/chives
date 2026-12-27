@@ -141,13 +141,30 @@ export function windowLibrary(root:string,daily:string,cache:string,signal:Abort
     riskDays=new Set(dates);
     const offsets=new Map(dates.map((d,i)=>[d,i]));
     const digest=snapshot.openingRisk.sha256;
+    // A reviewed prior-day notice can resolve unknown risk, never an explicit normal flag.
+    // Keep the original pack and all unrelated daily evidence byte-for-byte reproducible.
+    const notices=readFileSync(join(root,'config/session-risk-notices.json'));
+    const revisions=new Map<string,string>();
+    for(const row of JSON.parse(notices.toString('utf8'))){
+      const {day,code,source}=row;
+      const published=/^https:\/\/static\.cninfo\.com\.cn\/finalpage\/(\d{4}-\d\d-\d\d)\/\d+\.PDF$/.exec(source)?.[1];
+      if(!published||published>=day||!/^\d{4}-\d\d-\d\d$/.test(day)||!/^\d{6}\.SH$/.test(code)||
+         !/^[a-f0-9]{64}$/.test(row.sha256)||row.was!=='0'||row.state!=='2'||!/^ST/.test(row.effective_name))
+        throw Error('历史风险公告无效');
+      const i=offsets.get(day),series=states[code];
+      if(i===undefined||!series)continue;
+      states[code]=series.slice(0,i)+(series[i]==='1'?'0':'2')+series.slice(i+1);
+      revisions.set(day,sha(digest+'|'+day+'|'+sha(notices).toString('hex')).toString('hex'));
+    }
+    if(revisions.size)Object.assign(stats,{riskRevisions:Object.fromEntries(revisions)});
     const symbols=Object.keys(states);
     riskSnapshot=day=>{
       const offset=offsets.get(day);
       if(offset===undefined)return undefined;
       const daily:Record<string,string>={};
       for(const code of symbols)daily[code]=states[code]![offset]!;
-      return {day,sha256:digest,states:daily};
+      const reviewed=revisions.get(day);
+      return reviewed?{day,sha256:reviewed,parentSha256:digest,states:daily}:{day,sha256:digest,states:daily};
     };
     risk=(day,code)=>states[code]?.[offsets.get(day)??-1];
     Object.assign(stats,{riskHash:snapshot.openingRisk.sha256,riskSessions:dates.length});
