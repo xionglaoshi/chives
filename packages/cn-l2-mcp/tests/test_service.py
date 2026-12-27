@@ -292,3 +292,32 @@ def test_announcements_strictly_precede_simulation(tmp_path, monkeypatch):
     assert records("2026-12-03") == [dict(code="300750.SZ", disclosed="2026-12-02",
                                         announcement_id="1225704396", title="回购进展")]
     assert [x['title'] for x in records("2026-12-04")] == ["later", "回购进展"]
+
+
+def test_archived_notices_merge_before_cutoff(tmp_path, monkeypatch):
+    import sqlite3
+    import duckdb
+    monkeypatch.setattr(service, "_ROOT", tmp_path)
+    root = tmp_path / "runtime/research-factors"
+    root.mkdir(parents=True)
+    db = sqlite3.connect(root / "notice-archive.sqlite")
+    db.execute("CREATE TABLE notices(code, disclosed, announcement_id, title)")
+    db.executemany("INSERT INTO notices VALUES(?,?,?,?)", [
+        ("300841.SZ", "2025-07-13", "1224146075", "早期归档"),
+        ("300841.SZ", "2025-07-15", "1224176991", "继续停牌"),
+        ("300841.SZ", "2025-06-31", "1224176992", "错误日期"),
+        ("300841.SZ", "2025-07-08", "bad", "无效编号"),
+        ("300842.SZ", "2025-07-13", "1224146075", "其他证券"),
+    ])
+    db.commit()
+    db.close()
+    def read(day):
+        return service.historical_factors(day, "300841")["data"]["records"]["notices"]
+    assert [x["title"] for x in read("2025-07-14")] == ["早期归档"]
+    duckdb.execute("""COPY (SELECT * FROM (VALUES
+        ('300841.SZ','2025-07-14','1224146075','停牌'),
+        ('300841.SZ','2025-07-14','1224176991','较早版本')
+    ) t(code,disclosed,announcement_id,title)) TO ? (FORMAT PARQUET)""", [str(root / "notices.parquet")])
+    assert read("2025-07-14") == []
+    assert [x["title"] for x in read("2025-07-15")] == ["停牌"]
+    assert [x["title"] for x in read("2025-07-16")] == ["继续停牌", "停牌"]

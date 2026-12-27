@@ -429,6 +429,49 @@ def _fundamentals(con, path: Path, bar: dict[str, Any]) -> list[dict[str, Any]]:
     return [row]
 
 
+def _historical_notices(con, root: Path, day: str, code: str) -> list[dict[str, str]]:
+    """Resolve conflicting dates before applying the strict simulation cutoff."""
+    import sqlite3
+    from contextlib import closing
+
+    archive = root / "notice-archive.sqlite"
+    supplement = root / "notices.parquet"
+    selected = {}
+    symbol = str(code).strip().upper()
+    predicate = _code_pred(symbol, "code")
+    codes = [symbol] if "." in symbol else [symbol + suffix for suffix in (".SH", ".SZ", ".BJ")]
+
+    def merge(rows):
+        for stock, disclosed, identifier, title in rows:
+            if not all(isinstance(v, str) for v in (stock, disclosed, identifier, title)):
+                continue
+            stock = stock.upper()
+            if stock not in codes or not re.fullmatch(r"[0-9]{6,20}", identifier):
+                continue
+            try:
+                if len(disclosed) != 10 or _day(disclosed) != disclosed:
+                    continue
+            except ValueError:
+                continue
+            title = " ".join(title.split())
+            if not 1 <= len(title) <= 300:
+                continue
+            key = stock, identifier
+            if key not in selected or selected[key]["disclosed"] <= disclosed:
+                selected[key] = dict(code=stock, disclosed=disclosed, announcement_id=identifier, title=title)
+
+    if archive.is_file():
+        with closing(sqlite3.connect(archive.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+            db.execute("PRAGMA trusted_schema=OFF")
+            for stock in codes:
+                merge(db.execute("SELECT code, disclosed, announcement_id, title FROM notices WHERE code=?", (stock,)))
+    if supplement.is_file():
+        merge(con.execute("SELECT code, disclosed, announcement_id, title FROM read_parquet(?) WHERE "
+                          + predicate, [str(supplement)]).fetchall())
+    visible = (row for row in selected.values() if row["disclosed"] < day)
+    return sorted(visible, key=lambda row: (row["disclosed"], row["announcement_id"]), reverse=True)[:20]
+
+
 def historical_factors(date: str, code: str) -> dict[str, Any]:
     """Completed sessions only. Announcement-day intraday times are unknown."""
     import duckdb
@@ -438,10 +481,6 @@ def historical_factors(date: str, code: str) -> dict[str, Any]:
         "daily": ("SELECT * FROM read_parquet(?) WHERE date<? AND " + _code_pred(code, "code")
                   + " ORDER BY date DESC LIMIT 1"),
         "opening-profile": ("SELECT * FROM read_parquet(?) WHERE date=? AND " + _code_pred(code)),
-        "notices": ("SELECT code, disclosed, announcement_id, title FROM read_parquet(?) "
-                    "WHERE disclosed<? AND " + _code_pred(code, "code")
-                    + " AND regexp_full_match(announcement_id, '[0-9]{6,20}') "
-                    "AND length(title) BETWEEN 1 AND 300 ORDER BY disclosed DESC, announcement_id DESC LIMIT 20"),
         "survey": ("SELECT SECUCODE, NOTICE_DATE, RECEIVE_START_DATE, RECEIVE_END_DATE, "
                    'RECEIVE_WAY_EXPLAIN, "SUM" AS source_count FROM read_parquet(?) '
                    "WHERE left(NOTICE_DATE,10)<? AND " + _code_pred(code, "SECUCODE")
@@ -460,6 +499,9 @@ def historical_factors(date: str, code: str) -> dict[str, Any]:
     }
     result, missing = {}, []
     with duckdb.connect(config={"threads": 1}) as con:
+        result["notices"] = _historical_notices(con, root, day, code)
+        if not result["notices"]:
+            missing.append("notices")
         for key, sql in queries.items():
             path = root / (key + ".parquet")
             if not path.is_file():
