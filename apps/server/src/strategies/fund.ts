@@ -531,6 +531,7 @@ export class WaveFund {
   private state:State|undefined;
   private busy=false;
   private invalid=false;
+  private memoryLedger=false;
   private diskStamp?:string;
   private version:string;
   private boardVersion:string|undefined;
@@ -562,6 +563,8 @@ export class WaveFund {
       }
     }catch{this.invalid=true;}
   }
+  /** 隔离回放不需要逐 tick 把整本增长中的账本写到临时盘；调用方负责在结束后丢弃该实例。 */
+  enableMemoryLedger(){ this.memoryLedger=true; }
   private checkLedger(){
     if(!this.invalid){
       try{this.invalid=ledgerStamp(this.file)!==this.diskStamp;}
@@ -606,6 +609,12 @@ export class WaveFund {
   private save(s:State,events:SignalDraft[]=[]){
     this.checkLedger();
     if(this.publishSignals&&events.length)s.signalOutbox=[...s.signalOutbox??[],...events];
+    if(this.memoryLedger){
+      this.state=s;
+      delete this.researching;
+      this.onCommitted?.();
+      return;
+    }
     if(!this.diskStamp){
       mkdirSync(dirname(this.directory),{recursive:true,mode:0o700});
       mkdirSync(this.directory,{mode:0o700});
@@ -1189,7 +1198,14 @@ export class WaveFund {
       &&day.date+'T15:00'<=stamp&&Date.parse(day.generated)<=+at);
     if(current.days.at(-1)?.date===date&&!openingBoard&&!pendingValuations.length&&!current.closeRetry)return;
     this.busy=true;
-    const s=structuredClone(current);
+    // 隔离回放里既往 FundDay 不再被修改（tick 只会 push 新日），只需浅拷 days 数组，
+    // 其余顶层字段（live/opening/valuations 等）照旧深拷贝。省掉随天数平方增长的整本复制。
+    let s:State;
+    if(this.memoryLedger){
+      const {days,...head}=current;
+      s=structuredClone(head) as State;
+      s.days=days.slice();
+    }else s=structuredClone(current);
     const valid=()=>this.state?.revision===s.revision&&allowed();
     if(mode==='live'){
       // Research snapshots may include evidence obtained after the trading cutoff.

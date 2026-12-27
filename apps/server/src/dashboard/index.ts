@@ -29,6 +29,21 @@ type RankingQuote = { code: string; price: number | null; limit_down: number | n
 const RANKING_SIZE = 20;
 const PORTFOLIO_TTL_MS = 15_000;
 
+/** 限制并发地映射，保留输入顺序；用于并行的 gateway 报价批次。 */
+async function mapConcurrent<T, R>(items: readonly T[], concurrency: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const workers = Array.from({length: Math.min(concurrency, items.length)}, async () => {
+    for (;;) {
+      const index = next++;
+      if (index >= items.length) return;
+      results[index] = await fn(items[index]!);
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
+
 function failure(code: string, message: string): DashboardResult {
   return { status: 503, body: { error: { code, message } } };
 }
@@ -98,10 +113,11 @@ export class DashboardService {
     const codes = [...byCode.keys()];
     const volumes = new Map<string, number>();
     let stale = pool.stale === true;
-    for (let start = 0; start < codes.length; start += 20) {
-      const quotes = await callGateway<{ quotes: Quote[] }>(
-        this.gateway, 'market_quote', { codes: codes.slice(start, start + 20) }
-      );
+    const codeBatches = Array.from({length: Math.ceil(codes.length / 20)},
+      (_, index) => codes.slice(index * 20, index * 20 + 20));
+    const quoteBatches = await mapConcurrent(codeBatches, 6, batch =>
+      callGateway<{ quotes: Quote[] }>(this.gateway, 'market_quote', { codes: batch }));
+    for (const quotes of quoteBatches) {
       stale ||= quotes.stale === true;
       for (const quote of quotes.data.quotes) {
         if (quote.volume_shares != null) volumes.set(quote.code, quote.volume_shares);
@@ -131,11 +147,15 @@ export class DashboardService {
 
     const rows: Array<RankedStock & { volume_shares: number | null }> = [];
     let stale = market.stale || losers.stale === true;
-    for (let start = 0; start < candidates.length; start += RANKING_SIZE) {
-      const batch = candidates.slice(start, start + RANKING_SIZE);
-      const quotes = await callGateway<{ quotes: RankingQuote[] }>(this.gateway, 'market_quote', {
+    const candidateBatches = Array.from({length: Math.ceil(candidates.length / RANKING_SIZE)},
+      (_, index) => candidates.slice(index * RANKING_SIZE, index * RANKING_SIZE + RANKING_SIZE));
+    const quoteBatches = await mapConcurrent(candidateBatches, 6, batch =>
+      callGateway<{ quotes: RankingQuote[] }>(this.gateway, 'market_quote', {
         codes: batch.map(row => row.code),
-      });
+      }));
+    for (let index = 0; index < candidateBatches.length; index++) {
+      const batch = candidateBatches[index]!;
+      const quotes = quoteBatches[index]!;
       stale ||= quotes.stale === true;
       const byCode = new Map(quotes.data.quotes.map(quote => [quote.code, quote]));
       for (const row of batch) {
@@ -178,7 +198,9 @@ export class DashboardService {
 
   async portfolio(): Promise<DashboardResult> {
     try {
-      const body = await this.portfolioCache.get(PORTFOLIO_TTL_MS, async () =>
+      // 交易/竞价时段沿用 15 秒；盘前与闭市时跟随行情缓存 TTL，避免固定每 15 秒重启一次 Python 快照。
+      const ttl = Math.max(PORTFOLIO_TTL_MS, marketCacheTtlMs(marketSession(this.now())));
+      const body = await this.portfolioCache.get(ttl, async () =>
         parseSnapshot(await this.snapshot()),
       );
       return { status: 200, body };

@@ -886,10 +886,21 @@ def _historical_notices(con, root: Path, day: str, code: str):
     return ordered[-20:][::-1], _disclosure_events(ordered)
 
 
+@lru_cache(maxsize=8)
+def _cached_trade_calendar(path: str, mtime_ns: int):
+    return json.loads(Path(path).read_text())
+
+
+def _trade_calendar():
+    """按文件 mtime 复用的交易日历；写入新版本后下一次调用会重新读。"""
+    path = _ROOT / "config/trade_calendar.json"
+    return _cached_trade_calendar(str(path), path.stat().st_mtime_ns)
+
+
 def _daily_path_risk(db: sqlite3.Connection, code: str, stamp: str) -> dict:
     """Only contiguous adjusted closes ending at the requested local session."""
     try:
-        days = json.loads((_ROOT / "config/trade_calendar.json").read_text())
+        days = _trade_calendar()
         if not isinstance(days, list) or days != sorted(set(days)) or stamp not in days:
             return {}
         end = days.index(stamp)
@@ -1124,7 +1135,7 @@ def _daily_flow(con, path: Path, session: str, symbol: str) -> list[dict]:
 
 def _previous_session(day: str) -> str | None:
     try:
-        days = json.loads((_ROOT / "config/trade_calendar.json").read_text())
+        days = _trade_calendar()
         if not isinstance(days, list) or days != sorted(set(days)):
             return None
         i = days.index(day)
@@ -1211,7 +1222,7 @@ def _benchmark_returns(con, root: Path, session: str):
         return []
     import duckdb
     try:
-        days = json.loads((_ROOT / "config/trade_calendar.json").read_text())
+        days = _trade_calendar()
         if not isinstance(days, list) or days != sorted(set(days)):
             return []
         end = days.index(session)
@@ -1281,7 +1292,11 @@ def historical_factors(date: str, code: str) -> dict[str, Any]:
     day = _day(date)
     root = _ROOT / "runtime/research-factors"
     queries = {
-        "daily": ("SELECT * FROM read_parquet(?) WHERE date<? AND " + _code_pred(code, "code")
+        # 先用 max(date) 子查询确认最大日期，再对 date 等值过滤：Parquet 行组统计
+        # 能剪掉其余日期，避免每次都扫完整张 312MB 日线表。
+        "daily": ("WITH last AS (SELECT max(date) AS d FROM read_parquet(?) WHERE date<? AND "
+                  + _code_pred(code, "code") + ") SELECT * FROM read_parquet(?) "
+                  "WHERE date=(SELECT d FROM last) AND " + _code_pred(code, "code")
                   + " QUALIFY dense_rank() OVER (ORDER BY date DESC)=1 LIMIT 2"),
         "opening-profile": ("SELECT * FROM read_parquet(?) WHERE date=? AND " + _code_pred(code)),
         "opening-quote-profile": ("SELECT date,code,samples,first_time,last_time,median_spread_bps, "
@@ -1351,7 +1366,8 @@ def historical_factors(date: str, code: str) -> dict[str, Any]:
                 # Sparse coverage must never substitute a different stock session.
                 boundary = daily[0]["date"]
             try:
-                cur = con.execute(sql, [str(path), boundary])
+                bindings = [str(path), boundary, str(path)] if key == "daily" else [str(path), boundary]
+                cur = con.execute(sql, bindings)
                 names = [d[0] for d in cur.description]
                 data = [dict(zip(names, row)) for row in cur.fetchall()]
                 if key in ("daily", "opening-profile", "opening-quote-profile") and len(data) > 1:

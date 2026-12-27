@@ -149,6 +149,7 @@ export async function replayFund(input:ReplayInput) {
     )`);
     const insert=daily.prepare('INSERT INTO bars (code,date,close,adj_factor,volume) VALUES (?,?,?,?,?)');
     const account=new WaveFund(input.repoRoot??'',directory,'research',input.strategy,false,input.configuration);
+    account.enableMemoryLedger();
     account.change('clone',new Date(input.from+'T08:00:00+08:00'));
     const exclusions:{date:string;phase:'open'|'close';code:string;reason:string}[]=[];
     const observations:{date:string;source:string|null;coverage:'verified'|'partial'|'missing';planned:number;unquoted:number;

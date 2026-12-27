@@ -1099,3 +1099,31 @@ def test_dividend_history_only_after_completed_ex_date(tmp_path, monkeypatch):
     export()
     assert not query("2023-06-13")
     conn.close()
+
+
+def test_daily_latest_date_skips_future_rows_and_rejects_duplicates(tmp_path, monkeypatch):
+    import duckdb
+    monkeypatch.setattr(service, "_ROOT", tmp_path)
+    root = tmp_path / "runtime/research-factors"
+    root.mkdir(parents=True)
+    path = root / "daily.parquet"
+    conn = duckdb.connect()
+    conn.execute("""CREATE TABLE d AS SELECT * FROM (VALUES
+        ('600519.SH','2024-01-02','a'),('600519.SH','2024-01-03','b'),
+        ('600519.SH','2024-01-05','c'),('000001.SZ','2024-01-04','x')) t(code,date,mark)""")
+    def export():
+        conn.execute("COPY d TO ? (FORMAT PARQUET)", [str(path)])
+    def query(day):
+        return service.historical_factors(day, "600519.SH")["data"]
+    export()
+    assert query("2024-01-02")["records"]["daily"] == []
+    row, = query("2024-01-04")["records"]["daily"]
+    assert row["date"] == "2024-01-03" and row["mark"] == "b"
+    row, = query("2024-01-06")["records"]["daily"]
+    assert row["date"] == "2024-01-05" and row["mark"] == "c"
+    # 同一最新日期有重复行时仍须整体拒绝，不能任选其中一行。
+    conn.execute("INSERT INTO d VALUES ('600519.SH','2024-01-05','dup')")
+    export()
+    data = query("2024-01-06")
+    assert data["records"]["daily"] == [] and "daily" in data["missing"]
+    conn.close()
