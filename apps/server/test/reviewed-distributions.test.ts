@@ -35,3 +35,36 @@ it('does not clear duplicate, conflicting or unrelated gaps',()=>{
  expect(historicalDistributions({...pack,missing:[]},empty,checked)(exDate,now,[code]).actions).toHaveLength(0);
  expect(()=>historicalDistributions(pack,empty,Buffer.from('[]'))).toThrow('摘要');
 });
+
+it('requires both exact Yixintang corrections and preserves other review alerts',()=>{
+ const reviews=[
+  {
+    "code": "002727.SZ",
+    "filingDate": "2026-09-19",
+    "knownAt": "2026-09-19T15:59:59.000Z",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-09-19/1225572158.PDF",
+    "title": "2026年中期权益分派实施公告（更正后）"
+  },
+  {
+    "code": "002727.SZ",
+    "filingDate": "2026-09-19",
+    "knownAt": "2026-09-19T15:59:59.000Z",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-09-19/1225572157.PDF",
+    "title": "2026年中期权益分派实施的更正公告"
+  }
+];
+ const code='002727.SZ',exDate='2026-09-24',filingDate='2026-09-17';
+ const data={...pack,through:exDate,missing:[{code,exDate,filingDate}],reviews};
+ const read=historicalDistributions(data,empty,checked);
+ expect(read(exDate,new Date('2026-09-18T12:00:00Z'),[code]).actions).toHaveLength(0);
+ const at=new Date('2026-09-24T01:30:00Z');
+ const result=read(exDate,at,[code]);
+ expect(result.actions[0]).toMatchObject({paymentDate:exDate,cashPerShare:0.2,cashForReference:0.1960806,knownAt:'2026-09-19T15:59:59.000Z'});
+ expect(result.issues).toHaveLength(0);
+ for(const subset of [reviews.slice(1),[...reviews,reviews[0]],reviews.map(x=>({...x,title:x.title+'变动'}))]){
+  const r=historicalDistributions({...data,reviews:subset},empty,checked)(exDate,at,[code]);
+  expect(r.actions).toHaveLength(0);
+  expect(r.issues.length).toBeGreaterThan(0);
+ }
+ expect(historicalDistributions({...data,reviews:[...reviews,{...reviews[0],title:'其他更正'}]},empty,checked)(exDate,at,[code]).issues).toHaveLength(1);
+});

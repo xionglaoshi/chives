@@ -290,13 +290,36 @@ const historicalPack=z.object({
 export function historicalDistributions(payload:unknown,local:Pick<CompanyActionStore,'assess'>,checked?:Buffer){
   const pack=historicalPack.parse(payload);
   if(checked){
-    if(createHash('sha256').update(checked).digest('hex')!=='d2a868f6600a1c3bf0819d4e0abd4ba3eff0b749186188965bbcaee21b241667')
+    if(createHash('sha256').update(checked).digest('hex')!=='d7177161b962e847a0ecec771ac3dfd18818edd82a9286e17c875d0290fd6f3e')
       throw Error('已核分派记录摘要不符');
     const rows=z.array(distributionAction).parse(JSON.parse(checked.toString('utf8')));
+    // 一心堂原公告误写派息日。两份更正文件都匹配才采用更正后的实施条款。
+    const corrections=[
+  {
+    "code": "002727.SZ",
+    "filingDate": "2026-09-19",
+    "knownAt": "2026-09-19T15:59:59.000Z",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-09-19/1225572158.PDF",
+    "title": "2026年中期权益分派实施公告（更正后）"
+  },
+  {
+    "code": "002727.SZ",
+    "filingDate": "2026-09-19",
+    "knownAt": "2026-09-19T15:59:59.000Z",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-09-19/1225572157.PDF",
+    "title": "2026年中期权益分派实施的更正公告"
+  }
+];
     for(const term of rows){
       const gaps=pack.missing.filter(g=>g.code===term.code&&g.exDate===term.exDate);
-      if(gaps.length!==1||gaps[0]!.filingDate!==publicationDay(term)||term.exDate>pack.through||
+      const amended=term.id==='002727.SZ@2026-09-24';
+      const resolved=amended?corrections.map(expected=>pack.reviews.filter(row=>
+        Object.keys(row).length===Object.keys(expected).length&&
+        Object.entries(expected).every(([k,v])=>row[k as keyof typeof row]===v))):[];
+      if(resolved.some(group=>group.length!==1))continue;
+      if(gaps.length!==1||gaps[0]!.filingDate!==(amended?'2026-09-17':publicationDay(term))||term.exDate>pack.through||
          pack.actions.some(a=>a.id===term.id))continue;
+      if(amended)pack.reviews=pack.reviews.filter(row=>!resolved.some(group=>group[0]===row));
       pack.actions.push(term);
       pack.missing=pack.missing.filter(g=>g!==gaps[0]);
     }

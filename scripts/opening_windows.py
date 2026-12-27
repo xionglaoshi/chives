@@ -221,13 +221,20 @@ def distribution_index(blob, through, advertised=None):
     file = ROOT / "config" / "reviewed-distributions.json"
     if file.is_file():
         verified = file.read_bytes()
-        if hashlib.sha256(verified).hexdigest() != "d2a868f6600a1c3bf0819d4e0abd4ba3eff0b749186188965bbcaee21b241667":
+        if hashlib.sha256(verified).hexdigest() != "d7177161b962e847a0ecec771ac3dfd18818edd82a9286e17c875d0290fd6f3e":
             raise ValueError("已核分派记录摘要不符")
         for term in json.loads(verified):
             gaps = [g for g in pack["missing"] if (g["code"],g["exDate"]) == (term["code"],term["exDate"])]
-            if (len(gaps) != 1 or gaps[0]["filingDate"] != term["knownAt"][:10]
+            amended = term["id"] == "002727.SZ@2026-09-24"
+            corrections = [{"code": "002727.SZ", "filingDate": "2026-09-19", "knownAt": "2026-09-19T15:59:59.000Z", "source": "https://static.cninfo.com.cn/finalpage/2026-09-19/1225572158.PDF", "title": "2026年中期权益分派实施公告（更正后）"}, {"code": "002727.SZ", "filingDate": "2026-09-19", "knownAt": "2026-09-19T15:59:59.000Z", "source": "https://static.cninfo.com.cn/finalpage/2026-09-19/1225572157.PDF", "title": "2026年中期权益分派实施的更正公告"}] if amended else []
+            if any(pack["reviews"].count(item) != 1 for item in corrections):
+                continue
+            filing = "2026-09-17" if amended else term["knownAt"][:10]
+            if (len(gaps) != 1 or gaps[0]["filingDate"] != filing
                     or term["exDate"] > pack["through"] or any(a["id"] == term["id"] for a in pack["actions"])):
                 continue
+            for item in corrections:
+                pack["reviews"].remove(item)
             pack["missing"].remove(gaps[0])
             pack["actions"].append(term)
     for key in ("actions", "missing", "reviews"):

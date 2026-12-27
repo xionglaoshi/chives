@@ -223,3 +223,33 @@ class ReviewedDistributions(unittest.TestCase):
             self.assertFalse(actions)
             self.assertIn((day, code), missing)
         self.assertFalse(read([])[0])
+
+    def test_yxt_corrections(self):
+        import gzip, json
+        from opening_windows import distribution_index
+        code, day = '002727.SZ', '2026-09-24'
+        reviews = [
+  {
+    "code": "002727.SZ",
+    "filingDate": "2026-09-19",
+    "knownAt": "2026-09-19T15:59:59.000Z",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-09-19/1225572158.PDF",
+    "title": "2026年中期权益分派实施公告（更正后）"
+  },
+  {
+    "code": "002727.SZ",
+    "filingDate": "2026-09-19",
+    "knownAt": "2026-09-19T15:59:59.000Z",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-09-19/1225572157.PDF",
+    "title": "2026年中期权益分派实施的更正公告"
+  }
+]
+        def read(items):
+            body = dict(schema='chives-distributions-v1', through=day, actions=[],
+                        missing=[dict(code=code, exDate=day, filingDate='2026-09-17')], reviews=items)
+            return distribution_index(gzip.compress(json.dumps(body).encode()), day)
+        actions, missing, pending = read(reviews)
+        self.assertFalse(missing or pending)
+        self.assertEqual(actions[day, code]['paymentDate'], day)
+        for partial in [reviews[:1], reviews * 2, [dict(r, title='其他更正') for r in reviews]]:
+            self.assertIn((day, code), read(partial)[1])
