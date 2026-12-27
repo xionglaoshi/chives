@@ -564,6 +564,27 @@ def test_flow_windows_round_trip_and_never_bridge_a_rejected_audit(tmp_path, mon
                 dict(volume=1), dict(auction_trades=0), dict(open5_shares=-1), dict(n_trades=1)]:
         assert not service._flow_opening({**row, **bad})
     assert not service._flow_opening(dict(date=day, wind_code=symbol))
+    check = root / 'opening-check'
+    check.mkdir()
+    def reference(n=1, **changes):
+        bar = dict(code=symbol, stamp=day+' 09:35:00', open=10.1, high=10.2, low=10,
+                   close=10.2, volume=400, amount=4030.5)
+        bar.update(changes)
+        duckdb.execute("copy (select " + ",".join('? as "' + k + '"' for k in bar)
+                       + " from range(?)) to ? (format parquet)", [*bar.values(), n, str(check/path.name)])
+    monkeypatch.setattr(service, '_daily_totals', lambda *args: [(50000, 500000)])
+    write(1)
+    for bad in [dict(n=2),dict(stamp=day+' 09:40:00'),dict(code='000001.SZ'),dict(open=10),
+                dict(high=10.3),dict(low=9),dict(close=11),dict(volume=401),dict(amount=4030.51),
+                dict(amount=float('nan'))]:
+        reference(**bad)
+        assert 'opening-trades' in read()['missing']
+    reference()
+    assert 'opening-trades' in read(day)['missing']
+    checked = read()
+    assert 'flow-daily-conflict' in checked['missing'] and 'flow' not in checked['records']
+    verified, = checked['records']['opening-trades']
+    assert verified['check']=='combined_0935_bar' and verified['research_only'] and not verified['eligible_for_fill']
     (root / 'hf-opening-audit').mkdir()
     (root / 'hf-opening-audit' / path.name).write_bytes(b'broken')
     assert 'opening-trades' in read()['missing']

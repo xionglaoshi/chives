@@ -1054,6 +1054,36 @@ def _flow_opening(row: dict) -> list[dict]:
     return [result]
 
 
+def _checked_opening(con, root: Path, session: str, symbol: str, row: dict) -> list[dict]:
+    """Recover only the two opening windows against a separate 09:35 bar."""
+    import duckdb
+    path = root / "opening-check" / (session + ".parquet")
+    if (not path.is_file() or (root / "hf-opening-audit" / path.name).exists()
+            or row.get("date") != session or row.get("wind_code") != symbol):
+        return []
+    windows = _flow_opening(row)
+    if not windows:
+        return []
+    try:
+        matches = con.execute(
+            "SELECT open,high,low,close,volume,amount FROM read_parquet(?) "
+            "WHERE stamp=? AND code=? LIMIT 2", [str(path), session + " 09:35:00", symbol]).fetchall()
+        if len(matches) != 1:
+            return []
+        op, hi, lo, cl, vol, amt = matches[0]
+        if not (all(type(x) in (int, float) and math.isfinite(x) and x > 0 for x in matches[0])
+                and lo <= cl <= hi and lo <= op <= hi
+                and op == row["auction_low"] == row["auction_high"]
+                and lo == min(op, row["open5_low"]) and hi == max(op, row["open5_high"])
+                and vol == row["auction_shares"] + row["open5_shares"]
+                and abs(amt - row["auction_yuan"] - row["open5_yuan"]) <= .500001):
+            return []
+        windows[0].update(check="combined_0935_bar", research_only=True, eligible_for_fill=False)
+        return windows
+    except (KeyError, TypeError, ValueError, OSError, OverflowError, duckdb.Error):
+        return []
+
+
 def _daily_flow(con, path: Path, session: str, symbol: str) -> list[dict]:
     import duckdb
     try:
@@ -1323,6 +1353,9 @@ def historical_factors(date: str, code: str) -> dict[str, Any]:
                         missing.append("flow-missing-trades")
                 elif summary and _flow_conflict(summary[0], session, symbol, local or None):
                     missing.append("flow-daily-conflict")
+                    checked = _checked_opening(con, root, session, symbol, summary[0])
+                    if checked:
+                        result["opening-trades"] = checked
                 elif summary:
                     result["flow"] = summary
                     # A failed audit must not silently select a second source.
