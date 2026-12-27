@@ -74,7 +74,7 @@ export function normalizeDistribution(code:string,filing:Filing,document:Documen
   const title=compact(filing.title),corrective=isCorrection(title);
   const rights=rightsResult.test(title);
   if(!source||document.url!==filing.url||!/^[a-f0-9]{64}$/.test(revision)||document.truncated
-      ||!text.slice(0,270).includes('证券代码:'+code.slice(0,6))
+      ||!new RegExp(`(?:证券|股票)代码:${code.slice(0,6)}(?![0-9])`).test(text.slice(0,270))
       ||(rights?!rightsResult.test(text):corrective?!distributionTerms.test(text):!implementation.test(title))
       ||filing.date>day(knownAt)){
     return {pending:'原始公告身份、日期或完整性待核'};
@@ -112,7 +112,7 @@ export function normalizeDistribution(code:string,filing:Filing,document:Documen
   const stockDates=(start:number)=>stockTable.flatMap(row=>parsedDate(row,start)??[]);
   const combinedTable=Array.from(text.matchAll(new RegExp(String.raw`(?:股权登记日除权\(息\)日新增无限售条件流通股份上市日现金红利发放日|新增无限售条件流股权登记日除权\(息\)日现金红利发放日通股份上市日)`+
     datePattern+datePattern+datePattern+datePattern,'g')));
-  combinedTable.push(...text.matchAll(new RegExp(String.raw`股份类别股权登记日最后交易日除权\(息\)日新增无限售条件流通股份上市日现金红利发放日A股`+
+  combinedTable.push(...text.matchAll(new RegExp(String.raw`(?:股份类别股权登记日最后交易日除权\(息\)日新增无限售条件流通股份上市日现金红利发放日|新增无限售股份类别股权登记日最后交易日除权\(息\)日条件流通股现金红利发放日份上市日|新增无限售现金红利发股份类别股权登记日最后交易日除权\(息\)日条件流通股放日份上市日|新增无限售现金红利股份类别股权登记日最后交易日除权\(息\)日条件流通股发放日份上市日)A股`+
     datePattern+'[-—]'+datePattern+datePattern+datePattern,'g')));
   const combinedDates=(start:number)=>combinedTable.flatMap(row=>parsedDate(row,start)??[]);
   const recordDate=oneDate(labeledDates(text,'股权登记日(?:为:?|:)'),tableDates(1),stockDates(1),combinedDates(1));

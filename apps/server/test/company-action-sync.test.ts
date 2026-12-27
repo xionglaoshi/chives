@@ -20,6 +20,12 @@ const document={url:filing.url,content_sha256:'a'.repeat(64),truncated:false,tex
   转增的无限售条件流通股的起始交易日为 2026 年10月13日。
 `};
 
+it('accepts the stock-code heading and rejects a longer lookalike identifier',()=>{
+  const text=document.text.replace('证券代码','股票代码');
+  expect(normalizeDistribution('001309.SZ',filing,{...document,text},seen)).toHaveProperty('action');
+  expect(normalizeDistribution('001309.SZ',filing,{...document,text:text.replace('001309','0013090')},seen)).toHaveProperty('pending');
+});
+
 it('uses the issuer tax-before amount, registration and listing dates and observed time',()=>{
   const record=normalizeDistribution('001309.SZ',filing,document,seen);
   expect(record).toEqual({action:{
@@ -386,6 +392,14 @@ it('uses a standalone 除息日 only for cash and checks the A-share listing col
   const table=document.text.split('本次权益分派股权')[0]+
     '股份类别 股权登记日 最后交易日 除权（息）日 新增无限售条件流通股份上市日 现金红利发放日 Ａ股 2026/10/12－2026/10/13 2026/10/14 2026/10/13';
   expect(parse(table)).toMatchObject({action:{listingDate:'2026-10-14',paymentDate:'2026-10-13'}});
+  const wrapped=table.replace(
+    '股份类别 股权登记日 最后交易日 除权（息）日 新增无限售条件流通股份上市日 现金红利发放日',
+    '新增无限售\n股份类别 股权登记日 最后交易日 除权（息）日 条件流通股 现金红利发放日\n份上市日');
+  expect(parse(wrapped)).toEqual(parse(table));
+  for (const [before,after] of [['现金红利发','放日'],['现金红利','发放日']]) {
+    const header=wrapped.replace('新增无限售','新增无限售'+before).replace('条件流通股 现金红利发放日','条件流通股 '+after);
+    expect(parse(header)).toEqual(parse(table));
+  }
   expect(parse(table+'除息日为2026年10月15日')).toHaveProperty('pending');
 });
 
