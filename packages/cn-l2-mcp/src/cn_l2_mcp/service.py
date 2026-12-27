@@ -508,6 +508,10 @@ def _historical_notices(con, root: Path, day: str, code: str) -> list[dict[str, 
             except ValueError:
                 continue
             title = " ".join(title.split())
+            # Catalogue labels can be appended after disclosure without a dated revision.
+            # Keep independently disclosed cancellation notices and their actual wording.
+            title = re.sub(r"(?:[（(](?:更新前|已取消)[）)]\s*)+(?=(?:[（(]英文[）)]|摘要)?$)",
+                           "", title).strip()
             if not 1 <= len(title) <= 300:
                 continue
             key = stock, identifier

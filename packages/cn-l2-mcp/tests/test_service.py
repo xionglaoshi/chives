@@ -383,3 +383,23 @@ def test_standard_daily_cache_before_simulation_without_private_factors(tmp_path
     assert r['records']['daily'][0]['date'] == '2025-07-11'
     assert r['records']['daily'][0]['daily_only'] and 'daily-factors' in r['missing']
     assert not service.historical_factors('2025-07-11', '600519.SH')['data']['records']['daily']
+
+
+def test_notice_catalogue_labels_do_not_reveal_later_actions(tmp_path, monkeypatch):
+    import duckdb
+    monkeypatch.setattr(service, "_ROOT", tmp_path)
+    root = tmp_path / "runtime/research-factors"
+    root.mkdir(parents=True)
+    duckdb.execute("""COPY (SELECT * FROM (VALUES
+        ('300512.SZ','2026-10-08','1225591662','减持预披露（更新前）'),
+        ('300512.SZ','2026-10-08','1225591663','回购计划（已取消）'),
+        ('300512.SZ','2026-10-08','1225591664','评估报告 (更新前）'),
+        ('300512.SZ','2026-10-08','1225591665','更新前两轮问询函（更新前）（英文）'),
+        ('300512.SZ','2026-10-08','1225591666','（更新前）'),
+        ('300512.SZ','2026-10-09','1225591667','关于已取消回购计划的公告')
+    ) t(code,disclosed,announcement_id,title)) TO ? (FORMAT PARQUET)""", [str(root / "notices.parquet")])
+    def read(day):
+        rows = service.historical_factors(day, '300512.SZ')['data']['records']['notices']
+        return [r["title"] for r in rows]
+    assert read('2026-10-09') == ['更新前两轮问询函（英文）','评估报告','回购计划','减持预披露']
+    assert read('2026-10-10')[0] == '关于已取消回购计划的公告'
