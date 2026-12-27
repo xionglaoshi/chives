@@ -678,3 +678,32 @@ def test_report_full_name_requires_unique_prior_board_dates():
     competing = [filing("2025-02-01", other, 1210005), filing("2025-03-01", other, 1210006)]
     assert not service._disclosure_events([first, second, *competing, child, parent])
     assert not service._disclosure_events([second, parent, dict(first, disclosed="2025-05-01")])
+
+
+def test_benchmarks_need_consecutive_closes_and_same_session(tmp_path, monkeypatch):
+    import json
+    import duckdb
+    from datetime import date, timedelta
+    monkeypatch.setattr(service, "_ROOT", tmp_path)
+    config = tmp_path / "config"
+    config.mkdir()
+    days = [(date(2024, 1, 1) + timedelta(days=i)).isoformat() for i in range(62)]
+    (config / "trade_calendar.json").write_text(json.dumps(days))
+    root = tmp_path / "runtime/research-factors"
+    root.mkdir(parents=True)
+    path = root / "benchmark-closes.parquet"
+    with duckdb.connect() as con:
+        con.execute("create table bars(symbol varchar,date varchar,close double)")
+        con.executemany("insert into bars values (?,?,?)",
+                        [(symbol, day, 100+i) for symbol in ("sh000300", "sh000905", "invalid")
+                         for i, day in enumerate(days)])
+        con.execute("delete from bars where symbol='sh000905' and date=?", [days[55]])
+        con.execute("insert into bars values ('sh000905',?,1)", [days[61]])
+        con.execute("copy bars to ? (format parquet)", [str(path)])
+        a, b = service._benchmark_returns(con, root, days[60])
+        assert a["symbol"] == "sh000300" and a["close"] == 160 and a["ret60"] == 160/100-1
+        assert a["ret20"] == 160/140-1 and a["ret5"] == 160/155-1
+        assert b["ret1"] == 160/159-1 and "ret5" not in b and "ret60" not in b
+        assert [r["symbol"] for r in service._benchmark_returns(con, root, days[61])] == ["sh000300"]
+        path.write_bytes(b"broken")
+        assert not service._benchmark_returns(con, root, days[60])
