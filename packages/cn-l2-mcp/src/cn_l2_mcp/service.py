@@ -647,23 +647,47 @@ def moneyflow(code: str, start_date: str, end_date: str) -> dict[str, Any]:
                            "source_note": "close_boundary 已计入尾盘和盘中总额，不重复相加。有 after_hours 时该部分单列，外层量额、分档和净额均不含它。自逐笔成交按 bs_flag 聚合（主动买/卖方向由数据源给出）；amount 为 price*volume 元"})
 
 
+def _pressure_rows(con, path: Path, session: str, code: str, cutoff: int) -> list[dict]:
+    """A single unambiguous, valid two-sided observation from the requested session."""
+    import duckdb
+    from decimal import Decimal
+    if not path.is_file():
+        return []
+    try:
+        matches = con.execute(
+            "SELECT wind_code, observed_time, spread_bps, imbalance5, depth5_shares "
+            "FROM read_parquet(?) WHERE date=? AND " + _code_pred(code) + " LIMIT 2",
+            [str(path), session]).fetchall()
+        if len(matches) != 1:
+            return []
+        symbol, stamp, spread, imbalance, depth = matches[0]
+        if not (re.fullmatch(r"[0-9]{6}[.](SH|SZ)", symbol)
+                and type(stamp) is int and 93000000 <= stamp < 93500000
+                and stamp % 100000 < 60000 and stamp <= cutoff
+                and type(depth) is int and depth >= 2
+                and all(type(v) in (int, float, Decimal) and math.isfinite(v) for v in (spread, imbalance))
+                and 0 < spread <= 20000 and abs(imbalance) <= 1):
+            return []
+        return [dict(wind_code=symbol, time=_fmt_time(stamp), spread_bps=float(spread),
+                     imbalance5=float(imbalance), depth5_shares=depth)]
+    except (duckdb.Error, ValueError, TypeError, OverflowError, OSError):
+        return []
+
+
 def opening_pressure(date: str, code: str, as_of: str) -> dict[str, Any]:
     """Same-day research snapshot, inclusive Shanghai observation cutoff."""
     import duckdb
     day, cutoff = _day(date), _time_int(as_of)
     if cutoff is None:
         raise ValueError("必须提供当日可见时间")
-    predicate = _code_pred(code)
+    _code_pred(code)
     visible = datetime.strptime(_fmt_time(cutoff), "%H:%M:%S.%f") - timedelta(seconds=3)
     visible_cutoff = int(visible.strftime("%H%M%S%f")[:9]) if cutoff >= 3000 else -1
     path = _ROOT / "runtime/research-factors/opening-pressure.parquet"
     if not path.is_file():
         return envelope("error", error_code="missing_cache", error_message="本机未配置研究用开盘五档派生表")
     with duckdb.connect(config={"threads": 1}) as con:
-        rows = _rows(con.execute(
-            f"SELECT wind_code, observed_time AS time, spread_bps, imbalance5, depth5_shares "
-            f"FROM read_parquet(?) WHERE date=? AND observed_time<=? AND {predicate}",
-            [str(path), day, visible_cutoff]))
+        rows = _pressure_rows(con, path, day, code, visible_cutoff)
     return envelope("ok" if rows else "empty", {"date": day, "as_of_time": _fmt_time(cutoff),
                     "rows": rows, "note": "沪深股票首笔有效双边五档，按原时刻加三秒后可见，缺失不可当作零或用于同刻成交"})
 
@@ -1356,6 +1380,10 @@ def historical_factors(date: str, code: str) -> dict[str, Any]:
                     if len(matches) == 1 and (key == "market-breadth" or scope != "market"):
                         result[key] = matches
             if session < day:
+                pressure = _pressure_rows(con, root / "opening-pressure.parquet", session, symbol, 93459999)
+                if pressure:
+                    pressure[0].update(date=session, research_only=True, eligible_for_fill=False)
+                    result["opening-pressure"] = pressure
                 review = _opening_review(con, root, session, symbol)
                 if review:
                     result["opening-review"] = review
@@ -1385,7 +1413,7 @@ def historical_factors(date: str, code: str) -> dict[str, Any]:
                         windows = _flow_opening(summary[0])
                         if windows:
                             result["opening-trades"] = windows
-        for category in ("fundamentals", "benchmarks", "session-returns", "market-breadth", "industry-breadth", "opening-trades"):
+        for category in ("fundamentals", "benchmarks", "session-returns", "market-breadth", "industry-breadth", "opening-trades", "opening-pressure"):
             if not result.get(category):
                 missing.append(category)
         if not result.get("flow"):

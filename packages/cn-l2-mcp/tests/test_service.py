@@ -1030,3 +1030,35 @@ def test_survey_observation_cutoff_and_invalid_dates(tmp_path, monkeypatch):
     assert visible("06") == {"early":"2025-01-03"}
     assert visible("07") == {"early":"2025-01-03", "late":"2025-01-06"}
     assert visible("08") == {"early":"2025-01-03", "late":"2025-01-06", "span":"2025-01-07"}
+
+
+def test_pressure_completed_session_and_corrupt_rows(tmp_path, monkeypatch):
+    import duckdb
+    monkeypatch.setattr(service, "_ROOT", tmp_path)
+    root = tmp_path / "runtime/research-factors"
+    root.mkdir(parents=True)
+    day, code = '2024-01-03', '600519.SH'
+    path = root/'opening-pressure.parquet'
+    duckdb.execute("copy (select ? as date, ? as code) to ? (format parquet)",
+                   [day, code, str(root/'daily.parquet')])
+    def write(n=1, **changes):
+        row = dict(date=day, wind_code=code, observed_time=93459999,
+                   depth5_shares=300, spread_bps=7.5, imbalance5=-.25)
+        row.update(changes)
+        duckdb.execute("copy (select "+",".join('? as "' + k + '"' for k in row)
+                       +" from range(?)) to ? (format parquet)", [*row.values(), n, str(path)])
+    def query(d='2024-01-04'):
+        return service.historical_factors(d, '600519')['data']
+    write()
+    assert 'opening-pressure' in query(day)['missing']
+    item, = query()['records']['opening-pressure']
+    assert item['date']==day and item['time']=='09:34:59.999' and item['wind_code']==code
+    assert item['research_only'] and not item['eligible_for_fill']
+    for bad in [dict(n=2),dict(observed_time=93060000),dict(observed_time=93500000),
+                dict(observed_time=92959999),dict(wind_code='600519.SZ'),dict(date='2024-01-02'),
+                dict(spread_bps=float('nan')),dict(depth5_shares=0),dict(imbalance5=1.1)]:
+        write(**bad)
+        assert 'opening-pressure' in query()['missing']
+    path.write_bytes(b'broken')
+    assert query()['records']['daily'][0]['date']==day
+    assert service.opening_pressure(day,code,'09:35:05')['status']=='empty'
