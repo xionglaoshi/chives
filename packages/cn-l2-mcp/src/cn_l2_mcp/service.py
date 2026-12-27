@@ -285,6 +285,51 @@ def opening_snapshot(date: str, code: str) -> dict[str, Any]:
                     warnings=["首个时刻存在多条记录"] if same > 1 else None)
 
 
+def _market_seconds(con, path: Path, session: str, symbol: str) -> list[dict]:
+    """Exchange-wide positive prints. Lunch is not a gap. Old caches have no proof."""
+    import duckdb
+    market = symbol.rsplit(".", 1)[-1]
+    if market not in ("SH", "SZ"):
+        return []
+    try:
+        pairs = con.execute("SELECT value FROM parquet_kv_metadata(?) WHERE key='chives_seconds' LIMIT 2",
+                            [str(path)]).fetchall()
+        if len(pairs) != 1 or len(pairs[0][0]) > 16384:
+            return []
+        meta = json.loads(pairs[0][0])
+        if (meta["day"] != session or type(meta["version"]) is not int
+                or meta["version"] != 1 or meta["kind"] != "positive_prints"):
+            return []
+        item = meta["markets"][market]
+        if (not re.fullmatch("[0-9a-f]{3555}", item["hex"])
+                or type(item["prints"]) is not int or type(item["present"]) is not int):
+            return []
+        mask = int(item["hex"], 16)
+        if item["present"] != mask.bit_count() or item["prints"] < max(1, mask.bit_count()):
+            return []
+        count, wrong = con.execute(
+            "SELECT sum(n_trades),countif(date IS DISTINCT FROM ? OR n_trades IS NULL OR n_trades<=0) "
+            "FROM read_parquet(?) WHERE right(wind_code,2)=?", [session, str(path), market]).fetchone()
+        if wrong or count != item["prints"]:
+            return []
+    except (KeyError, IndexError, TypeError, ValueError, RecursionError, OSError, duckdb.Error):
+        return []
+
+    def clock(second):
+        return f"{second // 3600:02}:{second // 60 % 60:02}:{second % 60:02}"
+
+    bits = format(mask, "014220b")
+    gaps = []
+    for base, part in ((34200, bits[:7200]), (46800, bits[7200:])):
+        for gap in re.finditer("0+", part):
+            gaps.append({"first": clock(base + gap.start()), "last": clock(base + gap.end() - 1),
+                         "seconds": gap.end() - gap.start()})
+    gaps.sort(key=lambda x: -x["seconds"])
+    return [dict(date=session, market=market, expected_seconds=len(bits), no_print_seconds=bits.count("0"),
+                 intervals=len(gaps), longest=gaps[:5], open5_no_print=bits[:300].count("0"),
+                 last_continuous_27m_no_print=bits[-1620:].count("0"))]
+
+
 def _rounded_daily_verified(row: dict, session: str, symbol: str, bar: dict) -> bool:
     """A coarse daily amount alone cannot clear a conflict. Require exact independent totals."""
     import duckdb
@@ -411,7 +456,7 @@ def moneyflow(code: str, start_date: str, end_date: str) -> dict[str, Any]:
       {', '.join(fields)}
     FROM t GROUP BY wind_code
     """
-    out, skipped, no_trades = [], [], []
+    out, skipped, no_trades, coverage = [], [], [], []
     import duckdb
     con = None
     try:
@@ -424,6 +469,8 @@ def moneyflow(code: str, start_date: str, end_date: str) -> dict[str, Any]:
                         rows = _rows(local.execute(
                             "SELECT * EXCLUDE(date) FROM read_parquet(?) WHERE date=? AND " + _code_pred(code),
                             [str(cache), day]))
+                        if len(rows) == 1:
+                            coverage.extend(_market_seconds(local, cache, day, rows[0]["wind_code"]))
                     if rows:
                         rows[0]["origin"] = "local"
                 else:
@@ -454,9 +501,11 @@ def moneyflow(code: str, start_date: str, end_date: str) -> dict[str, Any]:
         if con is not None:
             con.close()
     if skipped and not out:
-        return envelope("error", {"skipped": skipped}, "incomplete", "逐笔成交读取失败，不能判断资金流")
+        return envelope("error", {"skipped": skipped, "market_seconds": coverage}, "incomplete", "逐笔成交读取失败，不能判断资金流")
     return envelope("partial" if skipped or (out and no_trades) else ("ok" if out else "empty"), {"code": code, "start_date": start, "end_date": end, "days": len(out),
                            "rows": out, "skipped": skipped, "no_trade_records": no_trades,
+                           "market_seconds": coverage,
+                           "coverage_note": "仅沪深各市场连续竞价有成交记录的秒数统计，缺秒不能证明断流，未统计不等于零缺秒。",
                            "bucket_note": "按单笔成交额(元)分档: small<5万, mid 5-20万, large 20-100万, xlarge>=100万; main_net=large+xlarge 主动买-主动卖",
                            "source_note": "自逐笔成交按 bs_flag 聚合（主动买/卖方向由数据源给出）；amount 为 price*volume 元"})
 
@@ -1126,6 +1175,9 @@ def historical_factors(date: str, code: str) -> dict[str, Any]:
                     result["opening-trades"] = observed
             flow = root / "flow" / (session + ".parquet")
             if flow.is_file() and session < day:
+                seconds = _market_seconds(con, flow, session, symbol)
+                if seconds:
+                    result["market-seconds"] = seconds
                 summary = _daily_flow(con, flow, session, symbol)
                 if summary and _flow_conflict(summary[0], session, symbol, local or None):
                     missing.append("flow-daily-conflict")

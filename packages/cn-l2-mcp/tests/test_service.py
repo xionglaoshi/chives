@@ -824,3 +824,39 @@ def test_coarse_amount_needs_independent_exact_totals(tmp_path, monkeypatch):
     assert not check() and not check(amount=146815.9999999)
     assert check(vol=458801) and check(amount=146816.01) and check(amount=146816.005)
     assert check(daily=149900) and check(daily=160000)
+
+
+def test_market_seconds_dates_markets_lunch_and_invalid_proofs(tmp_path, monkeypatch):
+    import duckdb
+    import json
+    monkeypatch.setattr(service, "_ROOT", tmp_path)
+    root = tmp_path / "runtime/research-factors"
+    (root / "flow").mkdir(parents=True)
+    day, symbol = "2024-01-02", "600000.SH"
+    path = root / "flow" / (day + ".parquet")
+    duckdb.execute("copy (select ? as date, ? as code) to ? (format parquet)",
+                   [day, symbol, str(root / "daily.parquet")])
+    bits = list("1" * 14220)
+    for i in (0, 299, 300, 7199, 7200, 14219):
+        bits[i] = "0"
+    mask = format(int("".join(bits), 2), "03555x")
+    def write(date=day, market="SH", n=16000, present=14214, value=mask):
+        proof = json.dumps(dict(version=1, day=date, kind="positive_prints",
+                                markets={market:dict(prints=n, present=present, hex=value)}))
+        duckdb.execute(f"""copy (select '{day}' as date,'{symbol}' wind_code,16000 n_trades,100 volume,
+                         1300 amount) to '{path}' (format parquet,kv_metadata {{chives_seconds:'{proof}'}})""")
+    def history(d="2024-01-03"):
+        return service.historical_factors(d, symbol)["data"]["records"]
+    write()
+    assert "market-seconds" not in history(day)
+    item, = history()["market-seconds"]
+    assert item["no_print_seconds"] == 6 and item["intervals"] == 5
+    assert item["open5_no_print"] == 2 and item["last_continuous_27m_no_print"] == 1
+    assert item["longest"][0] == {"first":"09:34:59","last":"09:35:00","seconds":2}
+    assert [r["first"] for r in item["longest"][2:]] == ["11:29:59","13:00:00","14:56:59"]
+    assert service.moneyflow(symbol,day,day)["data"]["market_seconds"] == [item]
+    for bad in [dict(date="2024-01-03"), dict(market="SZ"), dict(n=16001),
+                dict(present=0), dict(value="0"*3554), dict(value="Z"*3555)]:
+        write(**bad)
+        result = history()
+        assert "market-seconds" not in result and result["flow"]
