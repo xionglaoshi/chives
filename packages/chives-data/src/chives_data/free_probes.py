@@ -33,6 +33,11 @@ def check_adapter(g, args):
     stale=False
     status="ok"
     try:
+        if key=="hf_local":
+            from .history_coverage import inventory
+            data = inventory(stamp[:10])
+            full = all(data[k]["days"] == data["total"] for k in ("books", "profile", "flow"))
+            return envelope("ok" if full else "partial", as_of=stamp, data=data)
         if key=="hkex":
             response=g.public.hk_announcements(dict(code="00700.HK",start="2025-03-01",end="2025-04-30",limit=2))
             rows,fields=response["data"]["announcements"],("id","title")

@@ -2,6 +2,7 @@ import {callGateway,GatewayError,type GatewayOptions} from '../dashboard/gateway
 
 // Only fixed public samples. Never forward user input or a provider secret.
 const samples:Record<string,Record<string,unknown>>={
+  "China A-Share Level-2 Archive": {"adapter":"hf_local"},
   "上海证券交易所": {"adapter": "sse"},
   "深圳证券交易所": {"adapter": "szse"},
   "香港交易所 · 披露易": {"adapter": "hkex"},
@@ -45,6 +46,24 @@ export async function probeFree(options:GatewayOptions,source:string){
   if(!Object.hasOwn(samples,source))throw Error('未知的公开样本');
   const args=samples[source]!;
   try{
+    if(args.adapter==='hf_local'){
+      type Group={days:number;gap:string|null};
+      type Inventory={start:string;end:string;total:number;books:Group;profile:Group;flow:Group};
+      const response=await callGateway<Inventory>(options,'free_adapter_probe',args);
+      const {start,end,total,books,profile,flow}=response.data;
+      const valid=(d:string)=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&new Date(d).toISOString().slice(0,10)===d;
+      if(!valid(start)||!valid(end)||start>end||!Number.isSafeInteger(total)||total<1||total>1100)
+        throw Error('invalid inventory');
+      const part=(name:string,g:Group)=>{
+        if(!Number.isSafeInteger(g.days)||g.days<0||g.days>total||
+          (g.days===total?g.gap!==null:!g.gap||!valid(g.gap)||g.gap<start||g.gap>end))
+          throw Error('invalid coverage');
+        return name+' '+g.days+'/'+total+' 天'+(g.gap?'，最近缺 '+g.gap:'');
+      };
+      const summary=[part('五档日包',books),part('开盘画像',profile),part('分时成交',flow)].join('。');
+      return {state:response.stale?'stale':response.status,
+        message:(response.stale?'旧缓存 · ':'')+'本机 '+start+' 至 '+end+'。'+summary+'。仅统计有数据的交易日，单只股票可能缺失。不含服务器采样。'};
+    }
     if(args.adapter){
       const response=await callGateway<{count?:number}>(options,'free_adapter_probe',args);
       const count=response.data?.count;
