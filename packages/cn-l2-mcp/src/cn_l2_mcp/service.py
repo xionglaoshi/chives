@@ -564,6 +564,46 @@ def _stock_session(path: Path, day: str, code: str) -> list[dict]:
         return []
 
 
+def _opening_trades(con, root: Path, session: str, symbol: str) -> list[dict]:
+    """Read only the two separate archived windows, never an execution quote."""
+    import duckdb
+    path = root / "hf-opening-audit" / (session + ".parquet")
+    if not path.is_file():
+        return []
+    try:
+        rows = con.execute(
+            "SELECT first_ms,last_ms,n,shares,notional,low,high,"
+            "auction_shares,auction_notional,auction_low,auction_high FROM read_parquet(?) "
+            "WHERE date=? AND code=? LIMIT 2", [str(path), session, symbol]).fetchall()
+        if len(rows) != 1:
+            return []
+        first, last, count, shares, amount, low, high, av, az, al, ah = rows[0]
+        if not (92500000 <= first <= last < 93500000 and first % 100000 < 60000
+                and last % 100000 < 60000 and isinstance(count, int) and count >= 0):
+            return []
+        if (first < 93000000) != (av is not None) or (last >= 93000000) != (count > 0):
+            return []
+        result = dict(date=session, code=symbol, open5_trades=count)
+        for prefix, present, vol, value, lo, hi in (
+            ("auction", av is not None, av, az, al, ah),
+            ("open5", count > 0, shares, amount, low, high),
+        ):
+            if not present:
+                if any(v is not None for v in (vol, value, lo, hi)):
+                    return []
+                continue
+            if not all(isinstance(v, int) and v > 0 for v in (vol, value, lo, hi)):
+                return []
+            if not lo * vol <= value <= hi * vol:
+                return []
+            result.update({prefix + "_shares": vol, prefix + "_yuan": value / 10000,
+                           prefix + "_vwap": value / vol / 10000, prefix + "_low": lo / 10000,
+                           prefix + "_high": hi / 10000})
+        return [result]
+    except (OSError, ValueError, TypeError, OverflowError, duckdb.Error):
+        return []
+
+
 def historical_factors(date: str, code: str) -> dict[str, Any]:
     """Completed sessions only. Announcement-day intraday times are unknown."""
     import duckdb
@@ -641,6 +681,10 @@ def historical_factors(date: str, code: str) -> dict[str, Any]:
                     matches = [r for r in data if r["scope"] == scope]
                     if len(matches) == 1 and (key == "market-breadth" or scope != "market"):
                         result[key] = matches
+            if session < day:
+                observed = _opening_trades(con, root, session, symbol)
+                if observed:
+                    result["opening-trades"] = observed
             flow = root / "flow" / (session + ".parquet")
             if flow.is_file() and session < day:
                 cur = con.execute("SELECT * FROM read_parquet(?) WHERE date=? AND wind_code=? LIMIT 2",
@@ -649,7 +693,7 @@ def historical_factors(date: str, code: str) -> dict[str, Any]:
                 rows = cur.fetchall()
                 if len(rows) == 1:
                     result["flow"] = [dict(zip(columns, rows[0]))]
-        for category in ("fundamentals", "market-breadth", "industry-breadth"):
+        for category in ("fundamentals", "market-breadth", "industry-breadth", "opening-trades"):
             if not result.get(category):
                 missing.append(category)
         if not result.get("flow"):

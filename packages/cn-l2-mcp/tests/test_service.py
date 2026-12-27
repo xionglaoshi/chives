@@ -403,3 +403,36 @@ def test_notice_catalogue_labels_do_not_reveal_later_actions(tmp_path, monkeypat
         return [r["title"] for r in rows]
     assert read('2026-10-09') == ['更新前两轮问询函（英文）','评估报告','回购计划','减持预披露']
     assert read('2026-10-10')[0] == '关于已取消回购计划的公告'
+
+
+def test_historical_opening_trade_windows_are_separate_and_optional(tmp_path, monkeypatch):
+    import duckdb
+    monkeypatch.setattr(service, "_ROOT", tmp_path)
+    root = tmp_path / "runtime/research-factors"
+    folder = root / "hf-opening-audit"
+    folder.mkdir(parents=True)
+    duckdb.execute("""copy (select '2024-07-31' as date,'603325.SH' as code)
+                    to ? (format parquet)""", [str(root / "daily.parquet")])
+    path = folder / "2024-07-31.parquet"
+    def write(auction, n=1):
+        values = [92500000, auction, 59600000, 596000, 596000] if auction else [
+            93000000, None, None, None, None]
+        duckdb.execute("""copy (select '2024-07-31' as date,'603325.SH' as code,
+            ? first_ms,93459999 last_ms,2 n,150 shares,90000000 notional,590000 low,610000 high,
+            ? auction_shares,? auction_notional,? auction_low,? auction_high from range(?))
+            to ? (format parquet)""", [*values, n, str(path)])
+    def read(date='2024-08-01'):
+        return service.historical_factors(date,'603325.SH')['data']['records'].get('opening-trades', [])
+    write(100)
+    assert not read('2024-07-31')
+    row, = read()
+    assert row['auction_vwap'] == 59.6 and row['open5_vwap'] == 60
+    assert row['open5_shares'] == 150 and row['open5_yuan'] == 9000
+    write(0)
+    assert 'auction_shares' not in read()[0]
+    write(1)
+    assert not read()
+    write(100,2)
+    assert not read()
+    path.write_bytes(b'broken')
+    assert not read()
