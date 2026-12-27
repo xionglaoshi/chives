@@ -63,6 +63,13 @@ def selected_tables(day: str, code: str) -> tuple[dict, list[str]]:
                 if not con.execute(f"SELECT 1 FROM read_parquet(?) WHERE {field}=? LIMIT 1",
                                    [str(path), day]).fetchone():
                     raise ValueError
+                if key == "block-trades":
+                    schema = con.execute("SELECT * FROM read_parquet(?) LIMIT 0", [str(path)])
+                    names = {c[0] for c in schema.description}
+                    if {"trades", "volume", "amount", "source"} <= names:
+                        cols += (", round(volume*10000)::bigint AS volume_shares,"
+                                 " round(amount*10000,2) AS amount_yuan, trades AS trade_count,"
+                                 " source='eastmoney-detail-vwap' AS derived_vwap")
                 if key == "index-members":
                     counts = con.execute('SELECT "index",count(distinct code) FROM read_parquet(?) '
                                          'WHERE date=? GROUP BY 1', [str(path), day]).fetchall()

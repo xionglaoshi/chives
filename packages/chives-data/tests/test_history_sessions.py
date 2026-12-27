@@ -63,3 +63,23 @@ def test_reference_margin_is_market_and_session_specific(tmp_path, monkeypatch):
     assert not get('2026-12-23','600519.SH')
     p.write_bytes(body[:-1]+b'X')
     assert not get('2026-12-24','600519.SH')
+
+
+def test_block_daily_units_and_legacy_cache(tmp_path):
+    folder = tmp_path / "sessions"
+    folder.mkdir()
+    for extra in ["", ", 10.11 volume, 123.456789::double amount, 3 trades, 'eastmoney-detail-vwap' as source"]:
+        path = folder / "sample.parquet"
+        duckdb.execute(f"""copy (select '2026-10-12' trade_date,'002717.SZ' symbol,
+                        12.2::double price,-0.05::double premium_ratio{extra}) to '{path}' (format parquet)""")
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        files = [{"bytes":path.stat().st_size, "sha256":digest}]
+        path.replace(folder / (digest + ".parquet"))
+        rows = [{"id":key, "from":"2026-10-12", "to":"2026-10-12", "files":files} for key in TABLES]
+        (folder / "current.json").write_text(json.dumps({"schema":"chives-supplement-v1","datasets":rows}))
+        record, = selected_tables("2026-10-12", "002717.SZ")[0]["block-trades"]["matches"]
+        assert float(record["premium_ratio"]) == -0.05
+        assert ("derived_vwap" in record) == bool(extra)
+        if extra:
+            assert record["derived_vwap"] and record["volume_shares"] == 101100
+            assert record["trade_count"] == 3 and float(record["amount_yuan"]) == 1234567.89
