@@ -1001,3 +1001,32 @@ def test_missing_flow_uses_delisted_bar_only_before_removal(tmp_path, monkeypatc
     data = service.moneyflow("000001.SZ", "2024-01-02", "2024-01-03")["data"]
     assert data["no_trade_records"] == ["2024-01-03"]
     assert data["skipped"] == [{"date": "2024-01-02", "error": "missing_trade_evidence"}]
+
+
+def test_survey_observation_cutoff_and_invalid_dates(tmp_path, monkeypatch):
+    import duckdb
+    monkeypatch.setattr(service, "_ROOT", tmp_path)
+    root = tmp_path / "runtime/research-factors"
+    root.mkdir(parents=True)
+    with duckdb.connect() as con:
+        con.execute('create table events(SECUCODE varchar, NOTICE_DATE varchar, RECEIVE_START_DATE varchar, '
+                    'RECEIVE_END_DATE varchar, RECEIVE_WAY_EXPLAIN varchar, "SUM" bigint, EITIME varchar)')
+        rows = [
+            ("2025-01-02","2025-01-01",None,"late","2025-01-06 07:30:00"),
+            ("2025-01-02","2025-01-01","2025-01-07","span","2025-01-02"),
+            ("2025-01-03","2025-01-01",None,"early","2025-01-01"),
+            ("2025-01-01","2025-01-02","2025-01-01","inverted","2025-01-01"),
+            ("2025-01-02","2025-01-01","broken","bad","2025-01-01"),
+            ("2025-01-02","2025-01-01",None,"absent",None),
+            ("2025-01-02","2025-01-01",None,"infinite","-infinity"),
+            ("2025-02-30","2025-01-01",None,"invalid","2025-01-01"),
+        ]
+        con.executemany("insert into events values ('600519.SH',?,?,?,?,2,?)", rows)
+        con.execute("copy events to ? (format parquet)", [str(root/'survey.parquet')])
+    def visible(day):
+        data = service.historical_factors("2025-01-"+day, "600519.SH")["data"]
+        return {r["RECEIVE_WAY_EXPLAIN"]: r["available_after"] for r in data["records"]["survey"]}
+    assert visible("03") == {}
+    assert visible("06") == {"early":"2025-01-03"}
+    assert visible("07") == {"early":"2025-01-03", "late":"2025-01-06"}
+    assert visible("08") == {"early":"2025-01-03", "late":"2025-01-06", "span":"2025-01-07"}

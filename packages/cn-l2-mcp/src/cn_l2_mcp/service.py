@@ -1226,6 +1226,31 @@ def _benchmark_returns(con, root: Path, session: str):
         return []
 
 
+def _survey_query(code: str) -> str:
+    # EITIME is a vendor timestamp. It can precede the notice or reflect a later revision.
+    return """
+        WITH source AS (
+            SELECT SECUCODE, NOTICE_DATE, RECEIVE_START_DATE, RECEIVE_END_DATE,
+                   RECEIVE_WAY_EXPLAIN, "SUM" AS source_count, EITIME,
+                   try_cast(NOTICE_DATE AS TIMESTAMP) AS notice_ts,
+                   try_cast(RECEIVE_START_DATE AS TIMESTAMP) AS start_ts,
+                   try_cast(RECEIVE_END_DATE AS TIMESTAMP) AS end_ts,
+                   try_cast(EITIME AS TIMESTAMP) AS vendor_ts
+            FROM read_parquet(?) WHERE """ + _code_pred(code, "SECUCODE") + """
+        ), dated AS (
+            SELECT *, greatest(notice_ts, vendor_ts, start_ts, end_ts)::DATE AS cutoff_day
+            FROM source
+            WHERE isfinite(notice_ts) AND isfinite(vendor_ts) AND isfinite(start_ts)
+              AND (RECEIVE_END_DATE IS NULL OR (isfinite(end_ts) AND end_ts >= start_ts))
+        )
+        SELECT SECUCODE, NOTICE_DATE, RECEIVE_START_DATE, RECEIVE_END_DATE,
+               RECEIVE_WAY_EXPLAIN, source_count, EITIME, cutoff_day::VARCHAR AS available_after
+        FROM dated WHERE cutoff_day < CAST(? AS DATE)
+        ORDER BY notice_ts DESC, vendor_ts DESC, start_ts DESC, end_ts DESC,
+                 SECUCODE, RECEIVE_WAY_EXPLAIN, source_count DESC LIMIT 10
+    """
+
+
 def historical_factors(date: str, code: str) -> dict[str, Any]:
     """Completed sessions only. Announcement-day intraday times are unknown."""
     import duckdb
@@ -1235,10 +1260,7 @@ def historical_factors(date: str, code: str) -> dict[str, Any]:
         "daily": ("SELECT * FROM read_parquet(?) WHERE date<? AND " + _code_pred(code, "code")
                   + " QUALIFY dense_rank() OVER (ORDER BY date DESC)=1 LIMIT 2"),
         "opening-profile": ("SELECT * FROM read_parquet(?) WHERE date=? AND " + _code_pred(code)),
-        "survey": ("SELECT SECUCODE, NOTICE_DATE, RECEIVE_START_DATE, RECEIVE_END_DATE, "
-                   'RECEIVE_WAY_EXPLAIN, "SUM" AS source_count FROM read_parquet(?) '
-                   "WHERE left(NOTICE_DATE,10)<? AND " + _code_pred(code, "SECUCODE")
-                   + " ORDER BY NOTICE_DATE DESC LIMIT 10"),
+        "survey": _survey_query(code),
         "earnings-events": ("SELECT * FROM read_parquet(?) WHERE disclosed<? AND "
                             "(event_type='forecast' OR period_end<=disclosed) AND " + _code_pred(code, "code")
                             + " QUALIFY dense_rank() OVER (PARTITION BY event_type ORDER BY period_end DESC)<=4 "
