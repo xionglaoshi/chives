@@ -68,6 +68,11 @@ def pack(folder):
         raise ValueError("缺少发行文件 "+str(FILES-set(files)))
     if len({k.casefold() for k in files})!=len(files):
         raise ValueError("文件路径存在大小写冲突")
+    if __package__:
+        from .version import validate
+    else:
+        from version import validate
+    version,_=validate(lambda name:files[name].decode('utf8'))
     desc=dict(version=version,files={k:hashlib.sha256(v).hexdigest() for k,v in files.items()})
     files["FILES.json"]=json.dumps(desc,ensure_ascii=False,separators=(",",":")).encode()
     path=folder/("ChivesMCP-"+version+".zip")

@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="395" viewBox="0 0 1080 395" role="img" aria-labelledby="title desc">
+  <title id="title">模拟账户如何约束一笔买入</title>
+  <desc id="desc">示例账户净值一百万元，已持四只股票，合计三十八万元。拟买入第五只股票十五万元，总仓位还剩十二万元，单股上限十万元，故买入预算至多十万元。</desc>
+  <rect width="1080" height="395" rx="24" fill="#f1f6f3"/>
+  <g font-family="PingFang SC,Microsoft YaHei,Noto Sans CJK SC,sans-serif" fill="#13352f">
+    <text x="44" y="54" font-size="29" font-weight="700">想买 15 万元，为什么最多只能安排 10 万元？</text>
+    <text x="1035" y="51" fill="#28705c" font-size="17" font-weight="600" letter-spacing="3" text-anchor="end">CHIVES  /  02</text>
+    <text x="45" y="96" font-size="19" fill="#455f58">示例　净值 100 万元，已持有 4 只，市值合计 38 万元。拟买入第 5 只，暂无其他挂单。</text>
+    <g fill="#dfeae4">
+      <rect x="243" y="138" width="495" height="32" rx="6"/><rect x="243" y="200" width="495" height="32" rx="6"/><rect x="243" y="262" width="495" height="32" rx="6"/>
+    </g>
+    <rect x="243" y="138" width="495" height="32" rx="6" fill="#628785"/>
+    <rect x="243" y="200" width="396" height="32" rx="6" fill="#3c917d"/>
+    <rect x="243" y="262" width="330" height="32" rx="6" fill="#08694e"/>
+    <path d="M573 122V305" stroke="#163a32" stroke-width="2" stroke-dasharray="4 5"/>
+    <g font-size="20" font-weight="600">
+      <text x="45" y="161">本次拟买入</text><text x="45" y="223">总仓位剩余额度</text><text x="45" y="285">单只股票上限</text>
+      <g text-anchor="end" fill="#fff"><text x="722" y="161">15 万</text><text x="623" y="223">12 万</text><text x="557" y="285">10 万</text></g>
+    </g>
+    <g font-size="19" fill="#405c55"><text x="772" y="161">策略提出的金额</text><text x="772" y="223">100 万 × 50% − 38 万</text><text x="772" y="285">100 万 × 10%</text></g>
+    <path d="M44 321H1036" stroke="#bfd4ca"/>
+    <text x="45" y="364" font-size="22" font-weight="700" fill="#08694e">预算上限 10 万元</text>
+    <text x="260" y="364" font-size="19">实际成交还要看价格、可成交量、整手和费用，也可能一股都买不到。</text>
+  </g>
+</svg>

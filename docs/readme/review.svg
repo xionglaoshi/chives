@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="454" viewBox="0 0 1080 454" role="img" aria-labelledby="title desc">
+  <title id="title">每周复盘与独立验证的时间关系</title>
+  <desc id="desc">截至复盘日的历史数据用来发现问题。复盘日之后积累独立样本，原版和候选版同日回放。证据不足继续等，未改善保留原版，全部通过才安排换版。</desc>
+  <rect width="1080" height="454" rx="24" fill="#f1f6f3"/>
+  <g font-family="PingFang SC,Microsoft YaHei,Noto Sans CJK SC,sans-serif" fill="#13352f">
+    <text x="44" y="54" font-size="29" font-weight="700">每周复盘，为什么不一定每周换策略？</text>
+    <text x="1035" y="51" fill="#28705c" font-size="17" font-weight="600" letter-spacing="3" text-anchor="end">CHIVES  /  03</text>
+    <path d="M45 116H1023" stroke="#77918a" stroke-width="2"/><path d="M1017 109L1033 116L1017 123Z" fill="#77918a"/>
+    <path d="M451 115V275" stroke="#43675d" stroke-width="2" stroke-dasharray="4 6"/>
+    <circle cx="451" cy="116" r="7" fill="#0a7156"/>
+    <g font-size="18" text-anchor="middle"><text x="451" y="98" font-weight="700">复盘日</text><text x="220" y="101">此前的交易日</text><text x="745" y="101">之后新积累的交易日</text></g>
+    <rect x="45" y="143" width="382" height="129" rx="12" fill="#e0eae5"/>
+    <rect x="475" y="143" width="560" height="129" rx="12" fill="#d3eee1"/>
+    <g font-size="22" font-weight="700"><text x="66" y="179">历史对照 · 40 个交易日</text><text x="498" y="179">独立验证 · 至少 40 个交易日</text></g>
+    <g font-size="19">
+      <text x="66" y="216">从成交、漏买与回撤中找原因</text><text x="66" y="246">可以淘汰候选，不能据此换版</text>
+      <text x="498" y="216">原版与候选版用相同日期、行情和费用回放</text><text x="498" y="246">检查卖出笔数、分段收益和最大回撤</text>
+    </g>
+    <path d="M755 272V303H196V331M540 303V331M755 303H884V331" fill="none" stroke="#76928a" stroke-width="2"/>
+    <g fill="#76928a"><path d="M190 324H202L196 334Z"/><path d="M534 324H546L540 334Z"/><path d="M878 324H890L884 334Z"/></g>
+    <rect x="45" y="337" width="302" height="88" rx="12" fill="#fff"/>
+    <rect x="389" y="337" width="302" height="88" rx="12" fill="#fff"/>
+    <rect x="733" y="337" width="302" height="88" rx="12" fill="#0b664e"/>
+    <g text-anchor="middle" font-size="19">
+      <text x="196" y="370">证据或交易样本不足</text><text x="196" y="403" font-size="22" font-weight="700">继续等数据</text>
+      <text x="540" y="370">收益或综合分未达标</text><text x="540" y="403" font-size="22" font-weight="700">保留原版</text>
+      <text x="884" y="370" fill="#c2f4da">全部通过</text><text x="884" y="403" fill="#fff" font-size="22" font-weight="700">安排换版，沿用账本</text>
+    </g>
+  </g>
+</svg>

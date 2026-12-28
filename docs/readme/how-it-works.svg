@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="406" viewBox="0 0 1080 406" role="img" aria-labelledby="title desc">
+  <title id="title">从一个选股想法到持续运行的模拟账户</title>
+  <desc id="desc">你提出问题，AI 总顾问将其拆成规则。程序用历史行情回放。你确认公开后，Bot 才开始独立模拟并每周复盘。</desc>
+  <defs>
+    <pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="4" cy="4" r="1" fill="#30514d"/></pattern>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10Z" fill="#91e4be"/></marker>
+  </defs>
+  <rect width="1080" height="406" rx="24" fill="#102e2a"/>
+  <rect width="1080" height="406" rx="24" fill="url(#dots)"/>
+  <g font-family="PingFang SC,Microsoft YaHei,Noto Sans CJK SC,sans-serif">
+    <text x="44" y="59" font-size="30" font-weight="700" fill="white">一条选股观点，怎样变成一个 Bot？</text>
+    <text x="1035" y="56" fill="#91e4be" font-size="17" font-weight="600" letter-spacing="3" text-anchor="end">CHIVES  /  01</text>
+    <g fill="none" stroke="#91e4be" stroke-width="2" marker-end="url(#arrow)">
+      <path d="M179 145H358"/><path d="M443 145H622"/><path d="M707 145H886"/>
+    </g>
+    <g stroke="#508879" stroke-width="1.5" fill="#193f39">
+      <circle cx="139" cy="145" r="39"/><circle cx="403" cy="145" r="39"/><circle cx="667" cy="145" r="39"/><circle cx="931" cy="145" r="39"/>
+    </g>
+    <g fill="none" stroke="#a3efcd" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M120 129H158V155H140L128 165V155H120Z M129 138H149M129 146H140"/>
+      <path d="M385 132H421M385 145H421M385 158H421"/>
+      <g fill="#193f39"><circle cx="396" cy="132" r="4"/><circle cx="411" cy="145" r="4"/><circle cx="401" cy="158" r="4"/></g>
+      <path d="M650 136A19 19 0 1 1 649 151M649 124V137H662M667 134V146L676 151"/>
+      <rect x="911" y="131" width="40" height="31" rx="8"/><path d="M931 131V123M922 143V146M940 143V146M926 154H936M905 142V151M957 142V151"/>
+    </g>
+    <g text-anchor="middle" font-size="17" fill="#afe4ce"><text x="271" y="130">提问</text><text x="535" y="130">核对规则</text><text x="799" y="130" fill="#ffdb93">确认公开</text></g>
+    <g text-anchor="middle" font-weight="700" font-size="24" fill="#fff">
+      <text x="139" y="227">你提出观点</text><text x="403" y="227">AI 拆解条件</text><text x="667" y="227">程序回放历史</text><text x="931" y="227">Bot 持续模拟</text>
+    </g>
+    <g text-anchor="middle" fill="#c7dfd9" font-size="19">
+      <text x="139" y="263">放量突破后</text><text x="139" y="291">表现会更好吗？</text>
+      <text x="403" y="263">突破几日高点？</text><text x="403" y="291">放量多少？何时退出？</text>
+      <text x="667" y="263">按当日可见数据</text><text x="667" y="291">核对信号、成交和费用</text>
+      <text x="931" y="263">独立记账，每周复盘</text><text x="931" y="291">候选规则另行验证</text>
+    </g>
+    <path d="M667 312V348Q667 362 653 362H418Q403 362 403 347V318" stroke="#91e4be" stroke-width="2" stroke-dasharray="5 4" fill="none" marker-end="url(#arrow)"/>
+    <text x="535" y="349" fill="#a3efcd" font-size="18" text-anchor="middle">结果不理想，修改后重测</text>
+  </g>
+</svg>
