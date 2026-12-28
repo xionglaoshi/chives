@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { EventBus } from '../src/events/index.js';
-import { NotificationService } from '../src/notifications/index.js';
+import { NotificationService, sendSystemNotification } from '../src/notifications/index.js';
 import { Store } from '../src/store/index.js';
 
 const cleanups: Array<() => Promise<void>> = [];
@@ -52,6 +52,11 @@ afterEach(async () => {
 });
 
 describe('notify_user', () => {
+  it('suppresses native desktop commands in test workers without an injected sender',async()=>{
+    for(const platform of ['darwin','linux','win32'] as const)
+      expect(await sendSystemNotification('test','test',{platform})).toBe(false);
+  });
+
   it('keeps a foreground notice in the timeline without inbox or system delivery', async () => {
     const ctx = await setup();
     const result = ctx.service.notify({

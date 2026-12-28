@@ -46,6 +46,9 @@ export function sendSystemNotification(
   body: string,
   options: SystemNotifierOptions = {},
 ): Promise<boolean> {
+  // Temporary databases do not isolate the desktop session. Only injected senders may run in tests.
+  if(!options.execFile&&(process.env.VITEST||process.env.NODE_ENV==='test'||process.env.CHIVES_TEST_NO_DESKTOP==='1'))
+    return Promise.resolve(false);
   const platform = options.platform ?? process.platform;
   const log = options.log ?? ((message, detail) => console.log(message, detail ?? ''));
   if (!['darwin','win32','linux'].includes(platform)) {

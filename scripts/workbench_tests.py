@@ -62,7 +62,7 @@ def run():
             'PATH','LANG','SYSTEMROOT','WINDIR','PATHEXT','COMSPEC','HTTP_PROXY','HTTPS_PROXY','NO_PROXY'}}
         env.update(HOME=str(home), USERPROFILE=str(home), TMPDIR=str(base), TEMP=str(base), TMP=str(base),
                    PYTHONUSERBASE=site.getuserbase(), PYTHONPATH=os.pathsep.join(map(str,paths)), PYTHONUTF8='1',
-                   CALENDAR_PYTHON=sys.executable, CI='1')
+                   CALENDAR_PYTHON=sys.executable, CI='1', CHIVES_TEST_NO_DESKTOP='1')
         result = 0
         for name in packages:
             status = subprocess.run([node, 'node_modules/vitest/vitest.mjs', 'run', '--maxWorkers=3', '--no-color'],
