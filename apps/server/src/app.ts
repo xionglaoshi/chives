@@ -2,7 +2,8 @@ import {executionPolicy} from './api/execution.js';
 import {upgrade as upgradeHubFund} from './bots/hub-upgrade.js';
 import {pathToFileURL} from 'node:url';
 import {hubClient,installationReceipts,stageLedger} from './bots/hub-client.js';
-import {hypothesis,rulesOnly,evolutionVerdict} from './strategies/fund-evolution.js';
+import {weeklyWindow} from './strategies/weekly-review.js';
+import {rulesOnly,evolutionVerdict} from './strategies/fund-evolution.js';
 import {needsDepth,windowLibrary} from './strategies/window-library.js';
 import {historyEngineStatus} from './strategies/history-engine.js';
 import {FundLab,verifiedEdit} from './strategies/fund-lab.js';
@@ -1517,11 +1518,11 @@ export function createApp(options: CreateAppOptions): ChivesApp {
   const evolutionKey=(instance:string)=>'fund.evolution.v1/'+instance;
   let evolving=false,evolutionStopped=false,evolutionTimer:NodeJS.Timeout|undefined;
   async function evolveFunds(){
-    if(evolving||evolutionStopped)return;
+    if(evolving||evolutionStopped||!localFunds.size)return;
     evolving=true;
     try{
       const dates=desk.closedDates(now(),desk.dates.length);
-      for(const phase of ['generate','compare'])for(const [id,fund] of localFunds){
+      for(const [id,fund] of localFunds){
         const stamp=localTime(now());
         if(evolutionStopped||center.disabled().has('tools/fund_revision')||
           (desk.dates.includes(stamp.slice(0,10))&&stamp.slice(11)>='08:45'&&stamp.slice(11)<'15:10'))return;
@@ -1537,16 +1538,6 @@ export function createApp(options: CreateAppOptions): ChivesApp {
         try{
           if(!eligible())continue;
           const pkg=fund.revisions.active();
-          if(phase==='generate'){
-            if(!reviewEnabled(fund))continue;
-            if(state.at&&+now()-Date.parse(state.at)<7*86400000)continue;
-            const idea=hypothesis(pkg,state.round+1);
-            const duplicate=idea&&fund.revisions.drafts().some(d=>JSON.stringify(fund.revisions.get(d.id).package.strategy)===JSON.stringify(idea.changes.strategy));
-            if(idea&&!duplicate)fund.revisions.propose({base:fund.activeDigest,...idea},now(),{kind:'autonomous',round:state.round+1});
-            state.round++;state.at=now().toISOString();
-            record(duplicate?'同一假设仍在验证，沿用原提案':idea?.reason??'未找到可执行的参数调整，保留原版');
-            continue;
-          }
           const drafts=fund.revisions.drafts().filter(d=>d.source).sort((a,b)=>
             Number(b.source?.kind==='conversation')-Number(a.source?.kind==='conversation')||a.created.localeCompare(b.created));
           for(const row of drafts){
@@ -1561,15 +1552,19 @@ export function createApp(options: CreateAppOptions): ChivesApp {
             const previous=store.settings.get<{day:string;at:string;basisVersion?:number;approvalIssue?:string;days?:number;verdict?:{after?:{sales:number}}}>(trialKey);
             const targetDays=previous?.verdict?.after&&(previous.verdict.after.sales<5||Number(previous.days)>40)
               ?Math.min(252,Math.max(40,previous.days??40)+(previous.verdict.after.sales<5?20:0)):40;
-            const window=dates.filter(day=>day>after).slice(-targetDays);
+            const weekly=src.kind==='settlement-review';
+            const screenKey=trialKey+'/retrospective';
+            const plan=weekly?weeklyWindow(dates,after,!!store.settings.get(screenKey),targetDays):undefined;
+            if(weekly&&!plan)continue;
+            const screen=plan?.screen===true;
+            const window=plan?.days??dates.filter(day=>day>after).slice(-targetDays);
             const last=window.at(-1);
             if(!last||window.length<2)continue;
             const recheckBasis=previous&&!previous.basisVersion&&previous.approvalIssue?.includes('收盘估值与原始归档不同');
-            if(previous&&!recheckBasis&&(previous.day===last||+now()-Date.parse(previous.at)<7*86400000))continue;
-            // Short previews never authorize a switch. Keep the complete calendar, including missing sessions.
-            const available=window.filter(day=>existsSync(joinPath(openingEvidenceDir,day))).length;
-            const from=window.at(-Math.min(window.length,available<10?3:Math.min(targetDays,available+1)))!;
-            const label=(src.kind==='conversation'?'用户建议':src.kind==='market-update'?'市场升级':'自主研究')+' · '+draft.reason.slice(0,120);
+            if(!screen&&previous&&!recheckBasis&&(previous.day===last||+now()-Date.parse(previous.at)<7*86400000))continue;
+            // Keep all requested sessions. Missing books matter only on order days.
+            const from=window[0]!;
+            const label=(src.kind==='conversation'?'用户建议':src.kind==='market-update'?'市场升级':screen?'每周策略复盘 · 历史对照':weekly?'每周策略复盘 · 独立验证':'自主研究')+' · '+draft.reason.slice(0,120);
             record(label+' · 对照回放中');
             const compared=await compareFundRules({calendar:dates,from,through:last,daily:waves.daily,
               opening:date=>readOpeningEvidence(openingEvidenceDir,date),openingOrigin:()=>'archived',
@@ -1586,7 +1581,12 @@ export function createApp(options: CreateAppOptions): ChivesApp {
               (100*verdict.after.total).toFixed(2)+'%，卖出 '+verdict.after.sales+' 笔':'';
             const description=label+' · '+from+' 至 '+last;
             let result:string;
-            if(proof.readyForApproval&&pkg.strategy.execution?.fixedAllocationPct){
+            if(screen){
+              const rejected=proof.covered&&verdict.issue&&verdict.after&&verdict.after.sales>=5;
+              if(rejected)fund.revisions.dismiss(row.id,now());
+              result=(rejected?'历史对照淘汰':'历史观察，不用于换版')+' · '+
+                (proof.covered?(verdict.issue??'综合成绩改善'):'数据不完整')+numbers;
+            }else if(proof.readyForApproval&&pkg.strategy.execution?.fixedAllocationPct&&!weekly){
               result='固定版本仅保留提案，请手动核对候选规则'+numbers;
             }else if(proof.readyForApproval){
               if(market)checkPublicRules(draft.package);
@@ -1596,7 +1596,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
               fund.revisions.dismiss(row.id,now());
               result='淘汰 · '+verdict.issue+numbers;
             }else result='待补证 · '+proof.approvalIssue+(proof.approvalIssue===verdict.issue?numbers:'');
-            store.settings.set(trialKey,{day:last,at:now().toISOString(),basisVersion:1,days:compared.proposal?.requestedDays,
+            store.settings.set(screen?screenKey:trialKey,{day:last,at:now().toISOString(),basisVersion:1,days:compared.proposal?.requestedDays,
               result,from,settled:compared.proposal?.settledDays,sales:compared.proposal?.metrics.completedSales,...proof,verdict});
             record(description+' · '+result);
             break;
@@ -1617,6 +1617,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
         version:fundRuleVersions(fund.strategy.id,fund.configuration(draft.package)).version};
     })??[];
     return {evolution:fund?store.settings.get<EvolutionState>(evolutionKey(fund.identity.instanceId)):undefined,study:lab.view(id,version,fund&&!fund.identity.legacy?fund.identity.instanceId:undefined),revisions,scheduled:fund?.revisions.scheduled(),drafts:fund?.revisions.drafts().map(d=>({...d,
+        retrospective:store.settings.get(evolutionKey(fund.identity.instanceId)+'/'+d.id+'/retrospective'),
         trial:store.settings.get(evolutionKey(fund.identity.instanceId)+'/'+d.id)}))};
   }
   const archivedEarningsBoards=new WeakSet<object>();
@@ -1635,7 +1636,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
     if(time<'15:10'||time>='21:00'||!desk.dates.includes(day)||!(host?.ready || modelProvider.read())
       ||center.disabled().has('tools/fund_revision'))return;
     for(const [id,fund] of localFunds){
-      if(!reviewEnabled(fund)||fund.identity.market?.rights.modify===false)continue;
+      if(!reviewEnabled(fund))continue;
       const {weekday}=reviewSettings(fund);
       if(weekday&&new Date(day+'T00:00:00Z').getUTCDay()!==weekday)continue;
       const key='fund.optimization/'+fund.identity.instanceId;
@@ -1655,6 +1656,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
         const pkg=fund.revisions.active();
         let usageId:string|undefined;
         try{
+          const base=fundPackageDigest(pkg);
           const reviewed=await reviewFundOptimization(modelProvider,effectiveModel().model,id,
             {...pkg,review:fundOperatingText(fund).review},evidence,{
             beforeCall:()=>{
@@ -1665,13 +1667,19 @@ export function createApp(options: CreateAppOptions): ChivesApp {
             onReceipt:receipt=>{if(usageId)fundUsage.finishModel(usageId,receipt);},
           });
           beforeDispatch();
-          const changes=reviewed.edits?fundOptimizationChanges(pkg,reviewed.edits):undefined;
+          if(fund.activeDigest!==base||fund.revisions.scheduled()){
+            store.settings.set(key,{...attempt,status:'cancelled'});
+            continue;
+          }
+          const changes=fund.identity.market?.rights.modify!==false&&reviewed.edits?fundOptimizationChanges(pkg,reviewed.edits):undefined;
+          const digest=changes&&fundPackageDigest({...pkg,...changes});
           const existing=changes&&fund.revisions.drafts().find(draft=>draft.source?.kind==='settlement-review'&&
-            fund.revisions.get(draft.id).digest===fundPackageDigest({...pkg,...changes}));
-          const draft=existing??(changes?fund.revisions.propose({
+            fund.revisions.get(draft.id).digest===digest);
+          const draft=existing??(changes&&digest!==base?fund.revisions.propose({
             base:fund.activeDigest,reason:reviewed.finding,changes,
           },now(),{kind:'settlement-review',from:evidence.from,through:evidence.through,evidence:evidence.evidence}):undefined);
           store.settings.set(key,{...attempt,status:draft?'proposed':'reviewed',finding:reviewed.finding,...(draft?{proposal:draft.id}:{})});
+          if(draft&&evolutionTimer)runEvolution();
         }catch(error){
           // A refused reservation is not a weekly review. Let other funds proceed.
           if(error instanceof AppError&&error.code==='fund_dispatch_cancelled'){
@@ -3890,7 +3898,16 @@ export function createApp(options: CreateAppOptions): ChivesApp {
           if(method==='GET'){
             const draft=url.searchParams.get('proposal');
             const receipt=url.searchParams.get('receipt');
-            if(receipt){
+            if(url.searchParams.get('weekly')==='1'){
+              const instance=fund.identity.instanceId;
+              const last=store.settings.get<{proposal?:string}>('fund.optimization/'+instance);
+              const trial=last?.proposal?evolutionKey(instance)+'/'+last.proposal:undefined;
+              result={id,instance,enabled:reviewEnabled(fund),editable:fund.identity.market?.rights.modify!==false,
+                settings:reviewSettings(fund),active:fund.activeDigest,last:last??null,
+                retrospective:trial?store.settings.get(trial+'/retrospective')??null:null,
+                independent:trial?store.settings.get(trial)??null:null,
+                scheduled:fund.revisions.scheduled()??null,applied:fund.revisions.history().at(-1)??null};
+            }else if(receipt){
               if(!draft)throw new AppError(400,'fund_revision','请提供回执对应的策略提案');
               try{result=fund.revisions.readReplay(draft,receipt);}
               catch(error){throw new AppError(409,'fund_revision',error instanceof Error?error.message:String(error));}
@@ -5133,15 +5150,15 @@ export function createApp(options: CreateAppOptions): ChivesApp {
           conditionText:task.conditionText+(controls.read(task.id).weekdaysOnly?' · 仅周一至周五':'')+(auto?'':' · 主动服务已暂停'),createdAt:advisorDaily.last('advisor.daily.brief')?.at??new Date(0).toISOString()})):[];
         const reviews=Array.from(localFunds).flatMap(([id,fund])=>{
           const pref=reviewSettings(fund);
-          if(pref.deleted||accounts.get(id)?.trashed||fund.identity.market?.rights.modify===false)return [];
+          if(pref.deleted||accounts.get(id)?.trashed)return [];
           const last=store.settings.get<{at:string;status:string}>('fund.optimization/'+fund.identity.instanceId);
           const weekday=pref.weekday??0;
           const timing=weekday?'周'+'日一二三四五'[weekday]+'收盘后':'每隔 7 天，交易日收盘后';
           const status=last?.status==='proposed'?'已提出草案':last?.status==='reviewed'?'已复盘':
             last?.status==='failed'?'上次复盘失败':last?.status==='started'?'已发起复盘':'等待有效模拟记录';
           return [{...identity(id),kind:'fund-review',botId:id,id:fund.identity.instanceId,weekday,
-            enabled:pref.enabled!==false,title:pref.title??'每周策略微调',createdAt:fund.identity.installedAt,
-            conditionText:timing+' · '+(reviewEnabled(fund)?status:'已暂停')+' · 验证通过后换版',lastRunAt:last?.at}];
+            enabled:pref.enabled!==false,title:pref.title??'每周策略复盘',createdAt:fund.identity.installedAt,
+            conditionText:timing+' · '+(reviewEnabled(fund)?status:'已暂停')+(fund.identity.market?.rights.modify===false?' · 仅复盘':' · 验证通过后换版'),lastRunAt:last?.at}];
         });
         sendJson(response, 200, [...planned,...conditional,...technicalTasks,...advisorTasks,...reviews,
           ...(archiveTask?[{...archiveMemory.status(),...advisorIdentity}]:[])].sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id)));
@@ -5154,7 +5171,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
         if(managedTask[1]==='fund-review'){
           if(method!=='DELETE'&&method!=='PATCH'){methodNotAllowed(response,'PATCH, DELETE');return;}
           const fund=Array.from(localFunds.values()).find(f=>f.identity.instanceId===id);
-          if(!fund||reviewSettings(fund).deleted||accounts.get(fund.identity.id)?.trashed||fund.identity.market?.rights.modify===false)
+          if(!fund||reviewSettings(fund).deleted||accounts.get(fund.identity.id)?.trashed)
             throw new AppError(404,'task_not_found','找不到这条策略任务。');
           if(method==='DELETE')store.settings.set(reviewKey(fund),{deleted:true,enabled:false});
           else{

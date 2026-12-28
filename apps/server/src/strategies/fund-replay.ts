@@ -182,7 +182,7 @@ export async function replayFund(input:ReplayInput) {
     let priorBlocked=new Set<string>();
     for(const [i,day] of days.entries()){
       await input.checkpoint?.();
-      const previous=account.report().last;
+      const previous=account.replaySnapshot().last;
       const heldAtOpen=carrySecurity(previous?.positions??[],previous?.date,day);
       let orders=carrySecurity(previous?.pending??[],previous?.date,day);
       priorBlocked=new Set([...priorBlocked].map(code=>sessionCode(code,day)));
@@ -232,7 +232,7 @@ export async function replayFund(input:ReplayInput) {
               return undefined;
             }
           });
-        const preopen=account.report();
+        const preopen=account.replaySnapshot();
         const verified=preopen.plannedOpening?.date===day;
         const decision=account.decisionEvidence(day);
         const decisionComplete=verified&&!componentIssues?.length&&(!decision||decision.outcome==='complete');
@@ -345,7 +345,7 @@ export async function replayFund(input:ReplayInput) {
       }
       await account.tick(()=>settledAt,input.calendar,async date=>date===day?board:undefined,replayDaily,async()=>[],input.plan??baseline,
         undefined,undefined,input.corporateActions,skipCloseBuys,undefined,undefined,undefined,input.isolateUnavailable&&day!==input.through?'isolated-replay':'replay');
-      const report=account.report(),settled=report.last;
+      const report=account.replaySnapshot(),settled=report.last;
       if(i>0&&settled?.date===day){
         const attempted=new Set(settled.trades.map(trade=>trade.code+'/'+trade.side));
         const missingReceipts=orders.filter(order=>!attempted.has(order.code+'/'+order.side));
@@ -383,7 +383,7 @@ export async function replayFund(input:ReplayInput) {
           coverage:planned?(gaps.length?(gaps.length===planned?'missing':'partial'):'verified'):(hasObservedBook?'verified':'missing'),
           planned,unquoted:gaps.length,gaps});
       }
-      if(settled?.date!==day||!report.curve.some(point=>point.date===day)){
+      if(settled?.date!==day||report.closed!==day){
         settlementStopped={date:day,reason:inputError??report.note??'缺少可结算的策略快照'};
         checks.push({date:day,priced:false,strategyData:false,decisionComplete:false,planning:settlementStopped.reason,...source});
         break;

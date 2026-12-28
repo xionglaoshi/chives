@@ -414,7 +414,9 @@ it('binds weekly optimization to the installed instance and serves only its loca
         if(first){
           expect(await list()).toHaveLength(1);
           const [row]=await list();
-          expect(row).toMatchObject({title:'每周策略微调',enabled:true});
+          expect(row).toMatchObject({title:'每周策略复盘',enabled:true});
+          const weekly=async()=>fetch(base+'desk/fund-bot-revisions?weekly=1&botId='+row.botId,{headers:header}).then(r=>r.json());
+          expect(await weekly()).toMatchObject({instance:row.id,last:null,retrospective:null,independent:null,scheduled:null});
           const guide=join(dir,'bots',row.botId,'strategy','strategy.md');
           const before=readFileSync(guide,'utf8');
           const read=async()=> (await fetch(base+'desk/bot-guide?botId='+row.botId,{headers:header}).then(r=>r.json())).strategyGuide.markdown;
@@ -428,6 +430,7 @@ it('binds weekly optimization to the installed instance and serves only its loca
             expect((await list())[0]).toMatchObject(patch);
           }
           expect((await fetch(url,{method:'DELETE',headers:header})).status).toBe(200);
+          expect(await weekly()).toMatchObject({enabled:false,settings:{deleted:true}});
         }
         expect(await list()).toHaveLength(0);
       }finally{await new Promise<void>(r=>app.server.close(()=>r()));await app.close();}

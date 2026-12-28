@@ -223,7 +223,9 @@ export class FundRevisionStore {
       }
     }finally{rmSync(temporary,{force:true});}
     const approvalIssue=ruleApprovalIssue(draft,data);
-    return {receipt,status,readyForApproval:approvalIssue===null,approvalIssue};
+    const retrospective=draft.source?.kind==='settlement-review'&&from<=draft.source.through;
+    const covered=retrospective&&!comparison.valuationIssues?.length&&replayCoversRules(data);
+    return {receipt,status,readyForApproval:approvalIssue===null,approvalIssue,...(retrospective?{covered}:{})};
   }
   readReplay(id:string,receipt:string){
     const draft=this.get(id);

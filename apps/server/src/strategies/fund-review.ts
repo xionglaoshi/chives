@@ -51,9 +51,14 @@ export function closeReview(day:FundDay,board:WaveDay,history:FundDay[],strategy
   const failed=day.trades.filter(trade=>trade.price===null);
   const partial=day.trades.filter(trade=>trade.status==='部分成交');
   const candidates=focusedRows(board,day,signals,watch,focus??{title:'策略信号',metrics:{}});
-  const historyThrough=[...history,day];
-  const lastSells=historyThrough.flatMap(record=>record.trades)
-    .filter(trade=>trade.side==='卖出'&&trade.price!==null).slice(-3);
+  const lastSells:FundDay['trades']=[];
+  for(let i=history.length;i>=0&&lastSells.length<3;i--){
+    const trades=(i===history.length?day:history[i]!).trades;
+    for(let j=trades.length-1;j>=0&&lastSells.length<3;j--){
+      const trade=trades[j]!;
+      if(trade.side==='卖出'&&trade.price!==null)lastSells.unshift(trade);
+    }
+  }
   const comparableSells=lastSells.length===3&&lastSells.every(trade=>trade.realizedPnl!==undefined);
   const streakLoss=comparableSells&&lastSells.every(trade=>trade.realizedPnl!<0);
   let peak=1_000_000,deepest=0;
@@ -63,7 +68,7 @@ export function closeReview(day:FundDay,board:WaveDay,history:FundDay[],strategy
     deepest=Math.max(deepest,1-record.equity/peak);
   }
   const drawdown=day.equity===null?null:Math.max(0,1-day.equity/peak);
-  const recent=historyThrough.slice(-6);
+  const recent=[...history.slice(-5),day];
   const comparableBenchmark=recent.length===6&&recent.every(record=>record.benchmark&&record.benchmark>0&&record.equity&&record.equity>0);
   const fiveLag=comparableBenchmark&&recent.slice(1).every((record,i)=>
     record.equity!/recent[i]!.equity!<record.benchmark!/recent[i]!.benchmark!);
@@ -106,7 +111,7 @@ export function closeReview(day:FundDay,board:WaveDay,history:FundDay[],strategy
     '对照原策略版本，在独立窗口用相同盘口、费用和调仓周期重放，逐笔核对信号与实际成交。');
   if(fiveLag)propose('benchmark-lag','复核连续五个交易日落后沪深300的原因',recent.map(record=>record.date),
     '固定原策略版本与交易成本，用独立样本分别核对空仓、行业敞口及买卖时点对相对收益的影响。');
-  const recentAttempts=historyThrough.slice(-3);
+  const recentAttempts=recent.slice(-3);
   if(recentAttempts.length===3&&recentAttempts.every(record=>record.trades.some(trade=>trade.price===null
     &&(/盘口|行情过期|行情与价格限制/.test(trade.status)))))propose('execution-evidence','检查近三个结算日的开盘行情缺口',
       recentAttempts.map(record=>record.date),'用独立的开盘盘口逐笔重放，核对报价时效、停牌和数据覆盖。');

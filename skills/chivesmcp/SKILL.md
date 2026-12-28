@@ -32,3 +32,7 @@ state.valuation.day 是交易日，phase 为 live 时 close 是盘中标记价�
 成交按每页最多 50 笔读取，从最近一页开始，页内由旧到新。详情中将 tradePage.next 原值传入 trade_before 读取更早成交。详情的后续成交页不重复策略和持仓，需要时请另读首页。上报记录中对单次新增成交翻页，传 history=true、before=该次 seq 加一、trade_before=该次 tradePage.next。成交页拼接时把更早的一页放在前面。next 为空即结束。只读一页时标明范围和总数，不能把本页笔数当作全部成交。翻页期间如有新成交，重新读取首页核对。
 
 领取任务后，若有岗位工具，调用 `chives_task_tool`，传回该任务的 id、lease，指定 tool 为 list，arguments 为 {}。按返回清单选择工具并填写参数，例如 tool 为 read_skill、arguments 为 {"name":"company-profile"}。只按用户明确要求写入，逐项等待回执，不要重复提交结果不明的写入。完成、取消、切换宿主或租约到期后不能再发起调用。已执行的写入不会自动撤回。
+
+## 在本机协助创建和复盘
+
+在安装目录按 docs/Bot创建开发记录.md 操作。用户要求创建并授权历史模拟时，用 node scripts/fund-bot-create.mjs --plan 需求.json 启动总顾问会议并试算。通过 --workshop 本轮.json 补充、重测或取消。allowed 只表示可以接续，另核对盈利、风险和资料缺口。仅在用户明确确认公开和保留该版本后提交 confirm。超时先按原会议 read。用 --review-status Bot英文ID 核对每周策略复盘，区分历史对照、独立验证、已排期和已生效。

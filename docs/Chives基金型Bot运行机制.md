@@ -139,3 +139,7 @@ runtime/dependencies/python/bin/python scripts/fund_history.py public-data/mecha
 研究引擎可从日线数据库同目录的 research-status 加载本机研究档案。daily-risk.npz 包含 days、codes、risk、refOpen、refClose，另需 daily-risk.sha256。按代码与交易日对齐，缺日不延伸。与原始开收盘或原状态冲突时禁止买入。status-hashes.json 记录逐股归档摘要。重建时先校验来源文件，再由独立进程复算覆盖数量与试点组合。缓存缺失时只使用已有历史证据，风险身份不明的记录不得买入。
 
 book 可接收 execution 回调，返回成交价格与来源，价格为空表示拒单。五档、五分钟量价、财报原件核对仅在隔离研究运行，未随源码分发数据。工作台仍按开盘估算，不得据此自动升级。
+
+## 0.54.0 创建与复盘
+
+Codex 和 UI 通过同一创建会议生成、模拟和确认。每个基金实例默认登记每周策略复盘。先做历史对照，只有独立验证通过才排期。只读版仅复盘。详见[Bot 创建开发记录](Bot创建开发记录.md)。

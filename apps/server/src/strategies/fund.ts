@@ -890,6 +890,19 @@ export class WaveFund {
       opening.orders:day.pending;
     return {date:day.date,pending,positions:day.positions,trades:day.trades};
   }
+  // Only the isolated replay loop needs this view. Build the full report once at the end.
+  replaySnapshot(){
+    if(!this.memoryLedger)throw Error('仅限隔离回放');
+    this.checkLedger();
+    const state=this.state,closed=state?.days.at(-1);
+    let last=state?.live??(closed?withValuation(closed,state?.valuations):undefined);
+    const opening=state?.opening?.revision===state?.revision?state?.opening:undefined;
+    if(opening&&!state?.live){
+      last=last?structuredClone(last):blank(opening.reference);
+      applyOpening(last,opening);
+    }
+    return {initial,last,note:state?.note,closed:closed?.date,plannedOpening:opening};
+  }
   report(names:Readonly<Record<string,string>>={}){
     this.checkLedger();
     const s=this.state,days=(s?.days??[]).map(day=>withValuation(day,s?.valuations));

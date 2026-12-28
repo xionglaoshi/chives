@@ -1113,7 +1113,7 @@ it('moves installed instances into recovery when user data is reset, while keepi
   }finally{rmSync(root,{recursive:true,force:true});}
 });
 
-it('evolves custom single and composite rules, rejects losing advice and activates only a covered profitable revision',async()=>{
+it.each(['conversation','settlement-review'] as const)('evolves custom rules after covered profitable validation for %s',async kind=>{
   const {hypothesis,rulesOnly,evolutionVerdict}=await import('../src/strategies/fund-evolution.js');
   const pkg=packageFixture(),mechanical=pkg.strategy.mechanical!;
   const {mechanical:unused,...strategy}=pkg.strategy;
@@ -1141,7 +1141,9 @@ it('evolves custom single and composite rules, rejects losing advice and activat
     expect(evolutionVerdict({baseline,proposal:run(90)}).issue).toBeTruthy();
     expect(evolutionVerdict({baseline,proposal:{...run(200),metrics:{completedSales:1}}}).issue).toBeTruthy();
     const idea=hypothesis(pkg,1)!;
-    const draft=fund.revisions.propose({base:fund.activeDigest,...idea},now,{kind:'conversation',messageId:randomUUID(),taskId:randomUUID()});
+    const draft=fund.revisions.propose({base:fund.activeDigest,...idea},now,kind==='conversation'?
+      {kind,messageId:randomUUID(),taskId:randomUUID()}:
+      {kind,from:'2026-08-20',through:'2026-08-31',evidence:'a'.repeat(64)});
     expect(rulesOnly(pkg,draft.package)).toBe(true);
     const save=(gain:number)=>fund.revisions.saveReplay(draft.id,dates[0]!,dates[39]!,
       {baseline,proposal:run(gain)} as unknown as Parameters<typeof fund.revisions.saveReplay>[3],now);

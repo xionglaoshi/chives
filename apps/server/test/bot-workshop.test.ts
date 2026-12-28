@@ -125,3 +125,40 @@ it('requires fresh review after changes, accepts once and cancels without instal
   expect(install).toHaveBeenCalledTimes(1);
  }
 });
+
+it('drives the same workshop from an Agent, stopping at a simulation receipt',async()=>{
+  const {createServer}=await import('node:http');
+  const {execFile}=await import('node:child_process');
+  const {promisify}=await import('node:util');
+  const {writeFileSync}=await import('node:fs');
+  const workshop=new BotWorkshop(catalog),install=vi.fn(),actions:string[]=[];
+  const dir=mkdtempSync(join(tmpdir(),'chives-agent-plan-'));
+  const server=createServer(async(req,res)=>{
+    try{
+      if(req.url!=='/api/settings/desk/bot-workshop'||req.headers['x-chives-kernel-manager']!=='local')throw Error('route');
+      let raw='';
+      for await(const chunk of req)raw+=chunk;
+      const body=JSON.parse(raw);
+      actions.push(body.action);
+      const result=await workshop.handle(body,{
+        ask:async()=>JSON.stringify({reply:'方案',answers,plan:{execution,title:'均线研究',kind:'native',parts:[{id:'ma'}],layout}}),
+        install,preview:async()=>({id:profile.id}),market:{read:vi.fn(),cloneSpec:vi.fn()},portraits:['man-01'],
+        simulate:async(_,years)=>({years,id:'trial',days:200,expected:200,allowed:true,receipt:'checked',trades:5,
+          equity:990000,drawdown:0.05,reason:'ok',from:'2025-12-25',through:'2026-12-25'}),
+      });
+      res.end(JSON.stringify(result));
+    }catch(e){res.statusCode=400;res.end(String(e));}
+  });
+  try{
+    await new Promise<void>(r=>server.listen(0,'127.0.0.1',r));
+    const addr=server.address();
+    if(!addr||typeof addr==='string')throw Error('port');
+    const file=join(dir,'plan.json');
+    writeFileSync(file,JSON.stringify({profile,message:'采用均线',years:1}));
+    const run=()=>promisify(execFile)(process.execPath,[join(DEFAULT_REPO_ROOT,'scripts/fund-bot-create.mjs'),'--plan',file,String(addr.port)]);
+    const output=JSON.parse((await run()).stdout);
+    expect(output.trialResult).toMatchObject({years:1,receipt:'checked',equity:990000});
+    expect(actions).toEqual(['start','chat','simulate']);
+    expect(install).not.toHaveBeenCalled();
+  }finally{server.close();rmSync(dir,{recursive:true,force:true});}
+});

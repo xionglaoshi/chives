@@ -67,7 +67,7 @@ export function rulesOnly(a:FundPackage,b:FundPackage){
   return isDeepStrictEqual(strip(a),strip(b))&&!isDeepStrictEqual(a.strategy,b.strategy);
 }
 
-const run=z.object({curve:z.array(z.object({date:z.string(),equity:z.number().positive()})),
+const run=z.object({checks:z.array(z.object({date:z.string()})).optional(),curve:z.array(z.object({date:z.string(),equity:z.number().positive()})),
   metrics:z.object({completedSales:z.number().int().nonnegative()})});
 export function evolutionVerdict(comparison:unknown){
   const parsed=z.object({baseline:run,proposal:run}).safeParse(comparison);
@@ -76,13 +76,22 @@ export function evolutionVerdict(comparison:unknown){
   const n=a.curve.length;
   if(n<40||b.curve.length!==n||a.curve.some((r,i)=>r.date!==b.curve[i]?.date))
     return {issue:'需要至少 40 个同源交易日'};
+  if([a,b].some(r=>r.checks&&(r.checks.length!==n||r.checks.some((c,i)=>c.date!==r.curve[i]?.date))))
+    return {issue:'净值日期与回放检查记录不一致'};
   const calc=(v:z.infer<typeof run>)=>{
     const start=v.curve[0]!.equity,mid=v.curve[Math.floor(n/2)]!.equity,end=v.curve.at(-1)!.equity;
-    return {early:mid/start-1,late:end/mid-1,total:end/start-1,sales:v.metrics.completedSales};
+    let peak=start,drawdown=0;
+    for(const {equity} of v.curve){
+      peak=Math.max(peak,equity);
+      drawdown=Math.max(drawdown,1-equity/peak);
+    }
+    const total=end/start-1;
+    return {early:mid/start-1,late:end/mid-1,total,drawdown,score:total-drawdown,sales:v.metrics.completedSales};
   };
   const before=calc(a),after=calc(b);
   const issue=after.sales<5?'候选卖出不足 5 笔':
     after.early<=0||after.late<=0?'候选前后两段未持续盈利':
-    after.total<=before.total||after.late<=before.late?'全期或后半段扣费后收益未改善':null;
+    after.total<=before.total||after.late<=before.late?'全期或后半段扣费后收益未改善':
+    after.score<=before.score?'扣费后收益减最大回撤未改善':null;
   return {before,after,issue};
 }

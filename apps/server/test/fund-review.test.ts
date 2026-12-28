@@ -136,6 +136,7 @@ it('bases autonomous review on a minimum of five independently settled days from
   const before=structuredClone(sample);
   const evidence=optimizationEvidence(sample,'current');
   expect(evidence).toMatchObject({from:dates[0],through:dates[5],evidence:expect.stringMatching(/^[a-f0-9]{64}$/)});
+  expect(evidence?.rows[0]?.signals).toEqual([1]);
   expect(sample).toEqual(before);
   sample[0]!.closeReview!.version='previous';
   sample[1]!.gaps.push('缺少收盘估值');
