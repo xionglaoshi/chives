@@ -7,7 +7,7 @@ import urllib.error
 import urllib.request
 import sqlite3
 import sys
-from contextlib import closing
+from contextlib import closing, asynccontextmanager
 from pathlib import Path
 from uuid import uuid4
 from datetime import date
@@ -52,7 +52,17 @@ config = root / 'profile/resources.json'
 profile = json.loads(config.read_text(encoding="utf-8")) if config.exists() else {}
 profile.update(json.loads(os.environ.get('CHIVES_EFFECTIVE_RESOURCES', '{}')))
 shared = profile.get('shared') is True
-server = FastMCP('bot_assets')
+research = None
+
+@asynccontextmanager
+async def lifespan(_server):
+    try:
+        yield {}
+    finally:
+        if research is not None:
+            await research.close()
+
+server = FastMCP('bot_assets', lifespan=lifespan)
 library = root / 'profile/library.sqlite'
 if os.environ.get('CHIVES_MEETING_READ_ONLY')!='1':
     if library.resolve()!=library.absolute():
@@ -309,7 +319,7 @@ if shared or bot == 'advisor':
 
     @server.tool()
     async def research_call(service: str, tool: str, arguments: dict) -> dict:
-        """按 research_tools 返回的服务、工具名和参数调用研究资产。"""
+        """按已知内置接口或 research_tools 核验的参数调用研究资产。"""
         return await research.call(service, tool, arguments)
 
     @server.tool()

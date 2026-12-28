@@ -122,6 +122,14 @@ export class MessageRepository {
     return rows.map(toMessage);
   }
 
+  // Read only the turns needed by an ephemeral host, without parsing attachment metadata.
+  recentForTurn(taskId:string,botId:string,limit:number) {
+    const rows=this.db.prepare(`SELECT role, content FROM messages
+      WHERE task_id=? AND bot_id=? AND role IN ('user','bot')
+      ORDER BY seq DESC LIMIT ?`).all(taskId,botId,limit) as {role:string;content:string}[];
+    return rows.reverse();
+  }
+
   listByTask(taskId: string): MessageRecord[] {
     const rows = this.db
       .prepare('SELECT * FROM messages WHERE task_id = ? ORDER BY seq')

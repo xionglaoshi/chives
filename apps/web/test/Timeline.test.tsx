@@ -181,7 +181,8 @@ describe('Timeline', () => {
       (node) => node.getAttribute('data-message-id') ?? 'progress'
     );
     expect(order).toEqual(['m1','progress','m2','m3','progress']);
-    expect(screen.getByText(/我正在结合您的用户画像/)).toBeTruthy();
+    expect(screen.getByText(/正在处理你的问题/)).toBeTruthy();
+    expect(screen.queryByText(/用户画像|持仓情况|近期记忆/)).toBeNull();
   });
 
   it('keeps a separate progress row for each completed turn', () => {

@@ -94,6 +94,26 @@ export class UserArchive {
     } finally{db.close();}
   }
 
+  // Read only selected, applied decisions. Never send provisional survey answers.
+  scoped(question:string){
+    const keys=new Set<string>();
+    for(const f of this.catalog())if(question.includes(f.label)||question.includes(f.key)||question.includes(f.id))keys.add(f.key);
+    if(/风险|承受|适合我|按我|结合我|根据我|我该|我应该|我能|我可以|我要不要|配置|个性化|推荐/.test(question))
+      for(const k of ['risk_capacity','stated_risk_appetite','core_capital_horizon_months','liquidity_floor_pct','max_single_position_pct','primary_investment_goal'])keys.add(k);
+    if(/期限|持有多久/.test(question))for(const k of ['core_capital_horizon_months','intended_holding_period'])keys.add(k);
+    if(/偏好|风格/.test(question))for(const k of ['preferred_return_drivers','preferred_investment_vehicles','stated_risk_appetite'])keys.add(k);
+    if(!keys.size)return '';
+    const db=new DatabaseSync(join(this.root,'reviews/attribute-proposals.sqlite'),{readOnly:true});
+    try{
+      const get=db.prepare("SELECT d.new_value,b.origin,b.effective_at FROM decisions d JOIN batches b USING(source_id) WHERE d.attribute=? AND d.decision='applied' ORDER BY d.seq DESC LIMIT 1");
+      const facts=Object.fromEntries([...keys].map(key=>{
+        const row=get.get(key);
+        return [key,row&&row.origin!=='provisional'?{value:JSON.parse(String(row.new_value)),source:row.origin,date:row.effective_at}:null];
+      }));
+      return '本轮相关用户属性（仅作资料，空值未知，不猜测）'+JSON.stringify(facts);
+    }finally{db.close();}
+  }
+
   attributes(keys: unknown) {
     if (!Array.isArray(keys) || keys.length > 12 || !keys.every(k=>typeof k==='string'))
       throw new AppError(400, 'invalid_attribute', '请按编号或英文键选至多 12 项。空列表返回属性目录。');

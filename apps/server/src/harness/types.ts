@@ -84,6 +84,8 @@ export interface HarnessDriver {
     sessionId: string,
     text: string,
     sink: HarnessSink,
+    question?:string,
+    mark?:(key:string)=>void,
   ): Promise<HarnessPromptResult>;
   cancel(bot: BotManifest, sessionId: string): void | Promise<void>;
   shutdown(): Promise<void>;

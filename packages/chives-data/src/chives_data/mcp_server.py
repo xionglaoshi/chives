@@ -126,6 +126,9 @@ def build_server(
     for director in ('cio', 'cro'):
         by_desk[director].update(director_tools)
     allowed = by_desk.get(desk, by_desk['wave_fund'] if desk.endswith('_fund') else None) if desk else None
+    if requested := os.environ.get('CHIVES_MCP_ONLY'):
+        chosen = set(requested.split(','))
+        allowed = chosen if allowed is None else allowed & chosen
     tool_objects = [
         types.Tool(
             name=str(tool["name"]),
@@ -144,7 +147,7 @@ def build_server(
         tool_objects=[]
         allowed=set()
     local=set()
-    if home and not desk:
+    if home and not desk and not os.environ.get('CHIVES_MCP_ONLY'):
         from . import workbench_tools
         for entry in workbench_tools.tools(agent):
             if native:
@@ -222,7 +225,10 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="cn-market-mcp", description="MCP forwarding layer for chives-data")
     parser.add_argument("--host", default=config.DEFAULT_HOST)
     parser.add_argument("--port", type=int, default=config.DEFAULT_PORT)
+    parser.add_argument("--only", help="comma-separated subset of local market tools")
     parsed = parser.parse_args(argv)
+    if parsed.only:
+        os.environ['CHIVES_MCP_ONLY'] = parsed.only
     logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     return asyncio.run(serve(parsed.host, parsed.port))
 

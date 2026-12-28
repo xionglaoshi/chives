@@ -189,6 +189,9 @@ def environment(port: int, gateway: int) -> dict[str, str]:
     for flag in ("CHIVES_DISABLE_IDEAS", "CHIVES_DISABLE_IDEA_WATCH"):
         if os.environ.get(flag) == "1":
             values[flag] = "1"
+    for flag in ("CHIVES_TIMINGS","CHIVES_DSH_MINIMAL","CHIVES_BRIEF","CHIVES_DIRECT_READ","CHIVES_DRAFTS","CHIVES_RESEARCH_REUSE"):
+        if os.environ.get(flag) in ("0","1"):
+            values[flag] = os.environ[flag]
     local_test = re.fullmatch(r"http://127\.0\.0\.1:([1-9][0-9]{0,4})/?", os.environ.get("CHIVESMCP_HUB", ""))
     if (HOME != ROOT and os.environ.get("CHIVESMCP_TEST_MANUAL_TASKS") == "1"
             and local_test and int(local_test[1]) <= 65535):

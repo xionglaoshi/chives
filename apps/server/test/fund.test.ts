@@ -474,6 +474,29 @@ it('publishes saved plans and fills once when a restart interrupts outbox acknow
   expect(hub.consume('test.fills',['trade.execution'],()=>{throw Error('duplicate fill');}).delivered).toBe(0);
  }finally{store.close();f.cleanup();}
 });
+it('reads live and settled net values and distinguishes partial fills from unfilled orders',async()=>{
+ const f=fixture(true);
+ try{
+  await f.run(0,'16:00');
+  await f.run(1,'09:30',plan,{order_book:fixtureBook(10,100)});
+  const reply=(q:string)=>f.fund.quickAnswer(q,f.at);
+  const nav=()=>f.fund.performanceSummary().fundNetAssetValue!.toFixed(6);
+  expect(reply('你的净值是多少？')).toContain(nav());
+  expect(reply('你的净值是多少？')).toContain('盘中估值');
+  expect(reply('今天买了哪些股票？')?.match(/部分成交/g)).toHaveLength(6);
+  expect(reply('今天卖了哪些股票？')).toContain('没有匹配的成交');
+  expect(reply('今天买了哪些股票，为什么？')).toBeNull();
+  await f.run(1,'15:30');
+  f.restart();
+  expect(reply('基金净值')).toContain(nav());
+  expect(reply('基金净值')).toContain('结算');
+  await f.run(2,'15:30');
+  expect(reply('昨天成交明细')?.match(/部分成交/g)).toHaveLength(6);
+  await f.run(3,'09:35');
+  expect(reply('今天成交明细')).toContain('未计入成交');
+  expect(reply('今天成交明细')).not.toContain('成交价');
+ }finally{f.cleanup();}
+});
 it('audits opening matches after a restart, and distinguishes missing inputs from tampering',async()=>{
  const f=fixture(true);
  const file=join(f.fund.directory,'account.json');

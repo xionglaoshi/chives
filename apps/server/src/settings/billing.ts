@@ -18,7 +18,7 @@ export function providerTokens(raw:unknown):number|null {
   return prompt!==null&&completion!==null?prompt+completion:null;
 }
 export type ModelCallReceipt={id:string;model:string;tokens:number|null};
-export type ModelCallOptions={signal?:AbortSignal;beforeCall?:()=>void;onReceipt?:(receipt:ModelCallReceipt)=>void};
+export type ModelCallOptions={noTools?:boolean;signal?:AbortSignal;beforeCall?:()=>void;onReceipt?:(receipt:ModelCallReceipt)=>void};
 export class CallReceipt{
   private started=Date.now();private id=randomUUID();
   constructor(private data:string,private bot:string,private model:string){this.write('pending',null);}

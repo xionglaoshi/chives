@@ -879,6 +879,28 @@ export class WaveFund {
     const current = state.live ?? (close && withValuation(close,state.valuations));
     return summarizePerformance(current, state.days, state.valuations);
   }
+  quickAnswer(question:string,now:Date){
+    const q=question.replace(/\s|[?？。！!]/g,'');
+    const nav=/^(?:请问)?(?:你|你们|基金|模拟账户)?(?:的)?(?:现在|当前|最新|今天)?(?:的)?(?:基金)?净值(?:是)?(?:多少)?$/.test(q);
+    const trades=/^(?:请问)?(?:你|基金|模拟账户)?(昨天|今天|\d{4}-\d{2}-\d{2})(?:你)?(买入|卖出|买|卖|成交)(?:了)?(?:哪些|什么|明细|记录)(?:股票|证券|股)?$/.exec(q);
+    if(!nav&&!trades)return null;
+    this.checkLedger();
+    const s=this.state,close=s?.days.at(-1);
+    if(nav){
+      const last=s?.live??(close&&withValuation(close,s?.valuations));
+      if(!last||last.equity===null)return '模拟账本暂无可核实的净值。';
+      return '模拟账本截至 '+last.date+(s?.live?'（盘中估值）':'（结算）')+'，单位净值 '+(last.equity/initial).toFixed(6)+'，净资产 '+last.equity.toFixed(2)+' 元。';
+    }
+    const date=trades![1]==='昨天'?localTime(new Date(+now-86400000)).slice(0,10):trades![1]==='今天'?localTime(now).slice(0,10):trades![1]!;
+    const day=s?.live?.date===date?s.live:s?.days.find(d=>d.date===date);
+    if(!day)return date+' 没有该日的模拟账本记录，无法确认成交。';
+    const action=trades![2]!;
+    const rows=day.trades.filter(t=>action==='成交'||t.side.startsWith(action));
+    const fills=rows.filter(t=>t.shares>0&&t.price!==null&&['已成交','部分成交'].includes(t.status));
+    return date+' 模拟账本（'+action+'）'+(s?.live===day?'，截至 '+day.generated:'')+'\n'+
+      (fills.map(t=>t.side+' '+t.name+'（'+t.code+'）'+t.shares+' 股，成交价 '+t.price+' 元，'+t.status).join('\n')||'没有匹配的成交。')+
+      (rows.length>fills.length?'\n另有 '+(rows.length-fills.length)+' 条未计入成交的记录。':'');
+  }
   strategyBoardAccount(date:string,latest:boolean){
     this.checkLedger();
     const state=this.state;

@@ -18,7 +18,7 @@ const temp=()=>mkdtempSync(join(process.env.CHIVES_TEST_DIR??tmpdir(),'ceo-'));
 function config(data:string){return {...loadConfig({CHIVES_REPO_ROOT:root,CHIVES_DATA_DIR:data}),repoRoot:root,botsDir:join(root,'bots'),dataDir:data,dshHome:join(data,'dsh'),port:0,harness:'fake' as const};}
 const header={'Content-Type':'application/json','X-Chives-Kernel-Manager':'local'};
 const ids=['advisor'];
-it('reads all three current documents on consecutive advisor turns and registers the silent daily task',async()=>{
+it('reads all three current documents on explicit full archive requests and registers the silent daily task',async()=>{
   const dir=temp();
   const driver:HarnessDriver=new FakeDriver();
   const captured=new Map<string,string>();
@@ -41,7 +41,7 @@ it('reads all three current documents on consecutive advisor turns and registers
       appendFileSync(join(dir,'user/user-index.md'),'\n最新索引'+pass);
       writeFileSync(join(dir,'user/recent-memory.md'),'最新短记'+pass);
       for(const id of ids){
-        await app.orchestrator.submitMessage(id,'继续上一个问题 '+pass);
+        await app.orchestrator.submitMessage(id,'全面核对我的档案 '+pass);
         await vi.waitFor(()=>expect(app.store.tasks.latestForBot(id)?.status).toBe('done'));
         const prompt=captured.get(id)??'';
         for(const mark of ['测试理由'+pass,'最新索引'+pass,'最新短记'+pass])expect(prompt).toContain(mark);
@@ -137,14 +137,14 @@ it('reuses a live archive, sends changed files, and refreshes after resume or co
   };
   const app=createApp({config:config(dir),driver,startSchedulers:false});
   const ask=async()=>{
-    await app.orchestrator.submitMessage('advisor','继续这个问题');
+    await app.orchestrator.submitMessage('advisor','完整核对我的档案');
     await vi.waitFor(()=>expect(app.store.tasks.latestForBot('advisor')?.status).toBe('done'));
     return prompts.at(-1)!;
   };
   try{
     expect(await ask()).toContain('attributes/values.json');
     live=true;
-    expect(await ask()).toBe('继续这个问题');
+    expect(await ask()).toBe('完整核对我的档案');
     writeFileSync(join(dir,'user/recent-memory.md'),'新近期事项');
     const changed=await ask();
     expect(changed).toContain('新近期事项');

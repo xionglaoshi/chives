@@ -296,7 +296,7 @@ export class SegmentationService {
   }
 
   private async generateSummary(task: TaskRecord): Promise<TaskSummaryRecord> {
-    const parsed = await this.requestSummary(task);
+    const parsed = task.contextMeta?.quickOnly?null:await this.requestSummary(task);
     if (parsed !== null) {
       try {
         this.captureMemories(task, parsed.memories);

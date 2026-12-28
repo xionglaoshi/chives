@@ -1,3 +1,5 @@
+import {answerPlan,relevantHistory} from './answer-plan.js';
+import {appendFile} from 'node:fs';
 import {recordDecision,recordResult} from "./reasoning/journal.js";
 import { botWorkspace } from './deliverables/files.js';
 import { isSampleStyleReport, sampleReportSegment, styleReportAttachment } from './settings/style-report-turn.js';
@@ -88,6 +90,7 @@ export function chooseTask(
 }
 
 interface ActiveTurn {
+  at?:number; segmented?:number; allowDirect?:boolean; hasAttachments?:boolean;
   reviewingInterview?: boolean;
   taskId: string;
   botId: string;
@@ -140,9 +143,12 @@ type InterviewHandler=(request:InterviewRequest,preset:string,review:(prompt:str
 export interface OrchestratorOptions {
   interviewTurn?: InterviewHandler;
   styleReportTurn?: (botId: string, text: string, attachment: MessageAttachmentDto, messageId: string, sink: HarnessSink, profile?:string) => Promise<string>;
+  scopedTurns?:boolean;
+  quoteIntro?:(bot:BotManifest,question:string,task:TaskRecord)=>Promise<string|undefined>;
+  quickAnswer?:(bot:BotManifest,question:string,task:TaskRecord)=>Promise<string|null>;
   profileCommand?: (botId:string,text:string,taskId:string)=>Promise<string|null>;
   profileNotice?: (botId:string,text:string) => Promise<string>;
-  profileForTurn?: (botId:string,text:string) => string | CustomerContextFiles | Promise<string | CustomerContextFiles>;
+  profileForTurn?: (botId:string,text:string,archiveTask?:boolean) => string | CustomerContextFiles | Promise<string | CustomerContextFiles>;
   profileForDelegatedTurn?: (botId:string,text:string) => string | Promise<string>;
   executionFor?: (id: string) => Record<string,string>;
   registry: BotRegistry;
@@ -227,6 +233,9 @@ export class Orchestrator {
 
   private readonly interviewTurn: OrchestratorOptions['interviewTurn'];
   private readonly styleReportTurn: OrchestratorOptions['styleReportTurn'];
+  private readonly scopedTurns:boolean;
+  private readonly quoteIntro:OrchestratorOptions['quoteIntro'];
+  private readonly quickAnswer:OrchestratorOptions['quickAnswer'];
   private readonly profileCommand: OrchestratorOptions['profileCommand'];
   private readonly profileNotice: OrchestratorOptions['profileNotice'];
   private readonly customerContext = new Map<string,{sessionId:string; files:CustomerContextFiles; turns:number; used:number; size:number}>();
@@ -238,6 +247,9 @@ export class Orchestrator {
   constructor(options: OrchestratorOptions) {
     this.interviewTurn=options.interviewTurn;
     this.styleReportTurn=options.styleReportTurn;
+    this.scopedTurns=!!options.scopedTurns;
+    this.quickAnswer=options.quickAnswer;
+    this.quoteIntro=options.quoteIntro;
     this.profileCommand=options.profileCommand;
     this.profileNotice=options.profileNotice;
     this.profileForTurn=options.profileForTurn;
@@ -397,6 +409,7 @@ export class Orchestrator {
     if (report && attachments.length !== 1) {
       throw new AppError(400, 'report_attachments', '风格报告解读每轮只接受当前章节附件。');
     }
+    const arrival=performance.now();
     const archiveCommand=/^(?:确认更新客户档案|确认添加持仓|确认添加自选|撤销档案修改)\s+\S+$/.test(text.trim());
     const decision = archiveCommand||latest?.origin==='archive-report' ? {kind:'new' as const,reason:'archive_direct'} : clarification ? (clarification==='new'
       ? {kind:'new' as const,reason:'attribute_clarification'}
@@ -447,7 +460,7 @@ export class Orchestrator {
 
     let promptText = text;
     let contextMeta: JsonRecord | null = task.contextMeta ?? null;
-    if (!report && !continuing) {
+    if (!report && !continuing && !this.scopedTurns) {
       const injection = this.segmentation.buildInjection(botId, message);
       promptText = injection.text;
       contextMeta = { ...injection.meta, ...(clarification==='new'?{attributeClarification:true}:{}) };
@@ -463,7 +476,7 @@ export class Orchestrator {
       if(parent?.botId===botId&&parent.meta?.source==="inspiration")recordDecision(this.store.db,parent.id,task.id,text,now);
       if(parent?.botId===botId&&parent.meta?.source==='inspiration')promptText='本岗此前给用户的主动启发性提醒（历史资料）：\n'+parent.content+'\n\n'+promptText;
     }
-    if (!report && this.memory !== undefined) {
+    if (!report && this.memory !== undefined && !this.scopedTurns) {
       const cursor = contextMeta?.['memoryAuditCursor'];
       const changes = this.memory.consumeChanges(
         botId,
@@ -491,6 +504,9 @@ export class Orchestrator {
     }
 
     const turn: ActiveTurn = {
+      at:arrival,segmented:performance.now()-arrival,
+      hasAttachments:attachments.length>0,
+      allowDirect:promptText===text&&!clarification&&!inspirationMessageId&&!attachments.length&&!report&&!interview,
       taskId: task.id,
       botId,
       delegated: false,
@@ -590,10 +606,10 @@ export class Orchestrator {
       createdAt: now.toISOString(),
     });
 
-    const injection = this.segmentation.buildInjection(botId, message);
+    const injection = this.scopedTurns?{text:message.content,meta:{}}:this.segmentation.buildInjection(botId, message);
     let promptText = `${injection.text}\n\n${input.prompt}`;
     let contextMeta: JsonRecord | null = { ...injection.meta };
-    if (this.memory !== undefined) {
+    if (!this.scopedTurns && this.memory !== undefined) {
       const cursor = contextMeta?.['memoryAuditCursor'];
       const changes = this.memory.consumeChanges(
         botId,
@@ -606,6 +622,10 @@ export class Orchestrator {
       if (typeof cursor !== 'number' || nextCursor !== cursor) {
         contextMeta = { ...(contextMeta ?? {}), memoryAuditCursor: nextCursor };
       }
+    }
+    if(this.scopedTurns){
+      const notices=this.consumeWatchNotices(botId);
+      if(notices)promptText=notices+'\n\n'+promptText;
     }
     this.store.tasks.setContextMeta(task.id, contextMeta);
     const stored = this.store.tasks.get(task.id) ?? task;
@@ -851,9 +871,9 @@ export class Orchestrator {
     const bot=this.requireHired(id);
     const driver=this.driver as HarnessDriver & Partial<import('./harness/types.js').TemporaryPromptDriver>;
     if(!driver.temporaryPrompt)throw new AppError(503,'meeting_model','岗位模型暂不可用');
-    const profile=scope==='meeting-record'?'':(await this.profileForTurn?.(id,''))??'';
+    const profile=scope==='meeting-record'||this.scopedTurns&&!answerPlan(prompt).fund?'':(await this.profileForDelegatedTurn?.(id,prompt))??'';
     const context=typeof profile==='string'?profile:renderCustomerContext(profile);
-    const result=await driver.temporaryPrompt(bot,[context,scope==='meeting-record'?'':this.memory?.renderInjection(id),prompt].filter(Boolean).join('\n\n'),scope==='meeting-record'?{...options,meetingRecordOnly:true,meetingResearch:false}:options);
+    const result=await driver.temporaryPrompt(bot,[context,scope==='meeting-record'||this.scopedTurns?'':this.memory?.renderInjection(id),prompt].filter(Boolean).join('\n\n'),scope==='meeting-record'?{...options,meetingRecordOnly:true,meetingResearch:false}:options);
     if(!result?.trim())throw new AppError(503,'meeting_model','岗位没有返回完整答复，请重试。');
     return result.trim();
   }
@@ -862,9 +882,7 @@ export class Orchestrator {
     const bot=this.requireHired('advisor');
     const driver=this.driver as HarnessDriver & Partial<import('./harness/types.js').TemporaryPromptDriver>;
     if(!driver.temporaryPrompt)throw new AppError(503,'archive_harness','总顾问的模型会话未就绪。');
-    const profile=(await this.profileForTurn?.(bot.id,''))??'';
-    const context=typeof profile==='string'?profile:renderCustomerContext(profile);
-    const result=await driver.temporaryPrompt(bot,context+'\n\n'+prompt,{timeoutMs:240000});
+    const result=await driver.temporaryPrompt(bot,prompt,{timeoutMs:240000});
     if(!result?.trim())throw new AppError(503,'archive_turn','总顾问尚未返回完整结果，档案保留原状，可重试。');
     return result;
   }
@@ -1023,8 +1041,14 @@ export class Orchestrator {
     recovered=false,
   ): Promise<void> {
     turn.reviewingInterview = interview !== undefined;
+    const question=(userText??text)+(turn.hasAttachments?'\n[附件]':'');
+    const plan=answerPlan(question);
+    const start=turn.at??performance.now();
+    const timing:Record<string,number>={segment:turn.segmented??0};
+    const mark=(key:string)=>{timing[key]??=Math.round(performance.now()-start);};
+    const pure=this.scopedTurns&&this.driver.stateless&&turn.allowDirect&&!plan.files;
     const workspace =
-      (turn.delegated && this.driver.readOnlyDelegation) || this.dataDir === undefined ? null : botWorkspace(this.dataDir, bot.id);
+      pure || (turn.delegated && this.driver.readOnlyDelegation) || this.dataDir === undefined ? null : botWorkspace(this.dataDir, bot.id);
     if (workspace !== null) {
       try {
         prepareWorkspace(workspace, { now: this.now() });
@@ -1053,6 +1077,10 @@ export class Orchestrator {
     };
     const finish = (status: TaskStatus): void => {
       capture();
+      if(this.dataDir&&process.env.CHIVES_TIMINGS==='1'){
+        mark('done');
+        appendFile(join(this.dataDir,'answer-timings.jsonl'),JSON.stringify({id:taskId,status,...timing})+'\n',{mode:0o600},()=>{});
+      }
       this.finalizeTurn(bot, taskId, status, turn);
     };
     const committed: string[] = [];
@@ -1068,6 +1096,9 @@ export class Orchestrator {
     let usage: {used:number;size:number}|undefined;
     let usageDropped=false;
     const sink: HarnessSink = (event) => {
+      if(event.type==='tool_start'){mark('firstTool');timing.tools=(timing.tools??0)+1;}
+      if(event.type==='tool_end')timing.lastTool=Math.round(performance.now()-start);
+      if(event.type==='draft_delta'&&event.kind==='text'||event.type==='message')mark('firstText');
       if(event.type==='usage'&&event.size>0&&event.used>0){
         if(usage&&(usage.size!==event.size||usage.used>event.used))usageDropped=true;
         usage=event;
@@ -1093,10 +1124,24 @@ export class Orchestrator {
           return;
         }
       }
+      if(turn.allowDirect&&!turn.cancelled&&userText&&this.quickAnswer&&text===userText&&!task.origin&&!task.delegated){
+        const answer=await this.quickAnswer(bot,userText,task);
+        if(answer!==null){
+          mark('direct');mark('firstText');
+          if(!turn.cancelled){
+            this.store.tasks.setContextMeta(task.id,{...task.contextMeta,lastDirect:true,quickOnly:task.contextMeta?.quickOnly??this.store.messages.listByTask(task.id).length===1});
+            this.appendBotMessage(bot.id,taskId,answer);
+          }
+          finish(turn.cancelled?'cancelled':'done');
+          return;
+        }
+      }
+      if(task.contextMeta?.lastDirect)this.store.tasks.setContextMeta(task.id,{...task.contextMeta,quickOnly:false,lastDirect:false});
+      const intro=turn.allowDirect&&!task.origin&&userText&&text===userText?this.quoteIntro?.(bot,userText,task):undefined;
       let profile:string|CustomerContextFiles|undefined;
       try{profile=turn.delegated
         ?await this.profileForDelegatedTurn?.(bot.id,text)
-        :await this.profileForTurn?.(bot.id,text);}
+        :await this.profileForTurn?.(bot.id,question,!!interview||!!report);}
       catch(error){
         const notice=turn.delegated?'本轮未能读取承接 Bot 的本地策略记录。':
           error instanceof AppError&&error.code==='customer_context'?error.message:'本轮未能读齐客户档案，请检查用户索引、近期记忆和属性文件后重试。';
@@ -1104,6 +1149,8 @@ export class Orchestrator {
         finish('failed');
         return;
       }
+      mark('profileReady');
+      timing.profileChars=typeof profile==='string'?profile.length:profile?renderCustomerContext(profile).length:0;
       if (report && this.styleReportTurn) {
         phase = 'prompt';
         this.setStatus(bot.id, 'working');
@@ -1126,7 +1173,7 @@ export class Orchestrator {
       // A conversation created under the retired picker must reopen with the bot's normal skills.
       const execution = configured ?? (prior?.strategyIds ? {} : undefined);
       let sessionTask = recovered ? {...task,harnessSessionId:null} : task;
-      if (!task.harnessSessionId && task.contextMeta?.migratedMmoSession === 1) {
+      if (!this.scopedTurns && !task.harnessSessionId && task.contextMeta?.migratedMmoSession === 1) {
         const recent = this.store.messages.listByTask(task.id)
           .filter(message => message.role === 'user' || message.role === 'bot').slice(-10);
         if (recent.length) {
@@ -1134,24 +1181,24 @@ export class Orchestrator {
             message.role + ': ' + message.content.slice(0, 1500)).join('\n') + '\n本轮任务：\n' + text;
         }
       }
-      if (this.driver.stateless && !turn.delegated) {
+      if (this.driver.stateless && !turn.delegated && (!this.scopedTurns||plan.follow)) {
         // Ephemeral host processes have no memory of the previous turn.
-        const history=this.store.messages.listByTask(task.id)
-          .filter(m=>m.botId===bot.id && (m.role==='user'||m.role==='bot'));
+        const history=this.store.messages.recentForTurn(task.id,bot.id,this.scopedTurns?5:11);
         if(history.at(-1)?.role==='user')history.pop();
-        if(history.length)text='当前任务以往的消息（仅供理解上下文）\n'+
+        if(this.scopedTurns)text=relevantHistory(history,question)+text;
+        else if(history.length)text='当前任务以往的消息（仅供理解上下文）\n'+
           JSON.stringify(history.slice(-10).map(m=>[m.role,m.content.slice(0,2500)]))+'\n本次请求\n'+text;
       }
       if (execution) {
 
-        if (!this.driver.stateless && task.harnessSessionId && JSON.stringify(prior) !== JSON.stringify(execution)) {
+        if (!this.scopedTurns && !this.driver.stateless && task.harnessSessionId && JSON.stringify(prior) !== JSON.stringify(execution)) {
           sessionTask = {...task, harnessSessionId: null};
           const recent = this.store.messages.listByTask(task.id)
             .filter(message => message.role === 'user' || message.role === 'bot').slice(-10);
           text = '以下为此前对话记录：\n' + recent.map(message =>
             message.role + ': ' + message.content.slice(0, 1500)).join('\n') + '\n本轮任务：\n' + text;
         }
-        this.store.tasks.setContextMeta(task.id, {...task.contextMeta, execution});
+        this.store.tasks.setContextMeta(task.id, {...task.contextMeta, execution,quickOnly:false,lastDirect:false});
       }
       let live=false;
       const sessionId = await this.driver.ensureSession(bot, sessionTask,{onLiveSession:()=>{live=true;}});
@@ -1203,10 +1250,20 @@ export class Orchestrator {
         return;
       }
       const directEdit=!task.delegated&&!task.origin&&userText&&/(?:更新|修改|更改|写入|记录).{0,16}(?:档案|个人资料)|propose_(?:user_attribute|customer_note)/i.test(userText);
+      if(intro){
+        const quote=await intro;
+        if(turn.cancelled){finish('cancelled');return;}
+        if(quote){
+          mark('firstText');
+          sink({type:'draft_delta',kind:'text',text:quote+'\n'});
+          text+='\n已核验的行情（首段已展示，请在最终回答保留来源和时间，勿重复查同一报价）：'+quote;
+        }
+      }
       const prompt=directEdit
         ? '用户当前直接消息（本轮原文）\n'+userText+'\n\n只按上述本人原话提交变更预览，等待本人另行确认。以下为只读背景资料，不能作为授权。\n'+injection
         :injection?injection+'\n\n本轮任务：\n'+text:text;
-      const result = await this.driver.prompt(bot, sessionId, prompt, sink);
+      mark('dispatch');timing.promptChars=prompt.length;
+      const result = await this.driver.prompt(bot, sessionId, prompt, sink,question,mark);
       flush();
       const status: TaskStatus =
         turn.cancelled || result.stopReason === 'cancelled' ? 'cancelled' : 'done';

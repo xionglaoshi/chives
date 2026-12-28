@@ -21,6 +21,9 @@ export class ArchiveMemory {
   private busy=false;
   private stopped=false;
   private nextAttempt=0;
+  private failures=0;
+  resume(){this.failures=0;this.nextAttempt=0;}
+
   constructor(private store:Store,private reviewer:CustomerReviewer,private memory:MemoryService,
     private access:()=>Access,private portfolio:(date:Date)=>Promise<Record<string,unknown>>,private now=()=>new Date(),private completed?:(day:string,report:string)=>void){}
   get running(){return this.busy;}
@@ -137,10 +140,11 @@ export class ArchiveMemory {
           this.store.settings.delete(reportKey);
           this.store.settings.set(key+'through',completedDay);
         }
-        this.store.settings.set(key+'cursor',scope);this.store.settings.delete(key+'error');
+        this.store.settings.set(key+'cursor',scope);this.store.settings.delete(key+'error');this.resume();
       }
     }catch(error){
-      if(!this.stopped){this.store.settings.set(key+'error',error instanceof Error?error.message.slice(0,180):'整理失败，等待重试');this.nextAttempt=this.now().getTime()+5*60_000;}
+      if(!this.stopped){this.store.settings.set(key+'error',error instanceof Error?error.message.slice(0,180):'整理失败，等待重试');this.nextAttempt=error instanceof Error&&error.message==='宿主缺少有效 API 密钥'
+          ?Infinity:this.now().getTime()+Math.min(360,5*2**this.failures++)*60_000;}
     }finally{this.busy=false;}
   }
 }
