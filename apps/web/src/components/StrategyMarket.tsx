@@ -125,13 +125,15 @@ function FScoreBreakdown({evidence}:{evidence:NonNullable<WaveStock['evidence']>
     {evidence.fscore==null?'总分待核':`${evidence.fscore}/9 分`}
     <small>{evidence.previousFscore==null?'上期总分待核':`上期 ${evidence.previousFscore} 分`}</small>
     {evidence.pbSectorPct!=null&&<small>行业 PB 低位 {(100*evidence.pbSectorPct).toFixed(1)}%</small>}
-    <details className="strategy-board__fscore">
+    {evidence.mechanicalMetrics?.dd252!=null&&<small>距一年高点低 {(100*evidence.mechanicalMetrics.dd252).toFixed(1)}%</small>}
+    {evidence.mechanicalMetrics?.return60!=null&&<small>近60日 {rate(evidence.mechanicalMetrics.return60)}</small>}
+    {evidence.fscoreChecks&&<details className="strategy-board__fscore">
       <summary>九项评分</summary>
       <dl>{Object.entries(fscoreLabels).map(([key,label])=>{
         const passed=evidence.fscoreChecks?.[key];
         return <div key={key}><dt>{label}</dt><dd>{passed==null?'待核':passed?'1 分':'0 分'}</dd></div>;
       })}</dl>
-    </details>
+    </details>}
   </>;
 }
 
@@ -234,7 +236,14 @@ export function StrategyBoard({bot,open,canChat=true}:{
   const {cards:defaults,metric}=workbenchStageLabels(wave?'zhushenglang':spec?.executor??spec?.id??'');
   const cards=bot.fundCards?.layout?.map(card=>({...defaults.find(d=>d.id===card.id)!,...card}))??defaults;
   const selectedCard=cards.find(card=>card.id===stage)??cards[0]!;
+  const description=overview&&'stageCounts' in overview&&stage==='exited'
+    ?'截至所选日期已卖清且未重新持有的股票。按最近一次卖清日期排列，部分减仓不计入。'
+    :overview?.carried&&stage==='tracking'?'近12个月曾入围或财务已改善的股票，按原筛选日保留依据，需重新核对价格。'
+    :overview?.carried&&stage==='watch'?'近12个月曾通过初筛的股票。评分和估值分位取自标注的观察日。'
+    :selectedCard.description;
   const board=wave?waveBoard:lastBoard?.key===boardKey?lastBoard.board:undefined;
+  const replaySignals=lastBoard?.board.replaySignals;
+  const latestScreen=!wave&&!day&&replaySignals?Object.keys(replaySignals).sort().at(-1):undefined;
   const error=(!wave&&catalogError)||(failure?.key===boardKey?failure.message:'');
   const canDiagnose=wave||Boolean(spec?.diagnostics||spec?.mechanical||spec?.composite||spec?.nativeParameters);
   const lookup=query.normalize('NFKC').trim().toUpperCase();
@@ -304,9 +313,11 @@ export function StrategyBoard({bot,open,canChat=true}:{
   return <article className="market-board wave strategy-board">
     <header className="strategy-market__head"><h1>{bot.name}策略选股</h1>
       <div className="strategy-actions strategy-board__tools">
-        <select aria-label="交易日" value={day} onChange={e=>{setDay(e.currentTarget.value);setPage(0);setWaveFilter('');}}>
+        <select aria-label="交易日" value={day} onChange={e=>{setDay(e.currentTarget.value);setPage(0);setQuery('');setWaveFilter('');}}>
           <option value="">最新收盘</option>
-          {(wave?wavePayload?.dates??waveResponse?.data.dates:lastBoard?.board.dates)?.map(date=><option key={date}>{date}</option>)}
+          {(wave?wavePayload?.dates??waveResponse?.data.dates:lastBoard?.board.dates)?.map(date=><option key={date} value={date}>
+            {date}{!wave&&replaySignals?.[date]?' · 模拟选股 '+replaySignals[date]+' 只':''}
+          </option>)}
         </select>
         <button type="button" onClick={()=>setRefresh(n=>n+1)}>刷新</button>
         {waveDay&&!!waveRows?.watch.length&&<button type="button" disabled={!canChat} onClick={askWavePicks}>问AI</button>}
@@ -316,17 +327,21 @@ export function StrategyBoard({bot,open,canChat=true}:{
     {wavePayload?.publicationNotice&&<p className="strategy-board__context">{wavePayload.publicationNotice}</p>}
     {error?<p role="alert">{error}</p>:waiting?.key===boardKey&&!wave?
       <p role="status">本机尚无可用的{waiting.source==='daily'?'收盘日线':'交易日历'}，暂时无法选股。每 30 秒重新检查一次，也可手动刷新。</p>:overview?<p className="strategy-board__context">
-      {overview.date} · {overview.coverage.componentIssues?.length?overview.coverage.componentIssues.join('、'):
-        overview.coverage.status==='complete'?'日线或策略输入已就绪':('reason' in overview.coverage&&typeof overview.coverage.reason==='string'&&overview.coverage.reason)||'等待可靠的财务、行业或其他策略数据'} · {overview.coverage.valid}/{overview.coverage.expected}
+      {overview.date} · {overview.replayDate?(overview.coverage.status==='complete'?'历史模拟选股':'历史选股数据待核'):overview.coverage.componentIssues?.length?overview.coverage.componentIssues.join('、'):
+        overview.coverage.status==='complete'?'日线或策略输入已就绪':('reason' in overview.coverage&&typeof overview.coverage.reason==='string'&&overview.coverage.reason)||'等待可靠的财务、行业或其他策略数据'}{!overview.replayDate&&<> · {overview.coverage.valid}/{overview.coverage.expected}</>}
       {'accountDate' in overview&&<small>{overview.accountDate?'模拟账本 '+overview.accountDate:'所选时点没有可用模拟账本'}
-        {!overview.priorDate&&' · 上一交易日观察数据待核'}</small>}
+        {!overview.priorDate&&!overview.replayDate&&' · 上一交易日观察数据待核'}</small>}
+      {overview.carried?<small>保留 {overview.carried} 只历史观察，供复核，不产生买单。</small>:null}
+      {overview.historyIssue&&<small>{overview.historyIssue}</small>}
+      {latestScreen&&<small><button type="button" onClick={()=>{setDay(latestScreen);setPage(0);setQuery('');setStage('watch');}}>
+        回看最近模拟选股 · {latestScreen}</button></small>}
     </p>:wavePayload?<p role="status">{'status' in wavePayload.board?wavePayload.board.status:'暂无策略数据'}</p>:<p role="status">正在读取策略数据…</p>}
     <div className="strategy-board__cards" role="group" aria-label="按策略阶段查看股票">
       {cards.map(card=>{
         const count=wave?(waveDay?waveRows?.[card.id].length??null:null):stageCount(overview,card.id);
         return <button key={card.id} type="button" data-stage={card.id} aria-pressed={!review&&card.id===stage}
           aria-label={card.label+' '+(count===null?'待核':count+' 只')}
-          onClick={()=>{setStage(card.id);setPage(0);setWaveFilter('');setReview(false);}}>
+          onClick={()=>{setStage(card.id);setPage(0);setWaveFilter('');setReview(false);if(stage!==card.id)setQuery('');}}>
           <span>{card.label}</span><strong>{count??'—'}</strong>
         </button>;
       })}
@@ -335,7 +350,7 @@ export function StrategyBoard({bot,open,canChat=true}:{
       setDay(date);setPage(0);setStage('watch');setReview(false);setQuery('');setWaveFilter('');
     }}/>:<>
     <div className="strategy-board__filter">
-      <div><h2>{selectedCard.label}</h2><p>{selectedCard.description}</p></div>
+      <div><h2>{selectedCard.label}</h2><p>{overview?.replayDate&&stage==='qualified'?'仅表示当日入围，实际买入以模拟账本为准。':description}</p></div>
       <div className="strategy-actions">
         <input aria-label="证券代码或名称" value={query} placeholder="证券代码或名称" onChange={e=>{setQuery(e.currentTarget.value);setPage(0);}}
           onKeyDown={e=>{if(e.key==='Enter'&&canDiagnose&&diagnosticTarget)openDiagnosis(diagnosticTarget,day||board?.date);}}/>
@@ -351,15 +366,18 @@ export function StrategyBoard({bot,open,canChat=true}:{
     </div>
     {!board&&overview&&!error&&<p role="status">正在读取该阶段…</p>}
     {board&&<><div className="strategy-board__table"><table><thead><tr><th scope="col">股票</th><th scope="col">收盘 / 涨跌</th>
-      <th scope="col">阶段及依据</th><th scope="col">{metric}</th><th scope="col">操作</th></tr></thead>
+      <th scope="col">阶段及依据</th><th scope="col">{stage==='exited'&&!wave?'卖出价与原因':metric}</th><th scope="col">操作</th></tr></thead>
       <tbody>{board.stocks.map(stock=><tr key={stock.code}><th scope="row"><StockQuoteLink code={stock.code} name={stock.name}/></th>
         <td className="strategy-board__quote"><strong>{stock.price?.toFixed(2)??'—'}</strong>{stock.change!=null&&
           <small className={stock.change>0?'mb-up':stock.change<0?'mb-down':undefined}>{rate(stock.change)}</small>}</td>
         <td><span className="strategy-board__signal" data-stage={stage}>{'status' in stock&&stock.status?String(stock.status):wave?stock.category&&stage==='watch'?stock.category:wavePhase(stock):selectedCard.label}</span>
-          {'shares' in stock&&typeof stock.shares==='number'&&<small>{stock.shares.toLocaleString('zh-CN')} 股</small>}
+          {'shares' in stock&&typeof stock.shares==='number'&&<small>{stock.shares.toLocaleString('zh-CN')} 股{!Number.isInteger(stock.shares)&&'（复权等价）'}</small>}
+          {'historyDate' in stock&&stock.historyDate&&<small>{stock.historySource}<br/>{stock.historyDate}</small>}
           {wave&&stock.reason&&<small>{stock.reason}</small>}
           {!!stock.events.length&&stock.events.join(' · ')!==selectedCard.label&&<small>{stock.events.join(' · ')}</small>}</td>
-        <td className="strategy-board__metrics">{wave?(stage==='tracking'||stage==='qualified'?(stock.first??stock.main):(stock.main??stock.first))?.score??'—':spec?.id==='sector'&&stock.evidence?.sector?
+        <td className="strategy-board__metrics">{'exitPrice' in stock&&stock.exitPrice!=null?
+            <>{stock.exitPrice.toFixed(2)} 元<small>{stock.reason}</small></>
+          :wave?(stage==='tracking'||stage==='qualified'?(stock.first??stock.main):(stock.main??stock.first))?.score??'—':spec?.id==='sector'&&stock.evidence?.sector?
           <>{'申万 '+stock.evidence.sector}<small>行业前 {((stock.evidence.sectorPct??1)*100).toFixed(1)}% · 广度 {((stock.evidence.breadth??0)*100).toFixed(1)}%</small></>
           :spec?.id==='dividend'&&stock.evidence?.dividendYears!=null?
             <>股息率 {stock.evidence.cashYield==null?'待核':`${(stock.evidence.cashYield*100).toFixed(2)}%`}
@@ -373,7 +391,7 @@ export function StrategyBoard({bot,open,canChat=true}:{
             <>五年ROE {(stock.evidence.roeMean*100).toFixed(1)}%
               <small>现金转化 {stock.evidence.cashConversion==null?'—':`${stock.evidence.cashConversion.toFixed(2)} 倍`}</small>
               <small>PE 分位 {stock.evidence.pePct==null?'—':`${(stock.evidence.pePct*100).toFixed(1)}%`}</small></>
-          :spec?.id==='fscore'&&stock.evidence?.fscoreChecks?<FScoreBreakdown evidence={stock.evidence}/>
+          :(spec?.executor??spec?.id)==='fscore'&&stock.evidence?.fscore!=null?<FScoreBreakdown evidence={stock.evidence}/>
           :spec?.id==='earnings'&&stock.evidence?.reportPeriod?<EarningsBreakdown evidence={stock.evidence}/>
           :spec?.id==='value'&&stock.evidence?.valuePeriod?<ValueBreakdown evidence={stock.evidence}/>
           :stock.evidence?.mechanicalMetrics?
@@ -382,6 +400,9 @@ export function StrategyBoard({bot,open,canChat=true}:{
             </small>)
           :<TechnicalEvidence id={spec?.id??''} stock={stock}/>}</td>
         <td><div className="strategy-board__row-actions">
+          {'historyDate' in stock&&stock.historyDate&&stock.historyDate!==board.date&&board.dates.includes(stock.historyDate)&&
+            <button type="button" onClick={()=>{setDay(stock.historyDate!);setQuery(stock.code);setPage(0);
+              if(stock.historyStage)setStage(stock.historyStage);}}>查看当日</button>}
           {canDiagnose&&<button type="button" aria-label={'条件诊断 '+stock.name} onClick={()=>openDiagnosis(stock,board.date)}>条件诊断</button>}
           <button type="button" disabled={!canChat} onClick={()=>ask(stock,board.date)}>问AI</button>
         </div></td></tr>)}</tbody>

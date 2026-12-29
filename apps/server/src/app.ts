@@ -183,7 +183,7 @@ import {IdeaWatch} from './ideas/watch.js';
 import {Trials} from './ideas/trials.js';
 import {Research} from './ideas/research.js';
 import {prepareFundInstall,installedStrategy} from './bots/fund-install.js';
-import {creationScanCutoff,connectedTrial,simulateCreation,historyWindow,verifiedCarry} from './strategies/creation-history.js';
+import {creationScanCutoff,connectedTrial,simulateCreation,historyWindow,verifiedCreation} from './strategies/creation-history.js';
 import {mkdtempSync as trialTemp,writeFileSync as trialWrite,rmSync as trialRemove} from 'node:fs';
 import {tmpdir as trialTmpdir} from 'node:os';
 import {BotWorkshop,questions} from './bots/workshop.js';
@@ -1435,7 +1435,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
     if(typeof approval==='string'){
       const result=reviews.get(approval);
       if(!result)throw Error('历史模拟确认已过期');
-      const history=verifiedCarry(joinPath(config.dataDir,'creation-history'),binding,result,desk.closedDates(now(),desk.dates.length).at(-1)??'');
+      const history=verifiedCreation(joinPath(config.dataDir,'creation-history'),binding,result,desk.closedDates(now(),desk.dates.length).at(-1)??'');
       const identity=await installRequestedFund(raw,ownership,undefined,history);
       reviews.delete(approval);
       return identity;
@@ -1449,12 +1449,12 @@ export function createApp(options: CreateAppOptions): ChivesApp {
     }
     return {historyReview:result};
   }
-  async function installRequestedFund(requestBody:unknown, ownership:Parameters<typeof fundInstallContext>[0],signal?:AbortSignal,historicalClose?:import('./strategies/fund.js').FundDay[]) {
+  async function installRequestedFund(requestBody:unknown, ownership:Parameters<typeof fundInstallContext>[0],signal?:AbortSignal,carry?:ReturnType<typeof verifiedCreation>) {
     let identity:ReturnType<typeof installFundPackage>;
     try {
       const context=await verifyCreationContext(requestBody,ownership);
       signal?.throwIfAborted();
-      identity=installFundPackage(requestBody,historicalClose?{...context,historicalClose}:context);
+      identity=installFundPackage(requestBody,carry?{...context,...carry}:context);
     }catch(error){
       throw new AppError(400,'fund_install',error instanceof Error?error.message:String(error));
     }
@@ -3938,7 +3938,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
                 JSON.stringify([owner.ownerId,value.requestId,fundPackageDigest(value.package),effectiveModel().model]),years,signal),
               install:async (value,signal,idea,source,trial)=>{
                 if(!trial)throw Error('缺少历史模拟结果');
-                const carry=verifiedCarry(joinPath(config.dataDir,'creation-history'),
+                const carry=verifiedCreation(joinPath(config.dataDir,'creation-history'),
                   JSON.stringify([owner.ownerId,value.requestId,fundPackageDigest(value.package),effectiveModel().model]),trial,
                   desk.closedDates(now(),desk.dates.length).at(-1)??'');
                 const preview=previewFundPackage(value,await verifyCreationContext(value,owner));
@@ -4293,16 +4293,27 @@ export function createApp(options: CreateAppOptions): ChivesApp {
           const spec=catalog.find(item=>item.id===id);
           const dates=desk.closedDates(now(),41);
           if(!spec)throw new AppError(404,'strategy','未找到该策略');
-          const recentDates=!dates.length?[]:fundExecutor(spec)==='zhushenglang'?dates.slice(-40).reverse():
+          const stage=url.searchParams.get('stage');
+          const localStage=stage!==null&&isStrategyBoardStage(stage)&&spec.id!=='zhushenglang'&&
+            !fromPublicGateway(request)&&!request.headers['x-chives-public-auth']&&!request.headers['x-chives-market-origin'];
+          const fund=localStage?accounts.get(spec.botId):undefined;
+          let history:ReturnType<WaveFund['strategySelectionHistory']>;
+          let issue:string|undefined;
+          try{history=fund?.strategySelectionHistory();}
+          catch{issue='选股档案校验失败，历史观察待核';}
+          const liveDates=!dates.length?[]:fundExecutor(spec)==='zhushenglang'?dates.slice(-40).reverse():
             strategyBoardDates(waves.daily,dates.at(-1)!).filter(day=>dates.includes(day));
+          const recentDates=history?[...new Set([...liveDates,...history.dates])].sort().reverse():liveDates;
           if(!recentDates.length&&!url.searchParams.has('date')){
             sendJson(response,200,{waiting:dates.length?'daily':'calendar'});return;
           }
           const date=url.searchParams.get('date')??recentDates[0];
           if(!date||!recentDates.includes(date))throw new AppError(404,'strategy','该策略日期不可用');
           let board:WaveDay|undefined;
-          try{board=await loadFundBoard(spec,date);}
-          catch{throw new AppError(409,'strategy_data','该交易日暂缺可核验的策略数据');}
+          const archived=history?.read(date);
+          try{board=archived??await loadFundBoard(spec,date);}
+          catch{if(!fund)throw new AppError(409,'strategy_data','该交易日暂缺可核验的策略数据');}
+          if(!board&&fund)board={date,generated:date,version:'unavailable',coverage:{status:'missing',valid:0,expected:0},stocks:[],picks:[]};
           if(!board||!('stocks' in board))throw new AppError(409,'strategy_data','策略数据尚未就绪');
           if(fundExecutor(spec)==='zhushenglang'){
             board={...board,stocks:board.stocks.map(stock=>({...stock,events:[...new Set([
@@ -4315,23 +4326,20 @@ export function createApp(options: CreateAppOptions): ChivesApp {
           const state=url.searchParams.get('state')??'观察';
           const query=(url.searchParams.get('q')??'').normalize('NFKC').trim().toUpperCase().slice(0,32);
           const page=Math.max(0,Math.min(10000,Number(url.searchParams.get('page'))||0));
-          const stage=url.searchParams.get('stage');
           if(stage!==null&&isStrategyBoardStage(stage)&&spec.id!=='zhushenglang'){
-            const previousDay=dates[dates.indexOf(date)-1];
+            const previousDay=archived?history?.dates[history.dates.indexOf(date)+1]:dates[dates.indexOf(date)-1];
             let prior:WaveDay|undefined;
             if(previousDay&&board.coverage.status==='complete'){
               try{
-                prior=readStrategyEvidence(strategyEvidenceDirectory,currentEvidenceKey(spec),previousDay,waves.daily)?.board
+                prior=history?.read(previousDay)??readStrategyEvidence(strategyEvidenceDirectory,currentEvidenceKey(spec),previousDay,waves.daily)?.board
                   ??await loadFundBoard(spec,previousDay);
               }catch{/* A missing prior session does not imply a new signal. */}
             }
-            const fund=accounts.get(spec.botId);
             let snapshot:ReturnType<WaveFund['strategyBoardAccount']>;
-            if(!fromPublicGateway(request)&&!request.headers['x-chives-public-auth']&&!request.headers['x-chives-market-origin']){
-              try{snapshot=fund?.strategyBoardAccount(date,!url.searchParams.has('date'));}
-              catch{/* Keep showing available market signals while the ledger is unavailable. */}
-            }
-            result=strategyWorkbenchBoard(board,prior,snapshot,recentDates,stage,query,page);
+            try{snapshot=fund?.strategyBoardAccount(date,!url.searchParams.has('date'));}
+            catch{issue='模拟账本待核，仅显示可核验的策略结果';}
+            result=strategyWorkbenchBoard(board,prior,snapshot,recentDates,stage,query,page,
+              {daily:waves.daily,history,archived:Boolean(archived),annual:Boolean(spec.turnaround),issue});
           }else{
             const signals=board.coverage.status==='complete'?board.stocks:[];
             const rows=signals.filter(row=>row.events.includes(state)

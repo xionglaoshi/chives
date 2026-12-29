@@ -3,6 +3,7 @@ import {join} from 'node:path';
 import {randomUUID,createHash} from 'node:crypto';
 import {gzipSync} from 'node:zlib';
 import {replayFund,type ReplayInput} from './fund-replay.js';
+import {selectionFrame,type SelectionFrame} from './selection-history.js';
 import type {FundDay} from './fund.js';
 
 export function creationScanCutoff(day:string,started:Date){
@@ -45,16 +46,18 @@ export async function simulateCreation(root:string,binding:string,years:number,i
   mkdirSync(dir,{recursive:true,mode:0o700});
   const save=(file:string,value:unknown)=>writeFileSync(join(dir,file),JSON.stringify(value),{flag:'wx',mode:0o600});
   save('strategy.json',{binding,years,strategy:input.strategy,configuration:input.configuration,calendar:input.calendar,from:input.from,through:input.through});
-  const history:FundDay[]=[];
+  const history:FundDay[]=[],selections:SelectionFrame[]=[];
   let close:FundDay|undefined;
   try{
     const report=await replayFund({...input,isolateUnavailable:true,checkpoint:async()=>{
       input.signal?.throwIfAborted();
       await input.checkpoint?.();
       input.signal?.throwIfAborted();
-    },record:(day,evidence)=>{
+    },record:(day,evidence,screened)=>{
       input.signal?.throwIfAborted();
       close=day;history.push(day);
+      selections.push(selectionFrame(screened??{date:day.date,generated:day.generated,version:input.strategy,
+        coverage:{status:'missing',expected:0,valid:0},stocks:[],picks:[]}));
       writeFileSync(join(dir,day.date+'.json.gz'),gzipSync(JSON.stringify({day,evidence})),{flag:'wx',mode:0o600});
     }});
     input.signal?.throwIfAborted();
@@ -64,7 +67,7 @@ export async function simulateCreation(root:string,binding:string,years:number,i
     const reason=allowed?'已核账，数据受限 '+report.exclusions.length+' 次，可保留或调整后重测':report.settlementStopped?.reason||
       (reviewed.length?'历史选股有 '+reviewed.length+' 天未通过核验，首日 '+reviewed[0]!.date+'。请检查风险数据来源、覆盖率和决策记录。':
       '资料不完整，不能结转。重建截面 '+report.checks.filter(c=>c.origin==='reconstructed').length+(input.window?' 天，缺五分钟成交证据 ':' 天，缺盘口 ')+report.observations.reduce((n,o)=>n+o.unquoted,0)+' 次');
-    const data=JSON.stringify({id,binding,allowed,history});
+    const data=JSON.stringify({id,binding,allowed,history,selections});
     writeFileSync(join(dir,'balance.json'),data,{flag:'wx',mode:0o600});
     const daily=history.map(d=>({date:d.date,equity:d.equity,cash:d.cash,holdings:d.positions.length,
       selected:d.pending.filter(o=>o.side==='买入').map(o=>o.code),
@@ -79,10 +82,15 @@ export async function simulateCreation(root:string,binding:string,years:number,i
     save('interrupted.json',{last:close?.date,windowStats:input.windowStats,error:e instanceof Error?e.message:'中断'});throw e;}
 }
 export function verifiedCarry(root:string,binding:string,summary:TrialSummary,through:string):FundDay[]{
+  return verifiedCreation(root,binding,summary,through).historicalClose;
+}
+export function verifiedCreation(root:string,binding:string,summary:TrialSummary,through:string):{
+  historicalClose:FundDay[];selections?:SelectionFrame[];
+}{
   if(!summary.allowed||summary.through!==through||!/^[a-f0-9-]{36}$/.test(summary.id))throw Error('请重新模拟至最近收盘日');
   const data=readFileSync(join(root,summary.id,'balance.json'),'utf8');
   if(hash(data)!==summary.receipt)throw Error('历史模拟结果已改变');
   const value=JSON.parse(data);
   if(value.id!==summary.id||!value.allowed||value.binding!==binding||value.history.at(-1)?.date!==through)throw Error('模拟版本不一致');
-  return value.history;
+  return {historicalClose:value.history,...(value.selections?{selections:value.selections}:{})};
 }

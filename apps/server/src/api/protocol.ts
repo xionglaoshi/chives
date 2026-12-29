@@ -1175,11 +1175,20 @@ export interface WaveDay {
 
 export type StrategyBoardStage=(typeof fundBoardStages)[number];
 export interface StrategyBoardRow extends WaveStock {
+  historyDate?:string;
+  historyStage?:'watch'|'qualified'|'exited';
+  historySource?:'历史模拟'|'模拟经营';
+  exitPrice?:number;
   stage:StrategyBoardStage;
   status?:string;
   shares?:number;
 }
 export interface StrategyWorkbenchBoard {
+  replayThrough?:string;
+  replayDate?:boolean;
+  replaySignals?:Record<string,number>;
+  historyIssue?:string;
+  carried?:number;
   date:string;
   dates:string[];
   version:string;

@@ -1,5 +1,6 @@
 import { carrySecurity, sessionCode, signalBarCode } from './security-transition.js';
 import {assertFixedLimits} from '../api/execution.js';
+import {annualWatchStart,readSelectionHistory,type SelectionHistory} from './selection-history.js';
 import {settleTurnaround,openingTrim,type Protection} from './turnaround.js';
 import {withIndustries,controls,room,universeIssue,withinLimits,policyExit,type Controls} from './fund-limits.js';
 import {researchJournal} from './fund-research.js';
@@ -61,6 +62,7 @@ type OpeningMatchInput={
 };
 type OpeningMatch={input:OpeningMatchInput; hash:string; outputHash:string};
 export type FundDay={
+  selectionWatch?:WaveStock[];
   defense?:number;replayAdjustments?:{code:string;before:number;after:number}[];
   date:string; generated:string; cash:number; equity:number|null; pending:Order[];
   positions:Position[]; trades:Execution[]; omissions:{code:string;name?:string;reason:string}[];
@@ -924,16 +926,41 @@ export class WaveFund {
       (fills.map(t=>t.side+' '+t.name+'（'+t.code+'）'+t.shares+' 股，成交价 '+t.price+' 元，'+t.status).join('\n')||'没有匹配的成交。')+
       (rows.length>fills.length?'\n另有 '+(rows.length-fills.length)+' 条未计入成交的记录。':'');
   }
+  private selectionArchive:SelectionHistory|undefined;
+  strategySelectionHistory(){
+    this.checkLedger();
+    const s=this.state;
+    if(!s?.replayThrough)return;
+    return this.selectionArchive??(this.selectionArchive=readSelectionHistory(this.directory,s.id,s.days,s.replayThrough));
+  }
   strategyBoardAccount(date:string,latest:boolean){
     this.checkLedger();
     const state=this.state;
     const day=latest?(state?.live??state?.days.at(-1)):
-      (state?.live?.date===date?state.live:state?.days.find(row=>row.date===date));
-    if(!day)return undefined;
-    const opening=state?.opening;
+      (state?.live?.date===date?state.live:state?.days.findLast(row=>row.date<=date));
+    if(!day||!state)return undefined;
+    const opening=state.opening;
+    const exact=latest||day.date===date;
     const pending=latest&&opening&&opening.revision===state.revision&&!state.live?
-      opening.orders:day.pending;
-    return {date:day.date,pending,positions:day.positions,trades:day.trades};
+      opening.orders:exact?day.pending:[];
+    const exits=new Map<string,Execution>();
+    const annual=new Map<string,{date:string;stock:WaveStock}>();
+    const start=annualWatchStart(date);
+    const since=state.ruleTransitions?.findLast(r=>r.effectiveDay<=date)?.effectiveDay;
+    for(const row of state.days){
+      if(row.date>day.date)break;
+      for(const trade of row.trades){
+        if(!(trade.shares>0&&trade.price!==null))continue;
+        if(trade.side==='买入'||row.positions.some(p=>p.code===trade.code&&p.shares>0))exits.delete(trade.code);
+        else if(trade.side==='卖出')exits.set(trade.code,trade);
+      }
+      if(this.config?.turnaround&&row.date>=start&&row.date<date&&(!since||row.date>=since)){
+        for(const stock of row.selectionWatch??[])annual.set(stock.code,{date:row.date,stock});
+      }
+    }
+    return {date:day.date,pending,positions:day.positions,trades:exact?day.trades:[],
+      ...(exits.size?{exits:[...exits.values()]}:{}),...(annual.size?{annual:[...annual.values()]}:{}),
+      ...(since?{since}:{}),...(state.replayThrough?{replayThrough:state.replayThrough}:{})};
   }
   // Only the isolated replay loop needs this view. Build the full report once at the end.
   replaySnapshot(){
@@ -962,7 +989,7 @@ export class WaveFund {
     const withBasis = orderBasisReader(ledgerDays, s?.opening);
     const visible=last?{...last, omissions:namedOmissions(last,names), pending:last.pending.map(withBasis), trades:last.trades.map(withBasis)}:null;
     if(visible){
-      delete visible.decision;delete visible.earlierOpeningDecisions;delete visible.openingMatch;
+      delete visible.selectionWatch;delete visible.decision;delete visible.earlierOpeningDecisions;delete visible.openingMatch;
       delete visible.openingMatches;delete visible.openingWaiting;
     }
     const decision=this.decisionEvidence();
@@ -1459,6 +1486,10 @@ export class WaveFund {
               missingComponents||(!eligible?'暂停、错过信号或估值待核':pick?.reason||failure||'观望')});
         }
         day.generated=now().toISOString();day.snapshot=snapshot;
+        if(this.config?.turnaround&&mode==='live'&&!missingStrategyData&&board.coverage.status==='complete'){
+          const observed=board.stocks.filter(x=>x.events.includes('观察')||x.events.includes('可买入'));
+          if(observed.length)day.selectionWatch=observed;
+        }
         const annotated=new Set(day.evidence.map(stock=>stock.code));
         day.evidence.push(...board.stocks.filter(x=>!annotated.has(x.code)&&(isWave?
           x.events.length||day.positions.some(p=>p.code===x.code):x.events.includes('可买入')||day.positions.some(p=>p.code===x.code))));

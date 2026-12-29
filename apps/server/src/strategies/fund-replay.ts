@@ -28,7 +28,7 @@ export interface ReplayInput {
   isolateUnavailable?:boolean;
   verifiedOpeningRisk?:(day:string)=>string|undefined;
   window?: (day:string,codes:readonly string[])=>Promise<WindowBatch>;
-  record?:(day:import('./fund.js').FundDay,evidence:unknown)=>void;
+  record?:(day:import('./fund.js').FundDay,evidence:unknown,screened:WaveDay|undefined)=>void;
   checkpoint?:()=>Promise<void>;
   repoRoot?:string;
   strategy:string;
@@ -407,7 +407,7 @@ export async function replayFund(input:ReplayInput) {
           valuationOrigin:archive?'archived':frozen?.origin??'current'}:{}),
         ...(inputError?{inputError}:{})});
       input.record?.(account.settledCopy()!,{loaded,opening,windowBatch,decision,
-        ...(related?.phase==='opening'?{openingDecision:related}:{}),valuation:rows});
+        ...(related?.phase==='opening'?{openingDecision:related}:{}),valuation:rows},board);
       if(!settled.positions.length)empty++;
       let gross=0;
       for(const trade of settled.trades){

@@ -1,3 +1,4 @@
+import {saveSelectionHistory,type SelectionFrame} from '../strategies/selection-history.js';
 import { assertFixedLimits } from '../api/execution.js';
 import { randomUUID } from 'node:crypto';
 import { closeSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
@@ -38,6 +39,7 @@ const ownerClaimSchema=z.strictObject({
 
 export interface FundInstallContext {
   historicalClose?:import('../strategies/fund.js').FundDay[];
+  selections?:SelectionFrame[];
   workshopSource?:{pkg:FundPackage;publisherId:string};
   cloneProfile?:{id:string;portrait:string;introduction:string};
   cloneLimits?:import('../api/execution.js').ExecutionPolicy;
@@ -443,6 +445,9 @@ function commitFundInstall(prepared:ReturnType<typeof prepareFundInstall>,contex
     const account=new WaveFund(context.installationRoot,staging,id,strategy.id,true,strategy,undefined,join(staging,'fund'));
     account.change('clone',context.now,context.historicalClose);
     const accountId=account.report().id;
+    if(!accountId)throw Error("模拟账户缺少标识");
+    if(context.selections&&context.historicalClose)
+      saveSelectionHistory(account.directory,accountId,context.historicalClose,context.selections);
     const identity=fundIdentitySchema.parse({
       format:1,id,name,ownerId:owner,instanceId:randomUUID(),requestId:request.requestId,
       accountId,installedAt:context.now.toISOString(),packageDigest:digest,release:pkg.release,restoredPrivate:context.restoredPrivate,...provenance,...(market?{market}:{}),

@@ -559,7 +559,8 @@ it('runs fixed exposure in the shared ledger without calling the discretionary p
  }finally{rmSync(dir,{recursive:true,force:true});}
 });
 
-import {historyWindow,simulateCreation,verifiedCarry} from '../src/strategies/creation-history.js';
+import {saveSelectionHistory} from '../src/strategies/selection-history.js';
+import {historyWindow,simulateCreation,verifiedCarry,verifiedCreation} from '../src/strategies/creation-history.js';
 import {WaveFund} from '../src/strategies/fund.js';
 it('binds history to the reviewed draft and continues the position on the next opening after restart',async()=>{
  const {dir,...input}=sample();
@@ -577,6 +578,12 @@ it('binds history to the reviewed draft and continues the position on the next o
   const open=()=>new WaveFund('',dir,'created','turtle');
   open().change('clone',new Date(dates[1]+'T18:00:00+08:00'),balance);
   const user=open();
+  const verified=verifiedCreation(dir,'draft',summary,dates[1]!);
+  saveSelectionHistory(user.directory,user.report().id!,balance,verified.selections!);
+  const history=open().strategySelectionHistory()!;
+  expect(history.dates).toEqual([dates[1],dates[0]]);
+  expect(history.read(dates[0]!)?.stocks[0]).toMatchObject({code,events:['可买入']});
+  expect(history.read(dates[1]!)?.stocks[0]).toMatchObject({code,events:['策略退出']});
   expect(user.report().last?.cash).toEqual(balance.at(-1)!.cash);
   expect(user.report().last?.positions).toEqual(balance.at(-1)!.positions);
   await user.tick(()=>new Date(stamp(dates[2]!)),dates,async()=>undefined,input.daily,async()=>[priced(dates[2]!,11.6,11)],async()=>[]);

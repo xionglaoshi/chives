@@ -11,7 +11,7 @@ def periods(year):
     annual = [f"{year-k}-12-31" for k in range(4)]
     return {"income":annual[:3], "parent_balance":annual, "financing":annual[:2]}
 
-def decide(score, prior, metrics, checks, rank, draw, change, policy, minimum, trace=None):
+def financial_checks(score, prior, metrics, checks, policy, minimum, trace=None):
     repaired = (prior is not None and prior <= policy["priorMax"]) or (
         metrics.get("priorRoa") is not None and metrics["priorRoa"] <= 0)
     return all((
@@ -20,6 +20,11 @@ def decide(score, prior, metrics, checks, rank, draw, change, policy, minimum, t
         fact(trace,"买入","年报资产收益率为正",checks.get("positiveRoa")),
         fact(trace,"买入","经营现金流为正",checks.get("positiveCfo")),
         fact(trace,"买入","资产收益率改善",checks.get("roaImproved")),
+    ))
+
+def decide(score, prior, metrics, checks, rank, draw, change, policy, minimum, trace=None):
+    return all((
+        financial_checks(score, prior, metrics, checks, policy, minimum, trace),
         measure(trace,"买入","市净率行业分位",rank,"lte",policy["pbPct"]/100),
         measure(trace,"买入","距一年高点跌幅",draw,"gte",policy["discountPct"]/100),
         measure(trace,"买入","近60日涨跌幅",change,"lte",policy["momentumPct"]/100),
@@ -73,7 +78,8 @@ def screen(day,cutoff,monthly,prior,root,universe,codes,eligible,industries,c,st
             evidence=dict(**metrics,sector=sector,pb=pb,pbSectorPct=rank,fscore=score,
                           previousFscore=prevscore,fscoreChecks=checks,reportPeriod=current,
                           knownAt=available,source="上年年报、当日市净率与申万一级行业",
-                          mechanicalMetrics=dict(annualYear=year,reference=float(c[j,-1]*fair/pb),
+                          mechanicalMetrics=dict(annualYear=year,turn=int(financial_checks(score,prevscore,metrics,checks,policy,minimum)),
+                              reference=float(c[j,-1]*fair/pb),
                               below60=int(c[j,-1]<np.nanmean(c[j,-60:])),pbMedian=fair,dd252=float(draw),return60=float(change),delta=delta))
             selected.append(stock(code,j,True,buy,False,delta,np.nan,np.nan,universe.iloc[j].adj_factor,evidence))
     selected.sort(key=lambda s:(-s['evidence']['score'],s['evidence']['pbSectorPct'],s['code']))

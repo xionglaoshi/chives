@@ -8,6 +8,7 @@ import {isAbsolute,join} from 'node:path';
 import {fundPackageSchema,fundPackageDigest} from '../apps/server/dist/bots/fund-package.js';
 import {installFundPackage,readInstalledFund} from '../apps/server/dist/bots/fund-install.js';
 import {checkPublicRules} from '../apps/server/dist/market-sync.js';
+import {studySelections} from '../apps/server/dist/strategies/selection-history.js';
 import {marketDefense} from '../apps/server/dist/strategies/turnaround.js';
 import {WaveFund} from '../apps/server/dist/strategies/fund.js';
 
@@ -77,6 +78,8 @@ for(const [i,row] of rows.entries()){
 assert.equal(fills,primary.fills.length);
 // Mark to market at the cutoff. No liquidation, rounding into cash, or new
 // orders here. Live trading needs the original exit basis and tradable units.
+const observations=new Map(rows.filter(r=>r.observations?.length).map(r=>[r.date,r.observations]));
+const selections=studySelections(study,observations);
 const closing=history.at(-1);
 for(const p of closing.positions){
   const state=p.protection;
@@ -110,10 +113,15 @@ const ownerId=read(join(repo,'user-data/secrets/market/device.json')).uid;
 const now=new Date();
 function install(root){
   const identity=installFundPackage(request,{ownerId,installationRoot:root,repoRoot:repo,now,
-    reservedNames:['总顾问'],reservedIds:['advisor'],requireLimits:true,catalogWorkshop:true,historicalClose:history});
+    reservedNames:['总顾问'],reservedIds:['advisor'],requireLimits:true,catalogWorkshop:true,historicalClose:history,selections});
   const {strategy,revisions}=readInstalledFund(root,identity.id);
   const dir=join(root,'bots',identity.id,'fund');
-  const report=new WaveFund(repo,root,identity.id,strategy.id,true,strategy,identity.accountId,dir).report();
+  const account=new WaveFund(repo,root,identity.id,strategy.id,true,strategy,identity.accountId,dir);
+  const report=account.report();
+  const archive=account.strategySelectionHistory();
+  assert(archive&&archive.dates.length===history.length,'历史选股未随账本安装');
+  assert.equal(archive.dates.reduce((n,date)=>n+(archive.hasSignals(date)?
+    archive.read(date).stocks.filter(s=>s.events.includes('可买入')).length:0),0),study.qualified.length);
   assert.equal(digest(revisions.active().research),digest(study));
   assert.equal(report.replayThrough,history.at(-1).date);
   assert.equal(report.id,identity.accountId);

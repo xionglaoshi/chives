@@ -201,3 +201,32 @@ it.each(['creator','lineage'])('uses a direct %s URL for server-filtered market 
  expect(await screen.findByRole('link',{name:'返回全部市场'})).toBeTruthy();
  expect(requested).toHaveBeenCalledWith(target);
 });
+
+it('marks retained research, opens the original signal date and shows completed sales',async()=>{
+  const bot=makeBot({id:'fixture_fund',name:'样本基金',type:'fund',fundBoard:'strategy'});
+  const first='2026-04-30',last='2026-12-25';
+  const fetcher=vi.fn(async input=>{
+    const url=new URL(String(input),'http://localhost');
+    if(url.pathname.endsWith('/strategy-catalog'))return jsonResponse([{id:bot.id,botId:bot.id,name:bot.name,executor:'fscore'}]);
+    const date=url.searchParams.get('date')??last;
+    const stage=url.searchParams.get('stage');
+    const sale=stage==='exited';
+    return jsonResponse({date,dates:[last,first],version:'v1',coverage:{valid:1,expected:1,status:'complete'},total:1,
+      accountDate:date,priorDate:first,replayDate:date===first,carried:1,replaySignals:{[first]:1},
+      stageCounts:{watch:1,tracking:0,qualified:0,holding:0,planned:0,risk:0,exited:1},
+      stocks:[{code:'600000.SH',name:'测试银行',events:[],price:12,change:null,stage,
+        historyDate:first,historySource:'历史模拟',historyStage:sale?'exited':'watch',
+        ...(sale?{reason:'估值兑现',exitPrice:10.12,shares:300}:{evidence:{fscore:8,previousFscore:4,pbSectorPct:.2}})}]});
+  });
+  vi.stubGlobal('fetch',fetcher);
+  render(<StrategyBoard bot={bot} open={()=>{}}/>);
+  expect(await screen.findByText('历史模拟'+first)).toBeTruthy();
+  expect(screen.getByText('8/9 分')).toBeTruthy();
+  fireEvent.click(screen.getByText('查看当日'));
+  expect(await screen.findByText(/历史模拟选股/)).toBeTruthy();
+  expect(fetcher.mock.calls.some(([url])=>String(url).includes('date='+first))).toBe(true);
+  fireEvent.click(screen.getByRole('button',{name:'已卖出 1 只'}));
+  expect(await screen.findByText('估值兑现')).toBeTruthy();
+  expect(screen.getByText('10.12 元')).toBeTruthy();
+  expect(screen.getByRole('textbox',{name:'证券代码或名称'})).toHaveProperty('value','');
+});
