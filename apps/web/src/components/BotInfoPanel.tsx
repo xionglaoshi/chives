@@ -1,3 +1,4 @@
+import {StudyButton} from './FundResearch';
 import {MarkdownDocument} from './MarkdownDocument';
 import {createContext,useEffect, useId, useRef, useState, type ReactNode} from 'react';
 import {isFundBot,type BotSummary} from '@chives/server/protocol';
@@ -44,7 +45,7 @@ export function BotInfoPanel({bot,onDismissDetails,onUpdate,onOpenDeliverable,on
   const [page,setPage]=useState<BotManagementPage|'manage'>('memory');
   const [portrait,setPortrait]=useState(false);
   const [profileResult,setProfileResult]=useState<{id:string;data:{
-    role:string; introduction?:string; hasIntroVideo?:boolean; editable?:boolean; exportable?:boolean; strategyGuide?:{id:string;title:string;markdown:string};
+    role:string; introduction?:string; hasResearch?:boolean; hasIntroVideo?:boolean; editable?:boolean; exportable?:boolean; strategyGuide?:{id:string;title:string;markdown:string};
   }}>();
   const profileCopy=profileResult?.id===bot.id?profileResult.data:undefined;
   const role=profileCopy?.role??'';
@@ -116,6 +117,7 @@ export function BotInfoPanel({bot,onDismissDetails,onUpdate,onOpenDeliverable,on
       {bot.id!=='advisor'&&fund&&<button className="bot-info__guide" type="button" aria-haspopup="dialog" onClick={()=>void openGuide()}>
         策略详解
       </button>}
+      {profileCopy?.hasResearch&&<StudyButton key={bot.id} id={bot.id} name={bot.name}/>}
     </div>
     {guideError&&<small role="alert" style={{gridColumn:"1 / -1"}}>{guideError}</small>}
     <dialog className="bot-info__modal bot-info__video-modal" ref={video} aria-labelledby={videoTitle}

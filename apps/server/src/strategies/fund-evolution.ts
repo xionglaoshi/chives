@@ -61,7 +61,7 @@ export function hypothesis(pkg:FundPackage,round:number){
 
 export function rulesOnly(a:FundPackage,b:FundPackage){
   const strip=(p:FundPackage)=>{
-    const {executor,nativeParameters,mechanical,composite,...rest}=p.strategy;
+    const {executor,nativeParameters,mechanical,composite,turnaround,...rest}=p.strategy;
     return {...p,strategy:rest};
   };
   return isDeepStrictEqual(strip(a),strip(b))&&!isDeepStrictEqual(a.strategy,b.strategy);

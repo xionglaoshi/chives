@@ -150,7 +150,7 @@ for key,spec in native_variants.items():
         for field,value in parameters.items()
     ):
         raise ValueError("专用策略参数超出登记范围: " + key)
-    if executor in financial_keys:
+    if executor in financial_keys and not spec.get("turnaround"):
         arguments={re.sub(r"[A-Z]",lambda match:"_"+match[0].lower(),field):value for field,value in parameters.items()}
         financial_variants[executor].append((key,arguments))
 if diagnosis_key and diagnosis_key not in catalog_keys:
@@ -1131,7 +1131,9 @@ if industry_rows is not None:
         isolate_financial("quality",scope,proven-missing_prices)
         if args.isolate_unavailable and market_ready:metadata["quality"]["unverifiedPrices"]=0
     before=calendar[today-1] if today else None
-    recoveries=fscore_evidence(statements,universe["close"].to_dict(),industries,scope,cutoff,before) if requires("fscore") else {}
+    standard_fscore=requires("fscore") and ("fscore" in catalog_keys or any(
+        wants_variant(key) for key,_ in financial_variants["fscore"]))
+    recoveries=fscore_evidence(statements,universe["close"].to_dict(),industries,scope,cutoff,before) if standard_fscore else {}
     if recoveries:
         existing={row["code"] for row in result["fscore"]}
         proven=set(existing)
@@ -1272,6 +1274,20 @@ def composite_financial_vote(key):
 
 
 materialize_financial_variants(sorted(financial_keys))
+for variant,spec in native_variants.items():
+    if not spec.get("turnaround") or not wants_variant(variant):continue
+    from fund_turnaround import screen,decide
+    result[variant],metadata[variant]=screen(day,cutoff,monthly,prior_month_end,statements,universe,
+        codes,eligible,industries if industry_rows is not None else {},c,stock,spec["turnaround"],spec["nativeParameters"]["minimumScore"])
+    for row in result[variant]:
+        if "可买入" in row["events"] or row["code"] in diagnosis_symbols|opening_case_symbols:
+            evidence=row["evidence"]
+            metrics=evidence["mechanicalMetrics"]
+            trace=financial_traces[variant,row["code"]]=Conditions()
+            decide(evidence["fscore"],evidence["previousFscore"],evidence,evidence["fscoreChecks"],
+                   evidence["pbSectorPct"],metrics["dd252"],metrics["return60"],spec["turnaround"],
+                   spec["nativeParameters"]["minimumScore"],trace)
+
 for spec in catalog:
     children=list(financial_children(spec)) if declared_rule(spec) else []
     if not children:
@@ -1323,6 +1339,9 @@ def statement_diagnosis(strategy):
     elif strategy == "quality":
         _, annual, indicators, balance = financial_periods(cutoff.date())
         tables = {"quality": indicators, "parent_balance": balance, "cashflow": annual}
+    elif strategy == "fscore" and native_variants.get(diagnosis_key,{}).get("turnaround"):
+        from fund_turnaround import periods as annual_periods
+        tables=annual_periods(cutoff.year-1)
     elif strategy == "fscore":
         _, income, balance, financing = fscore_periods(cutoff.date())
         tables = {"income": income, "parent_balance": balance, "financing": financing}

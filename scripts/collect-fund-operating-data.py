@@ -63,6 +63,9 @@ def main():
         _, fscore_income, fscore_balances, financing = fscore_periods(args.trade_date)
         reports.update(income=sorted(set(annual)|set(fscore_income)), financing=financing,
                        parent_balance=sorted(set(reports.get("parent_balance",[]))|set(fscore_balances)))
+        from fund_turnaround import periods as turnaround_periods
+        for key, dates in turnaround_periods(args.trade_date.year-1).items():
+            reports[key]=sorted(set(reports[key])|set(dates))
     if args.value:
         value_books,value_annual,value_income=value_periods(args.trade_date)
         reports.update(income=sorted(set(reports["income"])|set(value_income)),

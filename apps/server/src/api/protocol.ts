@@ -1235,3 +1235,8 @@ export type ModelAccount =
   | {kind:'balance'; amounts:{value:string; currency:string}[]}
   | {kind:'weekly'; remaining:number; resetsAt:number}
   | {kind:'unavailable'; reason:'ram'|'unsupported'|'request'};
+
+export type {FundStudy} from '../bots/fund-study.js';
+
+export type StudyReview={date:string;start:string;end:string;stage:string;result:string;
+  base:number|null;candidate:number|null;baseLoss:number|null;candidateLoss:number|null;sales:number|null};

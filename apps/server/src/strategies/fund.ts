@@ -1,5 +1,6 @@
 import { carrySecurity, sessionCode, signalBarCode } from './security-transition.js';
 import {assertFixedLimits} from '../api/execution.js';
+import {settleTurnaround,openingTrim,type Protection} from './turnaround.js';
 import {withIndustries,controls,room,universeIssue,withinLimits,policyExit,type Controls} from './fund-limits.js';
 import {researchJournal} from './fund-research.js';
 import { createHash, randomUUID } from 'node:crypto';
@@ -46,8 +47,8 @@ export function readyOpeningQuote(quote:Tick,date:string,observed:Date){
   return validOpeningPrice(quote)&&!!verifiedBook(quote)&&time<=+observed&&time>=+observed-60_000
     &&time>=Date.parse(date+'T09:30:00+08:00');
 }
-export type Position={peakReturn?:number;code:string;name:string;shares:number;cost:number;close:number;factor:number;bought:string;trend:string;entry?:WaveStock['evidence'];entryPrice?:number;fscoreReviewedAt?:string;lockedDistributions?:LockedDistribution[];ruleVersion?:string};
-type Order={code:string;name:string;side:'买入'|'卖出';reason:string;signal:string;budget?:number;evidence?:WaveStock['evidence'];decisionId?:string;ruleVersion?:string;ruleSnapshot?:string};
+export type Position={protection?:Protection;peakReturn?:number;code:string;name:string;shares:number;cost:number;close:number;factor:number;bought:string;trend:string;entry?:WaveStock['evidence'];entryPrice?:number;fscoreReviewedAt?:string;lockedDistributions?:LockedDistribution[];ruleVersion?:string};
+type Order={reduce?:number;restore?:true;fraction?:number;code:string;name:string;side:'买入'|'卖出';reason:string;signal:string;budget?:number;evidence?:WaveStock['evidence'];decisionId?:string;ruleVersion?:string;ruleSnapshot?:string};
 type Execution=Order & {date:string;price:number|null;shares:number;cost:number;status:string;at:string;quote?:Tick;
   matching?:SimulatedFill;requestedShares?:number;remainder?:'买入余量撤销'|'剩余持仓待退出';realizedPnl?:number;
   soldCost?:number;openedOn?:string;evidenceGap?:true};
@@ -60,6 +61,7 @@ type OpeningMatchInput={
 };
 type OpeningMatch={input:OpeningMatchInput; hash:string; outputHash:string};
 export type FundDay={
+  defense?:number;replayAdjustments?:{code:string;before:number;after:number}[];
   date:string; generated:string; cash:number; equity:number|null; pending:Order[];
   positions:Position[]; trades:Execution[]; omissions:{code:string;name?:string;reason:string}[];
   benchmark?:number;gaps:string[]; snapshot:string; previous:string; evidence:WaveStock[]; review:string[];
@@ -125,7 +127,7 @@ function orderBasisReader(days: readonly FundDay[], opening?: OpeningPlan) {
 type ClosePrice={code:string;close:number;factor:number;volume:number};
 type ValuationCorrection={date:string;recordedAt:string;settlementHash:string;source:'cn-daily-store';prices:ClosePrice[];equity:number};
 type RuleTransition={from:string;to:string;effectiveDay:string;at:string;receipt:string;previous:FundStrategy};
-type RuleConfiguration=Pick<FundStrategy,'mechanical'|'composite'|'cadence'|'executor'|'nativeParameters'|'execution'|'assessment'>;
+type RuleConfiguration=Pick<FundStrategy,'mechanical'|'composite'|'cadence'|'executor'|'nativeParameters'|'execution'|'assessment'|'turnaround'>;
 type State={replayThrough?:string;trashedAt?:string;id:string;created:string;status:'running'|'paused'|'archived';version:string;
   changed:string;scope?:FundScope;days:FundDay[];live?:FundDay;opening?:OpeningPlan;note:string;revision:number;
   closeRetry?:CloseRetry;
@@ -176,7 +178,9 @@ export function execute(day:MatchingAccount, prior:string, ticks:Tick[], now:Dat
     if(sell?q.price<=q.limit_down:q.price>=q.limit_up){reject(sell?'跌停无法卖出':'涨停无法买入');continue;}
     if(sell&&(!held||held.bought>=date)){reject('无可卖持仓或当日买入');continue;}
     if(held&&sell&&Math.abs(exclusionReference(held.close,actions,order.code,date)-q.prev_close)>0.011){reject('除权或前收盘价待核',true);continue;}
-    if(!sell&&held){reject('已有持仓');continue;}
+    const restore=!!(order.restore&&!sell&&held?.protection&&held.protection.fraction<1&&guard);
+    if(order.restore&&!restore){reject('恢复仓位依据失效');continue;}
+    if(!sell&&held&&!restore){reject('已有持仓');continue;}
     const available=(held?.shares??0)-(held?.lockedDistributions?.reduce((sum,row)=>sum+row.shares,0)??0);
     if(sell&&available<=0){reject('送转股份尚未上市流通');continue;}
     let budget=Math.min(day.cash,order.budget??0);
@@ -194,19 +198,20 @@ export function execute(day:MatchingAccount, prior:string, ticks:Tick[], now:Dat
         return {...pos,close:fresh?tick.price:0};
       });
       const today=marked.filter(pos=>pos.bought===date);
-      const limit=room({...guard,buysToday:today.length,usedToday:today.reduce((sum,pos)=>sum+pos.cost,0)},
+      const limit=restore?{budget:Math.min(day.cash,order.budget??0),reason:''}:room({...guard,buysToday:today.length,usedToday:today.reduce((sum,pos)=>sum+pos.cost,0)},
         day.cash,marked,[],order.code,sector);
       if(!limit.budget){reject('交易限制 · '+limit.reason,limit.reason.includes('待核'));continue;}
       budget=Math.min(budget,limit.budget);
       accept=(shares,gross,cost)=>{
-        if(!withinLimits(p,cent(day.cash-gross-cost),[...marked,{code:order.code,name:order.name,shares,
+        if(!withinLimits(p,cent(day.cash-gross-cost),[...marked.filter(pos=>pos.code!==order.code),{code:order.code,name:order.name,shares:shares+(held?.shares??0),
           cost:cent(gross+cost),close:q.price,factor:0,bought:date,trend:'',entry:order.evidence}])){
           violation='交易限制 · 成交后仓位超限';return false;
         }
         return true;
       };
     }
-    const match=windowBatch?matchWindow(q as HistoricalBar,windowBatch.policy,rules,sell,held?.shares??0,budget,available,accept):matchOpening(q,rules,sell,held?.shares??0,budget,available,accept);
+    const quantity=sell?Math.min(held?.shares??0,order.reduce??Infinity):0;
+    const match=windowBatch?matchWindow(q as HistoricalBar,windowBatch.policy,rules,sell,quantity,budget,available,accept):matchOpening(q,rules,sell,quantity,budget,available,accept);
     if('failure' in match){
       if(match.requestedShares!==undefined)result.requestedShares=match.requestedShares;
       reject(violation||match.failure,match.evidenceGap);continue;
@@ -228,7 +233,16 @@ export function execute(day:MatchingAccount, prior:string, ticks:Tick[], now:Dat
       result.openedOn=held.bought;
       result.realizedPnl=cent(gross-cost-result.soldCost);
       if(shares===held.shares)day.positions=day.positions.filter(p=>p!==held);
-      else {held.cost=remainingCost;held.shares-=shares;day.pending.push(order);}
+      else {
+        if(held.protection&&order.fraction)held.protection.fraction=Math.max(order.fraction,held.protection.fraction*(held.shares-shares)/held.shares);
+        held.cost=remainingCost;held.shares-=shares;
+        if(!order.reduce)day.pending.push(order);
+        else if(shares<quantity)day.pending.push({...order,reduce:quantity-shares});
+      }
+    }else if(restore&&held?.protection){
+      day.cash=cent(day.cash-gross-cost);
+      held.cost=cent(held.cost+gross+cost);held.shares+=shares;
+      held.protection.fraction=order.fraction??1;
     }else{
       day.cash=cent(day.cash-gross-cost);
       day.positions.push({code:order.code,name:order.name,shares,cost:cent(gross+cost),close:q.price,factor:0,bought:date,trend:'新建仓',
@@ -237,7 +251,7 @@ export function execute(day:MatchingAccount, prior:string, ticks:Tick[], now:Dat
     const partial=fill.unfilledShares>0;
     Object.assign(result,{status:partial?'部分成交':'已成交',shares,cost,price:averagePrice,
       requestedShares:fill.requestedShares,matching:fill});
-    if(sell&&day.positions.some(position=>position.code===order.code))result.remainder='剩余持仓待退出';
+    if(sell&&day.pending.some(o=>o.code===order.code&&o.side==='卖出'))result.remainder='剩余持仓待退出';
     else if(partial)result.remainder='买入余量撤销';
   }
 }
@@ -271,7 +285,7 @@ function openingReceipts(state:State,date?:string){
     const proof=day.openingMatch;
     const orders=day.trades.length;
     const fills=day.trades.filter(trade=>trade.price!==null).length;
-    if(!proof)return {date:day.date,status:'旧成交缺少撮合输入',orders,fills};
+    if(!proof)return {date:day.date,status:day.replayAdjustments?'创建前历史模拟 · 复权等价成交':'旧成交缺少撮合输入',orders,fills};
     const base={date:day.date,orders,fills,evidenceHash:proof.hash,outputHash:proof.outputHash};
     let offset=0;
     for(const match of [proof,...day.openingMatches??[]]){
@@ -328,10 +342,18 @@ export function openingQuoteReceipts(date:string,observations:readonly OpeningEv
 
 function auditOpeningBalances(day:FundDay,history:readonly FundDay[]){
   const prior=history.at(-1),priorCash=prior?.cash??initial;
-  const positions=new Map(carrySecurity(prior?.positions??[],prior?.date,day.date).map(({code,shares,cost})=>[code,{shares,cost}]));
+  const replay=!!day.replayAdjustments;
+  const positions=new Map((replay?prior?.positions??[]:carrySecurity(prior?.positions??[],prior?.date,day.date)).map(({code,shares,cost})=>[code,{shares,cost}]));
+  const amountOf=(n:number)=>replay?n:cent(n);
+  let adjustmentsMatch=true;
+  for(const move of day.replayAdjustments??[]){
+    const current=positions.get(move.code);
+    if(!current||Math.abs(current.shares-move.before)>1e-6||!(move.after>0))adjustmentsMatch=false;
+    else current.shares=move.after;
+  }
   const apply=(code:string,shares:number,cost:number)=>{
     const previous=positions.get(code)??{shares:0,cost:0};
-    positions.set(code,{shares:previous.shares+shares,cost:cent(previous.cost+cost)});
+    positions.set(code,{shares:previous.shares+shares,cost:amountOf(previous.cost+cost)});
   };
   const credited=new Set(history.flatMap(row=>(row.corporateActions??[]).flatMap(event=>
     event.stage==='shares-pending'||event.stage==='shares-credited'?[event.action.id]:[])));
@@ -345,23 +367,23 @@ function auditOpeningBalances(day:FundDay,history:readonly FundDay[]){
   }
   for(const trade of day.trades){
     if(trade.price===null)continue;
-    if(!trade.matching||(trade.side==='卖出'&&trade.soldCost===undefined)){
+    if((!replay&&!trade.matching)||(trade.side==='卖出'&&trade.soldCost===undefined)){
       missingTradeValues++;
       continue;
     }
-    const sold=trade.side==='卖出',amount=cent(trade.matching.gross+(sold?-trade.cost:trade.cost));
-    netTrades=cent(netTrades+(sold?amount:-amount));
+    const sold=trade.side==='卖出',amount=amountOf((trade.matching?.gross??trade.shares*trade.price)+(sold?-trade.cost:trade.cost));
+    netTrades=amountOf(netTrades+(sold?amount:-amount));
     apply(trade.code,sold?-trade.shares:trade.shares,sold?-trade.soldCost!:amount);
   }
   const expectedCash=cent(priorCash+dividends+netTrades);
   const observed=new Map(day.positions.map(({code,shares,cost})=>[code,{shares,cost}]));
   const discrepancies=[...new Set([...positions.keys(),...observed.keys()])].flatMap(code=>{
     const expected=positions.get(code)??{shares:0,cost:0},actual=observed.get(code)??{shares:0,cost:0};
-    return expected.shares===actual.shares&&expected.cost===actual.cost?[]:[{code,expected,actual}];
+    return (replay?Math.abs(expected.shares-actual.shares)<1e-6&&Math.abs(expected.cost-actual.cost)<.005:expected.shares===actual.shares&&expected.cost===actual.cost)?[]:[{code,expected,actual}];
   });
   const previousMatches=day.previous===(prior?digest(prior):'');
-  const cashMatches=expectedCash===day.cash;
-  const holdingsMatch=!discrepancies.length&&observed.size===day.positions.length;
+  const cashMatches=replay||prior?.replayAdjustments?Math.abs(expectedCash-day.cash)<.005:expectedCash===day.cash;
+  const holdingsMatch=adjustmentsMatch&&!discrepancies.length&&observed.size===day.positions.length;
   return {complete:previousMatches&&cashMatches&&holdingsMatch&&!missingTradeValues,previousMatches,
     cash:{prior:priorCash,netTrades,dividends,expected:expectedCash,actual:day.cash,matched:cashMatches},
     holdings:{matched:holdingsMatch,discrepancies},missingTradeValues};
@@ -384,8 +406,8 @@ export function auditFundSession(file:string,date:string,received:ReturnType<typ
   const fills=day.trades.flatMap(row=>row.price===null?[]:[auditSessionFill(row,received)]);
   const nonfills=day.trades.flatMap(row=>row.price===null?[{code:row.code,side:row.side,reason:row.status}]:[]);
   const confirmedFills=consistency.complete&&accounting.complete?fills.filter(fill=>!!fill.receivedAt).length:0;
-  const complete=!waiting&&consistency.complete&&accounting.complete&&confirmedFills===fills.length;
-  const phase=waiting?'仍有委托待核对':!consistency.complete?'撮合证据待核':!accounting.complete?'账本余额或持仓待核':!complete?'缺少对应原始盘口':
+  const complete=!day.replayAdjustments&&!waiting&&consistency.complete&&accounting.complete&&confirmedFills===fills.length;
+  const phase=day.replayAdjustments?'创建前历史模拟 · 无原始盘口回执':waiting?'仍有委托待核对':!consistency.complete?'撮合证据待核':!accounting.complete?'账本余额或持仓待核':!complete?'缺少对应原始盘口':
     fills.length?'已核验模拟成交':nonfills.length?'委托均未成交':'当日没有模拟委托';
   return {...account,phase,complete,waiting,orders:day.trades.length,confirmedFills,fills,nonfills,
     cash:day.cash,positions:day.positions.map(({code,shares,cost})=>({code,shares,cost})),consistency:consistency.receipts,accounting};
@@ -504,7 +526,8 @@ export function fundRuleVersions(strategyId:string,config?:RuleConfiguration){
     ? boardVersion+'/rules-'+ruleDigest(rule,config.cadence)+'/model-v2'
     : strategyId+(config?.executor?'/executor-'+executor:'')+'-v1'+
       (config?.nativeParameters?'/rules-'+ruleDigest(config.nativeParameters,config.cadence):'')+'/model-v2';
-  const version=config?.execution?coreVersion+'/limits-'+ruleDigest(config.execution,config.cadence):coreVersion;
+  const basis=config?.turnaround?coreVersion+'/turnaround-'+ruleDigest(config.turnaround,config.cadence):coreVersion;
+  const version=config?.execution?basis+'/limits-'+ruleDigest(config.execution,config.cadence):basis;
   return {executor,boardVersion,version:config?.assessment?version+'/assessment-'+ruleDigest(config.assessment,config.cadence):version};
 }
 
@@ -1307,7 +1330,9 @@ export class WaveFund {
           // Offline replay has a fixed source set. Keep its priced-only reviews ineligible for returns.
           const pricedReplay=mode!=='live'&&(openingOnly||this.executor==='value'&&
             (!targetDay||targetDay.slice(0,7)===d.slice(0,7)));
-          if(!pricedReplay&&(d===date||beforeTargetOpen)){
+          // An incomplete entry screen must not block protecting existing holdings.
+          const exitOnly=this.config?.turnaround&&day.positions.length>0&&mode==='live';
+          if(!pricedReplay&&!exitOnly&&(d===date||beforeTargetOpen)){
             const note='等待 '+d+' 完整策略数据';
             this.lastCheck={date:d,phase:'等待数据',reason:note};
             if(s.note!==note){s.note=note;this.save(s);}
@@ -1380,7 +1405,7 @@ export class WaveFund {
             if(!positionBoard)positionReviews.push(pos.name+' · 等待原入场版本的策略数据');
           }
           const stock=positionBoard?.stocks.find(x=>x.code===pos.code);
-          const annualReview=this.executor==='fscore'?reviewFscorePosition(d,stock,pos):undefined;
+          const annualReview=this.executor==='fscore'&&!positionConfig?.turnaround?reviewFscorePosition(d,stock,pos):undefined;
           if(annualReview){
             pos.fscoreReviewedAt=d;
             positionReviews.push(`${pos.name} 持仓一年复核 · ${annualReview}`);
@@ -1457,6 +1482,11 @@ export class WaveFund {
         const reviewInputs=analysis?await analysis(day).catch(()=>({} as ReviewInputs)):{};
         if(!valid())return;
         if(reviewInputs.benchmark&&reviewInputs.benchmark>0)day.benchmark=reviewInputs.benchmark;
+        if(this.config?.turnaround){
+          settleTurnaround(day,valuedHistory,calendar,daily,this.config.turnaround,eligible);
+          const count=day.review.findIndex(v=>v.startsWith('买入计划 '));
+          if(count>=0)day.review[count]='买入计划 '+day.pending.filter(o=>o.side==='买入').length+' 项，待卖出 '+day.pending.filter(o=>o.side==='卖出').length+' 项。';
+        }
         day.closeReview=closeReview(day,board,valuedHistory,this.executor,this.version,reviewFocus,{...reviewInputs,execution:this.config?.execution,thinkingEnabled:running});
         s.note=failure||(!running?'已暂停交易':day.gaps.length?'估值待核':
           missingStrategyData?'市场覆盖不足 · 已复核持仓':missingComponents||'已完成 '+d+' 结算');
@@ -1506,6 +1536,8 @@ export class WaveFund {
         Promise.resolve().then(()=>request?quotes(codes,request):quotes(codes)).catch(()=>[]),wait)??[]:[];
       const observed=now(),observedStamp=localTime(observed);
       if(!valid()||observedStamp.slice(0,10)!==date||observedStamp.slice(11)>='15:00')return;
+      if(startedOpening&&running&&this.config?.turnaround&&prior&&observedStamp.slice(11)<openingEnd)
+        openingTrim(day,prior,ticks);
       const priorTradeCount=day.trades.length;
       if(openingActive){
         const enabled=running&&localTime(new Date(s.changed))<date+'T09:30'

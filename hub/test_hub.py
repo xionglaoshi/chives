@@ -28,6 +28,34 @@ def sample(n):
     return key,recovery,dict(uid=uid,bot="sample_fund",state=state,seq=1,stamp="2025-04-09T07:00:00Z",package=pkg)
 
 
+class StudyPackageTests(unittest.TestCase):
+    def test_study_and_replay_boundary(self):
+        import sqlite3
+        from server import verify_package,save_ranking
+        event=sample(1)[2]
+        pkg,state=event['package'],event['state']
+        pkg['research']=dict(format=1,primary='C',dates=['2025-04-01','2025-04-02'],
+            benchmark=[1000000,1000000],symbols=[],trials=[dict(id='C',nav=[1000000,1000000],fills=[],pnl=[],locked=None)],
+            checks=[],qualified=[],grids=[])
+        verify_package(pkg)
+        pkg['research']['trials'][0]['nav'].pop()
+        with self.assertRaises(Invalid):verify_package(pkg)
+        state['replayThrough']='2025-04-08'
+        from server import verify_state
+        state['journal']=dict(orders=[],reviews=[],assessment=[],transitions=[],experiments=[
+            dict(date='2025-04-09',stage='独立验证',result='待补证',base=.01,candidate=.02,baseLoss=.05,candidateLoss=.04,sales=2)])
+        verify_state(state)
+        state['journal']['experiments'][0]['prompt']='拒绝'
+        with self.assertRaises(Invalid):verify_state(state)
+        state['journal']['experiments'][0].pop('prompt')
+        with sqlite3.connect(':memory:') as db:
+            db.execute('CREATE TABLE ranking_inputs(uid,bot,cursor,summary,data)')
+            save_ranking(db,'u','b',1,'{}',state)
+            d=json.loads(db.execute('SELECT data FROM ranking_inputs').fetchone()[0])
+            self.assertEqual(d['curve'],state['curve'][-2:])
+            self.assertIsNone(d['hits'])
+
+
 class AssessmentPackageTests(unittest.TestCase):
     def test_requires_explicit_assessment_version(self):
         from server import verify_package

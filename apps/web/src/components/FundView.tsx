@@ -19,6 +19,7 @@ const distributionLabel:Record<Distribution['stage'],string>={
 type SimulatedPortfolio={gain:number;drawdown:number;exits:number;missingOpen:number;carriedMarks:number};
 type Fund = Partial<FundPerformanceSummary> & {
   ideaEvidence?:{id:string;revision:number;trial:string;digest:string;mode:string};
+  replayThrough?:string;
   initial:number; days:number; drawdown:number|null; status:'new'|'running'|'paused'|'archived';note?:string;version?:string;
   lab?:LabData;
   backtestAccuracyKey?:string|null;
@@ -237,7 +238,7 @@ export function FundView({bot,enter,select,workbench=false,roster}:{
         <img src={botPortraitUrl(bot.portraitId??'man-01')} alt=""/>
         <strong>{bot.name}</strong>
       </div>}
-      {bot.id!=='advisor'&&(fund?.lab?.study?.report&&fund.lab.study.report.version===fund.version?<LabHeadline lab={fund.lab} version={fund.version}/>:<FundBacktestAccuracy ledgerKey={fund?.backtestAccuracyKey}
+      {bot.id!=='advisor'&&(fund?.replayThrough?<small>历史模拟至 {fund.replayThrough}</small>:fund?.lab?.study?.report&&fund.lab.study.report.version===fund.version?<LabHeadline lab={fund.lab} version={fund.version}/>:<FundBacktestAccuracy ledgerKey={fund?.backtestAccuracyKey}
         version={fund?.version} originalVersion={fund?.ruleTransitions?.[0]?.from} />)}
       {enter && fund && <button className="fund-follow" type="button" disabled={pending}
         onClick={()=>active?enter():fund.status==='archived'?void change('restore'):dialog.current?.showModal()}>
@@ -384,7 +385,7 @@ function startOfPeriod(date:string, period:Period) {
   return start.toISOString().slice(0,10);
 }
 function rate(current:number|null|undefined,base:number|null|undefined) {
-  return current!=null&&base!=null&&base>0?current/base-1:null;
+  return current!=null&&base!=null&&base>0?(Math.abs(current-base)<.005?0:current/base-1):null;
 }
 function FundPerformance({fund,botName,select,defaultPeriod=periods[0]}:{
   fund:Fund;botName:string;select?:((label:string)=>void)|undefined;defaultPeriod?:Period|undefined;

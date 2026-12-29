@@ -915,6 +915,16 @@ export function createApp(options: CreateAppOptions): ChivesApp {
   const operating=FundOperations.fromInstances(localFunds,legacyManagers,config.repoRoot,config.dataDir,accountIdentity);
   const catalog=operating.catalog;
   const accounts=operating.accounts;
+  type StudyReview=import('./api/protocol.js').StudyReview;
+  const studyHistory=(instance:string)=>store.settings.get<StudyReview[]>('fund.study.progress/'+instance)??[];
+  function recordStudy(instance:string,date:string,start:string,end:string,stage:string,result:string,
+    verdict?:ReturnType<typeof evolutionVerdict>){
+    const row:StudyReview={date,start,end,stage,result,base:verdict?.before?.total??null,candidate:verdict?.after?.total??null,
+      baseLoss:verdict?.before?.drawdown??null,candidateLoss:verdict?.after?.drawdown??null,sales:verdict?.after?.sales??null};
+    const previous=studyHistory(instance);
+    if(JSON.stringify(previous.at(-1))!==JSON.stringify(row))
+      store.settings.set('fund.study.progress/'+instance,[...previous,row]);
+  }
   const market=host?new MarketSync(config.dataDir,bot=>(bot?[localFunds.get(bot)]:[...localFunds.values()]).flatMap(fund=>{
     if(!fund)return [];
     const account=accounts.get(fund.identity.id);
@@ -925,7 +935,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
     }
     const display=displayFor(fund.identity.id);
     const portrait=store.settings.get<string>('bot.portrait/'+fund.identity.id);
-    return account?[{fund,account,...(display?{display}:{}),...(portrait?{portrait}:{}),provider:host.name,model:model??'模型未报告',modelTokens:usage.modelTokens,modelUsage:usage.modelUsage}]:[];
+    return account?[{fund,account,experiments:studyHistory(fund.identity.instanceId).slice(-260),...(display?{display}:{}),...(portrait?{portrait}:{}),provider:host.name,model:model??'模型未报告',modelTokens:usage.modelTokens,modelUsage:usage.modelUsage}]:[];
   }),undefined,options.machineSeed):undefined;
   const fundStatus=new Map<string,string>();
   let lastFundPerformance = new Map<string,FundPerformanceSummary>();
@@ -1655,6 +1665,10 @@ export function createApp(options: CreateAppOptions): ChivesApp {
             }else result='待补证 · '+proof.approvalIssue+(proof.approvalIssue===verdict.issue?numbers:'');
             store.settings.set(screen?screenKey:trialKey,{day:last,at:now().toISOString(),basisVersion:1,days:compared.proposal?.requestedDays,
               result,from,settled:compared.proposal?.settledDays,sales:compared.proposal?.metrics.completedSales,...proof,verdict});
+            if(pkg.research)recordStudy(fund.identity.instanceId,localTime(now()).slice(0,10),from,last,
+              screen?'历史对照':weekly?'独立验证':'策略试验',
+              !proof.covered?'数据不完整':result.startsWith('淘汰')||result.startsWith('历史对照淘汰')?'淘汰':
+              screen?'观察':result.startsWith('验证通过')?'待换版':result.startsWith('固定版本')?'待审':'待补证',verdict);
             record(description+' · '+result);
             break;
           }
@@ -1752,6 +1766,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
             base:fund.activeDigest,reason:reviewed.finding,changes,
           },now(),{kind:'settlement-review',from:evidence.from,through:evidence.through,evidence:evidence.evidence}):undefined);
           store.settings.set(key,{...attempt,status:draft?'proposed':'reviewed',finding:reviewed.finding,...(draft?{proposal:draft.id}:{})});
+          if(pkg.research)recordStudy(fund.identity.instanceId,day,evidence.from,evidence.through,'每周复盘',draft?'已提案':'维持原版');
           if(draft&&evolutionTimer)runEvolution();
         }catch(error){
           // A refused reservation is not a weekly review. Let other funds proceed.
@@ -1761,6 +1776,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
           }
           if(!usageId&&error instanceof AppError&&error.code==='fund_usage_budget')continue;
           store.settings.set(key,{...attempt,status:'failed',message:error instanceof AppError?error.code:'review_failed'});
+          if(pkg.research)recordStudy(fund.identity.instanceId,day,evidence.from,evidence.through,'每周复盘','未完成');
         }finally{if(usageId)fundUsage.finishModel(usageId);}
         return;
       }catch(error){
@@ -4429,6 +4445,12 @@ export function createApp(options: CreateAppOptions): ChivesApp {
           bus.publish({type:'bot.updated',botId:id,bot:summary});
           market?.capture(id);
           result=summary;
+        }else if(section==='bot-research'&&method==='GET'){
+          const id=url.searchParams.get('botId')??'';
+          const fund=localFunds.get(id);
+          if(!fund)throw new AppError(404,'not_found','未找到本机基金');
+          const active=fund.revisions.active();
+          result={research:active.research??null,experiments:studyHistory(fund.identity.instanceId)};
         }else if(section==='bot-guide'){
           if(method!=='GET'){methodNotAllowed(response,'GET');return;}
           const id=url.searchParams.get('botId')??'';
@@ -4438,7 +4460,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
           const hasIntroVideo=!!local?.introVideo&&isLocal;
           result={role:local?fundOperatingText(local).duties:store.settings.get<{role:string}>('bot.guide/'+id)?.role??'',
             ...(local?{introduction:displayFor(id)?.introduction??local.introduction,hasIntroVideo,exportable:isLocal&&canExportFund(local.identity),
-              editable:local.identity.market?.rights.modify!==false,strategyGuide:{
+              hasResearch:!!local.revisions.active().research,editable:local.identity.market?.rights.modify!==false,strategyGuide:{
               id:local.strategy.id,title:local.strategy.title,markdown:readBotGuide(local),
             }}:{})};
         }else if(section==='bot-persona'){

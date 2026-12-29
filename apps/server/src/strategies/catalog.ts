@@ -35,12 +35,21 @@ export const fundStrategySchema = z.strictObject({
       &&(!rule.relativeTo||Object.hasOwn(focus.metrics,rule.relativeTo))),'主动思考须引用已登记的复盘指标'),
   executor: z.enum(builtInExecutors).optional(),
   execution:executionPolicy.optional(),
+  turnaround:z.strictObject({
+    priorMax:z.number().int().min(0).max(9),pbPct:z.number().positive().max(100),discountPct:z.number().min(0).max(100),
+    momentumPct:z.number().min(-100).max(100),armPct:z.number().positive(),pullPct:z.number().positive().max(100),
+    protectedPct:z.number().positive().max(100),multiple:z.number().min(1),weakDays:z.number().int().positive(),
+    lossPct:z.number().positive(),lagPct:z.number().positive(),warningPct:z.number().positive(),
+    retainPct:z.number().positive().max(100),indexPct:z.number().positive(),
+  }).optional(),
   assessment:z.strictObject({mode:z.literal('veto-v1'),thesis:nonempty.max(1800),entry:nonempty.max(1800),
     invalidation:nonempty.max(1800)}).optional(),
   nativeParameters:z.record(z.string(),z.number()).optional(),
   mechanical: mechanicalStrategy.optional(),
   composite: compositeStrategy.optional(),
 }).superRefine((spec,ctx)=>{
+  if(spec.turnaround&&(spec.executor!=='fscore'||!spec.nativeParameters?.minimumScore||!spec.execution?.fixedAllocationPct||
+     spec.turnaround.protectedPct>spec.turnaround.pullPct))ctx.addIssue({code:'custom',message:'年度翻转要求独立财务评分、仓位和有效保护线'});
   if(spec.assessment&&!spec.mechanical&&spec.executor!=='fscore')
     ctx.addIssue({code:'custom',message:'该计算方式尚未声明模型审查证据'});
   if(spec.assessment&&!spec.execution?.fixedAllocationPct)

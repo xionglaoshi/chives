@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import {fundStudySchema} from './fund-study.js';
 import { z } from 'zod';
 import { fundBoardStages, fundCreationLimits, fundPerformancePeriods, fundProfileTabs } from '../api/protocol.js';
 import { fundStrategySchema } from '../strategies/catalog.js';
@@ -40,6 +41,7 @@ export const fundPackageSchema = z.strictObject({
   review: text,
   guide: text,
   introVideo:fundIntroVideo.optional(),
+  research:fundStudySchema.optional(),
   cards:z.strictObject({profileTab:z.enum(fundProfileTabs),performancePeriod:z.enum(fundPerformancePeriods),
     boardStage:z.enum(fundBoardStages),layout:boardLayout.optional()})
     .refine(c=>!c.layout||c.layout.some(item=>item.id===c.boardStage),'默认页必须包含在工作台中').optional(),

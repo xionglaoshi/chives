@@ -149,9 +149,9 @@ def verify_state(v):
         fields(v["metrics"],"daily ytd annual nav drawdown marketValue")
         check(all(x is None or type(x) in (float,int) and math.isfinite(x) for x in v["metrics"].values()))
     if "journal" in v:
-        fields(v["journal"],"orders reviews assessment transitions","selection")
+        fields(v["journal"],"orders reviews assessment transitions","selection experiments")
         for part,items in v["journal"].items():
-            allowed={"orders":"code name side budget signal reason","reviews":"date lines","assessment":"phase signalDate outcome batches candidateCount","transitions":"from to effectiveDay at","selection":"code name round price change volumeRatio category reason"}
+            allowed={"experiments":"date start end stage result base candidate baseLoss candidateLoss sales","orders":"code name side budget signal reason","reviews":"date lines","assessment":"phase signalDate outcome batches candidateCount","transitions":"from to effectiveDay at","selection":"code name round price change volumeRatio category reason"}
             check(isinstance(items,list))
             for item in items:
                 fields(item,"",allowed[part])
@@ -222,7 +222,33 @@ PRIVATE_CONTENT=re.compile(r"""["](?:api_?key|password|token|secret|authorizatio
 
 def verify_package(pkg):
     fields(pkg, "format id name release portrait introduction persona duties review guide strategy",
-           "introVideo cards ruleCases historyCases")
+           "introVideo cards ruleCases historyCases research")
+    if "research" in pkg:
+        study=pkg["research"]
+        fields(study,"format primary dates benchmark symbols trials checks qualified grids")
+        check(study["format"]==1 and isinstance(study["dates"],list) and 2<=len(study["dates"])<=1500)
+        check(isinstance(study["trials"],list) and 1<=len(study["trials"])<=32)
+        check(len(encode(study))<=950000 and all(isinstance(t,dict) and isinstance(t.get("nav"),list)
+              and len(t["nav"])==len(study["dates"]) for t in study["trials"]))
+        def vector(a,limit,width=None):
+            return isinstance(a,list) and len(a)<=limit and (width is None or all(isinstance(x,list) and len(x)==width for x in a))
+        days=study["dates"]
+        check(all(isinstance(x,str) and re.fullmatch(r"\d{4}-\d\d-\d\d",x) for x in days) and sorted(set(days))==days)
+        check(vector(study["symbols"],1000,2) and all(text(x,100) for pair in study["symbols"] for x in pair))
+        check(vector(study["benchmark"],1500) and len(study["benchmark"])==len(days) and all(amount(x) for x in study["benchmark"]))
+        ids=set()
+        for trial in study["trials"]:
+            fields(trial,"id nav fills pnl locked")
+            check(text(trial["id"],24) and trial["id"] not in ids and all(amount(x) for x in trial["nav"]))
+            ids.add(trial["id"])
+            check(vector(trial["fills"],3000,7) and vector(trial["pnl"],1000,2))
+        check(text(study["primary"],24) and study["primary"] in ids)
+        check(vector(study["checks"],1000,5) and vector(study["qualified"],5000,7) and vector(study["grids"],8))
+        for grid in study["grids"]:
+            fields(grid,"stage left right rows")
+            check(text(grid["stage"],100) and vector(grid["left"],10000) and vector(grid["right"],10000))
+            check(all(text(x,100) for x in grid["left"]+grid["right"]))
+            check(text(grid["rows"],600000) and len(grid["rows"])%12==0 and re.fullmatch("[0-9a-z]+",grid["rows"]))
     check(fits(BOT,pkg["id"]) and pkg["format"] in (1,2,3) and isinstance(pkg["strategy"],dict))
     spec=pkg["strategy"]
     check((pkg["format"]==3)==("assessment" in spec))
@@ -1153,6 +1179,8 @@ def save_ranking(c,uid,bot,cursor,summary,state):
     # A bot qualifies only if it has every date in the global six-close window.
     # In that case its own six most recent closes are exactly that window.
     curve=state["curve"][-6:]
+    if state.get("replayThrough"):
+        curve=[point for point in curve if point["date"]>=state["replayThrough"]]
     hits=None
     if len(curve)==6 and "hits" in state:
         dates={r["date"] for r in curve[1:]}

@@ -1,3 +1,5 @@
+import {FundResearch} from './FundResearch';
+import type {FundStudy,StudyReview} from '@chives/server/protocol';
 import {reviewFetch} from './deskApi';
 import {ChivesRating} from "./ChivesRating";
 import {MarketStocks} from './MarketStocks';
@@ -30,8 +32,8 @@ function UsageBreakdown({groups}:{groups:ModelUsage[]|null|undefined}){
  </details>;
 }
 type Detail={summary:Row;offline?:boolean;cachedAt?:string;versions:{seq:number;version:string;stamp:string}[];
- package:{portrait?:string;guide:string;introduction:string;strategy:{title:string;rules:string;execution?:unknown;composite?:unknown;nativeParameters?:unknown;executor?:unknown;mechanical?:unknown;cadence?:unknown}};state:{
- replayThrough?:string;journal?:{orders:{name:string;code:string;side:string;budget:number;reason:string}[];transitions?:{to:string;effectiveDay:string}[]};valuation?:{day:string;generated:string;phase:"live"|"settled"}|null;hits?:(Security&{date:string;at:string})[];modelTokens?:number|null;modelUsage?:ModelUsage[]|null;researchPhase?:'opening'|'close'|null;research:Security[];positions:(Security&{shares:number;cost:number;close:number})[];
+ package:{research?:FundStudy;portrait?:string;guide:string;introduction:string;strategy:{title:string;rules:string;execution?:unknown;composite?:unknown;nativeParameters?:unknown;executor?:unknown;mechanical?:unknown;cadence?:unknown}};state:{
+ replayThrough?:string;journal?:{experiments?:StudyReview[];orders:{name:string;code:string;side:string;budget:number;reason:string}[];transitions?:{to:string;effectiveDay:string}[]};valuation?:{day:string;generated:string;phase:"live"|"settled"}|null;hits?:(Security&{date:string;at:string})[];modelTokens?:number|null;modelUsage?:ModelUsage[]|null;researchPhase?:'opening'|'close'|null;research:Security[];positions:(Security&{shares:number;cost:number;close:number})[];
  trades:(Security&{shares:number;price:number;side:string;date:string;at:string;cost:number})[];curve:{date:string;equity:number|null}[]}};
 const sharedVersion=/^chivesmcp:([a-z][a-z0-9_]{0,31})@(u_[0-9a-f]{32})\/([0-9a-f]{64})$/;
 function ShareStrategy({value}:{value:string}){
@@ -690,8 +692,9 @@ export function PublicMarket({race,enter,accounts,publicId,publicVersion,lineage
        {!clone&&<ExecutionSummary value={detail.package.strategy.execution}/>}
        {!clone&&<MarketRules strategy={detail.package.strategy}/>}
        {(detail.package.strategy.mechanical??detail.package.strategy.composite??detail.package.strategy.nativeParameters)!=null&&<h3>作者说明</h3>}
+       {detail.package.research&&<details><summary>研究看板</summary><FundResearch study={detail.package.research} reviews={detail.state.journal?.experiments}/></details>}
        <MarkdownDocument>{detail.package.guide}</MarkdownDocument>
-       <details><summary>完整策略文件</summary><pre>{JSON.stringify(detail.package,null,2)}</pre></details>
+       <details><summary>完整策略文件</summary><pre>{JSON.stringify({...detail.package,research:undefined},null,2)}</pre></details>
      </>}
    </div>:<>
      <p className="pm-note">{race?'比较原模拟盘连续六个交易日的收盘记录。以最近有有效上报的交易日为准，缺报不计名次。非交易日和服务器收盘前收到的当日记录不计入。涨停按客户端观察到的持仓股票去重，同一只股票只计一次。按北京时间 09:25–11:30、13:00–15:00 的报价统计，须在触板前已成交并持有。':'查看全网用户的公开策略、研究进度与模拟交易。可克隆策略，独立经营。'}</p>
@@ -947,7 +950,8 @@ function PortalDetail({detail,code,followed,toggle}:{detail:Detail;code:string;f
  <div><nav>{[0,365,90,30].map((n,i)=><button key={n} aria-pressed={span===n} onClick={()=>period(n)}>{['历史净值','近1年','近3月','近1月'][i]}</button>)}</nav>
  {shown.length?<><svg viewBox="0 0 500 195" role="img" aria-label="基金净值曲线">{[25,75,125,175].map(y=><path key={y} d={'M64 '+y+'H488'} stroke="currentColor" opacity=".09"/>)}<g fontSize="12" fill="currentColor"><text x="0" y="179">{lo.toFixed(4)}</text>{hi!==lo&&<text x="0" y="30">{hi.toFixed(4)}</text>}</g><polyline points={points.join(' ')} stroke="#dc4444" strokeWidth="2.5" fill="none"/>{points.map(([x,y],i)=><circle key={i} cx={x} cy={y} r="3" fill="#dc4444"><title>{shown[i]?.date} · {vs[i]?.toFixed(4)}</title></circle>)}</svg>
  <small>{shown[0]?.date}　至　{shown.at(-1)?.date}　净值 {vs.at(-1)?.toFixed(4)}</small></>:<p>暂无净值记录</p>}</div></div>
- <nav className="portal-tabs">{['当前持仓','计划买入','正在调研','交易历史','策略详解','版本迭代','参赛荣誉','评测报告'].map((label,i)=><button key={label} aria-pressed={tab===i} onClick={()=>{choose(i);go(0);}}>{label}</button>)}</nav>
+ <nav className="portal-tabs">{['当前持仓','计划买入','正在调研','交易历史','策略详解','版本迭代','参赛荣誉','评测报告',...(detail.package.research?['研究看板']:[])].map((label,i)=><button key={label} aria-pressed={tab===i} onClick={()=>{choose(i);go(0);}}>{label}</button>)}</nav>
+ {tab===8&&detail.package.research&&<FundResearch key={base+r.version} study={detail.package.research} reviews={detail.state.journal?.experiments}/>}
  {tab===0&&<SiteSecurityPage row={r} section="positions"/>}
  {tab===1&&(plans.length?<MarketStocks kind="plans" items={plans.slice(page*20,page*20+20)} equity={r.equity}/>:<p>暂无买入计划</p>)}
  {tab===2&&<SiteSecurityPage row={r} section="research"/>}
@@ -959,7 +963,7 @@ function PortalDetail({detail,code,followed,toggle}:{detail:Detail;code:string;f
      <p>{detail.package.strategy.rules}</p><MarketRules strategy={detail.package.strategy}/>
      <ExecutionSummary value={detail.package.strategy.execution}/>
    </details>
-   <details><summary>完整策略文件</summary><pre>{JSON.stringify(detail.package,null,2)}</pre></details>
+   <details><summary>完整策略文件</summary><pre>{JSON.stringify({...detail.package,research:undefined},null,2)}</pre></details>
  </section>}
  {(tab===5||tab===6)&&<PortalLog key={base+tab+r.seq} path={'site-'+(tab===5?'timeline':'honors')+'/'+base} honors={tab===6}/>}
  {tab===7&&<><ChivesRating base={base} seq={r.seq} followed={followed}/><h2>全市场业绩对比</h2><small>超越比例为本 Bot 严格胜过的数量占市场全部 Bot 的比例。并列不计，缺少数据并列末位，最大回撤越小越好。</small>{Object.entries(names).map(([k,label])=>{

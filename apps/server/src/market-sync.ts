@@ -26,7 +26,7 @@ function storedEvent(payload:string){
   const compressed=gzipSync(payload,{level:1});
   return compressed.length<size?compressed:payload;
 }
-type HostSource={display?:{name:string;introduction:string};portrait?:string;provider?:string;fund:Installed;account:WaveFund;model:string;modelTokens?:number|null;modelUsage?:{model:string;calls:number;measured:number;tokens:number|null}[]};
+type HostSource={experiments?:import('./api/protocol.js').StudyReview[];display?:{name:string;introduction:string};portrait?:string;provider?:string;fund:Installed;account:WaveFund;model:string;modelTokens?:number|null;modelUsage?:{model:string;calls:number;measured:number;tokens:number|null}[]};
 export const defaultHub='https://150.158.11.154/chivesmcp';
 // A test deployment always uses a separate path, storage and access boundary.
 function validationHeaders(endpoint:string):Record<string,string>{
@@ -78,7 +78,7 @@ function checkLedger(state:Record<string,unknown>){
     else if(key==='journal'){
       if(!value||typeof value!=='object'||privateContent.test(JSON.stringify(value))||Buffer.byteLength(JSON.stringify(value))>500000)throw Error('复盘数据异常');
       for(const [part,rows] of Object.entries(value)){
-        const keys=({selection:'code name round price change volumeRatio category reason',orders:'code name side budget signal reason',reviews:'date lines',assessment:'phase signalDate outcome batches candidateCount',transitions:'from to effectiveDay at'} as Record<string,string>)[part];
+        const keys=({experiments:'date start end stage result base candidate baseLoss candidateLoss sales',selection:'code name round price change volumeRatio category reason',orders:'code name side budget signal reason',reviews:'date lines',assessment:'phase signalDate outcome batches candidateCount',transitions:'from to effectiveDay at'} as Record<string,string>)[part];
         if(!keys||!Array.isArray(rows))throw Error('复盘数据异常');
         for(const row of rows)checkRow(new Set(keys.split(' ')),row);
       }
@@ -98,12 +98,12 @@ function publishable(src:HostSource,parent:Parent|null,r:ReturnType<WaveFund["re
   const research=new Map<string,{code:string;name:string}>();
   for(const {code,name} of current?.stocks??day?.evidence??[])research.set(code,{code,name:name||code});
   const prev=r.curve.filter(x=>day&&x.date<day.date);
-  const rate=(base?:{equity:number|null})=>day?.equity!=null&&(!base||base.equity)?day.equity/(base?.equity??r.initial)-1:null;
+  const rate=(base?:{equity:number|null})=>day?.equity!=null&&(!base||base.equity)?(Math.abs(day.equity-(base?.equity??r.initial))<.005?0:day.equity/(base?.equity??r.initial)-1):null;
   const state={
     ...(r.replayThrough?{replayThrough:r.replayThrough}:{}),provider:src.provider??model,
     metrics:{daily:rate(prev.at(-1)),ytd:rate(prev.filter(x=>x.date.slice(0,4)!==day?.date.slice(0,4)).at(-1)),
-      annual:r.fundAnnualizedReturn,nav:r.fundNetAssetValue,drawdown:r.drawdown,marketValue:day?.equity!=null?day.equity-day.cash:null},
-    journal:{selection:(day?.evidence??[]).slice(0,500).map(({code,name,round,price,change,volumeRatio,category,reason})=>({code,name,round,price,change,volumeRatio,category,reason})),orders:(day?.pending??[]).map(({code,name,side,budget,signal,reason})=>({code,name,side,budget,signal,reason})),
+      annual:r.fundAnnualizedReturn,nav:r.fundNetAssetValue,drawdown:r.drawdown,marketValue:day?.equity!=null?Math.max(0,Math.round((day.equity-day.cash)*100)/100):null},
+    journal:{...(src.experiments?.length?{experiments:src.experiments}:{}),selection:(day?.evidence??[]).slice(0,500).map(({code,name,round,price,change,volumeRatio,category,reason})=>({code,name,round,price,change,volumeRatio,category,reason})),orders:(day?.pending??[]).map(({code,name,side,budget,signal,reason})=>({code,name,side,budget,signal,reason})),
       reviews:(r.reviews??[]).map(({date,lines})=>({date,lines:JSON.stringify(lines)})),
       assessment:r.lastDecision?[{phase:r.lastDecision.phase,signalDate:r.lastDecision.signalDate,outcome:r.lastDecision.outcome,batches:r.lastDecision.batches,candidateCount:r.lastDecision.candidateCount}]:[],
       transitions:(r.ruleTransitions??[]).map(({from,to,effectiveDay,at})=>({from,to,effectiveDay,at}))},

@@ -177,7 +177,9 @@ def drain(c,benchmark,days,idx,revision,limits,now):
             if valuation.get('phase')=='live' and valuation['day'] in idx:
                 last=min(last,date.fromisoformat(valuation['day'])-timedelta(days=1))
             exposure=dict(c.execute('SELECT day,weight FROM rating_exposure WHERE uid=? AND bot=?',key))
-            scores,stats=performance(data['curve'],benchmark,days,idx,last.isoformat(),exposure)
+            # The replay closing balance starts the live paper record.
+            observable=[p for p in data['curve'] if p['date']>=data.get('replayThrough','')]
+            scores,stats=performance(observable,benchmark,days,idx,last.isoformat(),exposure)
             report=dict(version=VERSION,ledger=seq,strategy=json.loads(summary)['version'],
                         benchmark=revision,source='沪深300 · 腾讯行情',scores=scores,stats=stats)
         elif state:report=json.loads(old)
