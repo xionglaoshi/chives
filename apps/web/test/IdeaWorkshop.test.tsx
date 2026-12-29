@@ -40,8 +40,8 @@ it('retains corrections after overflow and never removes a repeated negation fro
     static override createObjectURL(){return 'blob:local';}
     static override revokeObjectURL(){}
   });
+  sessionStorage.setItem('chives.idea.text','已有研究材料');
   render(<IdeaDesk/>);
-  fireEvent.click(screen.getByText(/本机材料校对与样本研究/));
   fireEvent.click(screen.getByText('读入视频、音频、图片或字幕'));
   const editor=screen.getByLabelText('材料原文') as HTMLTextAreaElement;
   const load=async(text:string)=>{
@@ -77,6 +77,8 @@ it('keeps an unreadable draft, checks a changed link and transfers it once witho
   }));
   const renderPortal=()=>render(<IdeaDesk/>);
   const first=renderPortal();
+  expect(screen.queryByText(/本机材料校对与样本研究/)).toBeNull();
+  expect(screen.queryByText(/可尝试解析公开内容/)).toBeNull();
   fireEvent.change(screen.getByLabelText('外部链接'),{target:{value:'https://bad.example/demo'}});
   fireEvent.change(screen.getByLabelText(/想法与测试要求/),{target:{value:'要求交易成本翻倍'}});
   fireEvent.click(screen.getByText('开始验证'));

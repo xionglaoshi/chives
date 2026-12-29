@@ -1,4 +1,7 @@
-import {randomUUID} from 'node:crypto';
+import {resolveVideo,unavailable} from './video-source.js';
+import {recognize} from './video-transcript.js';
+import {AppError} from '../errors.js';
+import {createHash,randomUUID} from 'node:crypto';
 import {mkdirSync,readFileSync,readdirSync,renameSync,rmSync,writeFileSync,existsSync} from 'node:fs';
 import {join} from 'node:path';
 import {z} from 'zod';
@@ -8,7 +11,29 @@ import type {TrialSummary} from '../strategies/creation-history.js';
 import {readMaterial,type Material,publicAddress} from './article.js';
 
 export class PublicMaterials{
-  // Only cache successful reads briefly. The browser never gets to assert the contents.
+  constructor(private data?:string){}
+  private async load(url:string,key:string):Promise<Material>{
+    const root=this.data?join(this.data,'..'):process.cwd();
+    const dir=this.data&&join(this.data,'video-transcripts');
+    const file=dir&&join(dir,createHash('sha256').update(key).digest('hex')+'.md');
+    if(file&&existsSync(file)){
+      const [platform,kind,...lines]=readFileSync(file,'utf8').split('\n');
+      if(platform&&(kind==='系统口播转写'||kind==='在线字幕')&&lines.length)
+        return {platform,kind,url,text:lines.join('\n')};
+    }
+    try{
+      const source=await resolveVideo(new URL(url),root);
+      if(!source)return await readMaterial(url);
+      const result='audio' in source?await recognize(source,root):source;
+      if(dir&&file){
+        mkdirSync(dir,{recursive:true,mode:0o700});
+        const temp=file+'.'+randomUUID();
+        writeFileSync(temp,[result.platform,result.kind,result.text].join('\n'),{mode:0o600});
+        renameSync(temp,file);
+      }
+      return result;
+    }catch(e){if(e instanceof AppError)throw e;throw unavailable();}
+  }
   private recent=new Map<string,{expires:number;value:Promise<Material>}>();
   async read(owner:string,value:string){
     const url=publicAddress(value).href,key=JSON.stringify([owner,url]),now=Date.now();
@@ -16,8 +41,8 @@ export class PublicMaterials{
     const hit=this.recent.get(key);
     if(hit)return hit.value;
     while(this.recent.size>=32)this.recent.delete(this.recent.keys().next().value!);
-    const pending=readMaterial(url);
-    this.recent.set(key,{value:pending,expires:now+120000});
+    const pending=this.load(url,key);
+    this.recent.set(key,{value:pending,expires:now+360000});
     try{return await pending;}catch(e){if(this.recent.get(key)?.value===pending)this.recent.delete(key);throw e;}
   }
 }

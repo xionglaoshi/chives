@@ -33,9 +33,9 @@ const key='chives.workshop.current';
 const testKey='chives.validation.current';
 const entries=[
  ['adapt','克隆/微调 Bot','看懂市场 Bot，再按你的想法优化'],
- ['new','全新创建','和总顾问一起，把投资思路变成策略'],
+ ['new','全新创建','通过多轮探讨和测试，把您的想法变成可落地的方案'],
  ['material','基于文案/视频创建Bot','读懂外部材料，再设计和测试策略'],
- ['validate','验证文案/视频策略','回看近三年表现，先拿到研究看板']
+ ['validate','验证文案/视频策略','实践是检验真理的唯一标准，用历史模拟验证想法']
 ] as const;
 const stages=['了解需求','策略初稿','初次模拟','策略调整','再次模拟','成品交付'];
 const pct=(n:number)=>n.toFixed(2)+'%';
@@ -298,7 +298,6 @@ export function BotStudio({data}:{data:Data}){
           <><circle cx="12" cy="12" r="9"/><path d="m19 19 6 6M8 12l3 3 5-6"/></>}</svg>
         <span><b>{label}</b><small>{description}</small></span><span>→</span>
        </button>)}
-       <Sources/>
       </div>}
       {s?.messages.map((m,i)=>{
         const round=m.role==='advisor'?/^第 (\d+) 轮 · P\d+/.exec(m.text)?.[1]:undefined;

@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
 import {desk} from './deskApi';
-import {Sources,StrategyReport,studio,studioLink,unreadable,type ReportInfo} from './StrategyReport';
+import {StrategyReport,studio,studioLink,unreadable,type ReportInfo} from './StrategyReport';
 import './IdeaPortal.css';
 
 const draftKey='chives.ideas.draft.v1';
@@ -73,7 +73,7 @@ export function IdeaPortal({legacy}:{legacy:(item?:Old)=>void}){
       <label htmlFor="idea-link">外部链接</label>
       <div className="idea-url"><input id="idea-link" type="text" inputMode="url" maxLength={4096} value={draft.url} autoComplete="off" disabled={!!busy}
        aria-invalid={probe===false} placeholder="粘贴文章或视频链接" onChange={e=>edit({...draft,url:e.target.value})}/>
-       <button type="button" disabled={!!busy||!url} onClick={()=>void run('probe')}>{busy==='probe'?'测试中…':'测试可读性'}</button>
+       <button type="button" disabled={!!busy||!url} onClick={()=>void run('probe')}>{busy==='probe'?'读取或转写中…':'测试可读性'}</button>
       </div>
       {probe!==undefined&&<div className="idea-probe" role={probe?'status':'alert'}><i aria-hidden="true">{probe?'✓':'×'}</i>
        {probe?probe.platform+' · '+probe.kind+' · '+probe.characters+' 字':unreadable}</div>}
@@ -82,8 +82,6 @@ export function IdeaPortal({legacy}:{legacy:(item?:Old)=>void}){
        onChange={e=>edit({...draft,notes:e.target.value})}/>
       <button className="idea-primary" disabled={!!busy||!url}>{busy==='start'?'正在读取并开始验证…':'开始验证'}</button>
       <small>草稿保存在本机。验证会将材料交给当前宿主分析，不会创建或公开 Bot。</small>
-      <Sources/>
-      <button type="button" className="idea-local" onClick={()=>legacy()} disabled={!!busy}>本机材料校对与样本研究 ›</button>
     </form>
     <section aria-label="验证历史"><h2>验证历史 <small>{reports.length+old.length}</small></h2>
      {current&&<a className="idea-history" href={studioLink(current)}>返回最近的验证会话 →</a>}

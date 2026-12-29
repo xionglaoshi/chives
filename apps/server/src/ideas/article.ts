@@ -15,7 +15,7 @@ const sites:Record<string,string[]>={
 const platforms=new Map(Object.entries(sites).flatMap(([name,hosts])=>hosts.map(host=>[host,name] as const)));
 const fallback='未读到公开正文、文字稿或字幕。请粘贴原文或上传有权使用的文字材料。';
 const unreadable=()=>new AppError(422,'idea_content',fallback);
-type Kind='公开正文'|'在线字幕'|'文字稿'|'平台摘要';
+type Kind='公开正文'|'在线字幕'|'文字稿'|'系统口播转写';
 export type Material={url:string;platform:string;kind:Kind;text:string};
 function safe(value:string){
  const u=new URL(value);
@@ -46,7 +46,7 @@ function body(n:Node,depth=0):string{
  return ('childNodes' in n?n.childNodes.map(c=>body(c,depth+1)).join(''):'')+(/^(p|li|br|div|section)$/.test(n.nodeName)?'\n':'');
 }
 function extract(html:string,url?:URL){
- const article:Node[]=[],specific:Node[]=[],spoken:string[]=[],summaries:string[]=[],tracks:string[]=[],structured:string[]=[];
+ const article:Node[]=[],specific:Node[]=[],spoken:string[]=[],tracks:string[]=[],structured:string[]=[];
  const site=url&&platforms.get(url.hostname);
  let video=!!url&&(site==='微信视频号'||/\/(?:video|videos|cheese|bangumi|short-video)\//i.test(url.pathname)||url.searchParams.has('modal_id'));
  let cid='',bvid=url?.pathname.match(/\/(BV[a-z\d]{10})(?:\/|$)/i)?.[1]??'';
@@ -76,11 +76,9 @@ function extract(html:string,url?:URL){
            if(v?.video||v?.videoId||v?.aweme_type===0)video=true;
            const rows=v?.video?.subtitleInfos??v?.video?.subtitle_infos;
            if(Array.isArray(rows))for(const r of rows)if(typeof r?.url==='string')tracks.push(r.url);
-           if(typeof v?.video_summary==='string')summaries.push(v.video_summary);
            if(v?.['@type']==='VideoObject')video=true;
            if(typeof v?.transcript==='string')spoken.push(v.transcript);
            if(typeof v?.articleBody==='string')structured.push(v.articleBody);
-           if(typeof v?.videoSummary==='string')summaries.push(v.videoSummary);
          }
        }catch{/* inactive or unsupported structured data */}
      }
@@ -93,7 +91,6 @@ function extract(html:string,url?:URL){
    if(tag==='article')article.push(n);
    if(site&&selectors[site]?.some(k=>id===k||classes.includes(k)))specific.push(n);
    if([id,...classes,attr(n,'itemprop')].some(k=>/^(?:video-)?(?:transcript|subtitle-text|video-transcript|caption-text)$/.test(k)))spoken.push(body(n));
-   if([id,...classes].some(k=>/^(?:video-summary|ai-summary-content|video-ai-summary)$/.test(k)))summaries.push(body(n));
    if('childNodes' in n)for(const child of n.childNodes)visit(child,depth+1);
  }
  visit(parse(html),0);
@@ -102,7 +99,7 @@ function extract(html:string,url?:URL){
  }
  const section=specific.length?specific:article;
  const written=section.length===1?pick([body(section[0]!)],'公开正文'):undefined;
- const content=pick(spoken,'文字稿')??(video?undefined:pick(structured,'公开正文')??written)??pick(summaries,'平台摘要');
+ const content=pick(spoken,'文字稿')??(video?undefined:pick(structured,'公开正文')??written);
  return {content,tracks,bvid,cid};
 }
 export function articleText(html:string){
@@ -154,7 +151,7 @@ export async function readMaterial(value:string,request=fetch,signal=AbortSignal
      const platform=platforms.get(url.hostname)!;
      const origin=new URL(url);for(const key of ['xsec_token','exportkey'])origin.searchParams.delete(key);
      const base={url:origin.href,platform};
-     if(content&&content.kind!=='平台摘要')return {...base,...content};
+     if(content)return {...base,...content};
      try{
        if(!tracks.length&&platform==='哔哩哔哩'&&bvid&&/^\d+$/.test(cid)){
          const api=new URL('https://api.bilibili.com/x/player/v2?bvid='+bvid+'&cid='+cid);
@@ -169,8 +166,7 @@ export async function readMaterial(value:string,request=fetch,signal=AbortSignal
            (platform==='哔哩哔哩'&&['aisubtitle.hdslb.com','i0.hdslb.com','subtitle.bilibili.com'].includes(track.hostname)&&/\.json$/i.test(track.pathname)))
            return {...base,text:subtitle((await read(track,request,signal,'track')).text),kind:'在线字幕'};
        }
-     }catch{/* platform summary only if explicitly published */}
-     if(content)return {...base,...content};
+     }catch{/* skip invalid tracks */}
      break;
    }
  }catch(e){if(e instanceof AppError)throw e;}
