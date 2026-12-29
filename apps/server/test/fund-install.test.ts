@@ -116,6 +116,8 @@ it('initializes same-source clones separately and reopens each account on disk',
     expect(readFundCards(secondRoot).performancePeriod).toBe('今年以来');
     writeFileSync(periodFile,JSON.stringify({format:1,defaultPeriod:'近3月'}));
     expect(readFundCards(secondRoot,true).performancePeriod).toBe('近3月');
+    writeFileSync(periodFile,JSON.stringify({format:1,defaultPeriod:'近半年'}));
+    expect(readFundCards(secondRoot).performancePeriod).toBe('近半年');
     const ledgerPath=join(firstRoot,'fund','account.json');
     const ledger=readFileSync(ledgerPath);
     // Backfill files for an existing install while preserving its own explicit preference.

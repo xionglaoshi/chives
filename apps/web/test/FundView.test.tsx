@@ -209,14 +209,16 @@ it.each([
   expect(await screen.findByText(expected)).toBeTruthy();
 });
 
-it('opens on the full fund history and keeps each period selectable in descending order',async()=>{
+it.each([undefined,'今年以来'] as const)('opens on the full history and allows all current periods (saved %s)',async(saved)=>{
   vi.stubGlobal('fetch',vi.fn(async input=>jsonResponse(String(input).includes('strategy-backtest-accuracy')?{}:{
     status:'running',initial:1000000,days:2,drawdown:0,last:null,trades:[],curve:[],reviews:[],
   })));
-  render(<FundView bot={makeBot({id:'spring_fund',name:'假摔王'})} workbench/>);
+  const bot=makeBot({id:'spring_fund',name:'假摔王'});
+  if(saved)bot.fundCards={profileTab:'identity',performancePeriod:saved,boardStage:'watch'};
+  render(<FundView bot={bot} workbench/>);
   const group=await screen.findByRole('group',{name:'业绩曲线区间'});
   const buttons=within(group).getAllByRole('button');
-  expect(buttons.map(b=>b.textContent)).toEqual(['历史以来','近1年','近3月','近1月','今年以来']);
+  expect(buttons.map(b=>b.textContent)).toEqual(['历史以来','近1年','近半年','近3月','近1月']);
   expect(within(group).getByRole('button',{pressed:true})).toBe(buttons[0]);
   for(const button of buttons){
     fireEvent.click(button);
@@ -253,13 +255,50 @@ it('includes the live valuation once in every period, with the same endpoint as 
 
 it('uses the prior year close including first-session losses, with no duplicate after settlement',async()=>{
   const dates=['2025-12-30','2025-12-31','2026-01-02'];
-  const group=await performance(dates.map((date,i)=>({date,equity:[1000000,1100000,990000][i]!})),
+  await performance(dates.map((date,i)=>({date,equity:[1000000,1100000,990000][i]!})),
     dates.map((date,i)=>({date,close:[4000,4200,4410][i]!})));
   expect(screen.getByText('区间收益 -1.00% · 沪深300 10.25%')).toBeTruthy();
-  fireEvent.click(group.getByText('今年以来'));
   expect(screen.getByText('今年累计收益').textContent).toContain('-10.00%');
+  expect(document.querySelector('.fund-period-caption')?.textContent).toBe('2025-12-302026-01-02');
+});
+
+it.each([
+  ['2024-08-31','2024-02-29','2024-03-01'],
+  ['2026-08-31','2026-02-27','2026-03-02'],
+  ['2026-12-29','2026-06-29','2026-06-30'],
+])('anchors the half year at the last available close six calendar months before %s',async(end,start,next)=>{
+  const dates=['2023-11-01',start,next,end];
+  const group=await performance(dates.map((date,i)=>({date,equity:[900000,1100000,1000000,990000][i]!})),
+    dates.map((date,i)=>({date,close:[3900,4200,4000,4410][i]!})));
+  fireEvent.click(group.getByText('近半年'));
+  expect(document.querySelector('.fund-period-caption')?.textContent).toBe(start+end);
   expect(screen.getByText('区间收益 -10.00% · 沪深300 5.00%')).toBeTruthy();
-  expect(document.querySelector('.fund-period-caption')?.textContent).toBe('2025-12-312026-01-02');
+});
+
+it('tracks the closest plotted day at scaled widths, handles gaps and dismisses the tooltip',async()=>{
+  const dates=['2026-05-29','2026-06-29','2026-07-01','2026-12-29'];
+  const group=await performance(dates.map((date,i)=>({date,equity:[1000000,1100000,1210000,990000][i]!})),
+    [{date:dates[0]!,close:3900},{date:dates[1]!,close:4200},{date:dates[3]!,close:4410}]);
+  const plot=screen.getByRole('img',{name:'假摔王与沪深300区间累计收益'});
+  vi.spyOn(plot,'getBoundingClientRect').mockReturnValue(new DOMRect(100,100,640,300));
+  fireEvent.pointerMove(plot,{clientX:101});
+  expect(screen.getByRole('tooltip').textContent).toBe('2026-05-29假摔王0.00%沪深3000.00%');
+  fireEvent.click(group.getByText('近半年'));
+  expect(screen.queryByRole('tooltip')).toBeNull();
+  const half=screen.getByRole('img',{name:/区间累计收益/});
+  vi.spyOn(half,'getBoundingClientRect').mockReturnValue(new DOMRect(100,100,640,300));
+  fireEvent.pointerMove(half,{clientX:421});
+  expect(screen.getByRole('tooltip').textContent).toBe('2026-07-01假摔王10.00%沪深300—');
+  expect(half.querySelectorAll('g circle')).toHaveLength(1);
+  fireEvent.pointerMove(half,{clientX:739});
+  expect(screen.getByRole('tooltip').textContent).toBe('2026-12-29假摔王-10.00%沪深3005.00%');
+  fireEvent.pointerLeave(half);
+  expect(screen.queryByRole('tooltip')).toBeNull();
+  fireEvent.keyDown(half,{key:'Home'});
+  fireEvent.keyDown(half,{key:'ArrowRight'});
+  expect(screen.getByRole('tooltip').textContent).toContain('2026-07-01');
+  fireEvent.keyDown(half,{key:'Escape'});
+  expect(screen.queryByRole('tooltip')).toBeNull();
 });
 
 it('shows the first live point against capital and previous close',async()=>{
@@ -267,6 +306,11 @@ it('shows the first live point against capital and previous close',async()=>{
   await performance([{date,equity:990000,asOf}],[{date:'2025-12-31',close:4000},{date,close:4040,asOf}],'2025-12-31');
   expect(screen.getByText('区间收益 -1.00% · 沪深300 1.00%')).toBeTruthy();
   expect(document.querySelectorAll('.fund-performance circle')).toHaveLength(2);
+  const plot=screen.getByRole('img',{name:/区间累计收益/});
+  vi.spyOn(plot,'getBoundingClientRect').mockReturnValue(new DOMRect(100,100,320,150));
+  fireEvent.pointerMove(plot,{clientX:120});
+  expect(screen.getByRole('tooltip').textContent).toBe('2026-01-02假摔王-1.00%沪深3001.00%');
+  expect(plot.querySelector('g line')?.getAttribute('x1')).toBe('312');
 });
 
 it('does not replace missing closes or index prices with capital or the previous price',async()=>{
@@ -274,8 +318,13 @@ it('does not replace missing closes or index prices with capital or the previous
     [{date:'2025-12-31',close:4000}]);
   expect(screen.getByText('当日涨跌').textContent).toContain('—');
   expect(screen.getByText('区间收益 -1.00% · 沪深300 —')).toBeTruthy();
-  fireEvent.click(group.getByText('今年以来'));
-  expect(screen.getByText('区间收益 — · 沪深300 —')).toBeTruthy();
+  expect(screen.getByText('今年累计收益').textContent).toContain('—');
+  fireEvent.click(group.getByText('近半年'));
+  const plot=screen.getByRole('img',{name:/区间累计收益/});
+  fireEvent.keyDown(plot,{key:'Home'});
+  expect(screen.getByRole('tooltip').textContent).toContain('假摔王—');
+  fireEvent.keyDown(plot,{key:'End'});
+  expect(screen.getByRole('tooltip').textContent).toContain('沪深300—');
 });
 
 it('keeps candidate wins out of the current version and distinguishes a measured zero',async()=>{

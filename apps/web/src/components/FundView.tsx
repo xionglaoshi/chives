@@ -1,5 +1,5 @@
 import {FundLabView,LabHeadline,type LabData} from './FundLabView';
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useState, useRef, type ReactNode, type PointerEvent } from 'react';
 import { fundPerformancePeriods, type BotSummary, type FundOrderBasis, type FundPerformanceSummary, type FundReview } from '@chives/server/protocol';
 import { botPortraitUrl } from './BotPortraitPicker';
 import { StockQuoteLink, StockTextLinks } from './StockQuoteLink';
@@ -290,7 +290,7 @@ export function FundView({bot,enter,select,workbench=false,roster}:{
                 {t.remainder?'　'+t.remainder:''}</small>}
             </div>)}
           </details>
-          <details className="fund-plans" key={path}>
+          <details className="fund-plans" key={path+"/plans"}>
             <summary>{fund.plannedOpening?`${fund.plannedOpening.date} 开盘计划`:'次日计划'} <small>{last?.pending.length??0} 项</small></summary>
             {!!fund.reservedBuyBudget&&<p>已预留买入预算 {money(fund.reservedBuyBudget)} 元</p>}
             {!last?.pending.length && <p>{fund.plannedOpening?'本轮核对暂无合格委托。':'暂无次日计划。'}</p>}
@@ -301,7 +301,7 @@ export function FundView({bot,enter,select,workbench=false,roster}:{
               <FundOrderExplanation order={p}/>
             </div>)}
           </details>
-          <FundOmissions key={path} path={path} last={last??null} select={select}/>
+          <FundOmissions key={path+"/omissions"} path={path} last={last??null} select={select}/>
           {workbench&&fund.research&&<details><summary>策略研究</summary>
             <p>最近十次结算中有效复盘 {fund.research.eligible} 次 · {fund.research.eligible<5?'积累样本中':!fund.research.activity?'等待经营记录':'已达到自动复核样本门槛'}</p>
             <p>五日组合对照 {fund.research.completed} 次，跑赢沪深300 {fund.research.leading} 次。区间可能重叠。</p>
@@ -372,12 +372,11 @@ export function FundView({bot,enter,select,workbench=false,roster}:{
   </section>;
 }
 
-const periods = fundPerformancePeriods;
+const periods = fundPerformancePeriods.filter(period=>period!=='今年以来');
 type Period = typeof periods[number];
 function startOfPeriod(date:string, period:Period) {
   if(period==='历史以来')return '';
-  if(period==='今年以来')return date.slice(0,4)+'-01-01';
-  const offset=period==='近1月'?1:period==='近3月'?3:12;
+  const offset={'近1月':1,'近3月':3,'近半年':6,'近1年':12}[period];
   const end=new Date(date+'T00:00:00Z');
   const start=new Date(Date.UTC(end.getUTCFullYear(),end.getUTCMonth()-offset,1));
   const endOfMonth=new Date(Date.UTC(start.getUTCFullYear(),start.getUTCMonth()+1,0)).getUTCDate();
@@ -387,11 +386,63 @@ function startOfPeriod(date:string, period:Period) {
 function rate(current:number|null|undefined,base:number|null|undefined) {
   return current!=null&&base!=null&&base>0?(Math.abs(current-base)<.005?0:current/base-1):null;
 }
-function FundPerformance({fund,botName,select,defaultPeriod=periods[0]}:{
-  fund:Fund;botName:string;select?:((label:string)=>void)|undefined;defaultPeriod?:Period|undefined;
+type PerformancePoint={date:string;portfolio:number|null;reference:number|null};
+const plotWidth=320, plotLeft=8, plotRight=312;
+function plotX(i:number,count:number) {
+  return count===1?plotRight:plotLeft+i*(plotRight-plotLeft)/(count-1);
+}
+
+// Keep pointer updates local so moving over a long history does not rebuild the two paths.
+function PerformancePlot({botName,values,yAt,children}:{
+  botName:string;values:PerformancePoint[];yAt:(n:number)=>number;children:ReactNode;
+}) {
+  const [cursor,setCursor]=useState<number|null>(null);
+  const last=values.length-1;
+  const point=cursor===null?undefined:values[cursor];
+  const x=plotX(cursor??last,values.length);
+  function inspect(event:PointerEvent<SVGSVGElement>){
+    const box=event.currentTarget.getBoundingClientRect();
+    if(!box.width)return;
+    const px=(event.clientX-box.left)*plotWidth/box.width;
+    const index=Math.round((px-plotLeft)*last/(plotRight-plotLeft));
+    setCursor(Math.max(0,Math.min(last,index)));
+  }
+  return <div className="fund-plot">
+    <svg viewBox="0 0 320 150" role="img" aria-label={botName+'与沪深300区间累计收益'} tabIndex={0}
+      onPointerMove={inspect} onPointerDown={inspect} onPointerLeave={()=>setCursor(null)}
+      onPointerCancel={()=>setCursor(null)} onBlur={()=>setCursor(null)}
+      onFocus={event=>{if(event.currentTarget.matches(':focus-visible'))setCursor(i=>i??last);}}
+      onKeyDown={event=>{
+        const i=cursor??last;
+        switch(event.key){
+          case 'ArrowLeft':setCursor(Math.max(0,i-1));break;
+          case 'ArrowRight':setCursor(Math.min(last,i+1));break;
+          case 'Home':setCursor(0);break;
+          case 'End':setCursor(last);break;
+          case 'Escape':setCursor(null);break;
+          default:return;
+        }
+        event.preventDefault();
+      }}>
+      {children}
+      {point&&<g pointerEvents="none">
+        <line x1={x} x2={x} y1="12" y2="138" stroke="currentColor" strokeDasharray="2 2" opacity=".5"/>
+        {point.reference!==null&&<circle cx={x} cy={yAt(point.reference)} r="3" fill="#557ec3" stroke="var(--color-card)"/>}
+        {point.portfolio!==null&&<circle cx={x} cy={yAt(point.portfolio)} r="3" fill="var(--fund-portfolio-color)" stroke="var(--color-card)"/>}
+      </g>}
+    </svg>
+    {point&&<div role="tooltip" className="fund-plot__tip" style={x<plotWidth/2?{right:'1%'}:{left:'1%'}}>
+      <strong>{point.date}</strong>
+      <div><span>{botName}</span><b>{percent(point.portfolio)}</b></div>
+      <div><span>沪深300</span><b>{percent(point.reference)}</b></div>
+    </div>}
+  </div>;
+}
+function FundPerformance({fund,botName,select,defaultPeriod='历史以来'}:{
+  fund:Fund;botName:string;select?:((label:string)=>void)|undefined;defaultPeriod?:typeof fundPerformancePeriods[number]|undefined;
 }) {
   const [selectedPeriod,setPeriod]=useState<Period>();
-  const period=selectedPeriod??defaultPeriod;
+  const period=selectedPeriod??(defaultPeriod==='今年以来'?'历史以来':defaultPeriod);
   const current=fund.last;
   const equity=current?current.equity:fund.initial;
   const nav=fund.fundNetAssetValue===undefined?(equity==null?null:equity/fund.initial):fund.fundNetAssetValue;
@@ -403,11 +454,11 @@ function FundPerformance({fund,botName,select,defaultPeriod=periods[0]}:{
   const curve=current?[...history,{date:current.date,equity}]:[];
   const prior=history.at(-1);
   const daily=current?rate(equity,prior?prior.equity:fund.initial):null;
-  const yearStart=current?startOfPeriod(current.date,'今年以来'):'';
+  const yearStart=current?current.date.slice(0,4)+'-01-01':'';
   const yearBase=history.findLast(row=>row.date<yearStart);
   const ytd=current?rate(equity,yearBase?yearBase.equity:fund.initial):null;
   const cutoff=current?startOfPeriod(current.date,period):'';
-  const anchor=period==='今年以来'?yearBase:history.findLast(row=>row.date<=cutoff);
+  const anchor=history.findLast(row=>row.date<=cutoff);
   const slice=anchor?curve.slice(curve.indexOf(anchor)):curve;
   const base=anchor?anchor.equity:fund.initial;
   const benchmark=new Map((fund.benchmark??[]).map(row=>[row.date,row]));
@@ -417,7 +468,7 @@ function FundPerformance({fund,botName,select,defaultPeriod=periods[0]}:{
   const values=slice.map(row=>({date:row.date,portfolio:rate(row.equity,base),
     reference:rate(benchmark.get(row.date)?.close,benchmarkAnchor)}));
   const end=values.at(-1);
-  const xAt=(i:number)=>values.length===1?312:8+i*304/(values.length-1);
+  const xAt=(i:number)=>plotX(i,values.length);
   const transitions=fund.ruleTransitions?.filter(entry=>entry.effectiveDay>=cutoff)??[];
   const points=values.flatMap(v=>[v.portfolio,v.reference].filter((n):n is number=>n!==null));
   const low=Math.min(0,...points);
@@ -457,7 +508,7 @@ function FundPerformance({fund,botName,select,defaultPeriod=periods[0]}:{
           <span>{botName}{fund.liveAsOf?' · '+shanghaiClock.format(new Date(fund.liveAsOf)):''}{equity===null?' · 待核':''}</span>
           <span>沪深300{end.reference===null?' · 暂无同期行情':latestIndex?.asOf?' · '+shanghaiClock.format(new Date(latestIndex.asOf)):''}</span>
         </div>
-        <svg viewBox="0 0 320 150" role="img" aria-label={botName+'与沪深300区间累计收益'}>
+        <PerformancePlot key={period} botName={botName} values={values} yAt={yAt}>
           <path d="M8 12V138H312" fill="none" stroke="var(--color-line)"/>
           {transitions.map(entry=>{
             const index=values.findIndex(point=>point.date>=entry.effectiveDay);
@@ -471,7 +522,7 @@ function FundPerformance({fund,botName,select,defaultPeriod=periods[0]}:{
           <path d={line('portfolio')} fill="none" stroke="var(--fund-portfolio-color)" strokeWidth="2"/>
           {end.reference!==null&&<circle cx="312" cy={yAt(end.reference)} r="2.5" fill="#557ec3"/>}
           {end.portfolio!==null&&<circle cx="312" cy={yAt(end.portfolio)} r="2.5" fill="var(--fund-portfolio-color)"/>}
-        </svg>
+        </PerformancePlot>
         <div className="fund-period-caption"><span>{values.length>1?slice[0]?.date:'首日'}</span><span>{end.date}</span></div>
         <p>区间收益 {percent(end.portfolio)} · 沪深300 {percent(end.reference)}</p>
       </>}

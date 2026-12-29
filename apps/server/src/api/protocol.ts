@@ -15,7 +15,8 @@ export const fundCreationLimits = {
   packageRequestBytes: 12*1024*1024,
 } as const;
 export const fundProfileTabs = ['memory','identity','capabilities','files'] as const;
-export const fundPerformancePeriods = ['历史以来','近1年','近3月','近1月','今年以来'] as const;
+// Keep 今年以来 readable in existing cards and signed packages. The workbench hides this legacy option.
+export const fundPerformancePeriods = ['历史以来','近1年','近半年','近3月','近1月','今年以来'] as const;
 export const fundBoardStages = ['watch','tracking','qualified','planned','holding','risk','exited'] as const;
 export type FundCardDefaults = {
   profileTab:(typeof fundProfileTabs)[number];

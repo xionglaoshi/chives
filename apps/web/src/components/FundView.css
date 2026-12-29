@@ -92,12 +92,31 @@
 .fund-plans summary small { display:inline; font-weight:400; margin-inline-start:5px; }
 .fund-card--workbench .fund-record { padding-block:4px; font-size:12px; border:0; }
 .fund-performance,.fund-positions { margin-block:14px; }
-.fund-performance { --fund-portfolio-color:#d12626; }
-.fund-performance svg { width:100%; height:auto; }
+.fund-performance { --fund-portfolio-color:#d12626; container-type:inline-size; }
+.fund-plot { position:relative; }
+.fund-plot svg { display:block; width:100%; height:auto; cursor:crosshair; touch-action:pan-y; }
+.fund-plot__tip {
+  position:absolute; top:6px; pointer-events:none; padding:7px 9px;
+  box-sizing:border-box; max-width:calc(49% - 4px);
+  font-size:12px; line-height:1.55; background:var(--color-card);
+  border:1px solid var(--color-line); border-radius:7px; box-shadow:0 2px 8px #0001;
+}
+.fund-plot__tip div { display:flex; justify-content:space-between; gap:10px; }
+.fund-plot__tip b { white-space:nowrap; }
+.fund-plot__tip div:first-of-type { color:var(--fund-portfolio-color); }
+.fund-plot__tip div:last-of-type { color:#557ec3; }
+.fund-plot__tip span { max-width:10em; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .fund-periods,.fund-legend,.fund-period-caption { display:flex; flex-wrap:wrap; gap:6px; font-size:11px; margin-block:6px; }
 @container (max-width: 370px) {
   .fund-performance > .fund-periods { gap:2px; justify-content:space-between; }
   .fund-performance > .fund-periods button { padding-inline:3px; white-space:nowrap; }
+}
+@container (max-width: 275px) {
+  .fund-performance > .fund-periods { gap:0; }
+  .fund-performance > .fund-periods button { padding-inline:1px; }
+  .fund-plot__tip { font-size:11px; padding:3px; line-height:1.4; }
+  .fund-plot__tip div { gap:2px; }
+  .fund-plot__tip span { max-width:4em; }
 }
 .fund-period-caption { justify-content:space-between; }
 .fund-periods button { padding:4px 6px; border-radius:4px; }
