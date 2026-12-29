@@ -722,6 +722,17 @@ def technical_rows(key):
     for i,item in enumerate(items):
         if "可买入" in item["events"] or item["code"] in opening_case_symbols:
             item["entryChecks"]=pool.entry_evidence(i,number)+technical[key].entry_evidence(i,number)
+    if declared.get(key,("",{}))[0]=="v17" and "w17_gate" in metrics:
+        from fund_surprise import screen
+        try:
+            screen(args.db.resolve().parent.parent,calendar[:today+1],frame,items,eligible & market_ready,not args.research_as_of and not args.replay_valuation)
+        except Exception as error:
+            # An unreadable research archive must not stop unrelated strategies in this batch.
+            component_issues[key]=["W17 数据待核："+(str(error)[:100] if isinstance(error,ValueError) else type(error).__name__)]
+            for item in items:
+                item["events"]=[]
+                item.pop("entryChecks",None)
+                item["evidence"]["mechanicalMetrics"].pop("w17_ready",None)
     items.sort(key=lambda s:(-(s["evidence"]["score"] if s["evidence"]["score"] is not None else -1e30),s["code"]))
     return items
 

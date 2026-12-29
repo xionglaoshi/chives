@@ -1,3 +1,4 @@
+import {settleSurprise} from './surprise.js';
 import { carrySecurity, sessionCode, signalBarCode } from './security-transition.js';
 import {assertFixedLimits} from '../api/execution.js';
 import {annualWatchStart,readSelectionHistory,type SelectionHistory} from './selection-history.js';
@@ -1518,6 +1519,8 @@ export class WaveFund {
           const count=day.review.findIndex(v=>v.startsWith('买入计划 '));
           if(count>=0)day.review[count]='买入计划 '+day.pending.filter(o=>o.side==='买入').length+' 项，待卖出 '+day.pending.filter(o=>o.side==='卖出').length+' 项。';
         }
+        if(this.config?.mechanical?.version==='v17'&&this.config.mechanical.metrics.w17_gate)
+          settleSurprise(day,valuedHistory,calendar,board,eligible);
         day.closeReview=closeReview(day,board,valuedHistory,this.executor,this.version,reviewFocus,{...reviewInputs,execution:this.config?.execution,thinkingEnabled:running});
         s.note=failure||(!running?'已暂停交易':day.gaps.length?'估值待核':
           missingStrategyData?'市场覆盖不足 · 已复核持仓':missingComponents||'已完成 '+d+' 结算');
