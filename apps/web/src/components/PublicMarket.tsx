@@ -896,9 +896,13 @@ const facets:Record<string,string[][]>={
  family:[['','全部模型'],...['ChatGPT','Claude','Gemini','DeepSeek','Qwen','MiniMax'].map(x=>[x.toLowerCase(),x]),['other','其他']],
  band:[['','全部净值'],['10','大于 2.0'],...Array.from({length:10},(_,i)=>[String(9-i),((9-i)/5).toFixed(1)+' – '+((10-i)/5).toFixed(1)])]
 };
+const detailTabs=[
+ ['positions','当前持仓'],['plans','计划买入'],['research','正在调研'],['trades','交易历史'],
+ ['strategy','策略详解'],['study','研究看板'],['timeline','版本迭代'],['honors','参赛荣誉'],['report','评测报告']
+] as const;
 function PortalDetail({detail,code,followed,toggle}:{detail:Detail;code:string;followed:boolean;toggle:()=>void}){
  const r={...detail.summary,portrait:detail.summary.portrait||detail.package.portrait||''},base=r.uid+'/'+r.bot;
- const [info,put]=useState<Row>(),[tab,choose]=useState(0),[page,go]=useState(0),[notice,say]=useState('');
+ const [info,put]=useState<Row>(),[tab,choose]=useState<typeof detailTabs[number][0]>('positions'),[page,go]=useState(0),[notice,say]=useState('');
  const [report,score]=useState<Record<string,{value:number|null;total:number;wins:number}>>();
  const [span,period]=useState(0);
  useEffect(()=>{
@@ -907,7 +911,7 @@ function PortalDetail({detail,code,followed,toggle}:{detail:Detail;code:string;f
    return ()=>{active=false;};
  },[base,followed,r.seq]);
  useEffect(()=>{
-   if(tab!==7)return;
+   if(tab!=='report')return;
    let active=true;
    void api<NonNullable<typeof report>>('site-report/'+base).then(v=>{if(active)score(v);}).catch(()=>{if(active)say('评测暂不可用');});
    return ()=>{active=false;};
@@ -928,7 +932,7 @@ function PortalDetail({detail,code,followed,toggle}:{detail:Detail;code:string;f
  const points=vs.map((n,i)=>[64+i*424/Math.max(1,vs.length-1),175-150*(n-lo)/(hi-lo||1)]);
  const plans=(detail.state.journal?.orders??[]).filter(x=>['买入','buy','BUY'].includes(x.side));
 
- const total=tab===1?plans.length:0;
+ const total=tab==='plans'?plans.length:0;
  const names:Record<string,string>={nav:'基金净值',annual:'平均年化收益率',ytd:'今年累计收益率',daily:'当日收益率',week:'近一周收益率',month:'近一月收益率',drawdown:'最大回撤'};
  return <article className="portal-detail">
  <div className="portal-head">
@@ -950,13 +954,14 @@ function PortalDetail({detail,code,followed,toggle}:{detail:Detail;code:string;f
  <div><nav>{[0,365,90,30].map((n,i)=><button key={n} aria-pressed={span===n} onClick={()=>period(n)}>{['历史净值','近1年','近3月','近1月'][i]}</button>)}</nav>
  {shown.length?<><svg viewBox="0 0 500 195" role="img" aria-label="基金净值曲线">{[25,75,125,175].map(y=><path key={y} d={'M64 '+y+'H488'} stroke="currentColor" opacity=".09"/>)}<g fontSize="12" fill="currentColor"><text x="0" y="179">{lo.toFixed(4)}</text>{hi!==lo&&<text x="0" y="30">{hi.toFixed(4)}</text>}</g><polyline points={points.join(' ')} stroke="#dc4444" strokeWidth="2.5" fill="none"/>{points.map(([x,y],i)=><circle key={i} cx={x} cy={y} r="3" fill="#dc4444"><title>{shown[i]?.date} · {vs[i]?.toFixed(4)}</title></circle>)}</svg>
  <small>{shown[0]?.date}　至　{shown.at(-1)?.date}　净值 {vs.at(-1)?.toFixed(4)}</small></>:<p>暂无净值记录</p>}</div></div>
- <nav className="portal-tabs">{['当前持仓','计划买入','正在调研','交易历史','策略详解','版本迭代','参赛荣誉','评测报告',...(detail.package.research?['研究看板']:[])].map((label,i)=><button key={label} aria-pressed={tab===i} onClick={()=>{choose(i);go(0);}}>{label}</button>)}</nav>
- {tab===8&&detail.package.research&&<FundResearch key={base+r.version} study={detail.package.research} reviews={detail.state.journal?.experiments}/>}
- {tab===0&&<SiteSecurityPage row={r} section="positions"/>}
- {tab===1&&(plans.length?<MarketStocks kind="plans" items={plans.slice(page*20,page*20+20)} equity={r.equity}/>:<p>暂无买入计划</p>)}
- {tab===2&&<SiteSecurityPage row={r} section="research"/>}
- {tab===3&&<SiteTradeHistory row={r}/>}
- {tab===4&&<section className="sd-reader">
+ <nav className="portal-tabs">{detailTabs.map(([id,label])=>
+   (id!=='study'||detail.package.research)&&<button key={id} aria-pressed={tab===id} onClick={()=>{choose(id);go(0);}}>{label}</button>
+ )}</nav>
+ {tab==='positions'&&<SiteSecurityPage row={r} section="positions"/>}
+ {tab==='plans'&&(plans.length?<MarketStocks kind="plans" items={plans.slice(page*20,page*20+20)} equity={r.equity}/>:<p>暂无买入计划</p>)}
+ {tab==='research'&&<SiteSecurityPage row={r} section="research"/>}
+ {tab==='trades'&&<SiteTradeHistory row={r}/>}
+ {tab==='strategy'&&<section className="sd-reader">
    {!/^#\s/.test(detail.package.guide?.trimStart()??'')&&<h2>{detail.package.strategy.title}</h2>}
    <MarkdownDocument>{detail.package.guide||detail.package.strategy.rules}</MarkdownDocument>
    <details><summary>交易规则与执行参数</summary>
@@ -965,8 +970,9 @@ function PortalDetail({detail,code,followed,toggle}:{detail:Detail;code:string;f
    </details>
    <details><summary>完整策略文件</summary><pre>{JSON.stringify({...detail.package,research:undefined},null,2)}</pre></details>
  </section>}
- {(tab===5||tab===6)&&<PortalLog key={base+tab+r.seq} path={'site-'+(tab===5?'timeline':'honors')+'/'+base} honors={tab===6}/>}
- {tab===7&&<><ChivesRating base={base} seq={r.seq} followed={followed}/><h2>全市场业绩对比</h2><small>超越比例为本 Bot 严格胜过的数量占市场全部 Bot 的比例。并列不计，缺少数据并列末位，最大回撤越小越好。</small>{Object.entries(names).map(([k,label])=>{
+ {tab==='study'&&detail.package.research&&<FundResearch key={base+r.version} study={detail.package.research} reviews={detail.state.journal?.experiments}/>}
+ {(tab==='timeline'||tab==='honors')&&<PortalLog key={base+tab+r.seq} path={'site-'+tab+'/'+base} honors={tab==='honors'}/>}
+ {tab==='report'&&<><ChivesRating base={base} seq={r.seq} followed={followed}/><h2>全市场业绩对比</h2><small>超越比例为本 Bot 严格胜过的数量占市场全部 Bot 的比例。并列不计，缺少数据并列末位，最大回撤越小越好。</small>{Object.entries(names).map(([k,label])=>{
  const a=report?.[k],n=a?.total?100*a.wins/a.total:null;
  return <div className="portal-bar" key={k}><div>{label}　{a?.value==null?'暂无数据':k==='nav'?a.value.toFixed(4):percent(a.value)}<strong>{n==null?'样本不足':'超越了 '+Math.min(n,99.99).toFixed(2)+'% 的 Bot'}</strong></div><meter min={0} max={100} value={n??0}/></div>;
  })}</>}
