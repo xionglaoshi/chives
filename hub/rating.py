@@ -12,7 +12,7 @@ import traceback
 from pathlib import Path
 from contextlib import closing
 
-VERSION = 'CHIVES-1.1'
+VERSION = 'CHIVES-1.2'
 ZONE = timezone(timedelta(hours=8))
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS rating_exposure(uid TEXT,bot TEXT,day TEXT,weight REAL,PRIMARY KEY(uid,bot,day));
@@ -48,7 +48,7 @@ def backfill(c):
             record_exposure(c,(uid,bot),json.loads(raw))
         c.execute("INSERT OR REPLACE INTO rating_meta VALUES('exposure','1')")
 
-def performance(points,benchmark,days,idx,asof,exposure=None):
+def performance(points,benchmark,days,idx,asof,exposure=None,replay_through=None):
     series={x['date']:x['equity'] for x in points if x['date']<=asof and x['date'] in idx
             and x['equity'] is not None and x['equity']>=0}
     dates=sorted(series)
@@ -60,6 +60,9 @@ def performance(points,benchmark,days,idx,asof,exposure=None):
     scores=dict(C=None,H=score(5*len(dates)/target) if target else None,I=None,V=None,E=None)
     stats=dict(first=dates[0] if dates else None,last=dates[-1] if dates else None,
                days=len(dates),target=target,months=0,downDays=0,matched=0)
+    if replay_through:
+        # Split the same eligible closes we score. The handoff belongs to replay once.
+        stats.update(replayThrough=replay_through,replayDays=bisect_right(dates,replay_through))
     if len(dates)<2:return scores,stats
     weights=[]
     returns=[]
@@ -174,12 +177,14 @@ def drain(c,benchmark,days,idx,revision,limits,now):
             valuation=data.get('valuation') or {}
             last=now.date()
             if now.hour<15:last-=timedelta(days=1)
-            if valuation.get('phase')=='live' and valuation['day'] in idx:
-                last=min(last,date.fromisoformat(valuation['day'])-timedelta(days=1))
+            unsettled=valuation.get('day') if valuation.get('phase')=='live' else None
+            if unsettled in idx:
+                last=min(last,date.fromisoformat(unsettled)-timedelta(days=1))
             exposure=dict(c.execute('SELECT day,weight FROM rating_exposure WHERE uid=? AND bot=?',key))
-            # The replay closing balance starts the live paper record.
-            observable=[p for p in data['curve'] if p['date']>=data.get('replayThrough','')]
-            scores,stats=performance(observable,benchmark,days,idx,last.isoformat(),exposure)
+            scores,stats=performance(data['curve'],benchmark,days,idx,last.isoformat(),
+                                     exposure,replay_through=data.get('replayThrough'))
+            if unsettled in idx and unsettled<=now.date().isoformat():
+                stats['unsettledDay']=unsettled
             report=dict(version=VERSION,ledger=seq,strategy=json.loads(summary)['version'],
                         benchmark=revision,source='沪深300 · 腾讯行情',scores=scores,stats=stats)
         elif state:report=json.loads(old)

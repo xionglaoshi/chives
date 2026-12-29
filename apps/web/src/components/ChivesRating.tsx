@@ -15,6 +15,7 @@ type Rating={
  version:string;ledger:number;generated:string;source:string;benchmark:string;
  scores:Record<Axis,number|null>;
  stats:{first:string|null;last:string|null;days:number;target:number;months:number;matched:number;
+ replayThrough?:string;replayDays?:number;unsettledDay?:string;
  positive?:number;sigma?:number;vol?:number;jump?:number;annual?:number;indexAnnual?:number;edge?:number;base?:string;
  p5?:number;p20?:number;downDays:number;weightDays?:number;downWeight?:number;botDown?:number;indexDown?:number;follows:number;clones:number;limits:number[]}
 };
@@ -92,13 +93,17 @@ export function ChivesRating({base,seq,followed}:{base:string;seq:number;followe
      <div className="cr-overview">
        <Radar scores={r.scores} select={select}/>
        <div className="cr-copy">
-         <small>上线后模拟盘 · {r.stats.days} 个结算日</small>
+         <small>{r.stats.replayDays!=null
+           ?<>共 {r.stats.days} 个结算日 · 历史模拟 {r.stats.replayDays} 天 · 上线后模拟盘 {r.stats.days-r.stats.replayDays} 天</>
+           :<>上线后模拟盘 · {r.stats.days} 个结算日</>}</small>
          <h3>{r.stats.first?r.stats.first+' 至 '+r.stats.last:'等待首份结算记录'}</h3>
+         {r.stats.unsettledDay&&<small>{r.stats.unsettledDay} 尚未结算，暂未计入评测。</small>}
          {r.stats.edge!=null&&<p>同期年化收益率为 <b>{pct(r.stats.annual)}</b>，{r.stats.edge===0?'与沪深 300 持平':(r.stats.edge>0?'领先':'落后')+'沪深 300 '+number(Math.abs(r.stats.edge))+' 个百分点'}。</p>}
          {!!r.stats.downDays&&<p>沪深 300 下跌的 {r.stats.downDays} 天里，指数日均 {pct(r.stats.indexDown)}，Bot 日均 <b>{pct(r.stats.botDown)}</b>。</p>}
          {r.stats.days>0&&r.stats.days<245&&<small>区间不足一年，短期波动会放大年化结果。</small>}
          {axes.some(([k])=>r.scores[k]==null)&&<p><small>待评维度留空，不以零分替代。点击维度查看依据。</small></p>}
          <details><summary>评分说明</summary><p>CHIVES 从走势、历史、相对收益、爆发、防守和社区认可六方面刻画 Bot。各项独立计分，人气不影响收益评分。模拟结果不代表未来表现。</p>
+         {r.stats.replayThrough&&<p>历史模拟截至 {r.stats.replayThrough}，之后按上线模拟盘的结算记录接续。历史模拟可能受事后选参影响，不能视作上线时长。</p>}
          <small>{r.source} · {r.stats.matched} 个匹配收益日 · {r.version} · 账本 #{r.ledger} · {new Date(r.generated).toLocaleString('zh-CN')}</small></details>
        </div>
      </div>

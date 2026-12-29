@@ -3,7 +3,7 @@ import unittest
 from datetime import datetime
 from pathlib import Path
 from contextlib import closing
-from rating import score,performance,influence,prepare,drain,ZONE
+from rating import score,performance,influence,prepare,drain,ZONE,VERSION
 from server import Market,SESSIONS,SESSION_INDEX,digest
 from test_hub import sample
 
@@ -53,6 +53,57 @@ class RatingTests(unittest.TestCase):
         self.assertIsNone(s['V'])
         self.assertIsNone(s['C'])
 
+    def test_replay_counts_only_eligible_closes_and_does_not_bridge_gaps(self):
+        days=self.days[:7]
+        points=[dict(date=d,equity=v) for d,v in zip(days,[100,None,101,102,103,104,105])]
+        points.extend([points[0],dict(date='2023-01-07',equity=300)])
+        prices={d:200-i for i,d in enumerate(days)}
+        _,s=performance(points,prices,SESSIONS,SESSION_INDEX,days[5],replay_through=days[3])
+        self.assertEqual((s['first'],s['last'],s['days'],s['replayDays']),(days[0],days[5],5,3))
+        self.assertEqual((s['matched'],s['downDays']),(3,3))
+
+    def test_replay_reports_refresh_existing_bots_and_extend_after_settlement(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            market=Market(str(Path(tmp)/'db'))
+            token,recovery,e=sample(1)
+            auth='Bearer '+token
+            market.write('/v1/devices',auth,dict(uid=e['uid'],recoveryHash=digest(recovery)))
+            state=e['state']
+            boundary=state['replayThrough']='2025-04-08'
+            state['valuation']=dict(day='2025-04-09',phase='live',generated='2025-04-09T06:00:00.000Z')
+            market.write('/v1/events',auth,e)
+            url='/v2/market/bots/'+e['uid']+'/'+e['bot']+'/rating'
+            prices={p['date']:p['equity'] for p in state['curve']}
+            revision=VERSION+'-fixture'
+            now=datetime(2025,4,9,17,tzinfo=ZONE)
+            with closing(market.open()) as c:
+                prepare(c,'2025-04','CHIVES-1.1-fixture')
+                with c:
+                    c.execute('DELETE FROM rating_jobs')
+                    c.execute("""INSERT INTO rating_current SELECT uid,bot,cursor,
+                        '{"version":"CHIVES-1.1","stats":{"days":1}}' FROM bots""")
+                limits=prepare(c,'2025-04',revision)
+                def run():return drain(c,prices,SESSIONS,SESSION_INDEX,revision,limits,now)
+                self.assertTrue(market.read(url,{})['pending'])
+                self.assertEqual(run(),1)
+                report=market.read(url,{})['rating']
+                self.assertEqual(report['version'],VERSION)
+                s=report['stats']
+                self.assertEqual((s['first'],s['last'],s['days'],s['replayDays']),('2025-04-01',boundary,5,5))
+                self.assertEqual((s['replayThrough'],s['unsettledDay']),(boundary,'2025-04-09'))
+                prepare(c,'2025-04',revision)
+                self.assertEqual(run(),0)
+                state['valuation'].update(phase='settled',generated='2025-04-09T07:00:00.000Z')
+                market.write('/v1/events',auth,dict(e,seq=2))
+                self.assertEqual(run(),1)
+                report=market.read(url,{})['rating']
+                self.assertEqual(report['ledger'],2)
+                s=report['stats']
+                self.assertEqual((s['last'],s['days'],s['replayDays'],s['matched']),('2025-04-09',6,5,5))
+                self.assertEqual(s['base'],'2025-04-01')
+                self.assertEqual(report['scores']['I'],3)
+                self.assertNotIn('unsettledDay',s)
+
     def test_queue_and_archive(self):
         import base64,io,zipfile
         with tempfile.TemporaryDirectory() as tmp:
@@ -78,6 +129,8 @@ class RatingTests(unittest.TestCase):
                 run()
                 r=market.read(url+'rating',{})
                 self.assertFalse(r['pending'])
+                self.assertEqual(r['rating']['stats']['days'],6)
+                self.assertNotIn('replayDays',r['rating']['stats'])
                 self.assertEqual(r['rating']['stats']['follows'],1)
                 self.assertIsNone(r['rating']['scores']['I'])
                 self.assertEqual(run(),0)

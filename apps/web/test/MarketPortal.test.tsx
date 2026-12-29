@@ -7,7 +7,7 @@ const uid='u_'+'1'.repeat(32),bot='sample_fund',version='a'.repeat(64);
 const summary={uid,bot,version,seq:1,name:'风向标',model:'gpt-6.3-astra',provider:'Codex',nickname:'作者甲',
  initial:100,metrics:{annual:0.25,nav:1.2,daily:0,ytd:0,drawdown:0.1},month:0.05,quarter:.06,limits:3,clones:12,followers:9};
 afterEach(()=>{cleanup();sessionStorage.clear();vi.unstubAllGlobals();location.hash='';});
-function fixture(research?:unknown){
+function fixture(research?:unknown,ratingStats={}){
  const request=vi.fn(async(input:RequestInfo|URL)=>{
    const url=String(input);
    if(url.endsWith('/status'))return jsonResponse({uid});
@@ -17,7 +17,7 @@ function fixture(research?:unknown){
    if(url.includes('site-rating'))return jsonResponse({rating:{version:'CHIVES-1',ledger:1,generated:'2026-12-24T16:00:00+08:00',
      scores:{C:4.2,H:3.3,I:3.4,V:3.6,E:3.8,S:0},stats:{days:490,target:735,months:24,matched:489,
      first:'2024-12-24',last:'2026-12-24',positive:18,annual:30,indexAnnual:10,edge:20,p5:8,p20:12,downDays:200,
-     botDown:-.5,indexDown:-1,follows:0,clones:0,limits:[100,20]}}});
+     botDown:-.5,indexDown:-1,follows:0,clones:0,limits:[100,20],...ratingStats}}});
    if(url.includes('site-report'))return jsonResponse({annual:{value:.25,total:20,wins:19},daily:{value:null,total:20,wins:0},nav:{value:1.2,total:100000,wins:99999},week:{value:.01,total:3,wins:2}});
    if(url.includes('site-'))return jsonResponse({seq:1,items:[],next:null,total:0});
    return jsonResponse({summary,state:{positions:[],research:[],curve:[{date:'2026-01-01',equity:100}],journal:{orders:[{name:'示例股',code:'600519.SH',side:'买入',budget:10,reason:'回踩确认'}]}},versions:[{version}],package:{research,guide:'## 公开策略示例',strategy:{title:'趋势'}}});
@@ -67,6 +67,7 @@ it('loads details on demand, shows percentile bars and carries the exact version
  for(const score of ['0.00','99.99','66.67'])expect(screen.getByText('超越了 '+score+'% 的 Bot')).toBeTruthy();
  expect(container.querySelectorAll('meter')).toHaveLength(7);
  const radar=await screen.findByRole('group',{name:/六维雷达图/});
+ expect(screen.getByText('上线后模拟盘 · 490 个结算日')).toBeTruthy();
  expect(radar.querySelectorAll('circle')).toHaveLength(6);
  expect(radar.querySelector('.cr-shape')).toBeTruthy();
  fireEvent.click(screen.getByRole('button',{name:'逆风防守力 3.8'}));
@@ -75,6 +76,18 @@ it('loads details on demand, shows percentile bars and carries the exact version
  fireEvent.click(screen.getByText('Bot克隆'));
  expect(sessionStorage.getItem('market.clone')).toBe('chivesmcp:'+bot+'@'+uid+'/'+version);
  expect(location.hash).toContain('create=fund');
+});
+
+it('shows the full rated period and the replay split even without a separate study package',async()=>{
+ fixture(undefined,{first:'2023-12-25',last:'2026-12-28',days:729,replayThrough:'2026-12-25',
+   replayDays:728,unsettledDay:'2026-12-29'});
+ render(<PublicMarket race={false} enter={vi.fn()} publicId={uid+'/'+bot}/>);
+ fireEvent.click(await screen.findByText('评测报告'));
+ await screen.findByText('2023-12-25 至 2026-12-28');
+ expect(screen.getByText('共 729 个结算日 · 历史模拟 728 天 · 上线后模拟盘 1 天')).toBeTruthy();
+ expect(screen.getByText('2026-12-29 尚未结算，暂未计入评测。')).toBeTruthy();
+ fireEvent.click(screen.getByText('评分说明'));
+ expect(screen.getByText(/历史模拟截至 2026-12-25/)).toBeTruthy();
 });
 
 it('opens the optional study between the strategy and timeline without shifting later tabs',async()=>{
