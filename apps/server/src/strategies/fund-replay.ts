@@ -45,7 +45,7 @@ export interface ReplayInput {
   benchmark?:(day:string)=>number|undefined;
   benchmarkSource?:string;
   corporateActions?:CompanyActionLookup;
-  configuration?:Pick<FundStrategy,'mechanical'|'composite'|'cadence'|'executor'|'nativeParameters'|'execution'>;
+  configuration?:Pick<FundStrategy,'mechanical'|'composite'|'cadence'|'executor'|'nativeParameters'|'execution'|'assessment'>;
   plan?:Planner;
 }
 
@@ -133,6 +133,7 @@ export function auditedClose(day:string,coverage:WaveDay['coverage'],panel:strin
 }
 
 export async function replayFund(input:ReplayInput) {
+  if(input.configuration?.assessment&&!input.plan)throw Error('该版本需要模型审查，不能用机械分配替代');
   const days=input.calendar.filter(d=>d>=input.from&&d<=input.through);
   if(!days.length||days[0]!==input.from||days.at(-1)!==input.through)
     throw Error('回放起止须是所给日历中的交易日');
@@ -439,7 +440,7 @@ export async function replayFund(input:ReplayInput) {
       strategy:input.strategy,version:report.version,from:input.from,through:input.through,
       sample:'research',
       executionPolicy:input.window?windowExecutionPolicy:openingExecutionPolicy,
-      allocationPolicy:input.configuration?.execution?.fixedAllocationPct?'fixed_nav_v1':input.plan?'caller-supplied':'top10_equal_budget_baseline',
+      allocationPolicy:input.configuration?.assessment?'model_veto_fixed_v1':input.configuration?.execution?.fixedAllocationPct?'fixed_nav_v1':input.plan?'caller-supplied':'top10_equal_budget_baseline',
       complete,settledDays:report.curve.length,requestedDays:days.length,openingCoverage,openingDays:observations.length,
       ...(settlementStopped?{settlementStopped,unprocessedDays:days.filter(day=>day>settlementStopped.date)}:{}),
       metrics:{

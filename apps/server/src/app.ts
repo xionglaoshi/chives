@@ -560,7 +560,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
   const officialStrategies=fundCatalog(config.repoRoot);
   const ideasEnabled=process.env.CHIVES_DISABLE_IDEAS!=='1';
   const research=ideasEnabled?new Research(store.db):undefined;
-  const workshop=new BotWorkshop(officialStrategies);
+  const workshop=new BotWorkshop([]);
   const operatingTexts=loadFundOperatingTexts(config.repoRoot);
   const fundOperatingText=(fund:ReturnType<typeof readInstalledFund>)=>expandLegacyFundOperatingText(fund,
     fund.identity.legacy?operatingTexts[fundExecutor(fund.strategy)]:undefined);
@@ -907,13 +907,13 @@ export function createApp(options: CreateAppOptions): ChivesApp {
     const task=id?store.tasks.get(id):undefined;
     return task?{id:task.id,status:task.status}:null;
   };
-  const catalog=installedStrategies.filter(spec=>registry.get(spec.botId)?.strategies?.join()===spec.id);
+  const legacyManagers=installedStrategies.filter(spec=>!localFunds.has(spec.botId)&&registry.get(spec.botId)?.strategies?.join()===spec.id);
   const accountIdentity=(botId:string)=>{
     const event=signals.read({kinds:['fund.lifecycle'],subject:botId,limit:1})[0];
     return event?.source==='fund-ledger'&&typeof event.payload.accountId==='string'?event.payload.accountId:undefined;
   };
-  const operating=new FundOperations(catalog,config.repoRoot,config.dataDir,true,
-    id=>accountIdentity(id)??localFunds.get(id)?.identity.accountId,id=>localFunds.get(id)?.paths.fund);
+  const operating=FundOperations.fromInstances(localFunds,legacyManagers,config.repoRoot,config.dataDir,accountIdentity);
+  const catalog=operating.catalog;
   const accounts=operating.accounts;
   const market=host?new MarketSync(config.dataDir,bot=>(bot?[localFunds.get(bot)]:[...localFunds.values()]).flatMap(fund=>{
     if(!fund)return [];
@@ -1500,7 +1500,8 @@ export function createApp(options: CreateAppOptions): ChivesApp {
     const codes=desk.symbols(question).slice(0,8).map(s=>s.code);
     const member=localFunds.get(botId);
     const duties=member?fundOperatingText(member).duties:undefined;
-    const context=[duties?'本实例研究职责（不改变系统权限） '+JSON.stringify(duties.slice(0,2000)):'',
+    const method=member?.strategy.assessment;
+    const context=[method?'本实例当前投资方法，仅用于研究。历史决策以当时记录为准。'+JSON.stringify(method):'',duties?'本实例研究职责（不改变系统权限） '+JSON.stringify(duties.slice(0,2000)):'',
       accounts.get(botId)?.context(question+' '+codes.join(' '))??''].filter(Boolean).join('\n');
     if(!diagnose||!spec||!date||!codes.length||!center.active().strategies.includes(spec.id))return context;
     if(fundExecutor(spec)==='zhushenglang'&&!spec.nativeParameters){
@@ -1622,7 +1623,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
             const from=window[0]!;
             const label=(src.kind==='conversation'?'用户建议':src.kind==='market-update'?'市场升级':screen?'每周策略复盘 · 历史对照':weekly?'每周策略复盘 · 独立验证':'自主研究')+' · '+draft.reason.slice(0,120);
             record(label+' · 对照回放中');
-            const compared=await compareFundRules({calendar:dates,from,through:last,daily:waves.daily,
+            const compared=await compareFundRules({assessmentPlanner:revisionAssessment,calendar:dates,from,through:last,daily:waves.daily,
               opening:date=>readOpeningEvidence(openingEvidenceDir,date),openingOrigin:()=>'archived',
               archivedValuation:date=>readStrategyEvidence(strategyEvidenceDirectory,currentEvidenceKey(fund.strategy),date,waves.daily),
               corporateActions:(date,at,codes)=>companyActions.assess(date,at,codes)},
@@ -1684,6 +1685,22 @@ export function createApp(options: CreateAppOptions): ChivesApp {
       revisionId:report?.version??spec.id,taskId};
   }
 
+  function revisionAssessment(spec:FundStrategy):import('./strategies/fund-decisions.js').Planner {
+    const model=effectiveModel().model;
+    const member=localFunds.get(spec.botId);
+    const taskId=randomUUID();
+    return async(input,runtime)=>{
+      let usage:string|undefined;
+      try{
+        return await planWithFundModel(modelProvider,model,spec,input,{
+          ...runtime,onReceipt:receipt=>{runtime.onReceipt(receipt);if(usage)fundUsage.finishModel(usage,receipt);},
+        },()=>{
+          if(!member||member!==localFunds.get(spec.botId)||!automaticEnabled(spec))throw Error('实例已变化或模型预算关闭');
+          usage=fundUsage.reserveModel({...usageContext(spec,taskId),revisionId:fundRuleVersions(spec.id,spec).version},now(),host?.name);
+        });
+      }finally{if(usage)fundUsage.finishModel(usage);}
+    };
+  }
   function automaticEnabled(spec:FundStrategy){
     return fundUsage.budget('*').enabled && fundUsage.budget(usageContext(spec,'settings').instanceId).enabled;
   }
@@ -3836,7 +3853,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
         if(section==='bot-management'&&method==='GET'){
           if(fromPublicGateway(request)||request.headers['x-chives-public-auth']||request.headers['x-chives-market-origin'])
             throw new AppError(403,'local_only','请在本机管理 Bot。');
-          result={questions,portraits:portraitCatalog(),pool:officialStrategies.map(({id,title,summary,cadence,rules})=>({id,title,summary,cadence,rules})),
+          result={questions,portraits:portraitCatalog(),pool:[],
             bots:[...localFunds.values()].flatMap(f=>{
               const {id,name}=f.identity;
               const a=accounts.get(id);
@@ -4011,7 +4028,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
                 if(from<0||through<=from||through-from>=8)throw Error('请选择连续2至8个已收盘交易日');
                 if(!existsSync(waves.daily)||!strategyBoardDates(waves.daily,body.through).length)
                   throw Error('本机尚无回放所需的收盘日线。请等待日线同步后重试，提案已保留。');
-                const compared=await compareFundRules({calendar:dates,from:body.from,through:body.through,daily:waves.daily,
+                const compared=await compareFundRules({assessmentPlanner:revisionAssessment,calendar:dates,from:body.from,through:body.through,daily:waves.daily,
                   opening:date=>readOpeningEvidence(openingEvidenceDir,date),
                   openingOrigin:()=>'archived',
                   archivedValuation:date=>readStrategyEvidence(strategyEvidenceDirectory,currentEvidenceKey(fund.strategy),date,waves.daily),
@@ -4096,7 +4113,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
               const i=f.identity;
               if(i.legacy||i.parent||i.market||i.ownerId!==owner||owner==='chives')return [];
               const pkg=f.revisions.active();
-              return [{id:i.id,name:pkg.name,release:pkg.release,digest:fundPackageDigest(pkg),ready:pkg.format===2}];
+              return [{id:i.id,name:pkg.name,release:pkg.release,digest:fundPackageDigest(pkg),ready:pkg.format>=2}];
             });
             result={signedIn:!!remoteMarket&&owner!=='chives',rows};
           }else{

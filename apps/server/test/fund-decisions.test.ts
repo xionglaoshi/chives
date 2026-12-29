@@ -85,3 +85,15 @@ it('shares the close deadline across minute polls and keeps the 25s opening cap'
     expect((await opening).failure).toMatch(/超时/);
   }finally{vi.useRealTimers();}
 });
+
+it('rejects before fixed sizing and leaves no orders on invalid assessment',async()=>{
+ const policy={maxSinglePct:10,maxTotalPct:20,maxPositions:2,fixedAllocationPct:10};
+ const pool=makePool(2);
+ const input={...basis,pool,assess:true,controls:{policy,blocked:[]}};
+ const model:Planner=async({candidates})=>candidates.map(({code},i)=>({code,budget:i,reason:'证据判断'}));
+ const result=await allocateFund(model,input);
+ expect(result.picks.map(p=>p.budget)).toEqual([0,100000]);
+ const invalid=await allocateFund(async request=>request.candidates.map(({code})=>({code,budget:200,reason:'越权'})),input);
+ expect(invalid.failure).toContain('格式无效');
+ expect(invalid.picks.filter(p=>p.budget)).toHaveLength(0);
+});

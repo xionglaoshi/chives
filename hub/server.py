@@ -223,7 +223,16 @@ PRIVATE_CONTENT=re.compile(r"""["](?:api_?key|password|token|secret|authorizatio
 def verify_package(pkg):
     fields(pkg, "format id name release portrait introduction persona duties review guide strategy",
            "introVideo cards ruleCases historyCases")
-    check(fits(BOT,pkg["id"]) and pkg["format"] in (1,2) and isinstance(pkg["strategy"],dict))
+    check(fits(BOT,pkg["id"]) and pkg["format"] in (1,2,3) and isinstance(pkg["strategy"],dict))
+    spec=pkg["strategy"]
+    check((pkg["format"]==3)==("assessment" in spec))
+    if pkg["format"]==3:
+        assessment=spec["assessment"]
+        check(isinstance(assessment,dict))
+        fields(assessment, "mode thesis entry invalidation")
+        check(assessment["mode"]=="veto-v1" and all(text(assessment[k],1800) for k in ("thesis","entry","invalidation")))
+        check(spec.get("executor")=="fscore" or isinstance(spec.get("mechanical"),dict))
+        check(isinstance(spec.get("execution"),dict) and bool(spec["execution"].get("fixedAllocationPct")))
     for k in ("name","release","portrait","introduction","persona","duties","review","guide"):
         check(text(pkg[k],250000))
     check(pkg["strategy"].get("botId")==pkg["id"] and text(pkg["strategy"].get("title"),250))

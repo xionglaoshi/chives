@@ -66,3 +66,23 @@ it('reports an account failure independently of other accounts and clears it on 
     expect(operations.lastCheck(first.botId)).toBeNull();
   } finally { rmSync(directory,{recursive:true,force:true}); }
 });
+
+it('opens only instance-owned ledgers and resolves current revisions without a template',()=>{
+  const dir=mkdtempSync(join(tmpdir(),'chives-owned-'));
+  try{
+    const root=resolve(import.meta.dirname,'../../..');
+    const strategy={...fundCatalog(root)[0]!,botId:'own_fund',id:'own_fund'};
+    const manager={identity:{id:strategy.botId,instanceId:'one',accountId:'account-one'},
+      paths:{fund:join(dir,'own')},strategy};
+    const instances=new Map([[strategy.botId,manager]]);
+    const fallback=vi.fn();
+    const service=FundOperations.fromInstances(instances,[],root,dir,fallback);
+    expect([...service.accounts.keys()]).toEqual(['own_fund']);
+    expect(fallback).not.toHaveBeenCalled();
+    instances.set('own_fund',{...manager,strategy:{...strategy,rules:'更新后的规则'}});
+    expect(service.currentRules()[0]?.rules).toBe('更新后的规则');
+    instances.set('other_fund',{...manager,identity:{...manager.identity,id:'other_fund'},
+      strategy:{...strategy,botId:'other_fund',id:'other_fund'}});
+    expect(()=>FundOperations.fromInstances(instances,[],root,dir,fallback)).toThrow('冲突');
+  }finally{rmSync(dir,{recursive:true,force:true});}
+});

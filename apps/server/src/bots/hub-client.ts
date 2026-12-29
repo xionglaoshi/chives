@@ -109,7 +109,7 @@ MCowBQYDK2VwAyEAMjV1xeET5RwHZ0IzpWNJatvgeQgrfTY0OHS42v/YG28=
     async privatePackage(input:unknown){
       const cmd=z.strictObject({action:z.literal('restore-private'),botId:z.uuid(),slug:z.string(),digest:z.hash('sha256')}).parse(input);
       const pkg=fundPackageSchema.parse(await call('private-package',{botId:cmd.botId,slug:cmd.slug,digest:cmd.digest}));
-      if(pkg.format!==2||pkg.id!==cmd.slug||fundPackageDigest(pkg)!==cmd.digest)throw Error('私仓版本校验失败');
+      if(pkg.format<2||pkg.id!==cmd.slug||fundPackageDigest(pkg)!==cmd.digest)throw Error('私仓版本校验失败');
       return pkg;
     },
     async publications(after='',target?:string){

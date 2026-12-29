@@ -8,7 +8,40 @@ import { fundExecutor, type FundStrategy } from './catalog.js';
 import type { ReviewInputs } from './fund-review.js';
 import { usesFilingVote } from './composite-strategy.js';
 
+type InstalledManager={
+  identity:{id:string;instanceId:string;accountId:string};
+  strategy:FundStrategy;
+  paths:{fund:string};
+};
+
 export class FundOperations {
+  /** Only installed identities own local accounts. Uninstalled definitions never open a ledger. */
+  static fromInstances(instances:ReadonlyMap<string,InstalledManager>,legacy:FundStrategy[],
+    root:string,dataDir:string,legacyAccount:(id:string)=>string|undefined){
+    const used=new Set<string>(), ids=new Set<string>(), paths=new Set<string>();
+    const rules=legacy.filter(spec=>!instances.has(spec.botId));
+    for(const [id,{identity,strategy,paths:location}] of instances){
+      if(identity.id!==id||strategy.botId!==id||used.has(identity.accountId)||
+         ids.has(identity.instanceId)||paths.has(location.fund))
+        throw Error('基金实例身份、策略归属或账户目录冲突 '+id);
+      used.add(identity.accountId);
+      ids.add(identity.instanceId);
+      paths.add(location.fund);
+      rules.push(strategy);
+    }
+    const result=new FundOperations(rules,root,dataDir,true,
+      id=>instances.get(id)?.identity.accountId??legacyAccount(id),id=>instances.get(id)?.paths.fund);
+    result.instances=instances;
+    return result;
+  }
+  private instances?:ReadonlyMap<string,InstalledManager>;
+  currentRules(){
+    if(!this.instances)return this.catalog;
+    const instances=this.instances;
+    return [...this.catalog.filter(rule=>!instances.has(rule.botId)),
+      ...Array.from(instances.values(),member=>member.strategy)];
+  }
+
   readonly accounts: Map<string,WaveFund>;
   private readonly checks=new Map<string,FundTaskCheck>();
   constructor(readonly catalog:FundStrategy[],root:string,dataDir:string,publishSignals=false,
@@ -44,7 +77,7 @@ export class FundOperations {
     finished:(strategy:FundStrategy,fund:WaveFund)=>Promise<void>|void;
     failed:(strategy:FundStrategy,error:unknown)=>void;
   }) {
-    const queue=this.catalog.filter(spec=>input.enabled(spec)&&this.accounts.get(spec.botId)?.active);
+    const queue=this.currentRules().filter(spec=>input.enabled(spec)&&this.accounts.get(spec.botId)?.active);
     const tick=async(current:FundStrategy)=>{
       const fund=this.accounts.get(current.botId)!;
       const taskId=randomUUID();

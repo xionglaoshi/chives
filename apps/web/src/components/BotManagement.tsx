@@ -102,7 +102,7 @@ export function BotManagement({footer}:{footer?:ReactNode}){
      onUpdate={updated=>{context.onUpdate(updated);void refresh();}}
      onDismissDetails={()=>selectDetails('')}/>,document.body)}
    {guide&&createPortal(<StrategyGuideDialog strategy={guide} onClose={()=>showGuide(undefined)}/>,document.body)}
-   <details className="bm-import"><summary>高级导入与策略包范本</summary><FundBotInstall/></details>
+   <details className="bm-import"><summary>导入已有基金 Bot</summary><FundBotInstall/></details>
  </div>{footer}</>;
 }
 function Preview({value}:{value:Proposal}){
@@ -162,7 +162,7 @@ function Workshop({data}:{data:Data}){
  const [cancelling,cancelBusy]=useState(false);
  const [legacy]=useState(()=>trendDraft(location.hash));
  const [years,setYears]=useState(3);
- const [state,set]=useState<Meeting>(),[pool,pick]=useState<string[]>([]);
+ const [state,set]=useState<Meeting>();
  const [form,edit]=useState<Profile>({id:'',name:legacy?.name??'',portrait:'man-01',introduction:''});
  const [text,write]=useState(legacy?'按日线突破前 '+legacy.entry+' 日高点买入，跌破 '+legacy.exit+' 日均线或满 '+legacy.days+' 日退出，按前 '+legacy.entry+' 日均量的量比降序选股。':'');
  const [error,fail]=useState(''),[busy,wait]=useState(false),[portraits,choose]=useState(false);
@@ -187,7 +187,7 @@ function Workshop({data}:{data:Data}){
    finally{setChecking(false);}
  }
  function apply(d:Meeting,restore=false){
-   set(d);pick(d.pool);
+   set(d);
    if(restore)edit(d.profile);
    if(d.created){
      try{sessionStorage.removeItem(sessionKey);}catch{/* Private browsing. */}
@@ -224,20 +224,19 @@ function Workshop({data}:{data:Data}){
    return ()=>{active=false;};
  },[attempt]);
  useEffect(()=>{if(log.current)log.current.scrollTop=log.current.scrollHeight;},[state?.messages.length,busy]);
- const poolChanged=pool.join()!==(state?.pool??[]).join();
- const changed=!!state&&(poolChanged||Object.keys(profile).some(k=>profile[k as keyof Profile].trim()!==state.profile[k as keyof Profile]));
+ const changed=!!state&&(Object.keys(profile).some(k=>profile[k as keyof Profile].trim()!==state.profile[k as keyof Profile]));
  const current=state?.proposal&&!changed?state.proposal:undefined;
  const unsubmitted=!!text.trim();
  async function post(action:string,mode?:string){
    if(busy)return;
    const turn=epoch.current;
-   const msg=text.trim()||(poolChanged?'请参考我在内置策略模板的选择，和我讨论如何使用它们。':'');
+   const msg=text.trim();
    wait(true);fail('');
    try{
-     const next=await desk<Meeting>('bot-workshop','POST',{id:state?.id,revision:state?.revision,action,mode,profile,pool,
+     const next=await desk<Meeting>('bot-workshop','POST',{id:state?.id,revision:state?.revision,action,mode,profile,
        ...(action==='chat'?{message:msg}:{}),...(['simulate','confirm'].includes(action)?{digest:current?.digest,years,receipt:state?.trialResult?.receipt}:{})});
      if(turn!==epoch.current)return;
-     apply(next);if(action==='start'&&pool.length)pick(pool);if(action==='chat')write('');
+     apply(next);if(action==='chat')write('');
    }catch(e){if(turn===epoch.current)fail(message(e));}finally{if(turn===epoch.current)wait(false);}
  }
  async function restart(){
@@ -247,7 +246,7 @@ function Workshop({data}:{data:Data}){
    try{
      await desk('bot-workshop','POST',{action:'cancel',id:state.id});
      try{sessionStorage.removeItem(sessionKey);}catch{/* Private browsing. */}
-     set(undefined);write('');pick([]);sync('');choose(false);
+     set(undefined);write('');sync('');choose(false);
      edit({id:'',name:'',portrait:'man-01',introduction:''});
      if(legacy)location.replace(openMeeting);
    }catch(e){fail(message(e));}
@@ -269,7 +268,7 @@ function Workshop({data}:{data:Data}){
           <><p>我是总顾问，我们一起来创建Bot。您想改造市场上已有的 Bot，还是从自己的投资理念开始？</p>
            <div className="bm-choices"><button disabled={busy} onClick={()=>void post('start','adapt')}>改造市场 Bot</button>
            <button className="bm-main" disabled={busy} onClick={()=>void post('start','new')}>全新创建</button></div>
-           <p className="bm-hint">改造时可粘贴分享码，或提供 Bot ID 和用户 ID。全新创建也可以参考内置策略模板。确认方案之前不会建账或发布。</p></>}
+           <p className="bm-hint">改造时可粘贴分享码，或提供 Bot ID 和用户 ID。全新创建从投资想法开始。确认方案之前不会建账或发布。</p></>}
          {busy&&<p role="status">总顾问正在处理，请稍候…</p>}
        </div>
        {state?.source&&state.revision===0&&<div>{!state.source.execution&&<ExecutionFields value={limits} change={setLimits} disabled={busy}/>}<button className="bm-main" disabled={busy||!!text.trim()} onClick={()=>void direct()}>不微调，直接创建</button></div>}
@@ -277,14 +276,13 @@ function Workshop({data}:{data:Data}){
        {state&&<form onSubmit={e=>{e.preventDefault();void post('chat');}}>
          <textarea rows={3} aria-label="给总顾问发消息" placeholder={state.mode==='adapt'&&!state.source?'粘贴分享码或输入 Bot ID + 用户 ID':'讲讲您的想法，或提出修改意见…'} value={text} maxLength={5000} disabled={busy} onChange={e=>write(e.target.value)}
            onKeyDown={e=>{if(e.key==='Enter'&&!e.nativeEvent.isComposing&&(e.metaKey||e.ctrlKey)){e.preventDefault();e.currentTarget.form?.requestSubmit();}}}/>
-         {pool.length>0&&<p className="bm-hint">参考策略　{pool.map(k=>data.pool.find(s=>s.id===k)?.title).join('、')}</p>}
          <div className="bm-bar"><small>仅谈公开策略，请勿填写隐私或密钥。</small><div className="bm-choices">
            <button type="button" disabled={cancelling} onClick={()=>void restart()}>{cancelling?'正在取消…':'取消创建'}</button>
-           <button type="submit" className="bm-main" disabled={busy||(!text.trim()&&!poolChanged)}>发送</button></div></div>
+           <button type="submit" className="bm-main" disabled={busy||(!text.trim())}>发送</button></div></div>
        </form>}
        {error&&<p role="alert">{error}</p>}
-       {state?.problem&&(!changed||poolChanged)&&<p role="alert">还不能创建。{state.problem}</p>}
-       {state&&!state.pending.length&&!current&&<button disabled={busy||poolChanged||unsubmitted} onClick={()=>void post('preview')}>重新预检方案</button>}
+       {state?.problem&&(!changed)&&<p role="alert">还不能创建。{state.problem}</p>}
+       {state&&!state.pending.length&&!current&&<button disabled={busy||unsubmitted} onClick={()=>void post('preview')}>重新预检方案</button>}
        {current&&<><Preview value={current}/>
          <p className="bm-hint">确认后独立建账并自动发布。完整策略、模型信息、调研与模拟交易对外公开，可被克隆。自动运行受本机额度设置限制。交易上限由模拟引擎逐笔强制执行。不会连接真实券商。</p>
          {unsubmitted&&<p>请先发送修改意见，或清空输入框再确认。</p>}
@@ -312,13 +310,6 @@ function Workshop({data}:{data:Data}){
          <small>{profile.id?'完整 ID　'+profile.id:'小写字母开头，支持数字和下划线，自动补 _fund。'}</small>
          <label>简介 · {Array.from(form.introduction).length}/100<textarea rows={3} value={form.introduction} onChange={e=>edit({...form,introduction:Array.from(e.target.value).slice(0,100).join('')})}/></label>
        </fieldset>
-       <details className="bm-pool"><summary>内置策略模板 · 已选 {pool.length} / {data.pool.length}</summary>
-         <p>最多选 8 项。选好后发送给总顾问讨论，不会自动采用。</p>
-         {data.pool.map(s=><div key={s.id}>
-           <label><input type="checkbox" disabled={busy||(!pool.includes(s.id)&&pool.length>=8)} checked={pool.includes(s.id)}
-             onChange={e=>pick(e.target.checked?[...pool,s.id]:pool.filter(k=>k!==s.id))}/>{s.title}</label>
-           <details><summary>{intervals[s.cadence]} · 查看规则</summary><p>{s.rules}</p></details></div>)}
-       </details>
        {state&&(!state.source||state.revision>0)&&<section className="bm-check"><h4>待确认 · {state.pending.length}</h4>
          {state.pending.length?<ol>{state.pending.map(k=><li key={k}>{data.questions[k]}</li>)}</ol>:<p>{current?"策略问题已明确，请核对资料和方案。":"请补全资料并通过方案预检。"}</p>}
          {!!Object.keys(state.answers).length&&<details><summary>已确认的细节</summary>{Object.entries(state.answers).map(([k,v])=><p key={k}><b>{data.questions[k]}</b><br/>{v}</p>)}</details>}

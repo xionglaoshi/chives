@@ -28,6 +28,21 @@ def sample(n):
     return key,recovery,dict(uid=uid,bot="sample_fund",state=state,seq=1,stamp="2025-04-09T07:00:00Z",package=pkg)
 
 
+class AssessmentPackageTests(unittest.TestCase):
+    def test_requires_explicit_assessment_version(self):
+        from server import verify_package
+        pkg=sample(1)[2]["package"]
+        pkg["strategy"].update(executor="fscore",execution=dict(fixedAllocationPct=10),
+            assessment=dict(mode="veto-v1",thesis="改善",entry="核验",invalidation="失效"))
+        with self.assertRaises(Invalid):
+            verify_package(pkg)
+        pkg["format"]=3
+        verify_package(pkg)
+        del pkg["strategy"]["assessment"]
+        with self.assertRaises(Invalid):
+            verify_package(pkg)
+
+
 class Tests(unittest.TestCase):
     def setUp(self):
         tmp=tempfile.TemporaryDirectory()

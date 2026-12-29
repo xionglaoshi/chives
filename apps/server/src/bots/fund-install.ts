@@ -110,10 +110,17 @@ export function readInstalledFund(installationRoot: string, id: string) {
   const changed=!isDeepStrictEqual(strategy,configuration(pkg));
   const parameters={execution:strategy.execution,nativeParameters:strategy.nativeParameters,
     mechanical:strategy.mechanical,composite:strategy.composite};
+  const method=strategy.assessment;
+  const methodGuide=method?[
+    '## 本版投资判断',method.thesis,'### 放行与观望',method.entry,'### 判断失效',method.invalidation,
+    '### 本版执行条件',...(strategy.executor==='fscore'?['九项评分入场下限 '+strategy.nativeParameters?.minimumScore+' 分。']:[]),
+    '模型只能放行或否决，固定目标仓位 '+strategy.execution?.fixedAllocationPct+'%。交易上限另行检查。',
+    '下方保留创建时的说明。历史示例中的数值不覆盖当前执行条件。',
+  ].join('\n\n')+'\n\n':'';
   const guide=changed?['## 当前生效的交易规则','本机策略已换版。以下参数优先于原说明中的示例和阈值。',
     '```json\n'+JSON.stringify(parameters,null,2)+'\n```','## 策略说明',activePackage.guide].join('\n\n'):activePackage.guide;
   publishStrategyFile(paths.strategy,'strategy.json',rules);
-  publishStrategyFile(paths.strategy,'strategy.md',guide);
+  publishStrategyFile(paths.strategy,'strategy.md',methodGuide+guide);
   return {identity,strategy,manifest,persona:activePackage.persona,introduction:activePackage.introduction,
     duties:activePackage.duties,review:activePackage.review,introVideo:activePackage.introVideo,
     guide:activePackage.guide,originalPersona:pkg.persona,originalCards:pkg.cards,paths,revisions,configuration,activeDigest:fundPackageDigest(activePackage)};
@@ -271,7 +278,7 @@ export function prepareFundInstall(raw:unknown,context:FundInstallContext){
     return {existing,pending,id:allocated.id,name,digest,owner,pkg,market,provenance,directory,request};
   }
 
-  if(pkg.format!==currentFundPackageFormat&&!provenance)
+  if(pkg.format<currentFundPackageFormat&&!provenance)
     throw Error('新建基金 Bot 须使用格式 '+currentFundPackageFormat+' 的创建包。已有账户与已核验的历史发行包可继续使用。');
 
   if ([...context.reservedNames,...installed.map(row=>row.name),...reservations.map(row=>row.name)].some(row=>row.trim().normalize()===name)) {
@@ -302,7 +309,7 @@ function checkCreationRuleCases(prepared:ReturnType<typeof prepareFundInstall>,c
     return context.historyVerification.results;
   }
   if(pkg.ruleCases)return verifyFundRuleCases(context.repoRoot??DEFAULT_REPO_ROOT,pkg.strategy,pkg.ruleCases);
-  if(pkg.format===currentFundPackageFormat&&((!context.provenance&&!context.catalogWorkshop)||canVerifyFundRuleCases(pkg.strategy)))
+  if(pkg.format>=currentFundPackageFormat&&((!context.provenance&&!context.catalogWorkshop)||canVerifyFundRuleCases(pkg.strategy)))
     throw Error('创建包须提供入场、拒买、退出和缺数的可运行策略案例');
 }
 

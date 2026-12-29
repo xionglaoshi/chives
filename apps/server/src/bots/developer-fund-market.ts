@@ -8,7 +8,7 @@ import {isLocalFundId} from './fund-paths.js';
 
 const inventory=z.strictObject({
   format:z.literal(1),kind:z.literal('developer-drafts'),
-  rows:z.array(z.strictObject({id:z.string().refine(isLocalFundId),strategy:z.string(),packageFormat:z.union([z.literal(1),z.literal(2)]).optional(),
+  rows:z.array(z.strictObject({id:z.string().refine(isLocalFundId),strategy:z.string(),packageFormat:z.union([z.literal(1),z.literal(2),z.literal(3)]).optional(),
     sha256:z.string().regex(/^[a-f0-9]{64}$/),validated:z.literal(true)})).max(500),
 });
 function jsonFile(path:string){

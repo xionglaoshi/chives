@@ -35,10 +35,16 @@ export const fundStrategySchema = z.strictObject({
       &&(!rule.relativeTo||Object.hasOwn(focus.metrics,rule.relativeTo))),'主动思考须引用已登记的复盘指标'),
   executor: z.enum(builtInExecutors).optional(),
   execution:executionPolicy.optional(),
+  assessment:z.strictObject({mode:z.literal('veto-v1'),thesis:nonempty.max(1800),entry:nonempty.max(1800),
+    invalidation:nonempty.max(1800)}).optional(),
   nativeParameters:z.record(z.string(),z.number()).optional(),
   mechanical: mechanicalStrategy.optional(),
   composite: compositeStrategy.optional(),
 }).superRefine((spec,ctx)=>{
+  if(spec.assessment&&!spec.mechanical&&spec.executor!=='fscore')
+    ctx.addIssue({code:'custom',message:'该计算方式尚未声明模型审查证据'});
+  if(spec.assessment&&!spec.execution?.fixedAllocationPct)
+    ctx.addIssue({code:'custom',message:'模型审查需要明确固定仓位比例'});
   const builtIn=builtInExecutors.some(id=>id===spec.id);
   if(spec.executor&&(spec.mechanical||spec.composite||builtIn&&(spec.executor!==spec.id||!spec.nativeParameters)))
     ctx.addIssue({code:'custom',path:['executor'],message:'专用执行器副本须使用独立策略 ID'});

@@ -125,7 +125,7 @@ function orderBasisReader(days: readonly FundDay[], opening?: OpeningPlan) {
 type ClosePrice={code:string;close:number;factor:number;volume:number};
 type ValuationCorrection={date:string;recordedAt:string;settlementHash:string;source:'cn-daily-store';prices:ClosePrice[];equity:number};
 type RuleTransition={from:string;to:string;effectiveDay:string;at:string;receipt:string;previous:FundStrategy};
-type RuleConfiguration=Pick<FundStrategy,'mechanical'|'composite'|'cadence'|'executor'|'nativeParameters'|'execution'>;
+type RuleConfiguration=Pick<FundStrategy,'mechanical'|'composite'|'cadence'|'executor'|'nativeParameters'|'execution'|'assessment'>;
 type State={replayThrough?:string;trashedAt?:string;id:string;created:string;status:'running'|'paused'|'archived';version:string;
   changed:string;scope?:FundScope;days:FundDay[];live?:FundDay;opening?:OpeningPlan;note:string;revision:number;
   closeRetry?:CloseRetry;
@@ -505,7 +505,7 @@ export function fundRuleVersions(strategyId:string,config?:RuleConfiguration){
     : strategyId+(config?.executor?'/executor-'+executor:'')+'-v1'+
       (config?.nativeParameters?'/rules-'+ruleDigest(config.nativeParameters,config.cadence):'')+'/model-v2';
   const version=config?.execution?coreVersion+'/limits-'+ruleDigest(config.execution,config.cadence):coreVersion;
-  return {executor,boardVersion,version};
+  return {executor,boardVersion,version:config?.assessment?version+'/assessment-'+ruleDigest(config.assessment,config.cadence):version};
 }
 
 export function appliedFundRule(directory:string,accountId:string,receipt:string){
@@ -1120,7 +1120,7 @@ export class WaveFund {
     let picks:Allocation=[],failure='',decision:FundDecision|undefined;
     if(signals.length){
       if(this.openingAllocation?.fingerprint!==fingerprint||this.openingAllocation.session!==session){
-        const task=allocateFund(plan,{date:reference,targetDay:session,phase:'opening',cash,
+        const task=allocateFund(plan,{assess:!!this.config?.assessment,date:reference,targetDay:session,phase:'opening',cash,
           controls:controls(this.config?.execution,calendar,session,s.days),
           positions:day.positions,pool:signals,version:this.version,snapshot:boardHash,milliseconds:Math.min(25_000,untilOpen()),now,reserved});
         this.openingAllocation={fingerprint,session,task};
@@ -1188,7 +1188,7 @@ export class WaveFund {
     // Restore the short pre-open budget as soon as morning preparation starts.
     const untilPrep=Date.parse(retry.target+'T08:30:00+08:00')-+now();
     const retryWindow=untilPrep>25_000?Math.min(120_000,untilPrep):25_000;
-    const {picks,decision,failure}=await allocateFund(plan,{date:retry.reference,targetDay:retry.target,
+    const {picks,decision,failure}=await allocateFund(plan,{assess:!!this.config?.assessment,date:retry.reference,targetDay:retry.target,
       controls:controls(this.config?.execution,calendar,retry.target,s.days),
       phase:'close',cash,positions:settled.positions,pool:retry.remaining,version:this.version,
       snapshot:settled.snapshot,milliseconds:Math.min(retryWindow,untilOpen()),now,reserved});
@@ -1227,7 +1227,7 @@ export class WaveFund {
     this.checkLedger();
     const at=now(),stamp=localTime(at),date=stamp.slice(0,10),time=stamp.slice(11);
     const current=this.state!;
-    if(this.config?.execution?.fixedAllocationPct)modelReady=()=>true;
+    if(this.config?.execution?.fixedAllocationPct&&!this.config.assessment)modelReady=()=>true;
     const openingOnly=!!openingBoard&&this.executor==='earnings';
     const pendingValuations=current.days.filter(day=>day.equity===null&&day.gaps.length&&!current.valuations?.[day.date]
       &&day.date+'T15:00'<=stamp&&Date.parse(day.generated)<=+at);
@@ -1409,7 +1409,7 @@ export class WaveFund {
         const missingComponents=board.coverage.componentIssues?.join('、');
         const eligible=!openingOnly&&!missingStrategyData&&!missingComponents&&running&&d===date
           &&localTime(new Date(s.changed))<d+cutoff&&!day.gaps.length;
-        const allocation=eligible&&allCandidates.length?await allocateFund(plan,{date:d,phase:'close',cash:day.cash,
+        const allocation=eligible&&allCandidates.length?await allocateFund(plan,{assess:!!this.config?.assessment,date:d,phase:'close',cash:day.cash,
           controls:controls(this.config?.execution,calendar,targetDay,[...s.days,day]),
           ...(targetDay?{targetDay}:{}),positions:day.positions,pool:allCandidates,version:this.version,snapshot,milliseconds:120_000,now}):undefined;
         const {picks=[],failure=''}=allocation??{};

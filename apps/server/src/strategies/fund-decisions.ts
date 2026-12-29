@@ -89,7 +89,7 @@ export function fixedAllocations(guard:Controls,cash:number,positions:Position[]
 
 export async function allocateFund(plan:Planner,data:{date:string;phase:Phase;targetDay?:string;
   cash:number;positions:Position[];pool:WaveStock[];version:string;snapshot:string;milliseconds:number;now:()=>Date;
-  reserved?:(Allocation[number]&{sector?:string|undefined})[];controls?:Controls|undefined}){
+  assess?:boolean;reserved?:(Allocation[number]&{sector?:string|undefined})[];controls?:Controls|undefined}){
   const {date,phase,cash,pool,now}=data;
   const deadline=performance.now()+data.milliseconds;
   const ranked=[...new Map(pool.map(candidate=>[candidate.code,candidate])).values()];
@@ -113,7 +113,21 @@ export async function allocateFund(plan:Planner,data:{date:string;phase:Phase;ta
     if(remaining<=0){failure=deadlineMessage;break;}
     // All close batches share one deadline, including host pickup time.
     const batchLimit=phase==='opening'?25_000:120_000;
-    const choose:Planner=guard?.policy.fixedAllocationPct?
+    const choose:Planner=data.assess?async(input,runtime)=>{
+      if(!guard?.policy.fixedAllocationPct)throw Error('缺少固定仓位');
+      const reviewed=await plan(input,runtime);
+      const rows=new Map(reviewed.map(row=>[row.code,row]));
+      if(reviewed.length!==input.candidates.length||!input.candidates.every(c=>rows.has(c.code)))
+        throw Error('审查结果与候选不一致');
+      const approved=input.candidates.filter(c=>rows.get(c.code)?.budget===1);
+      const sized=new Map(fixedAllocations(guard,grossCash,data.positions,reserved,approved).map(row=>[row.code,row]));
+      return input.candidates.map(c=>{
+        const row=rows.get(c.code)!;
+        if(row.budget!==0&&row.budget!==1)throw new AppError(502,'assessment_format','审查仅允许通过或否决');
+        const size=sized.get(c.code);
+        return {...row,budget:size?.budget??0,...(size&&!size.budget?{reason:size.reason}:{})};
+      });
+    }:guard?.policy.fixedAllocationPct?
       async input=>fixedAllocations(guard,grossCash,data.positions,reserved,input.candidates):plan;
     const batch=await runBatch(choose,{date,cash:(toCents(cash)-spent)/100,positions:structuredClone(data.positions),
       candidates:structuredClone(candidates.slice(offset,offset+batchSize)),batch:{index:offset/batchSize+1,total},

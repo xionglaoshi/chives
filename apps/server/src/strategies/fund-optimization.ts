@@ -48,6 +48,8 @@ export function optimizationEvidence(history:readonly FundDay[],version:string){
     trades:day.trades.map(({code,side,status,shares,price,cost,realizedPnl})=>({code,side,status,shares,price,cost,realizedPnl})),
     signals:day.closeReview?.checks.find(check=>check.label==='买入信号')?.detail.match(/[0-9]+(?=\s*(?:只|个))/g)?.map(Number),
     held:day.positions.length,plans:day.pending.filter(order=>order.side==='买入').length,
+    ...(day.decision?.version.includes('/assessment-')?{assessments:day.decision.batches.flatMap(b=>
+      b.accepted.map(a=>({allocated:a.budget>0,reason:a.reason}))).slice(0,12)}:{}),
     omitted:day.omissions.length,
     checks:day.closeReview?.checks,
     findings:day.closeReview?.thinking?.map(({id,title,codes})=>({id,title,count:codes.length})),
@@ -70,12 +72,12 @@ export function reviewFundOptimization(provider:ModelProviderStore,model:string,
   const {executor,cadence,execution,nativeParameters,mechanical,composite}=fundRuleTemplate(pkg.strategy);
   const anchor=evidence.rows[0]?.equity;
   return summarize(provider,model,{
-    strategy:{executor,cadence,execution,nativeParameters,mechanical,composite,reviewFocus:pkg.strategy.reviewFocus},
+    strategy:{assessment:pkg.strategy.assessment,executor,cadence,execution,nativeParameters,mechanical,composite,reviewFocus:pkg.strategy.reviewFocus},
     followUp:evidence.followUp,
     reviewChecklist:pkg.review.slice(0,2000),
     evidence:evidence.rows.map(row=>({
       date:row.date,changeFromFirst:row.equity!==null&&anchor?row.equity/anchor-1:null,
-      held:row.held,plannedBuys:row.plans,signalCounts:row.signals,omitted:row.omitted,
+      assessments:row.assessments,held:row.held,plannedBuys:row.plans,signalCounts:row.signals,omitted:row.omitted,
       trades:row.trades.map(({side,status,price,realizedPnl})=>({
         side,status,filled:price!==null,pnlDirection:realizedPnl===undefined?null:Math.sign(realizedPnl),
       })),

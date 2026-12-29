@@ -29,7 +29,7 @@ export const boardLayout=z.array(z.strictObject({
 })).min(3).max(7).refine(items=>new Set(items.map(item=>item.id)).size===items.length&&
   new Set(items.map(item=>item.label)).size===items.length,'选股卡片和名称不得重复');
 export const fundPackageSchema = z.strictObject({
-  format: z.union([z.literal(1), z.literal(currentFundPackageFormat)]),
+  format: z.union([z.literal(1), z.literal(currentFundPackageFormat), z.literal(3)]),
   id,
   name: title,
   release: version,
@@ -52,7 +52,9 @@ export const fundPackageSchema = z.strictObject({
   }
   if(value.ruleCases&&value.historyCases)
     ctx.addIssue({code:'custom',path:['historyCases'],message:'每个创建包选用一种案例输入格式'});
-  if (value.format === currentFundPackageFormat) {
+  if((value.format===3)!==!!value.strategy.assessment)
+    ctx.addIssue({code:'custom',message:'带模型审查的策略需要格式 3，禁止降级丢失审查规则'});
+  if (value.format >= currentFundPackageFormat) {
     const required = fundCreationLimits.guideHan[value.strategy.composite ? 'composite' : 'single'];
     const count = value.guide.match(/\p{Script=Han}/gu)?.length ?? 0;
     if (count < required) {

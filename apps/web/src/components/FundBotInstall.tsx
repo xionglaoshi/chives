@@ -2,7 +2,6 @@ import {BotHostStatus} from './HostNotice';
 import { useState } from 'react';
 import { fundCreationLimits } from '@chives/server/protocol';
 import { desk } from './deskApi';
-import { saveBlob } from './userLibraryModel';
 
 type InstallRequest={requestId:string;package:unknown;name?:string};
 type Preview={id:string;name:string;fullId:string|null;strategyTitle:string;existing:boolean;
@@ -17,7 +16,7 @@ function readInstallRequest(value:unknown):InstallRequest {
       name!==undefined&&typeof name!=='string')throw Error('创建请求必须包含请求编号和基金 Bot 包。');
     return {requestId:value.requestId,package:value.package,...(typeof name==='string'?{name}:{})};
   }
-  if('lineage' in value)throw Error('这是已导出的 Bot 资料包。来自 Bot 市场的版本请从市场领用，个人新建请使用创建范本。');
+  if('lineage' in value)throw Error('这是已导出的 Bot 资料包。来自 Bot 市场的版本请从市场领用，个人新建请使用创建会议。');
   return {requestId:crypto.randomUUID(),package:value};
 }
 
@@ -39,15 +38,7 @@ export function FundBotInstall(){
   return <section className="strategy-tile fund-bot-install" aria-label="导入策略包">
     <BotHostStatus/>
     <p>创建后默认开启自动运行，受全部 Bot 的设置限制，使用模型时会消耗你的 Agent 额度。完整策略、调研股票、模型与模拟仓记录将公开，其他用户可克隆。请勿填写私人资料或凭证。</p>
-    <p>请在 strategy.execution 中明确 maxSinglePct（单票 %）、maxTotalPct（总仓 %）和 maxPositions（持股数）。新建包使用格式 {fundCreationLimits.packageFormat}。单一策略详解至少 {fundCreationLimits.guideHan.single} 个汉字，复合策略至少 {fundCreationLimits.guideHan.composite} 个汉字。</p>
-    <div className="strategy-actions">
-      {(['single','composite'] as const).map(kind=><button key={kind} type="button" disabled={busy}
-        onClick={()=>void run(async()=>{
-          const data=await desk<unknown>('fund-bot-install-template?kind='+kind);
-          const file:InstallRequest={requestId:crypto.randomUUID(),package:data};
-          saveBlob(new Blob([JSON.stringify(file,null,2)+'\n'],{type:'application/json'}),'chives-'+kind+'-fund.json');
-        })}>下载{kind==='single'?'单策略':'复合策略'}范本</button>)}
-    </div>
+    <p>请在 strategy.execution 中明确 maxSinglePct（单票 %）、maxTotalPct（总仓 %）和 maxPositions（持股数）。旧包支持格式 {fundCreationLimits.packageFormat}，含模型审查的专属策略使用格式 3。单一策略详解至少 {fundCreationLimits.guideHan.single} 个汉字，复合策略至少 {fundCreationLimits.guideHan.composite} 个汉字。</p>
     <label>选择本机基金 Bot 包（JSON）<input type="file" accept=".json,application/json" disabled={busy}
       onChange={event=>{
         const file=event.currentTarget.files?.[0];

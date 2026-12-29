@@ -2,7 +2,7 @@ import {expect,it,vi} from 'vitest';
 import {BotWorkshop,questions} from '../src/bots/workshop.js';
 import {fundCatalog} from '../src/strategies/catalog.js';
 import {DEFAULT_REPO_ROOT} from '../src/config.js';
-import {previewFundPackage} from '../src/bots/fund-install.js';
+import {installFundPackage,readInstalledFund,previewFundPackage} from '../src/bots/fund-install.js';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -161,4 +161,33 @@ it('drives the same workshop from an Agent, stopping at a simulation receipt',as
     expect(actions).toEqual(['start','chat','simulate']);
     expect(install).not.toHaveBeenCalled();
   }finally{server.close();rmSync(dir,{recursive:true,force:true});}
+});
+
+it('creates a financial assessment with no registered templates',async()=>{
+ const workshop=new BotWorkshop([]);
+ const root=mkdtempSync(join(tmpdir(),'chives-owned-workshop-'));
+ try{
+  const ask=vi.fn(async()=>JSON.stringify({reply:'请核对',answers,plan:{execution:{...execution,fixedAllocationPct:10},
+    title:'财务修复',kind:'financial',minimumScore:8,layout}}));
+  const callbacks:Parameters<BotWorkshop['handle']>[1]={ask,install:vi.fn(),market:{read:vi.fn(),cloneSpec:vi.fn()},
+    portraits:['man-01'],preview:async value=>previewFundPackage(value,{installationRoot:root,
+      ownerId:'local',reservedIds:[],reservedNames:[],now:new Date(),catalogWorkshop:true})};
+  const start=await workshop.handle({action:'start',profile,mode:'new'},callbacks);
+  const chat={action:'chat',id:start.id,revision:start.revision,message:'财务反转'};
+  await expect(workshop.handle({...chat,pool:['fscore']},callbacks)).rejects.toThrow('取消模板');
+  const next=await workshop.handle(chat,callbacks);
+  expect(next.problem).toBeUndefined();
+  expect(next.proposal?.package.strategy).toMatchObject({botId:profile.id,assessment:{mode:'veto-v1'},
+    executor:'fscore',nativeParameters:{minimumScore:8}});
+  const pkg=next.proposal!.package;
+  expect(pkg.format).toBe(3);
+  const context={installationRoot:root,ownerId:'local',reservedIds:[],reservedNames:[],now:new Date(),catalogWorkshop:true as const};
+  const request={requestId:crypto.randomUUID(),package:pkg};
+  const identity=installFundPackage(request,context);
+  expect(installFundPackage(request,context)).toEqual(identity);
+  const installed=readInstalledFund(root,identity.id);
+  expect(installed.strategy.assessment).toEqual(pkg.strategy.assessment);
+  expect(installed.identity.accountId).toBe(identity.accountId);
+  expect(()=>previewFundPackage({...request,package:{...pkg,format:2}},context)).toThrow('格式 3');
+ }finally{rmSync(root,{recursive:true,force:true});}
 });

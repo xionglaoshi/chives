@@ -11,7 +11,7 @@ import { readValuationRows, type readStrategyEvidence, type ValuationRow } from 
 
 type ArchivedValuation=Pick<NonNullable<ReturnType<typeof readStrategyEvidence>>,'valuation'|'valuationHash'> & {board?:WaveDay};
 type ComparisonInput=Pick<ReplayInput,'calendar'|'from'|'through'|'daily'|'opening'|'openingOrigin'|'corporateActions'>
-  & {archivedValuation?:(day:string)=>ArchivedValuation|undefined};
+  & {assessmentPlanner?:(strategy:FundStrategy)=>NonNullable<ReplayInput['plan']>;archivedValuation?:(day:string)=>ArchivedValuation|undefined};
 const valuationDigest=(rows:readonly unknown[])=>createHash('sha256').update(JSON.stringify(rows)).digest('hex');
 function archiveMatches(archived:readonly ValuationRow[],current:readonly ValuationRow[]){
   const byCode=new Map(current.map(row=>[row.code,row]));
@@ -95,6 +95,7 @@ export async function compareFundRules(input:ComparisonInput,
     const results=[];
     for(const configuration of compare){
       const report=await replayFund({...input,repoRoot,configuration,strategy:configuration.id,
+        ...(configuration.assessment&&input.assessmentPlanner?{plan:input.assessmentPlanner(configuration)}:{}),
         opening:day=>openingByDay.get(day),
         valuation:day=>valuations.get(day),
         load:async day=>{

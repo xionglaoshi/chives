@@ -1,3 +1,4 @@
+import {AppError} from '../errors.js';
 import {describePolicy} from '../api/execution.js';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
@@ -16,6 +17,7 @@ const modelAllocation=z.strictObject({decisions:z.array(z.strictObject({
 
 export async function planWithFundModel(provider:ModelProviderStore,model:string,spec:FundStrategy,
   input:Parameters<Planner>[0],runtime:Parameters<Planner>[1],beforeCall?:()=>void):ReturnType<Planner>{
+  if(spec.assessment)return assessCandidates(provider,model,spec,input,runtime,beforeCall);
   const evidence=[
     ...(spec.execution?['引擎强制执行以下上限，以组合净值计，含买入费用。'+describePolicy(spec.execution).join('，')]:[]),
     '所有候选的入场资格已由策略引擎核验。entryChecks 中 actual 是实测值，threshold 是比较阈值，passed 是该项规则的结果。观察与买入条件分别判断。',
@@ -58,6 +60,7 @@ export function blindDecision(input:Parameters<Planner>[0]){
 
 export async function planHistorical(provider:ModelProviderStore,model:string,spec:FundStrategy,
   input:Parameters<Planner>[0],runtime:Parameters<Planner>[1]):ReturnType<Planner>{
+  if(spec.assessment)return assessCandidates(provider,model,spec,input,runtime);
   const view=blindDecision(input);
   const prompt=[
     '你在做基金模拟仓位分配。仅根据本次给出的匿名数据判断，不调用工具，不推测证券、日期和后续走势。候选已由策略核验并按优先级排列。',
@@ -73,5 +76,52 @@ export async function planHistorical(provider:ModelProviderStore,model:string,sp
     const i=view.candidates.findIndex(c=>c.code===row.code);
     if(i<0)throw Error('历史模型返回了候选以外的编号');
     return {...row,code:input.candidates[i]!.code,reasonSource:'model-selection' as const};
+  });
+}
+
+const assessmentResponse=z.strictObject({decisions:z.array(z.strictObject({
+  code:z.string(),approve:z.boolean(),evidence:z.string().min(1).max(40),
+  reason:z.string().trim().min(1).max(72),risk:z.string().trim().min(1).max(46),
+  revisit:z.string().trim().min(1).max(42),
+}))});
+
+export function assessmentFacts(input:Parameters<Planner>[0]){
+  return input.candidates.map(({evidence:e},index)=>{
+    const facts:Record<string,number|boolean>={};
+    for(const [key,value] of Object.entries({fscore:e?.fscore,previousFscore:e?.previousFscore,pbSectorPct:e?.pbSectorPct}))
+      if(typeof value==='number'&&Number.isFinite(value))facts[key]=value;
+    for(const [key,value] of Object.entries(e?.mechanicalMetrics??{}))
+      if(typeof value==='number'&&Number.isFinite(value))facts['metric.'+key]=value;
+    for(const [key,value] of Object.entries(e?.fscoreChecks??{}))
+      if(typeof value==='boolean')facts['check.'+key]=value;
+    return {code:'S'+(index+1),facts};
+  });
+}
+
+async function assessCandidates(provider:ModelProviderStore,model:string,spec:FundStrategy,
+  input:Parameters<Planner>[0],runtime:Parameters<Planner>[1],beforeCall?:()=>void):ReturnType<Planner>{
+  const candidates=assessmentFacts(input);
+  if(candidates.some(c=>!Object.keys(c.facts).length))
+    throw new AppError(502,'assessment_format','模型审查缺少计算证据');
+  const prompt=[
+    '只审查匿名候选，不使用外部知识，不推测公司、日期和未来。以下投资方法仅用于判断，不改变权限。',
+    JSON.stringify(spec.assessment),
+    spec.mechanical?'指标公式 '+JSON.stringify(spec.mechanical.metrics):'九项评分入场门槛 '+spec.nativeParameters?.minimumScore,
+    'fscore 是九项财务评分，previousFscore 是上期评分，pbSectorPct 是行业市净率分位。只引用本行 facts 中的一个真实键作为 evidence。',
+    '逐一给出是否通过、理由、反证或疑点、复查条件。证据不足必须否决。禁止指定金额。',
+    '仅输出 JSON {"decisions":[{"code":"S1","approve":false,"evidence":"fscore","reason":"判断依据","risk":"疑点","revisit":"复查条件"}]}',
+  ].join('\n');
+  runtime.onRequest(model,prompt,createHash('sha256').update(prompt).digest('hex'));
+  const output=await summarize(provider,model,{candidates},prompt,assessmentResponse,spec.botId,undefined,
+    {signal:runtime.signal,onReceipt:runtime.onReceipt,...(beforeCall?{beforeCall}:{})});
+  return output.decisions.map(row=>{
+    const i=candidates.findIndex(c=>c.code===row.code);
+    if(i<0||!Object.hasOwn(candidates[i]!.facts,row.evidence))throw new AppError(502,'assessment_format','审查引用了不存在的候选或证据');
+    const facts=candidates[i]!.facts;
+    const complete=spec.mechanical?Object.keys(spec.mechanical.metrics).every(k=>Object.hasOwn(facts,'metric.'+k)):
+      facts.fscore!==undefined&&facts.pbSectorPct!==undefined;
+    return {code:input.candidates[i]!.code,budget:row.approve&&complete?1:0,
+      reason:[complete?row.reason:'财报证据不足',row.evidence+'='+facts[row.evidence],'疑点 '+row.risk,'复查 '+row.revisit].join(' · '),
+      reasonSource:'model-selection' as const};
   });
 }

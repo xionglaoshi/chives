@@ -159,6 +159,7 @@ export class FundRevisionStore {
   }
   private storeDraft(previous:FundPackage,pkg:FundPackage,reason:string,now:Date,source?:FundProposalSource):FundRevision {
     const base=fundPackageDigest(previous),digest=fundPackageDigest(pkg);
+    if(previous.format!==pkg.format)throw Error('换版不能绕过原有审查模式');
     if(previous.strategy.execution&&!pkg.strategy.execution)throw Error('已经生效的交易上限不能移除，请明确新的数值');
     if(base===digest)throw Error('提案没有修改内容');
     if(pkg.id!==this.original.id||pkg.name!==this.original.name||pkg.release!==this.original.release

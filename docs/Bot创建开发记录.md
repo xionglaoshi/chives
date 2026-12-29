@@ -4,11 +4,19 @@
 
 一次建立一套可执行策略，独立模拟、核账、确认、安装，再开始下一套。UI 收集用户意见、展示规则和模拟结果。Codex 也可以从命令行提交相同意见。两者都调用本机 [BotWorkshop](../apps/server/src/bots/workshop.ts)，由总顾问补问、形成候选规则，后台负责校验、回放和安装。安装后基金 Bot 的策略和模拟历史会进入公开市场。总顾问不参加基金策略复盘。
 
+## 专属策略开发版 · 2026-12-29
+
+总顾问从投资假设、反证、入场、退出和仓位约束组织创建会议。新建不提交 pool。命令行与图形入口使用同一个服务。日线技术指标由 mechanical 描述，财报九项评分走 financial 并明确 minimumScore。必须给出固定目标仓位和原有三项上限，禁止擅自替用户决定。观点验证原样接续及旧包另走兼容路径。
+
+含模型审查的包采用格式 3。strategy.assessment 保存投资假设、入场判断和失效条件。程序先筛候选，模型只看匿名的数值或布尔证据，逐项返回是否通过、依据键、理由、疑点及复查条件。程序校验候选和证据引用，根据已放行名单计算金额。失效输入不得产生新买单。原始记录可供复盘。同一计算定义下改变判断规则须产生不同经营版本。问答只在涉及基金的任务加载相关规则。
+
+升级时先验证市场服务支持格式 3，再开放新版发行。旧版包不自动改变交易行为。当前模型审查能力限于已提供的指标，不能从评分推断未给出的财报原文。重演历史需要相同的模型审查，未提供时拒绝用机械基准替代。安装先核验摘要，换版检查同一账户、原版和回执。
+
 ## 第一次实施记录 · 0.54.0
 
 [命令行程序](../scripts/fund-bot-create.mjs)增加三个入口。在安装目录运行，默认连接本机 8888。需求文件保存在源码库外，不加入公开提交。
 
-1. 执行 `node scripts/fund-bot-create.mjs --plan 需求.json`。输入包含 profile（id、name、portrait、introduction）、message 和可选的 years（默认 3，可取 1 至 5）、pool（策略 ID 列表）。只用于全新创建。message 讲清盈利逻辑、股票池、信号时点、排序、进出、仓位三项上限、调仓、异常处理和复盘重点。后台依次执行 start、chat，方案齐全才 simulate。即使模拟盈利也停在结果页。
+1. 执行 `node scripts/fund-bot-create.mjs --plan 需求.json`。输入包含 profile（id、name、portrait、introduction）、message 和可选的 years（默认 3，可取 1 至 5）。只用于全新创建。message 讲清盈利逻辑、股票池、信号时点、排序、进出、仓位三项上限、调仓、异常处理和复盘重点。后台依次执行 start、chat，方案齐全才 simulate。即使模拟盈利也停在结果页。
 2. 执行 `node scripts/fund-bot-create.mjs --workshop 本轮.json` 继续同一会议。读取用 action=read 和 id。补充用 action=chat、id、最新 revision 和 message。缺项见 pending，编译冲突见 problem。修改后重新用 action=simulate、id、revision、digest（取 proposal.digest）和 years。取消用 action=cancel 和 id。请求中断先 read，保留原会议，避免重复付费。会议闲置超过 24 小时或服务重启后可能过期。
 3. 逐日核对试验编号、策略摘要、样本时间、起始 100 万元、期末权益、交易、回撤、成本、资料缺口与基准。allowed 只说明能接续账本。重建项目还需核实扣费后盈利，记录失败版及原因，另留未参与调参的时段验证。亏损、无有效交易、数据不足或用户尚未决定保留时不安装。
 4. 用户确认公开并保留后，传 action=confirm、id、最新 revision、digest、years 和 trialResult.receipt 对应的 receipt。以返回的 created、账户状态、策略版本、账本接续、每周任务及市场回读为验收依据。预览和测试不能算作已创建。安装包导入和克隆另见[创建规范](基金型Bot创建规范.md)。
