@@ -10,6 +10,8 @@ type Profile={name:string;id:string;portrait:string;introduction:string};
 type Day={date:string;equity:number|null;selected?:string[];fills?:string[];holdings?:number;cash?:number};
 type Version={key:string;group:number;round:number;label:string;from:string;through:string;years:number;
   total:number;annual:number;dd:number;target:number|null;reference:number;score:number;days:number;trades:number;
+  market?:{up:number;down:number;flat:number;missing:number;weakPct:number|null};
+  stress?:{segments:number[];withoutBestPct:number;doubledCostPct:number;empty:number};
   outcome?:{trades:number;losses:number;earlyExits:number;pullbackPct:number};gaps:string[];warning:boolean;gain?:number;overall?:number;base?:string;exclusions?:number;execution:object};
 type Session={id:string;revision:number;model:string;mode:string;status:string;busy:boolean;stage:number;stages:number[];
   minutes?:number;manual:Profile;profile:Profile;round:number;group:number;messages:{text:string;role:string}[];
@@ -17,9 +19,10 @@ type Session={id:string;revision:number;model:string;mode:string;status:string;b
     points:Day[];analysis:string;through?:string;concentration?:number;trades:{date:string;name:string;side:string;price:number;shares:number}[]};
   goals:{years:number;blocked?:string;ratio:number;returnPct:number|null;drawdown:number;specified:boolean};
   proposal?:{digest:string;package:{guide:string;strategy:{title:string;rules:string};cards:{layout:{id:string;label:string}[]}}};
+  policy?:{digest:string;sources:{name:string;sha256:string}[]};recommended?:string;verified?:Version;
   versions:Version[];selected?:string;accepted?:string;ended?:boolean;created?:string;committing?:boolean;marketConfirmed?:boolean;
   board?:{id:string;label:string;count:number;examples:string[]}[];
-  authorization?:{digest:string;receipt:string;study:number};research:{round:number;label:string;total:number|null;reason:string}[]};
+  authorization?:{digest:string;receipt:string;study:number};research:{round:number;label:string;total:number|null;reason:string;study?:{label:string;signals:number;priced:number;meanPct:number|null;winPct:number|null}[]}[]};
 type Data={questions:Record<string,string>;portraits:{id:string;name:string}[]};
 const blank={name:'',id:'',portrait:'',introduction:''};
 const key='chives.workshop.current';
@@ -95,10 +98,15 @@ function VersionCard({v,s,choose,disabled}:{v:Version;s:Session;choose:()=>void;
      .then(x=>setDays(x.trial.daily)).catch(e=>fail(errorText(e)));
  },[s.id,v.key,expanded,days]);
  return <div className="cs-version" data-selected={v.key===s.selected}>
-   <strong>{v.key}　{v.label}</strong>
+   <strong>{v.key}　{v.label}{s.recommended===v.key?' · 总顾问推荐':''}</strong>
    <small>{v.from} 至 {v.through} · {v.days} 个结算日 · {v.trades} 笔成交 · 数据受限 {v.exclusions??0} 次</small>
    <div className="cs-numbers"><span>累计收益<b>{pct(v.total)}</b></span><span>复合年化<b>{pct(v.annual)}</b></span><span>最大回撤<b>{pct(v.dd)}</b></span></div>
    {v.outcome&&v.outcome.trades>0&&<small>{v.outcome.trades} 笔卖出，{v.outcome.losses} 笔亏损。卖出后 20 个交易日内更高价买回 {v.outcome.earlyExits} 次。</small>}
+   {v.stress&&<details><summary>不同市场与风险压力</summary>
+     <p>等长三段收益　{v.stress.segments.map(pct).join(' / ')||'样本不足'} · 空仓 {v.stress.empty} 日</p>
+     <p>剔除贡献最大的单票后 {pct(v.stress.withoutBestPct)} · 费用翻倍后 {pct(v.stress.doubledCostPct)}。两项均按原成交估算。</p>
+     {v.market&&<p>按沪深300每20个交易日涨跌超过3%分段，涨 {v.market.up}、跌 {v.market.down}、震荡 {v.market.flat}、缺数据 {v.market.missing} 段。下跌段策略累计收益 {v.market.weakPct===null?'暂无数据':pct(v.market.weakPct)}。</p>}
+   </details>}
    {v.gain!==undefined&&<p>较 {v.base} {v.gain>=0?'+':''}{v.gain.toFixed(2)} 个百分点，较首版 {v.overall!.toFixed(2)} 个百分点。</p>}
    {v.warning&&<p className="cs-note">提升不足 5 个百分点，建议停止微调或换个思路。</p>}
    <p className={v.gaps.length?'cs-note':'cs-good'}>{v.gaps.join('，')||'已达标'}</p>
@@ -116,8 +124,9 @@ function Round({n,s,pick,disabled}:{n:number;s:Session;pick:(k:string)=>void;dis
    <small>最高收益 {[...vs].sort((a,b)=>b.total-a.total)[0]?.key} · 最低回撤 {[...vs].sort((a,b)=>a.dd-b.dd)[0]?.key}</small>
    <p>研究参考 {pct(first.reference)} · 收益目标 {first.target===null?'待设定':pct(first.target)}</p>
    <details><summary>事后研究 · 仅供比较</summary>
-     {s.research.filter(r=>r.round===n).map((r,i)=><p key={i}>{r.label}　{r.total===null?r.reason:pct(r.total)}</p>)}
-     <small>参考值来自首轮看完全部历史后选出的最高收益，同组固定。逐日回放另起账户，历史调参仍有过拟合风险。</small></details>
+     {s.research.filter(r=>r.round===n).map((r,i)=><div key={i}><p>{r.label}　{r.total===null?r.reason:pct(r.total)}</p>
+       {r.study?.map(g=><small key={g.label}>{g.label} · 有后续价格 {g.priced}/{g.signals} · 平均涨跌 {g.meanPct===null?'待评':pct(g.meanPct)} · 上涨比例 {g.winPct===null?'待评':pct(g.winPct)}</small>)}</div>)}
+     <small>参考值取首轮研究与初始对照的最高累计收益，同组固定。信号后续涨跌仅供研究。选版后从头逐日核验，历史调参仍有过拟合风险。</small></details>
    {vs.map(v=><VersionCard key={v.key} v={v} s={s} disabled={disabled} choose={()=>pick(v.key)}/>)}
  </section>;
 }
@@ -131,7 +140,7 @@ export function BotStudio({data}:{data:Data}){
  const epoch=useRef(0),log=useRef<HTMLDivElement>(null),receiptId=useRef('');
  const delivery=sending==='confirm'||!!s?.committing;
  const busy=!!sending||!!s?.busy;
- const pending=s?.pending??[],picked=s?.versions?.find(v=>v.key===s.selected);
+ const pending=s?.pending??[],picked=s?.verified;
  const profile={...form,id:canonical(form.id.trim()),name:form.name.trim()};
  const changed=!!s?.manual&&(['name','id','portrait'] as const).some(k=>profile[k]!==s.manual[k]);
  const approved=!!s?.authorization&&!changed&&!s.problem&&!busy&&!delivery;
@@ -257,10 +266,18 @@ export function BotStudio({data}:{data:Data}){
       {s?.sourceReport&&!s.proposal&&s.messages.length<=3&&<button disabled={busy} onClick={()=>void send('chat',{message:'原样保留原版所有规则、仓位和节奏，不做微调。请按原版在本机重新测试。',keepOriginal:true})}>原样保留，准备重测</button>}
       {s?.proposal&&!delivery&&<section className="cs-report">
         <b>{s.proposal.package.strategy.title} · 策略初稿</b>
+        {s.policy&&<details><summary>本次执行的创建规范</summary>
+          {s.policy.sources.map(x=><small key={x.name} title={x.sha256}>{x.name} · {x.sha256.slice(0,10)}</small>)}
+          <p>先回看信号表现，再逐日对照不同方案。选定后按当时可知数据独立重跑，验收后才能建账。</p></details>}
         <details><summary>查看规则和选股工作台</summary><p>{s.proposal.package.guide}</p><p>{s.proposal.package.cards.layout.map(c=>c.label).join(' → ')}</p></details>
         <p>{s.goals.years} 年 · {s.goals.returnPct===null?'参考收益的 '+s.goals.ratio+'%':'累计收益 '+s.goals.returnPct+'%'} · 回撤 ≤ {s.goals.drawdown}%</p>
         <small>初始 100 万 · 含交易成本 · 未达标时最多再调三轮。模拟会使用宿主额度，可在下方修改测试条件。</small>
         {!busy&&<button className="bm-main" disabled={changed||!!s.goals.blocked} onClick={()=>void send('simulate',{digest:s.proposal!.digest})}>{s.round?'再做一组模拟':'开始历史模拟'}</button>}
+      </section>}
+      {s?.ended&&picked&&!delivery&&<section className="cs-report">
+        <b>{picked.key} · 定稿独立回放</b><small>{picked.from} 至 {picked.through} · {picked.days} 个结算日 · {picked.trades} 笔成交</small>
+        <p>累计收益 {pct(picked.total)} · 复合年化 {pct(picked.annual)} · 最大回撤 {pct(picked.dd)}</p>
+        <p className={picked.gaps.length?'cs-note':'cs-good'}>{picked.gaps.join('，')||'已达到测试目标'}</p>
       </section>}
       {s?.ended&&picked&&picked.gaps.length>0&&s.accepted!==picked.key&&!delivery&&<button disabled={busy} onClick={()=>void send('accept',{key:picked.key})}>接受 {picked.key} 的未达标项</button>}
       {s?.authorization&&<section className="cs-report"><b>交付预览 · {s.profile.name} · {s.selected}</b>

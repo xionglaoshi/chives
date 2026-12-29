@@ -83,7 +83,7 @@ async function main() {
       throw Error('会议 '+id+' 已开始，请先 read 核对进度。'+error.message);
     }
   }
-  const parsed=command==='--plan'?await plan(meeting):await send(body,meeting?.action==='simulate');
+  const parsed=command==='--plan'?await plan(meeting):await send(body,['simulate','select','preview','accept'].includes(meeting?.action));
   process.stdout.write(JSON.stringify(template?{requestId:randomUUID(),package:parsed}:parsed,null,2)+'\n');
 }
 

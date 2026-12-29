@@ -607,14 +607,6 @@ it('persists all sessions of a three-year calendar, not just the ending balance'
   const put=db.prepare('INSERT INTO bars VALUES(?,?,10,1,3000000)');
   for(const day of days)if(!dates.includes(day))put.run(code,day);
   db.exec('COMMIT');db.close();
-  const result=await simulateCreation(dir,'three-year-fixture',3,{...range,calendar,daily,strategy:'turtle',
-    plan:async d=>d.candidates.map(c=>({code:c.code,budget:50000,reason:'试买'})),
-    opening:day=>({at:stamp(day),source:'回归行情',quotes:[priced(day,10)]}),
-    load:async day=>({date:day,generated:day,version:'turtle-v1',coverage:{expected:1,valid:1,status:'complete'},picks:[],
-     stocks:[{code,name:'样本',price:10,round:0,change:null,volumeRatio:null,gap:null,events:day===days[0]?['可买入']:day===days[1]?['策略退出']:[],evidence:{atr:.5,factor:1,adjusted:10}}]})});
-  expect(result.days).toBe(days.length);
-  const ledger=verifiedCarry(dir,'three-year-fixture',result,through);
-  const carry=verifiedCreation(dir,'three-year-fixture',result,through);
   const sample=fundCatalog(repoRoot).find(s=>s.id==='turtle')!;
   const id='study_test_fund',name='测试研究员';
   const pkg=fundPackageSchema.parse({id,name,format:2,portrait:'man-01',introduction:'隔离测试策略',release:'1.0.0',
@@ -622,6 +614,24 @@ it('persists all sessions of a three-year calendar, not just the ending balance'
     strategy:{...sample,id,botId:id,name,executor:'turtle',execution:{maxSinglePct:10,maxTotalPct:50,maxPositions:5}},
     cards:{profileTab:'identity',performancePeriod:'历史以来',boardStage:'qualified',layout:[
       {id:'qualified',label:'入围'},{id:'holding',label:'持仓'},{id:'exited',label:'退出'}]}});
+  const result=await simulateCreation(dir,'three-year-fixture',3,{...range,calendar,daily,strategy:id,configuration:pkg.strategy,phase:'delivery',
+    plan:async (d,runtime)=>{
+      const prompt='fixture';
+      runtime.onRequest('fixture',prompt,createHash('sha256').update(prompt).digest('hex'));
+      runtime.onReceipt({id:'fixture',model:'fixture'} as any);
+      return d.candidates.map(c=>({code:c.code,budget:50000,reason:'试买'}));
+    },
+    opening:day=>({at:stamp(day),source:'回归行情',quotes:[priced(day,10)]}),
+    load:async day=>({origin:'archived',capturedAt:day+'T16:00:00+08:00',hash:'a'.repeat(64),valuationHash:'b'.repeat(64),
+     valuation:[{code,close:10,adj_factor:1,volume:3000000}],
+     board:{date:day,generated:day,version:'turtle-v1',coverage:{expected:1,valid:1,status:'complete'},picks:[],
+     stocks:[{code,name:'样本',price:10,round:0,change:null,volumeRatio:null,gap:null,events:day===days[0]?['可买入']:day===days[1]?['策略退出']:[],evidence:{atr:.5,factor:1,adjusted:10}}]}})});
+  expect(result.days).toBe(days.length);
+  const ledger=verifiedCarry(dir,'three-year-fixture',result,through);
+  const carry=verifiedCreation(dir,'three-year-fixture',result,through,'delivery');
+  const {requireReplay}=await import('../src/strategies/creation-history.js');
+  expect(()=>requireReplay(ledger,carry.selections,pkg.strategy,result.policy!)).toThrow('禁止导入');
+  expect(()=>requireReplay(carry.historicalClose,carry.selections,{...pkg.strategy,rules:'changed'},result.policy!)).toThrow('禁止导入');
   const value={requestId:crypto.randomUUID(),package:pkg};
   const v={value,key:'P1',trial:result,round:1,label:'测试',group:1,
     ...grade(result,{years:3,ratio:60,returnPct:0,drawdown:15,ranking:'balanced',specified:false,blocked:''},100)};
@@ -1083,5 +1093,49 @@ it('keeps the server sample separate and never exposes depth before receipt',()=
    expect(researchBooks(dir)(day,wanted)).toEqual([]);
   }
   expect(()=>read(day,wanted)).toThrow('摘要不符');
+ }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
+it('blocks future data before exclusion, rejects missing dates and binds every artifact to the delivery purpose',async()=>{
+ const {dir,...input}=sample();
+ const hash='b'.repeat(64);
+ const options={...input,plan:async()=>[],opening:()=>undefined,verifiedOpeningRisk:()=>hash,
+   load:async(day:string)=>{
+     const base=await input.load(day);
+     const coverage={...base.coverage,originalCoverage:{valid:1,expected:1},unavailable:{},
+       researchOnly:true,researchAsOf:day+'T15:59:59Z',openingRiskSha256:hash};
+     return {origin:'reconstructed' as const,board:{...base,coverage,stocks:[]}};
+   }};
+ try{
+   const research=await simulateCreation(dir,'x',3,{...options,phase:'research'});
+   expect(research.allowed,research.reason).toBe(true);
+   expect(()=>verifiedCreation(dir,'x',research,input.through,'delivery')).toThrow('用途');
+   const candidate=await simulateCreation(dir,'x',3,{...options,phase:'candidate'});
+   expect(()=>verifiedCreation(dir,'x',candidate,input.through,'delivery')).toThrow('用途');
+   const trial=await simulateCreation(dir,'x',3,{...options,phase:'delivery'});
+   expect(verifiedCreation(dir,'x',trial,input.through,'delivery').historicalClose.length).toBe(dates.length);
+   expect(()=>verifiedCreation(dir,'x',{...trial,equity:2e6},input.through,'delivery')).toThrow('汇总');
+   const root=join(dir,trial.id);
+   writeFileSync(join(root,dates[1]+'.json.gz'),'rewritten');
+   expect(()=>verifiedCreation(dir,'x',trial,input.through,'delivery')).toThrow('证据已改变');
+   rmSync(join(root,dates[1]+'.json.gz'));
+   expect(()=>verifiedCreation(dir,'x',trial,input.through,'delivery')).toThrow();
+   writeFileSync(join(root,'report.json'),'{}');
+   expect(()=>verifiedCreation(dir,'x',trial,input.through,'delivery')).toThrow('report.json');
+   await expect(simulateCreation(dir,'lookahead',3,{...options,phase:'delivery',load:async day=>{
+     const {board,origin}=await options.load(day);
+     const stock=(await input.load(day)).stocks[0]!;
+     return {board:{...board,stocks:[{...stock,price:0,evidence:{knownAt:'2027-01-01T17:00:00+08:00'}}]},origin};
+   }})).rejects.toThrow('尚不可用');
+   await expect(simulateCreation(dir,'after-cutoff',3,{...options,phase:'delivery',load:async day=>{
+     const {board,origin}=await options.load(day);
+     const stock=(await input.load(day)).stocks[0]!;
+     return {board:{...board,coverage:{...board.coverage,researchAsOf:day+'T16:00:00+08:00'},
+       stocks:[{...stock,evidence:{knownAt:day+'T16:00:01+08:00'}}]},origin};
+   }})).rejects.toThrow('尚不可用');
+   const interrupted=await simulateCreation(dir,'gap',3,{...options,phase:'delivery',
+     load:day=>day===dates[1]?Promise.resolve(undefined):options.load(day)});
+   expect(interrupted.allowed).toBe(false);
+   expect(()=>verifiedCreation(dir,'gap',interrupted,input.through,'delivery')).toThrow();
  }finally{rmSync(dir,{recursive:true,force:true});}
 });

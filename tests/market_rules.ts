@@ -6,7 +6,8 @@ import {join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {MarketSync} from '../apps/server/src/market-sync.js';
 import {WaveFund} from '../apps/server/src/strategies/fund.js';
-import {installFundPackage,readInstalledFund,approveInstalledFundRules,applyScheduledFundRules} from '../apps/server/src/bots/fund-install.js';
+import {simulateCreation,verifiedCreation} from '../apps/server/src/strategies/creation-history.js';
+import {installedStrategy,installFundPackage,readInstalledFund,approveInstalledFundRules,applyScheduledFundRules} from '../apps/server/src/bots/fund-install.js';
 import {replayFund} from '../apps/server/src/strategies/fund-replay.js';
 import {packageFixture} from '../apps/server/test/hub-fixture.js';
 import {fixtureBook} from '../apps/server/test/fund-fixtures.js';
@@ -28,8 +29,16 @@ try{
  db.close();
  const pkg=packageFixture();
  pkg.strategy.execution={maxSinglePct:8,maxTotalPct:50,maxPositions:5};
+ const configuration=installedStrategy(pkg,pkg.id,pkg.name);
+ const initialRoot=join(root,'initial');
+ const result=await simulateCreation(initialRoot,'market-test',1,{configuration,calendar,from:calendar[0]!,
+   through:calendar[1]!,daily,strategy:pkg.id,phase:'delivery',opening:()=>undefined,plan:async()=>[],
+   load:async date=>({origin:'archived',capturedAt:date+'T16:00:00+08:00',hash:'a'.repeat(64),valuationHash:'b'.repeat(64),
+     valuation:[{code,close:12,adj_factor:1,volume:3000000}],
+     board:{date,generated:date,version:pkg.id+'-v1',picks:[],coverage:{status:'complete',expected:1,valid:1},stocks:[]}})});
+ const carry=verifiedCreation(initialRoot,'market-test',result,calendar[1]!,'delivery');
  const identity=installFundPackage({requestId:randomUUID(),package:pkg},{
-   installationRoot:root,ownerId:market.uid,reservedIds:[],reservedNames:[],now:at(2,'09:01')});
+   installationRoot:root,...carry,ownerId:market.uid,reservedIds:[],reservedNames:[],now:at(2,'09:01')});
  const id=identity.id;
  const reload=()=>{
    fund=readInstalledFund(root,id);
@@ -80,7 +89,9 @@ try{
  assert(!applyScheduledFundRules(fund!,account!,calendar,at(3,'16:04')));
  assert(!applyScheduledFundRules(fund!,account!,calendar,at(4,'09:00')));
  market.capture(id);
- assert.deepEqual((await detail()).versions,old.versions);
+ const scheduled=await detail();
+ assert.deepEqual(scheduled.versions,old.versions);
+ assert.equal(scheduled.summary.seq,old.summary.seq);
  const originalFetch=globalThis.fetch;
  if(mode==='offline')globalThis.fetch=async()=>{throw Error('offline');};
  try{
@@ -120,6 +131,6 @@ try{
  assert.deepEqual(final.state.trades.map((t:{side:string})=>t.side),['买入','卖出']);
  assert.deepEqual(final.state.trades[0],old.state.trades[0]);
  assert.equal(final.state.positions.length,0);
- assert.equal(final.state.curve.length,4);
+ assert.equal(final.state.curve.length,4+result.days);
  console.log('verified',mode,process.env.TZ,final.state.curve.length,'sessions',final.versions.length,'versions',final.state.trades.length,'fills');
 }finally{await market.close();rmSync(root,{recursive:true,force:true});}

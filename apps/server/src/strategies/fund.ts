@@ -615,7 +615,9 @@ export class WaveFund {
       throw new AppError(409,'fund_rule_revision','交易规则切换的版本、基金归属或执行方式不匹配。');
     assertFixedLimits(this.config?.execution,next.execution);
     const transition:RuleTransition={from:from.version,to:to.version,effectiveDay,at:now.toISOString(),receipt,previous};
-    this.save({...current,version:to.version,ruleTransitions:[...current.ruleTransitions??[],transition]});
+    // The ledger is written first. applyScheduledFundRules publishes once the
+    // revision pointer commits, including recovery after a process restart.
+    this.save({...current,version:to.version,ruleTransitions:[...current.ruleTransitions??[],transition]},[],'defer');
     this.config=next;
     this.version=to.version;
     this.boardVersion=to.boardVersion;
@@ -632,13 +634,13 @@ export class WaveFund {
     this.checkLedger();
     return this.state?.ruleTransitions?.length?this.version:undefined;
   }
-  private save(s:State,events:SignalDraft[]=[]){
+  private save(s:State,events:SignalDraft[]=[],notify:'now'|'defer'='now'){
     this.checkLedger();
     if(this.publishSignals&&events.length)s.signalOutbox=[...s.signalOutbox??[],...events];
     if(this.memoryLedger){
       this.state=s;
       delete this.researching;
-      this.onCommitted?.();
+      if(notify==='now')this.onCommitted?.();
       return;
     }
     if(!this.diskStamp){
@@ -659,7 +661,7 @@ export class WaveFund {
     this.state=s;
     delete this.researching;
     // Snapshot this committed ledger before another synchronous write replaces it.
-    this.onCommitted?.();
+    if(notify==='now')this.onCommitted?.();
   }
   private match(day:FundDay,prior:string,quotes:Tick[],at:Date,enabled:boolean,actions:readonly CompanyAction[]=[],guard?:Controls,windowBatch?:WindowBatch){
     let input:OpeningMatchInput|undefined;

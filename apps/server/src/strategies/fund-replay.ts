@@ -26,6 +26,7 @@ type EarningsReplayCheck={date:string;reference:string;asOf:string;status:'verif
   source:BoardOrigin;capturedAt?:string;hash?:string;boardHash?:string;reason?:string};
 export interface ReplayInput {
   isolateUnavailable?:boolean;
+  strictCreation?:boolean;
   verifiedOpeningRisk?:(day:string)=>string|undefined;
   window?: (day:string,codes:readonly string[])=>Promise<WindowBatch>;
   record?:(day:import('./fund.js').FundDay,evidence:unknown,screened:WaveDay|undefined)=>void;
@@ -117,8 +118,14 @@ function validateBoard(day:string,board:WaveDay,expectedVersion:string,origin:Bo
 const priceScans=new Set(['turtle','squeeze','pullback','bollinger','spring','gap','nr7','momentum','lowvol','reversal','ma','volume']);
 export function auditedClose(day:string,coverage:WaveDay['coverage'],panel:string,opening?:string){
   const c=coverage as typeof coverage & {riskPanelSha256?:string;openingRiskSha256?:string;unavailable?:Record<string,string>;
-    originalCoverage?:{expected:number;valid:number}};
+    originalCoverage?:{expected:number;valid:number};financialCoverage?:{expected:number;valid:number};
+    marketValid?:number;marketUnavailable?:number};
   const original=c.originalCoverage;
+  const market=c.financialCoverage?c.marketValid:c.valid;
+  const missing=c.financialCoverage?c.marketUnavailable:Object.keys(c.unavailable??{}).length;
+  if(!market||!Number.isSafeInteger(market)||missing===undefined||!Number.isSafeInteger(missing)||missing<0||
+     c.financialCoverage&&(!Number.isSafeInteger(c.financialCoverage.expected)||!(c.financialCoverage.expected>0)||
+      c.valid>c.financialCoverage.expected||c.valid<c.financialCoverage.expected*.95))return false;
   // The reader verifies the compressed bytes and checks that this date is on its axis.
   // If two sources contributed, both hashes have to match independently.
   const panelOK=/^[a-f0-9]{64}$/.test(panel)&&panel===c.riskPanelSha256;
@@ -128,8 +135,8 @@ export function auditedClose(day:string,coverage:WaveDay['coverage'],panel:strin
   return !!c.researchAsOf&&timeZoneSuffix.test(c.researchAsOf)&&c.researchOnly===true&&c.status==='complete'&&time>=Date.parse(day+'T15:00:00+08:00')
     &&time<=Date.parse(day+'T23:59:59.999+08:00')&&verified
     &&!!original&&Number.isSafeInteger(original.expected)&&original.expected>0&&Number.isSafeInteger(c.valid)
-    &&c.valid===c.expected&&c.valid>=original.expected*.95&&!!c.unavailable
-    &&Object.keys(c.unavailable).length+c.valid===original.expected&&!c.componentIssues?.length;
+    &&c.valid===c.expected&&market>=original.expected*.95&&!!c.unavailable
+    &&missing+market===original.expected&&!c.componentIssues?.length;
 }
 
 export async function replayFund(input:ReplayInput) {
@@ -164,7 +171,11 @@ export async function replayFund(input:ReplayInput) {
     const earningsChecks:EarningsReplayCheck[]=[];
     const executor=input.configuration?.executor??input.strategy;
     let riskHash='';
-    const auditable=!!(input.isolateUnavailable&&input.record&&input.plan&&priceScans.has(executor)&&!input.configuration?.composite&&!input.configuration?.mechanical);
+    const rule=input.configuration?.mechanical;
+    const plainPrices=rule?!(rule.version==='v17'&&rule.metrics.w17_gate):priceScans.has(executor);
+    const financial=executor==='fscore'&&!rule;
+    const auditable=!!(input.isolateUnavailable&&input.record&&input.plan&&!input.configuration?.composite&&
+      (plainPrices||financial));
     if(auditable){
       try{
         const panel=join(dirname(dirname(input.daily)),'fund-lab/archive/research-status/daily-risk.npz');
@@ -305,6 +316,13 @@ export async function replayFund(input:ReplayInput) {
       // The close is processed only after today's opening. Never use today's
       // final bar to decide whether a previous order could fill this morning.
       const blocked=new Map<string,string>();
+      if(input.strictCreation&&board){
+        // A date-only generation marker must not widen an earlier intraday cutoff.
+        const cutoff=Math.min(availableAt(day),availableAt(board.generated),
+          availableAt(archive?.capturedAt??day),availableAt(board.coverage.researchAsOf??day));
+        if(!Number.isFinite(cutoff))throw Error(day+' 选股截止时点无效');
+        validateStockTimes(board,cutoff);
+      }
       if(input.isolateUnavailable&&board){
         const detail=board.coverage as WaveDay['coverage']&{unavailable?:Record<string,string>};
         for(const [code,reason] of Object.entries(detail.unavailable??{}))blocked.set(code,reason);
@@ -335,6 +353,20 @@ export async function replayFund(input:ReplayInput) {
         for(const [code,reason] of blocked)exclusions.push({date:day,phase:'close',code,reason});
         board={...board,stocks:board.stocks.filter(s=>!blocked.has(s.code)),picks:board.picks.filter(code=>!blocked.has(code))};
         rows=[...prices.values()].filter(row=>row.close!=null&&row.close>0&&row.adj_factor!=null&&row.adj_factor>0);
+      }
+      if(input.strictCreation&&board){
+        const issue=board.coverage.componentIssues?.[0];
+        if(issue)throw Error(day+' 策略输入缺失：'+issue);
+        if(board.coverage.status!=='complete'||!board.coverage.expected||board.coverage.valid<board.coverage.expected*.95)
+          throw Error(day+' 选股截面覆盖不足');
+        if(board.stocks.some(stock=>stock.evidence?.membershipResearchOnly))
+          throw Error(day+' 不可使用事后补录的成分股');
+        if(financial)for(const stock of board.stocks){
+          const e=stock.evidence;
+          if(stock.events.includes('可买入')&&(!e?.knownAt||!e.balanceKnownAt||!e.financingKnownAt||
+             !e.industryKnownAt||!e.valuationKnownAt||!Number.isFinite(e.fscore)||!Number.isFinite(e.pbSectorPct)))
+            throw Error(day+' 缺少财报、行业或估值可知时点');
+        }
       }
       const openingBlocked=priorBlocked;
       priorBlocked=new Set(blocked.keys());
@@ -396,6 +428,10 @@ export async function replayFund(input:ReplayInput) {
       const decision=related?.phase==='close'&&related.signalDate===day?related:undefined;
       const decisionComplete=!decision||decision.phase!=='close'||decision.signalDate!==day||decision.outcome==='complete';
       const needsDecision=board?.stocks.some(s=>s.events.includes('可买入')&&!settled.positions.some(p=>p.code===s.code));
+      if(input.strictCreation&&(inputError||settled.gaps.length||!decisionComplete||
+          needsDecision&&!decision||decision?.batches.some(b=>!b.receipt?.id||!b.receipt.model||!b.prompt||b.failure||
+          b.promptSha256!==createHash('sha256').update(b.prompt).digest('hex'))))
+        throw Error(day+' 估值或必要的逐日模型决策证据不完整');
       const auditedReconstruction=origin==='reconstructed'&&auditable&&!!coverage&&auditedClose(day,coverage,riskHash,input.verifiedOpeningRisk?.(day))
         &&!inputError&&!settled.gaps.length&&!!rows?.length
         &&(!decision?!needsDecision:decision.phase==='close'&&decision.signalDate===day&&decision.outcome==='complete'
@@ -406,6 +442,8 @@ export async function replayFund(input:ReplayInput) {
         ...(rows?.length?{valuationHash:archive?.valuationHash??frozen?.hash??createHash('sha256').update(JSON.stringify(rows)).digest('hex'),
           valuationOrigin:archive?'archived':frozen?.origin??'current'}:{}),
         ...(inputError?{inputError}:{})});
+      if(input.strictCreation&&origin==='reconstructed'&&!auditedReconstruction)
+        throw Error(day+' 缺少当时可核验的历史截面、风险来源或模型回执，已提前停止');
       input.record?.(account.settledCopy()!,{loaded,opening,windowBatch,decision,
         ...(related?.phase==='opening'?{openingDecision:related}:{}),valuation:rows},board);
       if(!settled.positions.length)empty++;

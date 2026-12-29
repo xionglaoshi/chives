@@ -9,7 +9,7 @@ import type {FundPackage} from './fund-package.js';
 export type Carry=ReturnType<typeof verifiedCreation>;
 export type Ready={requestId:string;package:FundPackage};
 export type Goals={years:number;ratio:number;returnPct:number|null;drawdown:number;ranking:'balanced'|'return'|'drawdown';specified:boolean;blocked:string};
-export type Version={key:string;round:number;label:string;value:Ready;trial:TrialSummary;group:number;
+export type Version={market?:ReturnType<typeof import('./creation-research.js').segmentEvidence>;key:string;round:number;label:string;value:Ready;trial:TrialSummary;group:number;
   total:number;annual:number;dd:number;score:number;gaps:string[];base?:string;gain?:number;overall?:number;reference:number;target:number|null};
 
 export function metrics(t:TrialSummary){
@@ -19,17 +19,25 @@ export function metrics(t:TrialSummary){
   if(!(span>0))throw Error('模拟日期无效');
   return {total:(t.equity-1e6)/1e4,annual:100*((t.equity/1e6)**(365.25/span)-1),dd:t.drawdown*100};
 }
-export function grade(t:TrialSummary,goals:Goals,reference:number){
+export function grade(t:TrialSummary,goals:Goals,reference:number,market?:Version['market']){
   const {total,annual,dd}=metrics(t);
   const target=goals.returnPct??(reference>0?goals.ratio*reference/100:null);
   const gaps:string[]=[];
   if(target===null)gaps.push('参考收益非正，请设置绝对收益目标');
   else if(total<target)gaps.push('累计收益距目标还差 '+(target-total).toFixed(2)+' 个百分点');
   if(dd>goals.drawdown)gaps.push('最大回撤超出 '+(dd-goals.drawdown).toFixed(2)+' 个百分点');
-  const score=goals.ranking==='drawdown'?-dd:goals.ranking==='return'?total:annual*.8-dd*.2;
+  const risk=t.stress;
+  if(risk&&!t.trades)gaps.push('没有成交，尚未验证买卖闭环');
+  // Keep explicit single-objective rankings intact. In balanced searches,
+  // penalise a losing third and returns that disappear with one winner.
+  const weakLoss=market?.down&&!market.missing?Math.max(0,-(market.weakPct??0))/market.down:0;
+  const penalty=risk?.segments.length===3?
+    .2*Math.max(0,-Math.min(...risk.segments))+.1*Math.max(0,-risk.withoutBestPct)+
+    .1*risk.extraCostPct+.2*weakLoss:0;
+  const score=goals.ranking==='drawdown'?-dd:goals.ranking==='return'?total:annual*.8-dd*.2-penalty;
   return {total,annual,dd,score,gaps,reference,target};
 }
-export const order=(a:Version,b:Version)=>Number(!!a.gaps.length)-Number(!!b.gaps.length)||b.score-a.score;
+export const order=(a:Version,b:Version)=>Number(!!a.gaps.length)-Number(!!b.gaps.length)||b.score-a.score||a.dd-b.dd;
 export const smallGain=(v:Version)=>v.trial.years===3&&v.gain!==undefined&&v.gain<5;
 export function inspectBoard(c:Carry,pkg:FundPackage){
   const days=c.historicalClose,frames=c.selections;

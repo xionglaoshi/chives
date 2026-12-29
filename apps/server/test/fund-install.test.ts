@@ -1,3 +1,4 @@
+import {existingFund} from './fixtures/existing-fund.js';
 import {caseFixture,packageFixture} from './hub-fixture.js';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, rmdirSync, writeFileSync } from 'node:fs';
@@ -14,11 +15,17 @@ vi.mock('../src/strategies/creation-history.js',async importOriginal=>{
     mkdirSync(root,{recursive:true});
     const db=new DatabaseSync(daily);
     db.exec('CREATE TABLE IF NOT EXISTS bars(code TEXT,date TEXT PRIMARY KEY,close REAL,adj_factor REAL,volume INTEGER)');
-    db.prepare("INSERT OR REPLACE INTO bars VALUES ('600000.SH',?,10,1,300000)").run(day);
+    const from=input.calendar[input.calendar.indexOf(day)-1]!;
+    const calendar=[from,day];
+    for(const date of calendar)db.prepare("INSERT OR REPLACE INTO bars VALUES ('600000.SH',?,10,1,300000)").run(date);
     db.close();
-    return core.simulateCreation(root,binding,years,{from:day,through:day,calendar:[day],daily,strategy:'turtle',
-      opening:()=>undefined,plan:async()=>[],load:async()=>({date:day,generated:day,version:'turtle-v1',
-        coverage:{expected:1,valid:1,status:'complete'},stocks:[],picks:[]})});
+    const spec=input.configuration!;
+    const version=(spec.nativeParameters?input.strategy:spec.executor??input.strategy)+'-'+(spec.mechanical?.version??spec.composite?.version??'v1');
+    return core.simulateCreation(root,binding,years,{from,through:day,calendar,daily,strategy:input.strategy,
+      configuration:spec,phase:'delivery',opening:()=>undefined,plan:async()=>[],load:async date=>({
+        origin:'archived',capturedAt:date+'T16:00:00+08:00',hash:'a'.repeat(64),valuationHash:'b'.repeat(64),
+        valuation:[{code:'600000.SH',close:10,adj_factor:1,volume:300000}],
+        board:{date,generated:date,version,coverage:{expected:1,valid:1,status:'complete'},stocks:[],picks:[]}})});
   }};
 });
 const fetch:typeof globalThis.fetch=async(url,options)=>{
@@ -34,7 +41,7 @@ const fetch:typeof globalThis.fetch=async(url,options)=>{
  headers.set('X-Chives-Reviewed',review.receipt);
  return globalThis.fetch(url,{...options,headers});
 };
-import { applyScheduledFundRules, approveInstalledFundRules, installFundPackage, installedFundIds, previewFundPackage, readInstalledFund, verifyInstallHistoryCases } from '../src/bots/fund-install.js';
+import { applyScheduledFundRules, approveInstalledFundRules, installedFundIds, previewFundPackage, readInstalledFund, verifyInstallHistoryCases } from '../src/bots/fund-install.js';
 import { fundPackageDigest, fundPackageSchema } from '../src/bots/fund-package.js';
 import { fundBotPaths } from '../src/bots/fund-paths.js';
 import { prepareFundInstanceFiles, readFundCards } from '../src/bots/fund-instance-files.js';
@@ -70,7 +77,7 @@ it('accepts 3 to 10 Han characters for packages and local clone aliases, includi
       provenance:{origin:source,parent:source},now:new Date('2026-12-10T10:00:00Z')};
     for(const name of ['逐浪者','波动观察员','量价共振模拟观察基金','𠮷价共振模拟观察基金']){
       expect(fundPackageSchema.parse({...pkg,name,strategy:{...pkg.strategy,name}}).name).toBe(name);
-      const identity=installFundPackage({requestId:randomUUID(),package:pkg,name},context);
+      const identity=existingFund({requestId:randomUUID(),package:pkg,name},context);
       expect(readInstalledFund(root,identity.id).manifest.name).toBe(name);
     }
     for(const name of ['两字','量价共振模拟观察基金一','A股王','量 价 王']){
@@ -88,11 +95,11 @@ it('initializes same-source clones separately and reopens each account on disk',
     const context={installationRoot:root,ownerId:'xiongxiang',reservedNames:[],reservedIds:[],
       provenance:{origin:source,parent:source},now:new Date('2026-12-10T10:00:00Z')};
     const request={requestId:randomUUID(),package:pkg};
-    const first=installFundPackage(request,context);
-    expect(installFundPackage(request,context)).toEqual(first);
-    expect(()=>installFundPackage({...request,name:'踏浪者'},context)).toThrow('请求编号');
-    expect(()=>installFundPackage({...request,requestId:randomUUID()},context)).toThrow('中文名');
-    const second=installFundPackage({...request,requestId:randomUUID(),name:'踏浪者'},context);
+    const first=existingFund(request,context);
+    expect(existingFund(request,context)).toEqual(first);
+    expect(()=>existingFund({...request,name:'踏浪者'},context)).toThrow('请求编号');
+    expect(()=>existingFund({...request,requestId:randomUUID()},context)).toThrow('中文名');
+    const second=existingFund({...request,requestId:randomUUID(),name:'踏浪者'},context);
     expect(second).toMatchObject({id:'breakout_fund2',ownerId:'xiongxiang',parent:source});
     expect(second.accountId).not.toBe(first.accountId);
     for (const identity of [first,second]) {
@@ -145,12 +152,12 @@ it('rejects unsafe packages and mismatched verified releases before allocating a
     const pkg=packageFixture();
     const context={installationRoot:root,ownerId:null,reservedNames:[],reservedIds:[],now:new Date()};
     for (const invalid of [{...pkg,account:{cash:99}},{...pkg,id:'../test_fund'},{...pkg,introduction:''}]) {
-      expect(()=>installFundPackage({requestId:randomUUID(),package:invalid},context)).toThrow();
+      expect(()=>existingFund({requestId:randomUUID(),package:invalid},context)).toThrow();
     }
     const request={requestId:randomUUID(),package:packageFixture(1)};
     expect(()=>previewFundPackage(request,context)).toThrow('格式 2');
-    expect(()=>installFundPackage(request,context)).toThrow('格式 2');
-    for (const validate of [previewFundPackage,installFundPackage]) {
+    expect(()=>existingFund(request,context)).toThrow('格式 2');
+    for (const validate of [previewFundPackage,existingFund]) {
       expect(()=>validate({...request,package:{...pkg,guide:'甲'.repeat(159)+'\n## Example'}},context))
         .toThrow('至少需要 160 个汉字');
       const {ruleCases:ignored,...withoutCases}=pkg;
@@ -158,7 +165,7 @@ it('rejects unsafe packages and mismatched verified releases before allocating a
       expect(()=>validate({...request,package:{...pkg,ruleCases:caseFixture(9)}},context)).toThrow('策略案例结果不符：入场');
     }
     const source={id:pkg.id,publisherId:'chives',release:pkg.release,digest:'f'.repeat(64)};
-    expect(()=>installFundPackage({requestId:randomUUID(),package:pkg},
+    expect(()=>existingFund({requestId:randomUUID(),package:pkg},
       {...context,provenance:{origin:source,parent:source}})).toThrow('已核验来源');
     expect(readdirSync(root)).toEqual([]);
   } finally {
@@ -207,10 +214,10 @@ it('binds historical case evidence to the exact creation package before allocati
     await expect(verifyFundHistoryCases(pkg.strategy,severalWrong,async()=>board))
       .rejects.toThrow(/入场 2026-12-09 000002.SZ.*收盘高于十一元.*缺数 2026-12-09 999999.SH.*未出现在快照/);
     const revised={...request,package:{...request.package,persona:'更新后的人格'} };
-    expect(()=>installFundPackage(revised,verified)).toThrow('历史案例尚未通过本机校验');
+    expect(()=>existingFund(revised,verified)).toThrow('历史案例尚未通过本机校验');
     expect(installedFundIds(root)).toEqual([]);
     const preview=previewFundPackage(request,verified);
-    const identity=installFundPackage(request,verified);
+    const identity=existingFund(request,verified);
     const tests=join(fundBotPaths(root,identity.id).strategy,'tests');
     expect(JSON.parse(readFileSync(join(tests,'cases.json'),'utf8'))).toEqual(historyCases);
     expect(preview.ruleCases?.map(row=>row.passed)).toEqual([true,true,true,true]);
@@ -291,7 +298,7 @@ it('cleans only the same request’s incomplete staging directory and preserves 
     expect(installedFundIds(root)).toEqual([]);
     expect(previewFundPackage(request,context)).toMatchObject({id:pkg.id,existing:false});
     expect(existsSync(incomplete)).toBe(true);
-    const installed=installFundPackage(request,context);
+    const installed=existingFund(request,context);
     expect(existsSync(incomplete)).toBe(false);
     expect(readFileSync(join(other,'draft.txt'),'utf8')).toBe('其他请求');
     const fund=readInstalledFund(root,installed.id);
@@ -299,9 +306,9 @@ it('cleans only the same request’s incomplete staging directory and preserves 
     account.change('archive',context.now);
     const ledger=join(fund.paths.fund,'account.json');
     const bytes=readFileSync(ledger);
-    expect(installFundPackage(request,context)).toEqual(installed);
-    expect(()=>installFundPackage({...request,requestId:randomUUID()},context)).toThrow('中文名');
-    const otherId=installFundPackage({...request,requestId:randomUUID(),name:'踏浪者'},context);
+    expect(existingFund(request,context)).toEqual(installed);
+    expect(()=>existingFund({...request,requestId:randomUUID()},context)).toThrow('中文名');
+    const otherId=existingFund({...request,requestId:randomUUID(),name:'踏浪者'},context);
     expect(otherId.id).toBe(pkg.id+'2');
     expect(readFileSync(ledger)).toEqual(bytes);
   }finally{rmSync(root,{recursive:true,force:true});}
@@ -353,13 +360,13 @@ it('validates native thresholds against the declared executor and pins the ledge
     const strategy={...metadata,executor:'turtle',nativeParameters:{watchFraction:.97}};
     const context={installationRoot:root,ownerId:null,reservedNames:[],reservedIds:[],now:new Date()};
     for(const nativeParameters of [{watchFraction:.5},{volumeRatio:3},{watchFraction:.97,foreign:1}]){
-      expect(()=>installFundPackage({requestId:randomUUID(),package:{...pkg,strategy:{...strategy,nativeParameters}}},context))
+      expect(()=>existingFund({requestId:randomUUID(),package:{...pkg,strategy:{...strategy,nativeParameters}}},context))
         .toThrow('nativeParameters');
     }
     const native=fundPackageSchema.parse({...pkg,strategy});
-    expect(()=>installFundPackage({requestId:randomUUID(),package:native},context)).toThrow('可运行策略案例');
+    expect(()=>existingFund({requestId:randomUUID(),package:native},context)).toThrow('可运行策略案例');
     const source={id:native.id,publisherId:'chives',release:native.release,digest:fundPackageDigest(native)};
-    const identity=installFundPackage({requestId:randomUUID(),package:native},
+    const identity=existingFund({requestId:randomUUID(),package:native},
       {...context,provenance:{origin:source,parent:source}});
     const paths=fundBotPaths(root,identity.id);
     const installed=JSON.parse(readFileSync(join(paths.strategy,'strategy.json'),'utf8'));
@@ -384,7 +391,7 @@ it.each([false,true])('approves only covered rule comparisons and reconciles act
     for(const date of calendar)db.prepare('INSERT INTO bars VALUES(?,?,10,1,3000000)').run('600000.SH',date);
     db.close();
     const pkg=packageFixture();
-    const identity=installFundPackage({requestId:randomUUID(),package:pkg},{
+    const identity=existingFund({requestId:randomUUID(),package:pkg},{
       installationRoot:root,ownerId:null,reservedIds:[],reservedNames:[],now:at(1,'09:01'),
     });
     const fund=readInstalledFund(root,identity.id);
@@ -755,7 +762,7 @@ it('each official strategy installs into a new identity with its original execut
     for(const spec of specs){
       const pkg=fundPackageSchema.parse({...template,id:spec.botId,name:spec.name,strategy:spec});
       const source={id:pkg.id,publisherId:'chives',release:pkg.release,digest:fundPackageDigest(pkg)};
-      const identity=installFundPackage({requestId:randomUUID(),package:pkg},
+      const identity=existingFund({requestId:randomUUID(),package:pkg},
         {...context,provenance:{origin:source,parent:source}});
       expect(identity.id).toBe(spec.botId+'2');
       const installed=readInstalledFund(root,identity.id);
@@ -1044,7 +1051,7 @@ it('isolates same-name releases from distinct publishers and re-clones a revised
     expect(third).toMatchObject({id:'value_fund3',parent:{publisherId:'xiongxiang',id:'value_fund2'},
       origin:{publisherId:'xionglaoshi',id:'value_fund'}});
     const report=await request('funds/'+third.id);
-    expect(report).toMatchObject({id:third.accountId,initial:1_000_000,days:1,trades:[]});
+    expect(report).toMatchObject({id:third.accountId,initial:1_000_000,days:2,trades:[]});
     expect(new Set([first.accountId,second.accountId,third.accountId]).size).toBe(3);
     expect(app.registry.roleText(third.id)).toBe('第二份先核对放量后的回落。');
     const {readFundCards}=await import('../src/bots/fund-instance-files.js');
@@ -1062,7 +1069,7 @@ it('freezes a season snapshot apart from the personal account and records only f
   const root=mkdtempSync(join(tmpdir(),'chives-fund-season-'));
   try{
     const pkg=packageFixture(),at=new Date('2026-12-10T10:00:00Z');
-    const personal=installFundPackage({requestId:randomUUID(),package:pkg},{
+    const personal=existingFund({requestId:randomUUID(),package:pkg},{
       installationRoot:root,ownerId:'buyer',reservedNames:[],reservedIds:[],now:at,
     });
     const personalLedger=join(fundBotPaths(root,personal.id).fund,'account.json');
@@ -1099,7 +1106,7 @@ it('moves installed instances into recovery when user data is reset, while keepi
   const {resetWorkspaceIfUserDataIsMissing}=await import('../src/settings/reset-workspace.js');
   const root=mkdtempSync(join(tmpdir(),'chives-reset-funds-'));
   try{
-    const identity=installFundPackage({requestId:randomUUID(),package:packageFixture()},{
+    const identity=existingFund({requestId:randomUUID(),package:packageFixture()},{
       installationRoot:root,ownerId:null,reservedNames:[],reservedIds:[],now:new Date(),
     });
     const original=join(fundBotPaths(root,identity.id).fund,'account.json');
@@ -1130,7 +1137,7 @@ it.each(['conversation','settlement-review'] as const)('evolves custom rules aft
   try{
     const dates=Array.from({length:42},(_,i)=>new Date(Date.UTC(2026,8,1+i)).toISOString().slice(0,10));
     const now=new Date(dates[39]+'T16:00:00+08:00');
-    const identity=installFundPackage({requestId:randomUUID(),package:pkg},{installationRoot:root,ownerId:null,reservedIds:[],reservedNames:[],now});
+    const identity=existingFund({requestId:randomUUID(),package:pkg},{installationRoot:root,ownerId:null,reservedIds:[],reservedNames:[],now});
     const fund=readInstalledFund(root,identity.id);
     const run=(gain:number)=>({
       checks:dates.slice(0,40).map(date=>({date,priced:true,strategyData:true,decisionComplete:true,valuationHash:'f'.repeat(64)})),
@@ -1176,7 +1183,7 @@ it('creates an independently named portal clone and retains its verified origin'
    const cloneProfile={id:'new_portal_fund',portrait:'man-01',introduction:'独立测试说明'};
    const context={installationRoot:root,ownerId:'local',reservedNames:[],reservedIds:[],cloneProfile,
      provenance:{origin:source,parent:source},now:new Date('2026-12-10T10:00:00Z')};
-   const identity=installFundPackage({requestId:randomUUID(),package:pkg,name:'新观察员'},context);
+   const identity=existingFund({requestId:randomUUID(),package:pkg,name:'新观察员'},context);
    expect(identity.id).toBe(cloneProfile.id);
    expect(identity.parent).toEqual(source);
    const bot=readInstalledFund(root,identity.id);

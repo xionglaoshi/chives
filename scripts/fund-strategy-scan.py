@@ -918,6 +918,16 @@ def isolate_financial(key, scope, verified):
     record["unavailable"] = market_coverage["unavailable"] | dict.fromkeys(sorted(missing), "策略所需资料缺失")
     record["valid"] = len(set(scope) & set(verified))
     record["expected"] = max(1, record["valid"])
+    if native_variants.get(key,{}).get("executor",key)=="fscore":
+        # Eligibility exclusions refer to a smaller financial universe. Keep
+        # market risk proof separate, and require sufficient coverage of both.
+        record["financialCoverage"]=record.pop("originalCoverage")
+        record["originalCoverage"]=market_coverage["originalCoverage"]
+        for field in ("openingRiskSha256","riskPanelSha256"):
+            if field in market_coverage:record[field]=market_coverage[field]
+        if args.research_as_of:
+            record["marketValid"]=market_coverage["valid"]
+            record["marketUnavailable"]=len(market_coverage["unavailable"])
 
 distributions=args.fundamentals / "distributions"
 statements=args.fundamentals / "statements"

@@ -26,11 +26,11 @@ function fixture(goal=0){
  const c:Parameters<CreationStudio['handle']>[1]={ask,install,owner:'local',used:[],portraits:['man-01','woman-01'],through,
    market:{read:vi.fn(),cloneSpec:vi.fn()},preview:async value=>previewFundPackage(value,
     {installationRoot:dir,ownerId:'local',reservedIds:[],reservedNames:[],now:new Date(),catalogWorkshop:true}),
-   run:vi.fn(async(v,years,signal,research)=>{
+   run:vi.fn(async(v,years,signal,research,_progress,delivery)=>{
      const id=randomUUID();if(!research)formal.add(id);
      peak=Math.max(peak,++active);await new Promise(r=>setTimeout(r,1));active--;signal.throwIfAborted();
      const equity=research?2100000:v.package.strategy.execution!.trailingStopPct?2040000:2000000;
-     return {id,receipt:id,years,from,through,days:2,expected:2,trades:0,equity,drawdown:.1,allowed:true,reason:'已核账',
+     return {id,phase:delivery?'delivery' as const:research?'research' as const:'candidate' as const,receipt:id,years,from,through,days:2,expected:2,trades:0,equity,drawdown:.1,allowed:true,reason:'已核账',
        daily:[from,through].map((date,i)=>({date,equity:i?equity:1e6,holdings:0,cash:1e6,fills:[],selected:[]}))};
    }),load:(_v,t)=>{
      expect(formal.has(t.id)).toBe(true);
@@ -100,5 +100,40 @@ it('uses the highest ranked visible capable model inside one async creation cont
    const route=creationModel('codex','',f.dir);expect(route.model).toBe('second');
    const task=creationRoute.run(route,async()=>{await Promise.resolve();expect(creationRoute.getStore()).toEqual(route);});
    expect(creationRoute.getStore()).toBeUndefined();await task;
+ }finally{f.clear();}
+});
+it('injects the three active standards and tests signal, execution and local alternatives before independently verifying a choice',async()=>{
+ const f=fixture();
+ try{
+   const d=await f.design();
+   expect(d.policy.sources.map((x:any)=>x.name)).toEqual(['基金型Bot创建规范.md','策略开发规范.md','基金型Bot验收规范.md']);
+   for(const [prompt] of f.ask.mock.calls)for(const source of d.policy.sources)expect(prompt).toContain(source.name);
+   const calls=vi.mocked(f.c.run).mock.calls;
+   expect(calls.filter(row=>row[3])).toHaveLength(1);
+   expect(calls.some(row=>row[0].package.strategy.nativeParameters?.minimumScore===9)).toBe(true);
+   expect(d.versions.some((v:any)=>v.label.includes('邻域'))).toBe(true);
+   expect(d.verified).toBeUndefined();
+   expect(calls.some(row=>row[5])).toBe(false);
+   const chosen=await f.step('select',{key:d.recommended});
+   expect(chosen.verified.key).toBe(d.recommended);
+   expect(calls.filter(row=>row[5])).toHaveLength(1);
+   expect(calls.at(-1)![0].requestId).not.toBe(calls[0]![0].requestId);
+   const invalid=await f.step('select',{key:'P1'});
+   expect(invalid.authorization.receipt).not.toBe(chosen.authorization.receipt);
+   await f.step('confirm',chosen.authorization);
+   expect(f.install).not.toHaveBeenCalled();
+ }finally{f.clear();}
+});
+it('refuses to use a candidate account a second time as a delivery',async()=>{
+ const f=fixture();
+ try{
+   const d=await f.design();
+   const run=vi.mocked(f.c.run);
+   const t=await run.mock.results.find((_,i)=>!run.mock.calls[i]![3])!.value;
+   run.mockResolvedValueOnce({...t,phase:'delivery'});
+   const failed=await f.step('select',{key:'P1'});
+   expect(failed.problem).toContain('独立账户');
+   expect(failed.authorization).toBeUndefined();
+   expect(f.install).not.toHaveBeenCalled();
  }finally{f.clear();}
 });

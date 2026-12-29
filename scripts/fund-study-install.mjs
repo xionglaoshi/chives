@@ -1,21 +1,16 @@
 // Local operator only. No HTTP endpoint accepts an externally supplied personal ledger.
 import assert from 'node:assert/strict';
-import {readFileSync,mkdtempSync,rmSync} from 'node:fs';
+import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
-import {tmpdir} from 'node:os';
-import {fileURLToPath} from 'node:url';
-import {isAbsolute,join} from 'node:path';
+import {isAbsolute} from 'node:path';
 import {fundPackageSchema,fundPackageDigest} from '../apps/server/dist/bots/fund-package.js';
-import {installFundPackage,readInstalledFund} from '../apps/server/dist/bots/fund-install.js';
 import {checkPublicRules} from '../apps/server/dist/market-sync.js';
 import {studySelections} from '../apps/server/dist/strategies/selection-history.js';
 import {marketDefense} from '../apps/server/dist/strategies/turnaround.js';
-import {WaveFund} from '../apps/server/dist/strategies/fund.js';
 
-const repo=fileURLToPath(new URL('../',import.meta.url));
-const [file,ledger,flag,confirmation]=process.argv.slice(2);
-assert(file&&ledger&&isAbsolute(file)&&isAbsolute(ledger)&&(!flag||flag==='--confirm'),
-  '用法：node scripts/fund-study-install.mjs <创建请求绝对路径> <历史账本绝对路径> [--confirm 摘要]');
+const [file,ledger,flag]=process.argv.slice(2);
+assert(file&&ledger&&isAbsolute(file)&&isAbsolute(ledger)&&!flag,
+  '用法：node scripts/fund-study-install.mjs <创建请求绝对路径> <历史账本绝对路径> （只读核对，正式安装请用创建工作室）');
 const read=path=>JSON.parse(readFileSync(path,'utf8'));
 const digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const request=read(file),pkg=fundPackageSchema.parse(request.package),rows=read(ledger);
@@ -109,30 +104,5 @@ for(const o of closing.pending){
       (o.restore?held:!held&&o.evidence?.mechanicalMetrics?.reference>0),'期末买单的计划或依据不完整');
   }
 }
-const ownerId=read(join(repo,'user-data/secrets/market/device.json')).uid;
-const now=new Date();
-function install(root){
-  const identity=installFundPackage(request,{ownerId,installationRoot:root,repoRoot:repo,now,
-    reservedNames:['总顾问'],reservedIds:['advisor'],requireLimits:true,catalogWorkshop:true,historicalClose:history,selections});
-  const {strategy,revisions}=readInstalledFund(root,identity.id);
-  const dir=join(root,'bots',identity.id,'fund');
-  const account=new WaveFund(repo,root,identity.id,strategy.id,true,strategy,identity.accountId,dir);
-  const report=account.report();
-  const archive=account.strategySelectionHistory();
-  assert(archive&&archive.dates.length===history.length,'历史选股未随账本安装');
-  assert.equal(archive.dates.reduce((n,date)=>n+(archive.hasSignals(date)?
-    archive.read(date).stocks.filter(s=>s.events.includes('可买入')).length:0),0),study.qualified.length);
-  assert.equal(digest(revisions.active().research),digest(study));
-  assert.equal(report.replayThrough,history.at(-1).date);
-  assert.equal(report.id,identity.accountId);
-  assert.equal(report.status,'running');
-  assert(report.days>=history.length);
-  assert.equal(digest(read(join(dir,'account.json')).state.days.slice(0,history.length)),digest(history));
-  return {bot:identity.id,status:report.status,through:report.replayThrough,days:report.days,fills,adjustments,cash,equity:closing.equity,positions:closing.positions.length,pending:closing.pending.length,drawdown,stamp};
-}
-const scratch=mkdtempSync(join(tmpdir(),'chives-replay-'));
-try{
-  const preview=install(scratch);
-  if(flag){assert.equal(confirmation,stamp);console.log(JSON.stringify({...install(repo),installed:true}));}
-  else console.log(JSON.stringify({...preview,installed:false}));
-}finally{rmSync(scratch,{recursive:true,force:true});}
+console.log(JSON.stringify({auditOnly:true,stamp,days:history.length,frames:selections.length,
+  next:'旧账本只供研究。请通过创建工作室按定稿策略独立逐日回放，核验后再确认创建。'}));

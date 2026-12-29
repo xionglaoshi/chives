@@ -33,7 +33,7 @@ it('only authorizes the explicitly accepted version and locks while delivering',
  const auth={digest:'digest',receipt:'receipt'};
  vi.stubGlobal('fetch',vi.fn(async(_url,init)=>{
    const request=JSON.parse(init.body);sent.push(request);
-   return jsonResponse({...base,selected:request.action==='read'?undefined:'P1',revision:sent.length,
+   return jsonResponse({...base,selected:request.action==='read'?undefined:'P1',verified:request.action==='read'?undefined:version,revision:sent.length,
      ...(request.action==='accept'?{authorization:auth,accepted:'P1',board:[]}:{}),
      ...(request.action==='confirm'?{stage:5,busy:true,committing:true}:{})});
  }));
@@ -41,6 +41,7 @@ it('only authorizes the explicitly accepted version and locks while delivering',
  expect(await screen.findByText(/提升不足 5/)).toBeTruthy();
  fireEvent.click(screen.getByText('用这版'));
  const accept=await screen.findByText('接受 P1 的未达标项');
+ expect(screen.getByText('P1 · 定稿独立回放')).toBeTruthy();
  expect((screen.getByText('同意创建') as HTMLButtonElement).disabled).toBe(true);
  fireEvent.click(accept);
  await waitFor(()=>expect((screen.getByText('同意创建') as HTMLButtonElement).disabled).toBe(false));

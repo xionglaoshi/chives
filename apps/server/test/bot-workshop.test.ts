@@ -183,7 +183,9 @@ it('creates a financial assessment with no registered templates',async()=>{
   expect(pkg.format).toBe(3);
   const context={installationRoot:root,ownerId:'local',reservedIds:[],reservedNames:[],now:new Date(),catalogWorkshop:true as const};
   const request={requestId:crypto.randomUUID(),package:pkg};
-  const identity=installFundPackage(request,context);
+  expect(()=>installFundPackage(request,context)).toThrow('定稿逐日回放');
+  const {existingFund}=await import('./fixtures/existing-fund.js');
+  const identity=existingFund(request,context);
   expect(installFundPackage(request,context)).toEqual(identity);
   const installed=readInstalledFund(root,identity.id);
   expect(installed.strategy.assessment).toEqual(pkg.strategy.assessment);

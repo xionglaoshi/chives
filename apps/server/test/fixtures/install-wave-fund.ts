@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { installFundPackage } from '../../src/bots/fund-install.js';
+import {existingFund as installFundPackage} from './existing-fund.js';
 import { fundPackageDigest, fundPackageSchema } from '../../src/bots/fund-package.js';
 import { fundInstallationRoot } from '../../src/bots/fund-paths.js';
 import { Store } from '../../src/store/index.js';

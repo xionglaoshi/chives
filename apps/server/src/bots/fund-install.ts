@@ -1,3 +1,5 @@
+import {creationPolicy} from './creation-policy.js';
+import {requireReplay} from '../strategies/creation-history.js';
 import {saveSelectionHistory,type SelectionFrame} from '../strategies/selection-history.js';
 import { assertFixedLimits } from '../api/execution.js';
 import { randomUUID } from 'node:crypto';
@@ -392,6 +394,10 @@ export function installFundPackage(raw: unknown, context: FundInstallContext): F
       const scratch=join(directory,draftPrefix+prepared.request.requestId);
       if(lstatSync(scratch,{throwIfNoEntry:false})?.isDirectory())rmSync(scratch,{recursive:true});
       return prepared.existing;
+    }
+    const {id,name,pkg}=prepared;
+    if(context.historicalClose||!context.restoredPrivate){
+      requireReplay(context.historicalClose,context.selections,installedStrategy(pkg,id,name),creationPolicy().digest);
     }
     return commitFundInstall(prepared,context,cases);
   });
