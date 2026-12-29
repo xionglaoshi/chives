@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {minuteExecution,overnightExample,minuteScope,type IntradayRule} from '../api/intraday.js';
 import type {ExecutionPolicy} from '../api/execution.js';
-import {minuteCoverage,minuteRoot} from '../strategies/minute-tape.js';
+import {minuteCoverage,minuteRoot,csi300} from '../strategies/minute-tape.js';
 import {clock} from '../strategies/minute-engine.js';
 import {runMinuteStudy,verifyStudy} from '../strategies/minute-replay.js';
 import type {Ready} from './studio-results.js';
@@ -24,7 +24,7 @@ export function rulesText(r:IntradayRule,p:ExecutionPolicy){
     sizing:'单票上限 '+p.maxSinglePct+'%，总仓上限 '+p.maxTotalPct+'%，最多 1 只。超过前四分钟均量 '+r.burst+' 倍限 '+r.burstPct+'%，否则量价分低于 '+r.pvFloor+' 限 '+r.weakPct+'%。',
     exit:'次日浮盈达到 '+r.trimGain+'% 先卖一半，昨日封板 '+clock(r.sealedBy)+'、未封板 '+clock(r.otherBy)+' 退出余仓。亏损达到 '+r.softLoss+'% 且同时低于开盘和均价，或亏损达到 '+r.hardLoss+'% 提前清仓。',
     rhythm:'仅空仓每天尝试买入一次，卖出当天不回购同股，下一分钟撮合，受阻余仓顺延。',
-    risk:'成交参与率上限 '+r.capacityBps/100+'%，分钟估算单边滑点 '+r.slipBps+' 基点。缺成交证据不视为实测。',
+    risk:'成交参与率上限 '+r.capacityBps/100+'%，分钟估算单边滑点 '+r.slipBps+' 基点。缺成交证据不视为实测。'+(r.unknownFillPct?'仅作敏感性分析时，量价可核且没有锁板，但盘口缺失无法估计成交概率时按 80% 测算，另记假设次数。已知零对手量不得成交。':''),
     review:'逐周检查隔夜溢价、板上排队、未成交、滑点、封板率与回撤。研究不改已有账户。',
   };
   return {
@@ -71,5 +71,9 @@ export function minuteService(root:string,calendar:readonly string[],through:str
     verifyStudy(trial!,dates,binding);
     return trial!;
   }
-  return {coverage,run};
+  function benchmark(dates:string[]){
+    const series=csi300(dir);
+    return new Map(dates.map(day=>[day,series.get(day)!.close]));
+  }
+  return {coverage,run,benchmark};
 }

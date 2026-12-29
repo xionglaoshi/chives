@@ -187,6 +187,7 @@ import {IdeaWatch} from './ideas/watch.js';
 import {Trials} from './ideas/trials.js';
 import {Research} from './ideas/research.js';
 import {prepareFundInstall,installedStrategy} from './bots/fund-install.js';
+import {runMinuteArchive} from './strategies/minute-archive.js';
 import {creationScanCutoff,connectedTrial,simulateCreation,historyWindow,verifiedCreation} from './strategies/creation-history.js';
 import {mkdtempSync as trialTemp,writeFileSync as trialWrite,rmSync as trialRemove} from 'node:fs';
 import {tmpdir as trialTmpdir} from 'node:os';
@@ -532,11 +533,12 @@ export function createApp(options: CreateAppOptions): ChivesApp {
   type ReviewSettings={title?:string;enabled?:boolean;deleted?:boolean;weekday?:number};
   const reviewKey=(fund:LocalFund)=>'fund.weekly/'+fund.identity.instanceId;
   const reviewSettings=(fund:LocalFund)=>store.settings.get<ReviewSettings>(reviewKey(fund))??{};
-  const reviewEnabled=(fund:LocalFund)=>{
+  const reviewConfigured=(fund:LocalFund)=>{
     const setting=reviewSettings(fund);
     return !setting.deleted&&setting.enabled!==false&&registry.isHired(fund.identity.id)&&
-      !!accounts.get(fund.identity.id)?.running&&automaticEnabled(fund.strategy)&&!center.disabled().has('tools/fund_revision');
+      automaticEnabled(fund.strategy)&&!center.disabled().has('tools/fund_revision');
   };
+  const reviewEnabled=(fund:LocalFund)=>reviewConfigured(fund)&&!!accounts.get(fund.identity.id)?.running;
   const localFundCards=new Map<string,ReturnType<typeof readFundCards>>();
   function loadFundCards(fund:ReturnType<typeof readInstalledFund>){
     const id=fund.identity.id;
@@ -937,7 +939,8 @@ export function createApp(options: CreateAppOptions): ChivesApp {
   const screenReader=marketScreenReader();
   function archiveReader(account:WaveFund,spec:FundStrategy){
     const key=currentEvidenceKey(spec);
-    return screenReader(account,key,date=>readStrategyEvidence(strategyEvidenceDirectory,key,date,waves.daily)?.board);
+    return screenReader(account,key,date=>spec.intraday?account.strategySelectionHistory()?.read(date):
+      readStrategyEvidence(strategyEvidenceDirectory,key,date,waves.daily)?.board);
   }
   const market=host?new MarketSync(config.dataDir,bot=>(bot?[localFunds.get(bot)]:[...localFunds.values()]).flatMap(fund=>{
     if(!fund)return [];
@@ -1307,6 +1310,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
     return board&&'picks' in board?board:undefined;
   });
   async function loadFundBoard(spec:FundStrategy,date:string,usage?:FundUsageContext) {
+    if(spec.intraday)return accounts.get(spec.botId)?.strategySelectionHistory()?.read(date);
     const executor=fundExecutor(spec);
     const board=executor==='zhushenglang'?await waves.load(date):await scans.load(fundScanKey(spec),date,undefined,
       usage?(id,at,available)=>fundUsage.recordShared(id,at,[usage],available,'strategy-scan'):undefined);
@@ -1341,7 +1345,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
     const file=joinPath(config.dataDir,'fund-strategy-catalog.json');
     const staged=file+'.'+randomUUID()+'.tmp';
     try {
-      writeFileSync(staged,JSON.stringify([...entries,...historic.values()]),{flag:'wx',mode:0o600,flush:true});
+      writeFileSync(staged,JSON.stringify([...entries,...historic.values()].filter(spec=>!spec.intraday)),{flag:'wx',mode:0o600,flush:true});
       renameSync(staged,file);
       scans.useCatalog(file);
     } finally { rmSync(staged,{force:true}); }
@@ -1813,6 +1817,25 @@ export function createApp(options: CreateAppOptions): ChivesApp {
     }
   }
 
+  let checkingMinutes=false;
+  async function observeMinuteAccounts(){
+    if(checkingMinutes||!existsSync(joinPath(config.repoRoot,'runtime','intraday-live','index.json')))return;
+    checkingMinutes=true;
+    try{
+      for(const [id,fund] of localFunds){
+        if(fund.strategy.intraday?.version!=='morning-v1')continue;
+        const account=accounts.get(id);
+        if(!account)continue;
+        try{
+          const enabled=()=>accounts.get(id)===account&&localFunds.get(id)===fund&&registry.isHired(id)&&
+            automaticEnabled(fund.strategy)&&center.active().strategies.includes(fund.strategy.id);
+          if(await account.minuteClock(desk.dates,enabled)){
+            fundStatus.delete(id);market?.capture(id);persistFundMemory(id);
+          }
+        }catch(e){fundStatus.set(id,e instanceof Error?e.message:'分钟核验待检查');}
+      }
+    }finally{checkingMinutes=false;}
+  }
   const managerSchedule=new BackgroundService(config.repoRoot,'fund-operations',()=>{
     const stamp=localTime(now()),date=stamp.slice(0,10),time=stamp.slice(11);
     if(time<'09:29'||time>='09:35'||!desk.dates.includes(date))return 60_000;
@@ -1895,7 +1918,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
     reviewFocus:spec=>expandLegacyFundReviewFocus(spec.reviewFocus,localFunds.get(spec.botId)?.identity.legacy?
       operatingTexts[fundExecutor(spec)]:undefined),
     corporateActions:(date,at,codes)=>companyActions.assess(date,at,codes),
-    enabled:spec=>automaticEnabled(spec)&&!ruleSyncPending.has(spec.botId)&&registry.isHired(spec.botId)&&center.active().strategies.includes(spec.id),
+    enabled:spec=>!spec.intraday&&automaticEnabled(spec)&&!ruleSyncPending.has(spec.botId)&&registry.isHired(spec.botId)&&center.active().strategies.includes(spec.id),
     quotes:(codes,opening)=>opening?radarQuotes.getOpening(opening.orders,codes,opening.milliseconds):radarQuotes.get(codes),
     quotesFor:(spec,taskId)=>{
       const context=usageContext(spec,taskId);
@@ -2283,7 +2306,12 @@ export function createApp(options: CreateAppOptions): ChivesApp {
       pendingWake.set(id,setImmediate(()=>{pendingWake.delete(id);drainQueue(id);}));
     }
   });
+  let lastMinuteCheck=0;
   const pump=setInterval(()=>{
+    if((options.startSchedulers??config.port!==0)&&Date.now()-lastMinuteCheck>=5000){
+      lastMinuteCheck=Date.now();
+      if(installedStrategies.some(spec=>spec.intraday))void observeMinuteAccounts().catch(e=>console.warn('[minute-clock]',e));
+    }
     void handoffs.tick().catch(error=>console.error('岗位交接处理失败',error));
     drainQueue();
   },1000);
@@ -4032,6 +4060,9 @@ export function createApp(options: CreateAppOptions): ChivesApp {
               },
               run:(v,years,signal,research,progress,delivery,studyEnd)=>{
                 const phase=delivery?'delivery':research?'research':'candidate';
+                if(v.package.strategy.intraday)return runMinuteArchive({repo:config.repoRoot,root:joinPath(config.dataDir,'creation-history'),
+                  spec:installedStrategy(v.package,v.package.id,v.package.name),binding:binding(v,phase),calendar:desk.dates,asOf:through,
+                  years,signal,phase,progress});
                 return runCreationTrial(installedStrategy(v.package,v.package.id,v.package.name),
                   binding(v,phase),years,signal,phase,progress,studyEnd);
               },
@@ -4054,7 +4085,8 @@ export function createApp(options: CreateAppOptions): ChivesApp {
                   const fund=readInstalledFund(root,identity.id);
                   const account=new WaveFund(config.repoRoot,root,identity.id,fund.strategy.id,true,fund.strategy,identity.accountId,fund.paths.fund);
                   const report=account.report(),last=carry.historicalClose.at(-1)!;
-                  if(!account.running||report.replayThrough!==last.date||report.last?.equity!==last.equity||
+                  const ready=fund.strategy.intraday?account.minutePending&&!account.running&&report.status==='paused':account.running;
+                  if(!ready||report.replayThrough!==last.date||report.last?.equity!==last.equity||
                     report.last?.cash!==last.cash||report.days!==carry.historicalClose.length||
                     report.trades.length!==carry.historicalClose.reduce((n,d)=>n+d.trades.length,0)||
                     account.strategySelectionHistory()?.dates.length!==report.days||!fund.originalCards?.layout?.length)
@@ -4079,7 +4111,9 @@ export function createApp(options: CreateAppOptions): ChivesApp {
               },
               verify:(id,trial)=>{
                 const fund=localFunds.get(id),account=accounts.get(id),report=account?.report();
-                if(!fund||!account?.running||!reviewEnabled(fund)||!localFundCards.has(id)||
+                const ready=trial.minuteArchive?fund&&account?.minutePending&&!account.running&&report?.status==='paused'&&reviewConfigured(fund):
+                  fund&&account?.running&&reviewEnabled(fund);
+                if(!fund||!account||!ready||!localFundCards.has(id)||
                   !report||account.strategySelectionHistory()?.dates.length!==trial.days||report.replayThrough!==trial.through||report.days<trial.days||
                   report.last?.date===trial.through&&report.last.equity!==trial.equity)
                   throw Error('账户已提交，自动运行、历史接续或周复盘尚未通过复核，请恢复后重试验收。');
@@ -4152,7 +4186,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
               const instance=fund.identity.instanceId;
               const last=store.settings.get<{proposal?:string}>('fund.optimization/'+instance);
               const trial=last?.proposal?evolutionKey(instance)+'/'+last.proposal:undefined;
-              result={id,instance,enabled:reviewEnabled(fund),editable:fund.identity.market?.rights.modify!==false,
+              result={id,instance,enabled:reviewEnabled(fund),configured:reviewConfigured(fund),minutePending:accounts.get(id)?.minutePending,editable:fund.identity.market?.rights.modify!==false,
                 settings:reviewSettings(fund),active:fund.activeDigest,last:last??null,
                 retrospective:trial?store.settings.get(trial+'/retrospective')??null:null,
                 independent:trial?store.settings.get(trial)??null:null,
@@ -4447,7 +4481,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
           let issue:string|undefined;
           try{history=fund?.strategySelectionHistory();}
           catch{issue='选股档案校验失败，历史观察待核';}
-          const liveDates=!dates.length?[]:fundExecutor(spec)==='zhushenglang'?dates.slice(-40).reverse():
+          const liveDates=spec.intraday||!dates.length?[]:fundExecutor(spec)==='zhushenglang'?dates.slice(-40).reverse():
             strategyBoardDates(waves.daily,dates.at(-1)!).filter(day=>dates.includes(day));
           const recentDates=history?[...new Set([...liveDates,...history.dates])].sort().reverse():liveDates;
           if(!recentDates.length&&!url.searchParams.has('date')){

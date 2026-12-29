@@ -27,6 +27,7 @@ const distributionLabel:Record<Distribution['stage'],string>={
 type SimulatedPortfolio={gain:number;drawdown:number;exits:number;missingOpen:number;carriedMarks:number};
 export type Fund = Partial<FundPerformanceSummary> & {
   ideaEvidence?:{id:string;revision:number;trial:string;digest:string;mode:string};
+  minutePending?:boolean;
   replayThrough?:string;
   initial:number; days:number; drawdown:number|null; status:'new'|'running'|'paused'|'archived';note?:string;version?:string;
   lab?:LabData;
@@ -268,7 +269,7 @@ export function FundView({bot,enter,select,workbench=false,roster}:{
     {fund && (active || (workbench && fund.status==='archived')) && <>
       {active && (!workbench || enter) && <div className="fund-state">
         {!workbench&&<span>{fund.status==='paused'?'已暂停':'运行中'} · {fund.note}</span>}
-        {enter&&<span><button disabled={pending} onClick={()=>void change(fund.status==='paused'?'resume':'pause')}>{fund.status==='paused'?'恢复运行':'暂停运行'}</button>
+        {enter&&<span>{fund.minutePending?<em>经营待验收</em>:<button disabled={pending} onClick={()=>void change(fund.status==='paused'?'resume':'pause')}>{fund.status==='paused'?'恢复运行':'暂停运行'}</button>}
         <button disabled={pending} onClick={()=>{if(window.confirm('归档后停止运行，保留持仓、资金和历史记录。'))void change('archive');}}>归档</button></span>}
       </div>}
       {workbench ? <FundPerformance key={bot.id} fund={fund} botName={bot.name} select={select} defaultPeriod={bot.fundCards?.performancePeriod} /> : <div className="fund-stats">

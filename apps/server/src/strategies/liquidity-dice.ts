@@ -4,7 +4,7 @@ import type {Tick, OrderBook} from './fund-execution.js';
 export type DrawPath={seed:string;path:number};
 export const paperPath:DrawPath=Object.freeze({seed:'chives-paper-v1',path:0});
 export type DrawReceipt=DrawPath & {
-  model:'depth-imbalance-v1'|'volume-proxy-v1';side:'buy'|'sell';limit:boolean;bid:number|null;ask:number|null;requested:number;
+  model:'depth-imbalance-v1'|'volume-proxy-v1'|'unknown-80-v1';side:'buy'|'sell';limit:boolean;bid:number|null;ask:number|null;requested:number;
   tradable:number;probability:number;draw:number;filled:boolean;at:string;event:string;
 };
 
@@ -42,10 +42,10 @@ export function liquidityDraw(q:Tick,b:OrderBook,sell:boolean,requested:number,t
 // Only for isolated historical research when no quote exists. A capacity constraint
 // is not a measured queue. Pure locks without visible depth stay unresolved.
 export function volumeDraw(code:string,quoteTime:string,sell:boolean,requested:number,tradable:number,
-                           capacity:number,path:DrawPath):DrawReceipt{
+                           capacity:number,path:DrawPath,unknownPct?:80):DrawReceipt{
   if(![requested,tradable,capacity].every(n=>Number.isSafeInteger(n)&&n>=0))throw Error('成交容量异常');
   const side=sell?'sell':'buy',at=new Date(quoteTime).toISOString(),event=[code,at,side].join('/');
-  const probability=requested&&tradable?Math.min(1,capacity/requested):0;
-  return {model:'volume-proxy-v1',...path,side,limit:false,bid:null,ask:null,requested,tradable,
+  const probability=requested&&tradable&&capacity?(unknownPct===80 ? .8 : Math.min(1,capacity/requested)):0;
+  return {model:unknownPct===80?'unknown-80-v1':'volume-proxy-v1',...path,side,limit:false,bid:null,ask:null,requested,tradable,
     probability,...decide(event,probability,path),at,event};
 }

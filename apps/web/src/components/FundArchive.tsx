@@ -133,6 +133,7 @@ function LocalArchive({bot,close}:{bot:BotSummary;close:()=>void}){
         {pending&&sync?.problem&&<p>{sync.problem}</p>}
       </div>}</header>
     {bot.fundIntroduction&&<p>{bot.fundIntroduction}</p>}
+    {pulse?.minutePending&&<p className="fd-muted">{pulse.note}</p>}
     {pulse&&<Figures data={pulse}/>}
     <Tabs label="档案分区" value={tab} options={tabs} onChange={choose}/>
     <section className="fd-section" key={tab}>

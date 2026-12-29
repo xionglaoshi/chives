@@ -902,7 +902,7 @@ function PortalDetail({detail,code,followed,toggle}:{detail:Detail;code:string;f
  <div><h2>{r.name}@{info?.nickname??r.nickname??'…'} {info?.avatar&&<img className="pm-owner" src={info.avatar} alt=""/>}</h2>
  <small>{identity(r)}</small><div>数据更新于 {when(r.stamp)}</div>
  <div>模型与宿主　<HostLabel row={r}/></div>
- {(r.replayThrough||detail.state.replayThrough)&&<p>历史回放至 {r.replayThrough||detail.state.replayThrough}，随后按实时行情记账</p>}
+ {(r.replayThrough||detail.state.replayThrough)&&<p>历史回放至 {r.replayThrough||detail.state.replayThrough}{accountState(r.status)&&" · "+accountState(r.status)}</p>}
  <div>{info?.clones??'—'} 次克隆　{info?.followers??'—'} 人关注</div></div>
  <div className="portal-actions">
  <button onClick={()=>{try{sessionStorage.setItem('market.clone',code);location.hash='/settings?tab=strategies&create=fund';}catch{say('当前浏览器禁用了会话存储，请复制分享码到创建页。');}}}>Bot克隆</button>

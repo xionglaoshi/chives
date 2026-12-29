@@ -43,8 +43,8 @@ function Study({study:s,reviews=[]}:{study:FundStudy;reviews?:StudyReview[]|unde
   const [day,move]=useState(end);
   const selected=s.trials.find(t=>t.id===id)!;
   const compare=s.trials.find(t=>t.id===(id==='P1'?s.primary:'P1'));
-  const years=s.dates[end]!.slice(4)===s.dates[0]!.slice(4)?Number(s.dates[end]!.slice(0,4))-Number(s.dates[0]!.slice(0,4)):
-    (Date.parse(s.dates[end]!)-Date.parse(s.dates[0]!))/86400000/365.25;
+  // Use the account's actual elapsed days, even when the interval spans a leap day.
+  const years=Math.max(1,(Date.parse(s.dates[end]!)-Date.parse(s.dates[0]!))/86400000)/365.25;
   const cagr=(t:Trial)=>(t.nav[end]!/t.nav[0]!)**(1/years)-1;
   const loss=(t:Trial)=>-Math.min(...points(t.nav,true));
   const lines=[{label:id,data:selected.nav,color:'#058777'},...(compare&&compare!==selected?[{label:compare.id,data:compare.nav,color:'#cc8033'}]:[]),

@@ -11,7 +11,7 @@ type Point=[string,number|null,number|null,number|null,number,number];
 type Position=NonNullable<Fund['last']>['positions'][number]&{bought?:string};
 type Day={date:string;equity:number|null;cash:number;gaps:string[];positions:Position[];review:string[]};
 export type Pulse=Pick<Fund,'status'|'initial'|'days'|'drawdown'|'note'|'version'|'fundNetAssetValue'|'fundAnnualizedReturn'|'liveAsOf'>&{
-  series:Point[];daily:number|null;month:number|null;ytd:number|null;trades:number;through?:string;
+  minutePending?:boolean;series:Point[];daily:number|null;month:number|null;ytd:number|null;trades:number;through?:string;
   lastHeld?:string;many?:string;peakDate?:string;since?:string;absent:number;changes:string[];
   last:Day&{pending:NonNullable<Fund['last']>['pending'];next?:string;receivable:number}|null;
 };
@@ -348,7 +348,7 @@ function Operations({bot,data,enter,roster,refresh}:Pick<DashboardProps,'bot'|'r
     {data.status==='new'?<button className="fd-black" disabled={busy} onClick={()=>void change('clone')}>克隆</button>:
       data.status==='archived'?<button className="fd-black" disabled={busy} onClick={()=>void change('restore')}>恢复账户</button>:<>
         <button className="fd-black" onClick={enter}>进入Bot</button>
-        <button className="fd-btn" disabled={busy} onClick={()=>void change(data.status==='paused'?'resume':'pause')}>{data.status==='paused'?'恢复运行':'暂停运行'}</button>
+        {!data.minutePending&&<button className="fd-btn" disabled={busy} onClick={()=>void change(data.status==='paused'?'resume':'pause')}>{data.status==='paused'?'恢复运行':'暂停运行'}</button>}
         <button className="fd-btn" disabled={busy} onClick={()=>void change('archive')}>归档</button>
       </>}
     {error&&<p role="alert">{error}</p>}
@@ -366,7 +366,7 @@ export function FundDashboard({bot,select,diagnostics,report,enter,roster}:Dashb
   const [date,inspect]=useState(''),[tab,switchTab]=useState<typeof extra[number]>(extra[0]);
   const day=data?.last;
   return <div className="fd fd-dashboard" role="region" aria-label={bot.name+'模拟账户'}>
-    <header className="fd-row fd-identity"><h2>{bot.name}</h2>{data&&<em>{status[data.status]}</em>}
+    <header className="fd-row fd-identity"><h2>{bot.name}</h2>{data&&<em>{data.minutePending&&data.status==='paused'?'经营待验收':status[data.status]}</em>}
       <span className="fd-muted">{day?.date} {data?.liveAsOf?new Date(data.liveAsOf).toLocaleTimeString('zh-CN',{hour12:false,timeZone:'Asia/Shanghai'}):day?'收盘':''}</span>
       {day&&<button className="fd-btn" onClick={()=>inspect(day.date)}>历史回看 ↗</button>}</header>
     {!data?waiting:<>

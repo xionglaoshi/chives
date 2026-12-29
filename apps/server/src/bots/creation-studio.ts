@@ -22,7 +22,8 @@ import type {TrialSummary} from '../strategies/creation-history.js';
 type Profile=Draft['profile'];
 type Source={through?:string;concentration?:number;name:string;code:string;logic:string;rules:string;analysis:string;
   points:{date:string;equity:number}[];trades:{name:string;date:string;side:string;shares:number;price:number}[]};
-type Session={intake?:'material'|'validate';brief?:string;origin?:string;report?:ReportInfo;parentReport?:string;policy:ReturnType<typeof creationPolicy>;final?:Version;fixed?:boolean;recommended?:string;owner:string;draft:Draft;model:string;goals:Goals;manual:Profile;group:number;round:number;
+type Morning=z.infer<typeof morningRule>;
+type Session={archivePlans?:Morning[];intake?:'material'|'validate';brief?:string;origin?:string;report?:ReportInfo;parentReport?:string;policy:ReturnType<typeof creationPolicy>;final?:Version;fixed?:boolean;recommended?:string;owner:string;draft:Draft;model:string;goals:Goals;manual:Profile;group:number;round:number;
   stage:number;status:string;busy?:boolean;minutes?:number;problem?:string;source?:Source;
   versions:Version[];research:{round:number;label:string;value:Ready;trial:TrialSummary}[];
   baseline?:string;reference?:number;best?:number;selected?:string;accepted?:string;ended?:boolean;
@@ -43,6 +44,7 @@ const request=z.object({action:z.enum(['morningDraft','minuteDraft','start','rea
   attachments:z.array(z.object({path:z.string().min(1).max(512)})).max(6).optional(),
   message:z.string().trim().max(48000).optional(),profile:profileSchema.partial().optional(),idea:z.unknown().optional(),
   morning:morningRule.optional(),allocation:executionPolicy.optional(),
+  archiveOnly:z.literal(true).optional(),comparisons:z.array(morningRule).min(1).max(5).optional(),
   digest:z.string().optional(),receipt:z.string().optional(),key:z.string().optional(),background:z.boolean().optional(),
   keepOriginal:z.boolean().optional(),years:z.number().int().min(1).max(5).optional()});
 type Request=z.infer<typeof request>;
@@ -81,7 +83,7 @@ function summary(v:Version){
   const {key,label,round,group,total,annual,dd,gaps,base,gain,overall,target,reference,trial:t,score}=v;
   return {key,label,round,group,total,annual,dd,gaps,base,gain,overall,target,reference,score,
     warning:smallGain(v),phase:t.phase,expected:t.expected,stress:t.stress,market:v.market,from:t.from,through:t.through,days:t.days,trades:t.trades,years:t.years,
-    exclusions:t.excludedCount,outcome:t.outcome,execution:v.value.package.strategy.execution};
+    minuteArchive:t.minuteArchive,exclusions:t.excludedCount,outcome:t.outcome,execution:v.value.package.strategy.execution};
 }
 function state(s:Session,c:Options){
   const rule=s.draft.ready?.package.strategy.intraday;
@@ -464,10 +466,41 @@ export class CreationStudio{
       result:v.key+' 采用',base:null,candidate:v.total/100,baseLoss:null,candidateLoss:v.dd/100,sales:null});
     c.record?.(s.draft.created!,rows);
   }
+  private async compareMorning(s:Session,c:Options,signal:AbortSignal){
+    const d=s.draft,ready=d.ready,rule=ready?.package.strategy.intraday;
+    if(!ready||rule?.version!=='morning-v1'||!s.archivePlans?.length||!c.minute||s.goals.blocked||d.problem||s.goals.years!==3)
+      throw Error('请先确认早盘规则和比较方案');
+    const plans=[rule,...s.archivePlans],versions:Version[]=[];
+    const limits=minuteExecution(ready.package.strategy.execution,rule);
+    if(new Set(plans.map(r=>JSON.stringify(r))).size!==plans.length)throw Error('请删除重复方案');
+    invalidate(s);s.ended=false;delete s.selected;
+    stage(s,2,'按成交盘口核验候选方案');
+    const group=s.group+1,round=s.round+1;
+    for(const [i,r] of plans.entries()){
+      signal.throwIfAborted();
+      const draft=structuredClone(d);
+      if(i)researchDraft(draft,r,limits);
+      const value=i?draft.ready!:ready;
+      const label=(i?'对照 '+i:'主方案')+' · 分钟参与上限 '+r.capacityBps/100+'%';
+      const trial=await c.run(value,3,signal,false,(n,total)=>{s.status=label+' · '+n+'/'+total+' 日';});
+      s.artifacts.push(trial.id);
+      if(!trial.minuteArchive||trial.phase!=='candidate'||trial.minuteArchive.asOf!==c.through||
+         i&&trial.through!==versions[0]!.trial.through)throw Error('候选证据或区间不一致');
+      const market=segmentEvidence(trial,c.minute.benchmark(trial.daily!.map(x=>x.date)));
+      const reference=versions[0]?.total??metrics(trial).total;
+      versions.push({key:'M'+(++s.sequence),label,group,round,trial,value,market,...grade(trial,s.goals,reference,market)});
+    }
+    s.versions.push(...versions);s.round=round;s.group=group;s.ended=true;
+    s.recommended=[...versions].sort(order)[0]!.key;
+    stage(s,3,'比较完成，等待选择定稿');
+    say(s,versions.map(v=>v.key+' '+v.label+'，净值 '+(v.trial.equity!/1e6).toFixed(4)+'，最大回撤 '+v.dd.toFixed(2)+'%').join('\n')+
+      '\n本轮属于同一历史窗口内的参数比较。选定后重新建立空白账户，固定主路径逐日对账，再做 256 条成交路径对照。');
+  }
+
   private async prepare(s:Session,c:Options,v:Version,signal:AbortSignal){
     const d=s.draft;
     if(v.group!==s.group||!s.ended||v.target===null||s.goals.blocked)throw Error('请先完成可比较的历史模拟及目标确认。');
-    if(v.trial.through!==c.through)throw Error('请重新模拟至最近收盘日。');
+    if((v.trial.minuteArchive?.asOf??v.trial.through)!==c.through)throw Error('请重新模拟至最近收盘日。');
     delete s.delivery;delete s.board;s.selected=v.key;s.baseline=v.key;
     if(!s.final||s.final.key!==v.key){
       const value={requestId:randomUUID(),package:rename(v.value.package,d.profile)};
@@ -478,7 +511,11 @@ export class CreationStudio{
       if(trial.id===v.trial.id||trial.receipt===v.trial.receipt||trial.from!==v.trial.from||trial.through!==v.trial.through||
         trial.days!==v.trial.days||trial.years!==v.trial.years||trial.phase!=='delivery')
          throw Error('定稿须使用新的独立账户，完整覆盖相同区间。');
-      const bm=await c.benchmark(trial.daily?.map(x=>x.date)??[]);
+      const minute=trial.minuteArchive;
+      if(v.trial.minuteArchive&&(minute?.fingerprint!==v.trial.minuteArchive.fingerprint||trial.equity!==v.trial.equity||
+         trial.drawdown!==v.trial.drawdown||trial.trades!==v.trial.trades))throw Error('独立核账与候选主路径不符，请重新比较');
+      const days=trial.daily?.map(x=>x.date)??[];
+      const bm=minute?c.minute!.benchmark(days):await c.benchmark(days);
       const market=segmentEvidence(trial,bm);
       const final={...v,value,trial,market,...grade(trial,s.goals,v.reference,market)};
       if(v.gain!==undefined)final.gain=v.gain+final.total-v.total;
@@ -497,7 +534,8 @@ export class CreationStudio{
     }
     s.board=inspectBoard(carry,v.value.package);
     const dates=carry.historicalClose.map(d=>d.date);
-    const benchmark=await c.benchmark(dates);
+    const minute=v.trial.minuteArchive;
+    const benchmark=minute?c.minute!.benchmark(dates):await c.benchmark(dates);
     signal.throwIfAborted();
     const research=makeStudy(v,s.versions,x=>x.key===v.key?carry:c.load(x.value,x.trial),benchmark);
     const pkg=v.value.package;
@@ -515,7 +553,10 @@ export class CreationStudio{
     d.trialResult=v.trial;
     s.delivery=value;
     say(s,'已选 '+v.key+' · '+pkg.strategy.title+'。'+(v.gaps.length?'你已接受 '+v.gaps.join('，')+'。':'')+
-      '将按最后一个结算日的现金、持仓、待执行计划和选股记录继续模拟，启用每周策略复盘。完整策略、研究摘要和模拟历史将公开。自动运行会使用宿主额度。就用这版创建吗？');
+      (minute?'历史结算至 '+v.trial.through+'，'+minute.draws+' 次盘口判定，假设成交 '+minute.assumed+' 次。'+minute.paths+
+        ' 条路径净值中位数 '+minute.median.toFixed(4)+'。仅建档，经营待验收。实时跨日验收通过后自动启用模拟及每周复盘。':
+        '将按最后一个结算日的现金、持仓、待执行计划和选股记录继续模拟，启用每周策略复盘。')+
+      '完整策略、研究摘要和模拟历史将公开。自动运行会使用宿主额度。就用这版创建吗？');
     stage(s,3,'等待同意创建');
   }
 
@@ -573,8 +614,12 @@ export class CreationStudio{
     const d=s.draft,action=input.action==='start'?'chat':input.action;
     const id=d.id;
     if(action!=='cancel'&&action!=='end'&&!d.created&&s.policy?.digest!==policy?.digest){
-      // Only uncompiled material drafts can migrate. No trial, confirmation or receipt is carried forward.
-      if(policy&&s.intake&&s.brief&&!s.versions.length&&!s.round&&!s.delivery&&!s.committing&&!d.ready&&!s.busy){
+      // Explicit re-compilation discards earlier approvals. No trial or receipt migrates.
+      const recompile=action==='morningDraft'&&input.archiveOnly&&input.morning&&input.comparisons&&input.allocation&&
+        d.ready?.package.strategy.intraday?.version==='morning-v1'&&d.revision===input.revision&&
+        input.digest===digest(d.ready.package)&&!s.intake&&!s.versions.length&&!s.delivery&&!s.committing&&!s.busy;
+      if(policy&&recompile){s.policy=policy;invalidate(s);}
+      else if(policy&&s.intake&&s.brief&&!s.versions.length&&!s.round&&!s.delivery&&!s.committing&&!d.ready&&!s.busy){
         s.policy=policy;delete d.plan;delete d.advice;invalidate(s);
       }else{
         if(action==='read')return {...state(s,c),authorization:undefined,problem:'创建规范已更新，请重新开始。'};
@@ -608,7 +653,7 @@ export class CreationStudio{
     if(d.created&&action==='confirm'){
       this.record(s,c);c.verify(d.created,d.trialResult!);
       if(c.sync&&!s.marketConfirmed)s.marketConfirmed=await c.sync(d.created);
-      delete s.problem;delete s.committing;s.status='本机验收通过';this.save(s);return state(s,c);
+      delete s.problem;delete s.committing;s.status=d.trialResult?.minuteArchive?'本机建档通过，经营待验收':'本机验收通过';this.save(s);return state(s,c);
     }
     if(model&&s.model&&s.model!==model&&s.versions.length)throw Error('创建模型已变化，请恢复原模型或重新开始。');
     if(model)s.model=model;
@@ -621,13 +666,20 @@ export class CreationStudio{
         if(input.profile&&['chat','preview'].includes(action))s.manual=profileSchema.parse({...s.manual,...input.profile,introduction:''});
         if(action==='morningDraft'){
           if(!input.morning||!input.allocation||!c.minute||d.mode!=='new'||s.intake||d.source||d.seed||
-             s.versions.length||s.round||s.delivery||s.committing)throw Error('需要明确的独立早盘规则和仓位');
+             s.delivery||s.committing||!input.archiveOnly&&(s.versions.length||s.round))throw Error('需要明确的独立早盘规则和仓位');
+          if(input.archiveOnly&&(!input.comparisons?.length||input.years!==3||!d.ready||
+             d.ready.package.strategy.intraday?.version!=='morning-v1'||input.digest!==digest(d.ready.package)))
+            throw Error('请核对原稿摘要并提供三年比较方案');
           const rule=input.morning,limits=minuteExecution(input.allocation,rule);
           const next=structuredClone(d);
           delete next.advice;
           next.profile={...next.profile,introduction:'捕捉近期触板股票早盘新高回落后的隔夜动量。结合量价、行业强弱与历史封板特征分档控仓，次日分批离场。'};
           profile(next,s,c);researchDraft(next,rule,limits);
           s.draft=next;invalidate(s);s.goals.blocked='';s.goals.years=input.years??3;
+          if(input.archiveOnly){
+            s.archivePlans=input.comparisons!;s.ended=false;delete s.selected;
+            say(s,'历史建档与经营验收分开。所有比较方案须有完整盘口，缺口保留在研究阶段。');
+          }else delete s.archivePlans;
           say(s,'已按输入参数登记早盘隔夜规则。'+Object.values(next.answers).join('\n\n'));
           stage(s,1,'早盘规则已核对，等待三年回放');
         }else if(action==='minuteDraft'){
@@ -652,10 +704,12 @@ export class CreationStudio{
           const created=await c.install(s.delivery,signal,d.idea,d.source,v.trial,carry);
           d.created=created.id;this.save(s);
           this.record(s,c);c.verify(created.id,v.trial);
-          s.status='本机验收通过';delete s.committing;
+          s.status=v.trial.minuteArchive?'本机建档通过，经营待验收':'本机验收通过';delete s.committing;
+          if(c.sync)s.marketConfirmed=await c.sync(created.id);
         }else if(action==='simulate'){
           if(!d.ready||input.digest!==digest(d.ready.package))throw Error('请先核对当前策略。');
-          if(d.ready.package.strategy.intraday){await this.minuteReport(s,c,signal);}
+          if(s.archivePlans&&d.ready.package.strategy.intraday?.version==='morning-v1'){await this.compareMorning(s,c,signal);}
+          else if(d.ready.package.strategy.intraday){await this.minuteReport(s,c,signal);}
           else if(s.intake==='validate'){await this.validate(s,c,signal);}else{
           if(input.years&&input.years!==s.goals.years){s.goals.years=input.years;s.group++;}
           const previous=s.versions.at(-1);
@@ -706,6 +760,7 @@ export class CreationStudio{
           const advice=next.advice;
           if(advice?.estimate)s.minutes=advice.estimate;
           if(advice?.test)s.goals={...s.goals,...Object.fromEntries(Object.entries(advice.test).filter(([,v])=>v!==undefined))};
+          if(advice?.intent==='design')delete s.archivePlans;
           if(next.ready?.package.strategy.intraday&&advice?.intent==='design'&&!advice.test?.blocked)s.goals.blocked='';
           if(advice?.intent!=='explain'){
             if(advice?.intent!=='target')s.fixed=!!input.keepOriginal;

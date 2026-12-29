@@ -120,7 +120,8 @@ export function fill(s:MinuteStock,bar:Row,r:IntradayRule,sell:boolean,max:numbe
     if(sell||gross+cost<=max){
       if(depth?.simulation){
         const requested=sell?max:Math.floor(Math.min(unit.max,max/price)/unit.step)*unit.step;
-        evidence.draw=volumeDraw(s.code,date+'T'+clock(bar.t)+':00+08:00',sell,requested,shares,capacity,depth.simulation);
+        evidence.draw=volumeDraw(s.code,date+'T'+clock(bar.t)+':00+08:00',sell,requested,shares,capacity,depth.simulation,
+          r.version==='morning-v1'?r.unknownFillPct:undefined);
         if(!evidence.draw.filled)return;
       }
       return {price,shares,cost,gross};

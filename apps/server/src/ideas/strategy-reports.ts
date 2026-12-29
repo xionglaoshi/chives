@@ -64,7 +64,7 @@ function minuteNotes(t:TrialSummary){
    const lines=d.events.filter(e=>e.draw||e.gap||e.action!=='buy'&&e.action!=='sell').map(e=>{
      const x=e.details,a=e.draw;
      const evidence=(e.gap?' · '+escape(e.gap):'')+(a?' · '+(a.model==='depth-imbalance-v1'?
-       (a.limit?'限价排队':'五档盘口')+'，买 '+a.bid+' / 卖 '+a.ask:'估算容量')+
+       (a.limit?'限价排队':'五档盘口')+'，买 '+a.bid+' / 卖 '+a.ask:a.model==='unknown-80-v1'?'缺盘口，假设成交率 80%':'估算容量')+
        ' · '+escape(new Date(Date.parse(a.at)+28800000).toISOString().slice(11,23))+
        ' · 概率 '+pct(100*a.probability)+' · 骰值 '+a.draw.toFixed(6)+' · '+(a.filled?'通过':'未通过'):'');
      return clock(e.time)+' '+escape(e.code)+'　'+escape(e.reason)+evidence+(x?.vwap?' · 新高 '+clock(x.highAt!)+' · 现价 '+x.price+

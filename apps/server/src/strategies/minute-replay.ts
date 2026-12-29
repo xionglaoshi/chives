@@ -153,6 +153,7 @@ function summarize(plan:Plan,records:MinuteRecord[],years:number,binding:string,
     reason:minuteScope,receipt:sha(binding+minute.digest),daily,minute};
 }
 export async function runMinuteStudy(input:{dir:string;dates:string[];plans:Plan[];signal:AbortSignal;
+  capture?:(t:Tape,books:ReadonlyMap<string,import("./fund-execution.js").Tick>,day:MinuteRecord,account:MinuteAccount)=>void;
   paths?:number;seed?:string;books?:string;requireBooks?:boolean;binding:string;years:number;progress?:(n:number,total:number)=>void;output?:string}){
   const {dir,dates,signal,binding,years}=input;
   if(dates.length<2||dates.some((d,i)=>i&&dates[i-1]!>=d)||!input.plans.length)throw Error('缺少盘中回放日期或方案');
@@ -187,6 +188,10 @@ export async function runMinuteStudy(input:{dir:string;dates:string[];plans:Plan
     for(const state of states){
       const {account,record}=append(state.plan.rule.benchmark==='csi300'?indexed!:tape,state.plan,state.account,true,archive,seed,estimate,state.replicas);
       state.account=account;state.records.push(record);
+      if(input.capture){
+        if(states.length!==1||estimate||seed!==paperPath.seed||!indexed)throw Error("独立回执要求单账户、固定路径、真实盘口和沪深300");
+        input.capture(indexed,archive.books,record,account);
+      }
     }
     input.progress?.(i+1,dates.length);
   }

@@ -96,5 +96,6 @@ export function readSelectionHistory(directory:string,accountId:string,history:F
   if(value.format!==1||value.accountId!==accountId||through!==value.through||!final||final.date!==through||
      value.anchor!==hash(final)||value.frames.some((f,i)=>f.date!==history[i]?.date)||expected!==hash(value))
     throw Error('历史选股未通过模拟账本核对');
-  return new SelectionHistory(value.frames);
+  const later=history.slice(value.frames.length).flatMap(day=>day.minuteSelection?[day.minuteSelection]:[]);
+  return new SelectionHistory([...value.frames,...later]);
 }

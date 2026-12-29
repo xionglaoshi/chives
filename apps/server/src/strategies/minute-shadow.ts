@@ -35,7 +35,7 @@ const follows=(n:number)=>n===690?781:n===897?900:n+1;
 // A shadow never touches the fund ledger. Each immutable decision prefix is replayed from the
 // previous close, not from yesterday plus repeated partial-day trades. Require a fresh book stream.
 export function advanceShadow(dir:string,t:Tape,at:number,depth:Depth,calendar:readonly string[],
-                              rule:IntradayRule,limits:ExecutionPolicy,now:Date){
+                              rule:IntradayRule,limits:ExecutionPolicy,now:Date,opening?:MinuteAccount){
   const stamp=new Date(+now+8*3600000).toISOString();
   if(depth.estimateGaps||depth.simulation)throw Error('实时影子账户不接受估算或指定模拟路径');
   for(const [key,tick] of depth){
@@ -62,7 +62,8 @@ export function advanceShadow(dir:string,t:Tape,at:number,depth:Depth,calendar:r
       throw Error('上一交易日未结算或交易日不连续');
   }
   if(!same&&at!==570)throw Error('须从开盘开始观察，不补历史委托');
-  const previous=same?saved.previous:saved?.account??initialAccount();
+  if(opening&&saved&&(!same||JSON.stringify(saved.previous)!==JSON.stringify(opening)))throw Error('日初资产与检查点不一致');
+  const previous=same?saved.previous:saved?.account??opening??initialAccount();
   const {account,events}=minuteDay(t,r,p,previous,at,depth);
   const known=same?saved.events.length:0;
   if(same&&JSON.stringify(events.slice(0,known))!==JSON.stringify(saved.events))throw Error('已发事件前缀改变');
@@ -76,10 +77,10 @@ export function advanceShadow(dir:string,t:Tape,at:number,depth:Depth,calendar:r
 // Weekly comparisons share one immutable tape per day, with independent simulated cash and positions.
 export async function minuteReview(dir:string,dates:string[],before:IntradayRule,after:IntradayRule,
                                     execution:ExecutionPolicy,signal:AbortSignal,output?:string){
-  const trials=await runMinuteStudy({dir,dates,years:3,signal,...(output?{output}:{}),binding:'weekly-research',
+  const trials=await runMinuteStudy({dir,dates,years:3,signal,...(output?{output}:{}),binding:'weekly-research',requireBooks:before.version==='morning-v1'||after.version==='morning-v1',
     plans:[{rule:before,execution,label:'现行口径'},{rule:after,execution,label:'复盘提案'}]});
   const [base,change]=trials;
-  const incomplete=trials.some(t=>t.minute!.proxies||!t.trades||t.minute!.records.some(r=>r.audit.missing||r.audit.sparse||r.audit.price||r.audit.volume));
+  const incomplete=trials.some(t=>t.minute!.proxies||!t.trades||t.minute!.simulation?.gaps||t.minute!.records.some(r=>r.audit.missing||r.audit.sparse||r.audit.price||r.audit.volume));
   const improved=!incomplete&&change!.equity!>base!.equity!&&change!.drawdown!<=base!.drawdown!;
   return {trials,improved,automatic:false,reason:incomplete?'证据不足':'仅供研究，未通过盘口及实时经营验收'};
 }

@@ -386,7 +386,7 @@ export function bindFundOwner(installationRoot:string,id:string,verifiedClaim:un
 
 export function installFundPackage(raw: unknown, context: FundInstallContext): FundIdentity {
   const checked=prepareFundInstall(raw,context);
-  if(checked.pkg.strategy.intraday)throw Error('分钟研究不具备逐笔委托和实时经营验收证据，不能正式建账');
+  if(checked.pkg.strategy.intraday&&(!context.historicalClose||context.restoredPrivate))throw Error('分钟研究须经独立定稿与逐笔核验才能正式建账');
   const {directory}=checked;
   const cases=checkCreationRuleCases(checked,context);
   return withFundInstallLock(directory,()=>{

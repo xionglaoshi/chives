@@ -14,6 +14,7 @@ type Profile={name:string;id:string;portrait:string;introduction:string};
 type Day={date:string;equity:number|null;selected?:string[];fills?:string[];holdings?:number;cash?:number};
 type Version={key:string;group:number;round:number;label:string;from:string;through:string;years:number;
   total:number;annual:number;dd:number;target:number|null;reference:number;score:number;days:number;trades:number;
+  minuteArchive?:{paths:number;median:number;buys:number;draws:number;assumed:number};
   market?:{up:number;down:number;flat:number;missing:number;weakPct:number|null};
   stress?:{segments:number[];withoutBestPct:number;doubledCostPct:number;empty:number};
   outcome?:{trades:number;losses:number;earlyExits:number;pullbackPct:number};gaps:string[];warning:boolean;gain?:number;overall?:number;base?:string;exclusions?:number;execution:object};
@@ -163,7 +164,7 @@ export function BotStudio({data}:{data:Data}){
  const changed=!!s?.manual&&(['name','id','portrait'] as const).some(k=>profile[k]!==s.manual[k]);
  const minute=s?.capability;
  const approved=!!s?.authorization&&!changed&&!s.problem&&!busy&&!delivery;
- const reason=validate?testReason:minute?.compiled?'分钟研究可查看看板，正式创建还需核实盘口及实时经营。':approved?'将公开策略、研究摘要及模拟历史':busy?'总顾问正在处理，请稍候':changed?'保存资料并核对定稿':s?.problem||
+ const reason=validate?testReason:approved?(picked?.minuteArchive?'将公开策略、研究摘要和模拟历史。先建档，实时跨日验收通过后自动启用。':'将公开策略、研究摘要及模拟历史'):minute?.compiled&&!picked?.minuteArchive?'研究看板不能直接建账。早盘方案须重新核验盘口和完整账本。':busy?'总顾问正在处理，请稍候':changed?'保存资料并核对定稿':s?.problem||
    (!s?.proposal?'请与总顾问补齐策略规则，完成历史模拟':!s.ended?'请先完成历史模拟':picked?.gaps.length&&s.accepted!==picked.key?'请先明确接受未达标项':'请在对话中选用已测试的版本并核对工作台');
  function apply(next:Session,restoreForm=false){
    set(next);
@@ -321,8 +322,8 @@ export function BotStudio({data}:{data:Data}){
         <div className="cs-choices"><button className="bm-main" disabled={busy} onClick={()=>void send('end')}>结束测试</button>
         <button className="bm-main" disabled={busy} onClick={()=>void send('fork',{reportId:s.report!.id})}>创建Bot</button></div>
       </div>}
-      {s?.parentReport&&<details onToggle={e=>showParent(e.currentTarget.open)}><summary>{minute?.compiled?'查看盘中研究看板':'原始验证看板'}</summary>{parentOpen&&<StrategyReport id={s.parentReport}/>}</details>}
-      {s&&!busy&&!s.report&&(minute||s.goals.blocked)&&<section className="cs-report cs-capability" aria-label="规则与数据检查">
+      {s?.parentReport&&<details onToggle={e=>showParent(e.currentTarget.open)}><summary>{picked?.minuteArchive?'最初的研究看板（非定稿）':minute?.compiled?'查看盘中研究看板':'原始验证看板'}</summary>{parentOpen&&<StrategyReport id={s.parentReport}/>}</details>}
+      {s&&!busy&&!s.report&&!picked?.minuteArchive&&(minute||s.goals.blocked)&&<section className="cs-report cs-capability" aria-label="规则与数据检查">
         <header><strong>{minute?'盘中规则检查':'策略规则待确认'}</strong>
           {minute&&<span>{minute.compiled?'已编译':'待确认'} · 研究模拟</span>}</header>
         {minute&&<>
@@ -350,13 +351,16 @@ export function BotStudio({data}:{data:Data}){
           {s.policy.sources.map(x=><small key={x.name} title={x.sha256}>{x.name} · {x.sha256.slice(0,10)}</small>)}
           <p>先回看信号表现，再逐日对照不同方案。选定后按当时可知数据独立重跑，验收后才能建账。</p></details>}
         <details><summary>查看规则和选股工作台</summary><p>{s.proposal.package.guide}</p><p>{s.proposal.package.cards.layout.map(c=>c.label).join(' → ')}</p></details>
-        {minute?.compiled?<p>{s.goals.years} 年 · 仅回放已确认的分钟规则，调整后可重复研究。</p>:<><p>{s.goals.years} 年 · {s.goals.returnPct===null?'参考收益的 '+s.goals.ratio+'%':'累计收益 '+s.goals.returnPct+'%'} · 回撤 ≤ {s.goals.drawdown}%</p>
+        {minute?.compiled&&!picked?.minuteArchive?<p>{s.goals.years} 年 · 仅回放已确认的分钟规则，调整后可重复研究。</p>:<><p>{s.goals.years} 年 · {s.goals.returnPct===null?'参考收益的 '+s.goals.ratio+'%':'累计收益 '+s.goals.returnPct+'%'} · 回撤 ≤ {s.goals.drawdown}%</p>
         <small>初始 100 万 · 含交易成本 · 未达标时最多再调三轮。模拟会使用宿主额度，可在下方修改测试条件。</small></>}
         {!busy&&<button className="bm-main" disabled={changed||!!s.goals.blocked||!!minute?.compiled&&!minute.ready} onClick={()=>void send('simulate',{digest:s.proposal!.digest})}>{s.round?'再做一组模拟':'开始历史模拟'}</button>}
       </section>}
       {s?.ended&&picked&&!delivery&&<section className="cs-report">
         <b>{picked.key} · 定稿独立回放</b><small>{picked.from} 至 {picked.through} · {picked.days} 个结算日 · {picked.trades} 笔成交</small>
         <p>累计收益 {pct(picked.total)} · 复合年化 {pct(picked.annual)} · 最大回撤 {pct(picked.dd)}</p>
+        {picked.minuteArchive&&<><p>期末净值 <strong>{(1+picked.total/100).toFixed(4)}</strong> · {picked.minuteArchive.paths} 条路径中位数 {picked.minuteArchive.median.toFixed(4)}</p>
+          <small>买入 {picked.minuteArchive.buys} 次 · 盘口判定 {picked.minuteArchive.draws} 次 · 采用默认概率 {picked.minuteArchive.assumed} 次</small>
+          <small>同一段历史用于选参和复核。路径只反映成交不确定性，未验证未来收益。</small></>}
         <p className={picked.gaps.length?'cs-note':'cs-good'}>{picked.gaps.join('，')||'已达到测试目标'}</p>
       </section>}
       {s?.ended&&picked&&picked.gaps.length>0&&s.accepted!==picked.key&&!delivery&&<button disabled={busy} onClick={()=>void send('accept',{key:picked.key})}>接受 {picked.key} 的未达标项</button>}

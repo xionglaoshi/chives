@@ -7,7 +7,7 @@ const uid='u_'+'1'.repeat(32),bot='sample_fund',version='a'.repeat(64);
 const summary={uid,bot,version,seq:1,name:'风向标',model:'gpt-6.3-astra',provider:'Codex',nickname:'作者甲',
  initial:100,metrics:{annual:0.25,nav:1.2,daily:0,ytd:0,drawdown:0.1},month:0.05,quarter:.06,limits:3,clones:12,followers:9};
 afterEach(()=>{cleanup();sessionStorage.clear();vi.unstubAllGlobals();location.hash='';});
-function fixture(research?:unknown,ratingStats={}){
+function fixture(research?:unknown,ratingStats={},history={}){
  const request=vi.fn(async(input:RequestInfo|URL)=>{
    const url=String(input);
    if(url.endsWith('/status'))return jsonResponse({uid});
@@ -20,7 +20,7 @@ function fixture(research?:unknown,ratingStats={}){
      botDown:-.5,indexDown:-1,follows:0,clones:0,limits:[100,20],...ratingStats}}});
    if(url.includes('site-report'))return jsonResponse({annual:{value:.25,total:20,wins:19},daily:{value:null,total:20,wins:0},nav:{value:1.2,total:100000,wins:99999},week:{value:.01,total:3,wins:2}});
    if(url.includes('site-'))return jsonResponse({seq:1,items:[],next:null,total:0});
-   return jsonResponse({summary,state:{positions:[],research:[],curve:[{date:'2026-01-01',equity:100}],journal:{selection:[{name:'示例股',code:'600519.SH',category:'等待买点'},{name:'等候股',code:'600001.SH',category:'等待买点'},{name:'等候股',code:'600001.SH',category:'等待买点'}],orders:[{name:'示例股',code:'600519.SH',side:'买入',budget:10,reason:'回踩确认'}]}},versions:[{version}],package:{research,guide:'## 公开策略示例',strategy:{title:'趋势'}}});
+   return jsonResponse({summary:{...summary,...history},state:{positions:[],research:[],curve:[{date:'2026-01-01',equity:100}],journal:{selection:[{name:'示例股',code:'600519.SH',category:'等待买点'},{name:'等候股',code:'600001.SH',category:'等待买点'},{name:'等候股',code:'600001.SH',category:'等待买点'}],orders:[{name:'示例股',code:'600519.SH',side:'买入',budget:10,reason:'回踩确认'}]}},versions:[{version}],package:{research,guide:'## 公开策略示例',strategy:{title:'趋势'}}});
  });
  vi.stubGlobal('fetch',request);
  return request;
@@ -94,7 +94,7 @@ it('shows the full rated period and the replay split even without a separate stu
 
 it('opens the optional study between the strategy and timeline without shifting later tabs',async()=>{
  const request=fixture({primary:'P1',dates:['2024-01-01','2025-01-01'],benchmark:[100,101],grids:[],checks:[],
-   trials:[{id:'P1',nav:[100,110],fills:[],locked:null}]});
+   trials:[{id:'P1',nav:[100,110],fills:[],locked:null}]},{},{status:'paused',replayThrough:'2025-01-01'});
  const {container}=render(<PublicMarket race={false} enter={vi.fn()} publicId={uid+'/'+bot}/>);
  await screen.findByText('当前没有持仓');
  expect(Array.from(container.querySelectorAll('.portal-tabs button'),b=>b.textContent).slice(4))
@@ -103,6 +103,8 @@ it('opens the optional study between the strategy and timeline without shifting 
  await screen.findByText('公开策略示例');
  fireEvent.click(screen.getByText('研究看板'));
  await screen.findByText('创建前历史模拟');
+ expect(screen.getByText('历史回放至 2025-01-01 · 模拟盘已暂停')).toBeTruthy();
+ expect(container.querySelector('.fs-kpis b')?.textContent).toBe('9.98%');
  fireEvent.click(screen.getByText('版本迭代'));
  await screen.findByText('暂无版本记录');
  expect(request.mock.calls.some(([url])=>String(url).includes('site-timeline/'))).toBe(true);

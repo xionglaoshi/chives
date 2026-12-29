@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {decide,drawEvent,liquidityDraw,paperPath} from '../src/strategies/liquidity-dice.js';
+import {decide,drawEvent,liquidityDraw,paperPath,volumeDraw} from '../src/strategies/liquidity-dice.js';
 import {execute,type FundDay} from '../src/strategies/fund.js';
 import {lot,matchOpening,type Tick} from '../src/strategies/fund-execution.js';
 import {fill,type MatchEvidence} from '../src/strategies/minute-engine.js';
@@ -14,6 +14,15 @@ function quote(sell=false,bid=4000,ask=1000){
 }
 const order=(q:Tick,sell=false,path=0)=>matchOpening(q,lot(code)!,sell,1000,20000,1000,undefined,{...paperPath,path});
 describe('reproducible fills',()=>{
+ it('keeps the opt-in assumption distinct from observed queues and zero capacity',()=>{
+   const at=date+'T09:32:00+08:00';
+   const assumed=(capacity:number,path=0)=>volumeDraw(code,at,false,2000,100,capacity,{...paperPath,path},80);
+   expect(assumed(100)).toMatchObject({model:'unknown-80-v1',probability:.8});
+   expect(assumed(0)).toMatchObject({filled:false,probability:0});
+   expect(Array.from({length:4096},(_,i)=>assumed(100,i)).filter(v=>v.filled).length/4096).toBeCloseTo(.8,1);
+   expect(volumeDraw(code,at,false,2000,100,100,paperPath).probability).toBe(.05);
+   expect(order(quote(false,4000,0))).toMatchObject({draw:{probability:0,filled:false}});
+ });
  it('uses one random event per quote, side and replica',()=>{
    expect(()=>decide('i',NaN)).toThrow();
    expect(()=>decide('i',1.01)).toThrow();

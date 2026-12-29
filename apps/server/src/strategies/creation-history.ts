@@ -1,3 +1,4 @@
+import {readMinuteArchive,type MinuteArchive} from './minute-archive.js';
 import type {FundStrategy} from './catalog.js';
 import {isDeepStrictEqual} from 'node:util';
 import {creationPolicy} from '../bots/creation-policy.js';
@@ -50,7 +51,7 @@ export function hindsight(history:FundDay[]):OutcomeReview{
   }
   return {trades,earlyExits,missedPct,pullbackPct,losses,worstLoss};
 }
-export type TrialSummary={minute?:import('./minute-replay.js').MinuteStudy;phase?:Phase;policy?:string;study?:ReturnType<SignalStudy['results']>;
+export type TrialSummary={minuteArchive?:MinuteArchive;minute?:import('./minute-replay.js').MinuteStudy;phase?:Phase;policy?:string;study?:ReturnType<SignalStudy['results']>;
   stress?:ReturnType<typeof riskStudy>;outcome?:OutcomeReview;excludedCount?:number;daily?:{date:string;equity:number|null;cash:number;holdings:number;selected:string[];fills:string[]}[];id:string;years:number;from:string;through:string;days:number;expected:number;
   trades:number;equity:number|null;drawdown:number|null;allowed:boolean;reason:string;receipt:string};
 export async function connectedTrial<T>(response:import('node:http').ServerResponse,run:(signal:AbortSignal)=>Promise<T>){
@@ -160,6 +161,11 @@ const datePattern=/^\d{4}-\d{2}-\d{2}$/;
 export function verifiedCreation(root:string,binding:string,summary:TrialSummary,through:string,expected?:Phase):{
   historicalClose:FundDay[];selections?:SelectionFrame[];
 }{
+  if(summary.minuteArchive){
+    const {historicalClose,selections,rules}=readMinuteArchive(root,binding,summary,through,expected);
+    if(expected==='delivery')registerReplay(historicalClose,selections,rules,summary.policy!,true);
+    return {historicalClose,selections};
+  }
   if(!summary.allowed||summary.through!==through||!/^[a-f0-9-]{36}$/.test(summary.id))throw Error('请重新模拟至最近收盘日');
   const data=readFileSync(join(root,summary.id,'balance.json'),'utf8');
   if(hash(data)!==summary.receipt)throw Error('历史模拟结果已改变');
@@ -196,14 +202,14 @@ export function verifiedCreation(root:string,binding:string,summary:TrialSummary
 
 // Only the in-process reader of a complete delivery can admit that exact ledger.
 // Spreading a context preserves the array identity. A JSON request never can.
-const admissions=new WeakMap<FundDay[],{hash:string;rules:string;policy:string}>();
-function registerReplay(days:FundDay[],frames:SelectionFrame[],rules:string,policy:string){
-  admissions.set(days,{hash:fingerprint(JSON.stringify([days,frames])),rules,policy});
+const admissions=new WeakMap<FundDay[],{hash:string;rules:string;policy:string;minute:boolean}>();
+function registerReplay(days:FundDay[],frames:SelectionFrame[],rules:string,policy:string,minute=false){
+  admissions.set(days,{hash:fingerprint(JSON.stringify([days,frames])),rules,policy,minute});
 }
 export function requireReplay(days:FundDay[]|undefined,frames:SelectionFrame[]|undefined,spec:FundStrategy,policy:string){
   if(!days)throw Error('新建账户必须有核验通过的定稿逐日回放，请通过创建工作室提交。');
   const ticket=admissions.get(days);
-  if(!ticket||ticket.rules!==strategyKey(spec)||ticket.policy!==policy||
+  if(!ticket||ticket.minute!==!!spec.intraday||ticket.rules!==strategyKey(spec)||ticket.policy!==policy||
      ticket.hash!==fingerprint(JSON.stringify([days,frames])))
     throw Error('定稿策略与已核验的完整逐日回放不一致，禁止导入外部账本。');
 }
