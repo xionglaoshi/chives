@@ -1,3 +1,4 @@
+import {IdeaPortal} from './IdeaPortal';
 import {IdeaMedia} from './IdeaMedia';
 import {IdeaTrial} from './IdeaTrial';
 import {useEffect,useRef,useState} from 'react';
@@ -23,6 +24,12 @@ function Correction({claim,busy,save}:{claim:Claim;busy:boolean;save:(c:Claim)=>
 }
 
 export function IdeaDesk(){
+ const [legacy,toggle]=useState(()=>['origin','fork','text'].some(k=>sessionStorage.getItem('chives.idea.'+k)));
+ return legacy?<LegacyDesk back={()=>toggle(false)}/>:<IdeaPortal legacy={item=>{
+   if(item)sessionStorage.setItem('chives.idea.origin',JSON.stringify(item));toggle(true);
+ }}/>;
+}
+function LegacyDesk({back}:{back:()=>void}){
  const [items,list]=useState<Item[]>([]);
  const [draft,set]=useState<Draft>();
  const [other,compare]=useState<Draft>();
@@ -65,7 +72,7 @@ export function IdeaDesk(){
  }
  const key={id:draft?.id,revision:draft?.revision};
  return <section className="idea-desk"><div>
-  <header><h1>验证观点</h1><button disabled={!!busy} onClick={()=>open()}>＋ 新研究</button></header>
+  <header><h1>验证想法</h1><button disabled={!!busy} onClick={()=>{if(!dirty||confirm("放弃未保存的修改？"))back();}}>返回验证历史</button></header>
   <p>把听到的炒股方法写下来，看看哪些条件可以验证。</p>
   {error&&<p role="alert">{error}</p>}
   <div className="idea-grid">

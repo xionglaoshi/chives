@@ -227,7 +227,11 @@ export function windowLibrary(root:string,daily:string,cache:string,signal:Abort
       signal.throwIfAborted();
     }
   }
-  return {stats,preflight,prepareTrial,prepareDistributions,sessionRisk:(day:string)=>riskSnapshot?.(day),
+  async function coveredThrough(closed:string){
+    const current=await manifest(closed);
+    return [closed,current.through,current.distributions?.through??current.through].sort()[0]!;
+  }
+  return {stats,coveredThrough,preflight,prepareTrial,prepareDistributions,sessionRisk:(day:string)=>riskSnapshot?.(day),
     corporateActions:(day:string,at:Date,codes:readonly string[])=>combined?.(day,at,codes)??{actions:[],issues:[]},
     close(){db?.close();db=undefined;},async load(day:string,codes:readonly string[]):Promise<WindowBatch>{
     signal.throwIfAborted();

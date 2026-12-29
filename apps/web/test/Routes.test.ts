@@ -3,9 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { readRoute, routeHash, settingsHash } from '../src/utils/routes';
 
 describe('routes', () => {
-  it('opens the advisor by default and opens the market via its own link',()=>{
+  it('opens the market by default and keeps explicit conversations',()=>{
     for (const hash of ['', '#/'])
-      expect(readRoute(hash)).toEqual({name:'conversation',botId:'advisor'});
+      expect(readRoute(hash)).toEqual({name:'overview',market:true});
     expect(readRoute('#/workspace/trends')).toEqual({name:'workspace',tool:'trends'});
     for(const hash of ['#/workspace/surge','#/workspace/surge/','#/workspace/surge?from=search'])
       expect(readRoute(hash)).toEqual({name:'workspace',tool:'surge'});

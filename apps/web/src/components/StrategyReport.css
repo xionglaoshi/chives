@@ -1,0 +1,8 @@
+.idea-sources{font-size:12px;line-height:1.65;color:var(--color-text-secondary)}
+.idea-sources b{font-weight:550;color:var(--color-text)}
+.idea-sources p{margin:4px 0 0}
+.idea-board{min-width:0}
+.idea-board iframe{width:100%;height:clamp(380px,60dvh,750px);display:block;background:white;border:1px solid var(--color-line);border-radius:14px}
+.idea-board footer{display:flex;align-items:center;flex-wrap:wrap;gap:14px;margin:10px 0;font-size:13px}
+.idea-board details{overflow-wrap:anywhere;flex:1}
+.idea-board summary{cursor:pointer}

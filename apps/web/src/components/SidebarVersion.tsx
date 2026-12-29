@@ -9,7 +9,7 @@ async function installedVersion(){
   return String(version);
 }
 
-export function SidebarVersion(){
+export function SidebarVersion({home,onHome}:{home:string;onHome:(()=>void)|undefined}){
   const [version,setVersion]=useState('');
   const [latest,setLatest]=useState('');
   const [busy,setBusy]=useState(false);
@@ -57,11 +57,12 @@ export function SidebarVersion(){
   }
 
   return <div className="sidebar__version">
+    <a href={home} onClick={onHome} title="返回首页">{version?'v'+version:'—'}</a>
     {latest&&latest!==version
       ? <button type="button" className="sidebar__update" disabled={busy}
           aria-label={busy?'正在更新 Chives':'更新并重启至 '+latest} title={'更新并重启至 '+latest}
-          onClick={()=>void apply()}>{busy?'更新中…':version?'v'+version:'更新'}</button>
-      : <span>{version?'v'+version:'—'}</span>}
+          onClick={()=>void apply()}>{busy?'…':'↑'}</button>
+      : null}
     {message&&<span role="alert" className="sidebar__update-message">{message}</span>}
   </div>;
 }

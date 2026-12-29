@@ -276,8 +276,8 @@ describe('Settings', () => {
       fireEvent.click(screen.getByRole('button', { name, exact: true }));
       expect(onTool).toHaveBeenLastCalledWith(id);
     }
-    expect(Array.from(screen.getByLabelText('快捷入口区').querySelectorAll('button'), item => item.textContent)).toEqual([
-      'AI大逃杀', '验证观点', 'Bot市场', '自选股', '开始会议'
+    expect(Array.from(screen.getByLabelText('快捷入口区').querySelectorAll('button:not(.shortcut-pin)'), item => item.textContent)).toEqual([
+      'Bot市场', 'AI大逃杀', '自选股', '验证想法', '开始会议'
     ]);
     menu.showPopover?.();
     const button = screen.getByRole('button', { name: '设置',hidden:true });

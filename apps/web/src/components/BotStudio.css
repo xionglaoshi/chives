@@ -91,3 +91,25 @@
 .cs-log .cs-report p{color:var(--ink)}
 .cs-log .cs-report p.cs-good{color:var(--accent)}
 .cs-log .cs-report p.cs-note{color:#b85632}
+.cs-progress[data-test=true] ol{grid-template-columns:repeat(4,minmax(0,1fr))}
+.cs .cs-start{gap:10px;width:min(100%,460px)}
+.cs .cs-start h3{padding-bottom:6px}
+.desk-settings .desk-content .cs.bm .cs-start button{padding:14px 17px;gap:10px;align-items:center}
+.cs .cs-start small{display:block;line-height:1.45;margin-top:3px}
+.cs .cs-start .idea-sources{padding:6px 4px 0}
+.cs .idea-sources p{color:var(--sub);font-size:12px;line-height:1.6}
+.cs .cs-choices{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.cs-input{margin:10px 18px 18px}
+.desk-settings .desk-content .cs.bm .composer :is(.composer__send,.composer__add){border-radius:50%;padding:0;display:inline-flex;align-items:center;justify-content:center;border:none;width:34px;height:34px;min-height:0;background:transparent}
+.desk-settings .desk-content .cs.bm .composer .composer__send{background:var(--color-gold);color:var(--color-bg)}
+.desk-settings .desk-content .cs.bm .composer .composer__input{min-height:34px;max-height:156px;padding:6px 8px;border:0;outline:0;background:none;box-shadow:none;resize:none;line-height:22px;font-size:var(--text-base)}
+.desk-settings .desk-content .cs.bm .composer .composer__file-input{display:none}
+.cs-input .composer__form{gap:8px}
+.cs-log [data-result]>p{margin:14px 0}
+@container botbox (max-width:460px){
+ .cs-progress[data-test=true] ol{grid-template-columns:repeat(2,1fr)}
+ .cs-progress[data-test=true] li:nth-child(2)::after{display:none}
+ .cs-progress[data-test=true] li:nth-child(3)::after{display:inline}
+ .cs .cs-toolbar{grid-template-columns:1fr auto}
+ .cs .cs-toolbar>b{display:none}
+}

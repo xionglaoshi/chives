@@ -1,0 +1,40 @@
+.idea-portal{flex:1;min-width:0;overflow:auto;padding:86px clamp(18px,4vw,64px) 56px;color:var(--color-text);--soft:var(--color-text-secondary)}
+.idea-portal>div{max-width:1100px;margin:auto}
+.idea-portal header,.idea-portal h2,.idea-history strong{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.idea-portal header{margin-bottom:16px}
+.idea-portal h1{font-size:26px;margin:0;line-height:1.35}
+.idea-portal h1 button{border:none;padding-left:0;font-size:17px;font-weight:600}
+.idea-portal p{margin:0;line-height:1.7}
+.idea-portal .idea-lead,.idea-portal small,.idea-empty p{color:var(--soft);font-size:14px}
+.idea-columns{display:grid;grid-template-columns:1.1fr 1fr;align-items:start;gap:22px;margin:28px 0}
+.idea-columns>form,.idea-columns>section{border:1px solid var(--color-line);border-radius:20px;min-width:0;padding:clamp(16px,2.2vw,28px);background:var(--color-panel)}
+.idea-portal :is(input,textarea,button,a){font:inherit;color:inherit;background:transparent;border:1px solid var(--color-line-strong);border-radius:11px;padding:11px 14px;text-decoration:none;min-width:0;line-height:1.45;font-size:14px}
+.idea-portal :is(button,a){cursor:pointer;display:inline-flex;justify-content:center;align-items:center}
+.idea-portal button:not(:disabled):hover{background:var(--color-raised)}
+.idea-portal .idea-primary,.idea-portal .idea-primary:not(:disabled):hover{background:#191a1b;color:white;border-color:#191a1b;padding-inline:21px;font-weight:550}
+.idea-portal :disabled{cursor:not-allowed;opacity:.5}
+.idea-portal form{display:grid;gap:12px}
+.idea-portal form .idea-primary{min-height:48px;font-size:16px}
+.idea-portal label{font-size:15px;font-weight:600}
+.idea-portal small{font-size:12px;font-weight:400;line-height:1.65}
+.idea-portal label small{margin-left:6px}
+.idea-portal label[for=idea-notes]{margin-top:12px}
+.idea-url{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
+.idea-url button{padding-inline:11px}
+.idea-probe{display:flex;gap:7px;align-items:center;color:#137454;font-size:13px;line-height:1.55}
+.idea-probe i{display:grid;place-items:center;flex:none;width:18px;height:18px;border:1.5px solid;border-radius:50%;font:600 14px/1 system-ui}
+.idea-portal [role=alert]{color:#c23e39}
+.idea-portal textarea{resize:vertical;min-height:145px;max-height:45vh;line-height:1.7;margin-bottom:6px}
+.idea-portal :is(textarea,input):focus{outline:1px solid var(--soft);outline-offset:1px}
+.idea-portal .idea-sources{border-top:1px solid var(--color-line);padding-top:16px;margin-top:6px}
+.idea-portal .idea-sources p{margin-top:5px}
+.idea-portal h2{font-size:17px;margin:0 0 12px}
+.idea-portal h2 small{background:var(--color-raised);padding:1px 9px;border-radius:16px}
+.idea-empty{display:grid;justify-items:center;text-align:center;gap:12px;margin:70px auto;max-width:254px}
+.idea-empty svg{color:var(--soft);opacity:.7}
+.idea-portal .idea-history{width:100%;display:grid;justify-content:stretch;text-align:left;gap:6px;padding:16px 8px;border:none;border-top:1px solid var(--color-line);border-radius:0;overflow-wrap:anywhere}
+.idea-history strong{font-size:15px}
+.idea-history div{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--soft)}
+.idea-history b{font-size:14px;color:var(--color-text);font-variant-numeric:tabular-nums}
+@media(max-width:930px){.idea-columns{grid-template-columns:1fr}.idea-empty{margin:28px auto}.idea-portal{padding-top:76px}}
+.idea-portal button.idea-local{border:0;padding:2px 0;justify-content:start;font-size:13px;color:var(--soft)}

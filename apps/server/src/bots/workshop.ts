@@ -211,7 +211,7 @@ export function compileWorkshop(d:Draft,catalog:FundStrategy[]):FundPackage{
 }
 const request=z.object({idea:z.strictObject({trial:z.uuid(),digest:z.string().regex(/^[a-f0-9]{64}$/)}).optional(),id:z.uuid().optional(),revision:z.number().int().optional(),action:z.enum(['start','read','chat','preview','simulate','confirm']),years:z.number().int().min(1).max(5).optional(),receipt:z.string().optional(),
  mode:z.enum(['new','adapt']).optional(),profile:profileSchema.optional(),pool:z.array(z.string().max(64)).max(8).optional(),
- message:z.string().trim().max(5000).optional(),digest:z.string().optional()});
+ message:z.string().trim().max(48000).optional(),digest:z.string().optional()});
 export type Callbacks={seed?:(trial:string,digest:string)=>Seed;ask:(prompt:string,signal:AbortSignal)=>Promise<string|null>;
  market:Pick<MarketSync,'read'|'cloneSpec'>;portraits:string[];personalize?:(d:Draft)=>void;
  preview:(value:NonNullable<Draft['ready']>)=>Promise<{id:string}>;

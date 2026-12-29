@@ -124,3 +124,49 @@ it('pins independent sources and rejects withdrawn, unsupported and cross-owner 
     await expect(service.handle('A',{action:'read',id:result.id},vi.fn())).resolves.toEqual(result);
   }finally{db.close();}
 });
+
+import {readMaterial} from '../src/ideas/article.js';
+import {PublicMaterials} from '../src/ideas/strategy-reports.js';
+it('reads public article bodies and video transcripts without trusting descriptions or downloading video',async()=>{
+ const text='策略回看过去三十个交易日中的成交量变化，行情上涨但没有放量时保持原仓位。';
+ const page=(html:string)=>new Response(html,{headers:{'content-type':'text/html'}});
+ for(const [url,markup] of [
+   ['https://zhuanlan.zhihu.com/p/11','class="Post-RichText"'],['https://finance.eastmoney.com/a/12','id="ContentBody"'],
+   ['https://xueqiu.com/123/456','class="article__bd"'],['https://www.toutiao.com/article/1','class="article-content"'],
+   ['https://mp.weixin.qq.com/s?__biz=e&mid=1&idx=2&sn=s&secret=123','id="js_content"'],['https://www.xiaohongshu.com/explore/12','id="detail-desc"']
+ ] as const){
+   const result=await readMaterial(url,async()=>page('<div '+markup+'>'+text+'<script>wrong</script></div>'));
+   expect(result.text).toBe(text);expect(result.url).toBe(url.split('&secret')[0]);
+ }
+ for(const host of ['www.douyin.com','channels.weixin.qq.com','www.bilibili.com']){
+   const url='https://'+host+'/video/12';
+   const request=vi.fn(async()=>page('<video src="video.mp4"></video><article>'+text+'</article><title>'+text+'</title>'));
+   await expect(readMaterial(url,request)).rejects.toThrow('公开正文');expect(request).toHaveBeenCalledTimes(1);
+   expect(await readMaterial(url,async()=>page('<script type="application/ld+json">'+JSON.stringify({'@type':'VideoObject',transcript:text})+'</script>'))).toMatchObject({kind:'文字稿',text});
+   const blocked=vi.fn(async()=>page('<track kind="captions" src="https://localhost/x.vtt">'));
+   await expect(readMaterial(url,blocked)).rejects.toThrow();expect(blocked).toHaveBeenCalledTimes(1);
+   expect(await readMaterial(url,async u=>String(u).endsWith('.vtt')?new Response('WEBVTT\n\n00:00.000 --> 00:03.000\n'+text,{headers:{'content-type':'text/vtt'}}):page('<video src="/file.mp4"><track kind="captions" src="/text.vtt"></video>'))).toMatchObject({kind:'在线字幕',text});
+ }
+});
+it('shares concurrent and recently tested material only inside the same owner',async()=>{
+ const cache=new PublicMaterials(),url='https://www.zhihu.com/p/123';
+ const call=vi.fn(async()=>new Response('<article>在年末检查全部持仓的近期财务状况，并核对公告披露日后才能买卖。我在观察股票。</article>',{headers:{'content-type':'text/html'}}));
+ vi.stubGlobal('fetch',call);
+ try{
+   await Promise.all([cache.read('a',url),cache.read('a',url)]);await cache.read('a',url);
+   expect(call).toHaveBeenCalledTimes(1);await cache.read('b',url);expect(call).toHaveBeenCalledTimes(2);
+ }finally{vi.unstubAllGlobals();}
+});
+it('reads the selected Bilibili part and rejects unrelated scripts as transcript sources',async()=>{
+ const text='原策略只在成交量增加时观察价格突破。当价格再度回落，须重新检查原假设。';
+ const html='<script>window.__INITIAL_STATE__={"videoData":{"cid":11,"pages":[{"cid":11},{"cid":22}]}}</script><script>window.__INITIAL_STATE__</script><video src="/movie.mp4"></video>';
+ const urls:string[]=[];
+ const result=await readMaterial('https://www.bilibili.com/video/BV1iY4y187LU/?p=2',async u=>{
+   urls.push(String(u));
+   if(String(u).includes('api.bilibili.com'))return Response.json({data:{subtitle:{subtitles:[{lan:'zh-CN',subtitle_url:'//aisubtitle.hdslb.com/a.json'}]}}});
+   if(String(u).includes('hdslb.com'))return Response.json({body:[{content:text}]});
+   return new Response(html,{headers:{'content-type':'text/html'}});
+ });
+ expect(result.text).toBe(text);expect(result.kind).toBe('在线字幕');
+ expect(urls).toHaveLength(3);expect(urls[1]).toContain('cid=22');expect(urls.join()).not.toContain('movie.mp4');
+});

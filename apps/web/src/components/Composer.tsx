@@ -13,6 +13,7 @@ const ACCEPTED_TYPES =
 
 export interface ComposerProps {
   value: string;
+  studio?: boolean;
   onChange: (value: string) => void;
   onSend: (text: string) => void;
   onStop: () => void;
@@ -101,6 +102,7 @@ function AttachmentChips({
 }
 
 export function Composer({
+  studio=false,
   value,
   onChange,
   onSend,
@@ -207,9 +209,9 @@ export function Composer({
           {uploadNotice}
         </div>
       )}
-      {ideasEnabled&&botId==='advisor'&&value.trim()&&value.length<=24000&&<button type="button" className="link-button" onClick={()=>{
+      {!studio&&ideasEnabled&&botId==='advisor'&&value.trim()&&value.length<=24000&&<button type="button" className="link-button" onClick={()=>{
         sessionStorage.setItem('chives.idea.text',value);window.location.hash='/workspace/ideas';
-      }}>用这段文字验证观点</button>}
+      }}>用这段文字验证想法</button>}
       <AttachmentChips attachments={attachments} botId={botId} onRemove={onRemoveAttachment} />
       <form
         className={`composer__form${multiline ? ' composer__form--multiline' : ''}${
@@ -220,7 +222,7 @@ export function Composer({
           submit();
         }}
       >
-        <label className="sr-only" htmlFor="chives-composer">
+        <label className="sr-only" htmlFor={studio?'chives-studio-composer':'chives-composer'}>
           给 Bot 发消息
         </label>
         <input
@@ -228,7 +230,7 @@ export function Composer({
           className="composer__file-input"
           type="file"
           multiple
-          accept={ACCEPTED_TYPES}
+          accept={studio?'.pdf,.md,.txt,.csv,.tsv,.xlsx,.docx,.png,.jpg,.jpeg':ACCEPTED_TYPES}
           aria-hidden="true"
           tabIndex={-1}
           onChange={handleFileChange}
@@ -252,7 +254,9 @@ export function Composer({
         {composerTools}
         <div className="composer__input-slot">
           <textarea
-            id="chives-composer"
+            id={studio?'chives-studio-composer':'chives-composer'}
+            aria-label={studio?'给总顾问发消息':undefined}
+            maxLength={studio?48000:undefined}
             ref={textareaRef}
             className={suggesting ? "composer__input composer__input--suggesting" : "composer__input"}
             rows={1}

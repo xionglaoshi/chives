@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="404" viewBox="0 0 1080 404" role="img" aria-labelledby="title desc">
+<title id="title">怎样验证一份文章或视频里的交易规则</title>
+<desc id="desc">读取正文或字幕，区分原规则与补充假设，逐日回放三年并核对账本。可以只保留看板，也可以另开策略调整会话，经过重新测试和确认才创建 Bot。</desc>
+<rect width="1080" height="404" rx="24" fill="#f1f6f3"/>
+<g font-family="PingFang SC,Microsoft YaHei,Noto Sans CJK SC,sans-serif" fill="#13352f">
+ <text x="44" y="55" font-size="29" font-weight="700">一篇文章，怎样变成一份能核对的研究看板？</text>
+ <text x="44" y="92" font-size="19" fill="#455f58">读不到原文，或关键参数还没说清时，先补材料。验证结果只归属于实际执行的规则。</text>
+ <g fill="#fff" stroke="#c5d9d1">
+  <rect x="44" y="126" width="215" height="112" rx="14"/><rect x="302" y="126" width="215" height="112" rx="14"/>
+  <rect x="560" y="126" width="215" height="112" rx="14"/><rect x="818" y="126" width="218" height="112" rx="14" fill="#17604c" stroke="none"/>
+ </g>
+ <g stroke="#568678" stroke-width="2.5" fill="none" stroke-linejoin="round">
+  <path d="M268 182h24l-7-7m7 7-7 7M526 182h24l-7-7m7 7-7 7M784 182h24l-7-7m7 7-7 7"/>
+  <path d="M927 238v32H466v25m-7-7 7 7 7-7M927 270v25m-7-7 7 7 7-7"/>
+ </g>
+ <g text-anchor="middle" font-size="23" font-weight="600">
+  <text x="151" y="173">读取材料</text><text x="409" y="173">解读策略</text><text x="667" y="173">逐日模拟三年</text><text x="927" y="173" fill="white">交付研究看板</text>
+ </g>
+ <g text-anchor="middle" font-size="17" fill="#455f58">
+  <text x="151" y="208">公开正文或字幕</text><text x="409" y="208">分开原话和补充假设</text><text x="667" y="208">只使用当时可知信息</text><text x="927" y="208" fill="#e3faf0">查看收益、回撤和成交</text>
+ </g>
+ <rect x="44" y="306" width="724" height="65" rx="12" fill="#dcece5"/><rect x="818" y="306" width="218" height="65" rx="12" fill="#dcece5"/>
+ <g font-size="20" text-anchor="middle"><text x="406" y="346">继续创建 Bot　→　另开会话调整　→　重新测试与验收　→　本人确认</text><text x="927" y="346">结束，保留本地看板</text></g>
+</g></svg>

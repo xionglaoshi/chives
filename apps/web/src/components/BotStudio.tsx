@@ -1,3 +1,7 @@
+import type {MessageAttachmentDto} from '@chives/server/protocol';
+import {uploadBotFile} from '../api/client';
+import {Composer} from './Composer';
+import {Sources,StrategyReport,studioLink,type ReportInfo} from './StrategyReport';
 import {useEffect,useRef,useState} from 'react';
 import {botPortraitUrl} from './BotPortraitPicker';
 import {desk} from './deskApi';
@@ -13,7 +17,7 @@ type Version={key:string;group:number;round:number;label:string;from:string;thro
   market?:{up:number;down:number;flat:number;missing:number;weakPct:number|null};
   stress?:{segments:number[];withoutBestPct:number;doubledCostPct:number;empty:number};
   outcome?:{trades:number;losses:number;earlyExits:number;pullbackPct:number};gaps:string[];warning:boolean;gain?:number;overall?:number;base?:string;exclusions?:number;execution:object};
-type Session={id:string;revision:number;model:string;mode:string;status:string;busy:boolean;stage:number;stages:number[];
+type Session={report?:ReportInfo;parentReport?:string;hasBrief?:boolean;id:string;revision:number;model:string;mode:string;status:string;busy:boolean;stage:number;stages:number[];
   minutes?:number;manual:Profile;profile:Profile;round:number;group:number;messages:{text:string;role:string}[];
   answers:Record<string,string>;pending:string[];problem?:string;sourceReport?:{name:string;code:string;logic:string;rules:string;
     points:Day[];analysis:string;through?:string;concentration?:number;trades:{date:string;name:string;side:string;price:number;shares:number}[]};
@@ -26,6 +30,13 @@ type Session={id:string;revision:number;model:string;mode:string;status:string;b
 type Data={questions:Record<string,string>;portraits:{id:string;name:string}[]};
 const blank={name:'',id:'',portrait:'',introduction:''};
 const key='chives.workshop.current';
+const testKey='chives.validation.current';
+const entries=[
+ ['adapt','克隆/微调 Bot','看懂市场 Bot，再按你的想法优化'],
+ ['new','全新创建','和总顾问一起，把投资思路变成策略'],
+ ['material','基于文案/视频创建Bot','读懂外部材料，再设计和测试策略'],
+ ['validate','验证文案/视频策略','回看近三年表现，先拿到研究看板']
+] as const;
 const stages=['了解需求','策略初稿','初次模拟','策略调整','再次模拟','成品交付'];
 const pct=(n:number)=>n.toFixed(2)+'%';
 const errorText=(e:unknown)=>e instanceof Error?e.message:'操作未完成，请重试';
@@ -34,19 +45,19 @@ const canonical=(id:string)=>!id||/_fund\d*$/.test(id)?id:id+'_fund';
 const phase=(s:Session|undefined,index:number,delivering:boolean)=>{
   if(delivering)return index===5?'active':s?.stages?.includes(index)?'done':'';
   if(!s)return '';
-  if(index===s.stage)return s.authorization?'done':'active';
+  if(index===s.stage)return s.authorization||s.report?'done':'active';
   return s.stages?.includes(index)?'done':'';
 };
 function Steps({s,delivering}:{s:Session|undefined;delivering:boolean}){
  return <div className="cs-top">
    <div className="cs-advisor"><img src={botPortraitUrl('portrait-langley')} alt=""/>总顾问</div>
-   <div className="cs-progress"><ol aria-label="创建进度">{stages.map((name,i)=>{
+   <div className="cs-progress" data-test={s?.mode==='validate'}><ol aria-label="创建进度">{(s?.mode==='validate'?['了解需求','策略初稿','三年验证','研究看板']:stages).map((name,i)=>{
      const p=phase(s,i,delivering);
      return <li key={name} data-status={p} aria-current={p==='active'?'step':undefined}>{name}
        <i aria-label={p==='done'?'已完成':p?'进行中':'待完成'}>{p==='done'?'✓':''}</i></li>;
    })}</ol>
    {delivering?<small role="status">Bot正在创建及验收测试中</small>:s?.busy&&[2,4].includes(s.stage)?
-    <small role="status">正在历史模拟中，{s.minutes?'预计耗时'+s.minutes+'分钟':'总顾问正在估算耗时'} · 第 {s.round} 轮</small>:null}</div>
+    <small role="status">正在历史模拟中，{s.minutes?'预计耗时'+s.minutes+'分钟':'耗时待估，进度见会话'} · 第 {s.round} 轮</small>:null}</div>
  </div>;
 }
 function Chart({days}:{days:Day[]}){
@@ -137,19 +148,27 @@ export function BotStudio({data}:{data:Data}){
  const [text,write]=useState(legacy?'按日线突破前 '+legacy.entry+' 日高点买入，跌破 '+legacy.exit+' 日均线或满 '+legacy.days+' 日退出。':'');
  const [error,fail]=useState(''),[sending,wait]=useState(''),[portraits,show]=useState(false);
  const [restore,reset]=useState(0),[offline,retry]=useState(false),[receipt,sync]=useState(''),[drawer,toggle]=useState(false);
+ const [parentOpen,showParent]=useState(false);
+ const [attachments,attach]=useState<MessageAttachmentDto[]>([]),[uploading,upload]=useState(false);
  const epoch=useRef(0),log=useRef<HTMLDivElement>(null),receiptId=useRef('');
  const delivery=sending==='confirm'||!!s?.committing;
- const busy=!!sending||!!s?.busy;
+ const busy=!!sending||!!s?.busy||uploading;
+ const validate=s?.mode==='validate',material=validate||s?.mode==='material';
+ const delivered=validate&&!!s.report;
+ const testReason=delivered?'可结束测试，或进入策略调整。创建前还需重新模拟、选版并核验工作台。':'读取材料、完成三年历史模拟并交付研究看板后，才能结束测试或继续创建。';
  const pending=s?.pending??[],picked=s?.verified;
  const profile={...form,id:canonical(form.id.trim()),name:form.name.trim()};
  const changed=!!s?.manual&&(['name','id','portrait'] as const).some(k=>profile[k]!==s.manual[k]);
  const approved=!!s?.authorization&&!changed&&!s.problem&&!busy&&!delivery;
- const reason=approved?'将公开策略、研究摘要及模拟历史':busy?'总顾问正在处理，请稍候':changed?'保存资料并核对定稿':s?.problem||
+ const reason=validate?testReason:approved?'将公开策略、研究摘要及模拟历史':busy?'总顾问正在处理，请稍候':changed?'保存资料并核对定稿':s?.problem||
    (!s?.proposal?'请与总顾问补齐策略规则，完成历史模拟':!s.ended?'请先完成历史模拟':picked?.gaps.length&&s.accepted!==picked.key?'请先明确接受未达标项':'请在对话中选用已测试的版本并核对工作台');
  function apply(next:Session,restoreForm=false){
    set(next);
    if(restoreForm&&next.manual)edit(next.manual);
-   sessionStorage.setItem(key,next.id);
+   if(next.mode==='validate'){
+     sessionStorage.setItem(testKey,next.id);
+     if(!new URLSearchParams(location.hash.split('?')[1]).has('session'))history.replaceState(null,'',studioLink(next.id));
+   }else sessionStorage.setItem(key,next.id);
    if(next.created&&!next.problem&&!next.committing&&receiptId.current!==next.created){
      receiptId.current=next.created;if(next.marketConfirmed)finish();else void checkReceipt(next.created);
    }
@@ -199,7 +218,8 @@ export function BotStudio({data}:{data:Data}){
    return ()=>{active=false;window.clearTimeout(timer);};
  },[s,offline,sending]);
  useEffect(()=>{if(!log.current)return;
-   if(s?.sourceReport&&s.messages.length===1)log.current.scrollTop=0;
+   if(s?.report){const board=log.current.querySelector('.idea-board, [data-result]');board?.scrollIntoView({block:'start'});}
+   else if(s?.sourceReport&&s.messages.length===1)log.current.scrollTop=0;
    else log.current.scrollTop=log.current.scrollHeight;},[s?.messages.length,s?.revision,error,s?.sourceReport?.code]);
  async function send(action:string,extra:Record<string,unknown>={}){
    if(busy)return;
@@ -210,22 +230,31 @@ export function BotStudio({data}:{data:Data}){
        ...(['start','chat','preview'].includes(action)?{profile}:{}),
        background:['chat','simulate','confirm','select','accept','preview'].includes(action),...extra});
      if(current!==epoch.current)return;
-     apply(next);if(action==='chat')write('');
+     if(action==='end'){
+       sessionStorage.removeItem(testKey);location.replace('#/workspace/ideas');return;
+     }
+     if(action==='fork'){
+       sessionStorage.removeItem(testKey);apply(next,true);toggle(false);
+       history.replaceState(null,'',studioLink(next.id));return;
+     }
+     apply(next);if(action==='chat'){write('');attach([]);}
    }catch(e){if(current===epoch.current){fail(errorText(e));if(s)retry(true);}}
    finally{if(current===epoch.current)wait('');}
  }
  async function restart(){
-   const id=s?.id??sessionStorage.getItem(key);
-   if(id&&!window.confirm('停止当前创建任务并清除本次对话、模拟文件和草稿？'))return;
+   const id=s?.id??new URLSearchParams(location.hash.split('?')[1]).get('session')??sessionStorage.getItem(key);
+   if(id&&!window.confirm(delivered?'清除本次会话并重新开始？已交付的研究看板仍保留在验证历史。':'停止当前任务并清除本次对话、模拟文件和草稿？'))return;
    ++epoch.current;wait('restart');
    try{
      if(id&&!error.includes('没有找到此用户'))await post({action:'cancel',id});
-     sessionStorage.removeItem(key);sessionStorage.removeItem('market.clone');
-     set(undefined);edit(blank);write('');show(false);fail('');retry(false);
-     if(new URLSearchParams(location.hash.split('?')[1]).has('session'))location.hash='/settings?tab=strategies&create=fund';
+     sessionStorage.removeItem(validate||id===sessionStorage.getItem(testKey)?testKey:key);sessionStorage.removeItem('market.clone');
+     set(undefined);edit(blank);write('');attach([]);toggle(false);show(false);fail('');retry(false);
+     if(new URLSearchParams(location.hash.split('?')[1]).has('session'))history.replaceState(null,'',studioLink());
    }catch(e){fail(errorText(e));}finally{wait('');}
  }
- const plan:[string,boolean][]=[
+ const plan:[string,boolean][]=validate?[
+   ['解读材料与测试要求',!!s.hasBrief],['核对可执行规则',!!s.proposal&&!s.goals.blocked],
+   ['完成三年逐日验证',delivered],['交付研究看板',delivered]]:[
    ['了解需求',!!s&&!pending.length],['生成可执行策略',!!s?.proposal],
    ['逐日模拟与对比',!!s?.ended],['选定交付版本',!!picked&&!!s?.ended],
    ['核验策略选股面板',!!s?.board],['确认资料与公开范围',!!s?.authorization&&!changed],
@@ -235,24 +264,41 @@ export function BotStudio({data}:{data:Data}){
    <h3>已创建「{s.profile.name}」</h3><p role="status">{receipt}</p>
    {receipt!=='市场已确认接收。'&&<button onClick={()=>void checkReceipt(s.created!)}>重新同步</button>}
    <a href={'#/bot/'+s.created}>打开工作台</a></section>;
- const chat=(message:string)=>send('chat',{message});
+ async function addFiles(files:File[]){
+   if(uploading||busy)return;
+   if(files.length+attachments.length>6||files.some(f=>f.size>4194304||!/[.](pdf|md|txt|csv|tsv|xlsx|docx|png|jpg|jpeg)$/i.test(f.name))){
+     fail('每次最多 6 份，每份不超过 4 MB。支持 PDF、Word、Excel、文本、Markdown、CSV、TSV 和 PNG、JPEG 图片。');return;
+   }
+   fail('');upload(true);
+   try{
+     const results=await Promise.allSettled(files.map(file=>uploadBotFile('advisor',file)));
+     attach(current=>[...current,...results.flatMap(r=>r.status==='fulfilled'?[r.value]:[])]);
+     const problem=results.find(r=>r.status==='rejected');
+     if(problem?.status==='rejected')fail(errorText(problem.reason));
+   }finally{upload(false);}
+ }
+ const chat=(message:string)=>send('chat',{message,attachments:attachments.map(({path})=>({path}))});
  const identity=s?.profile;
  return <section className="bm bm-workshop cs" aria-label="创建Bot">
-   <div className="cs-toolbar"><a href="#/settings?tab=strategies">‹ 本机 Bot</a><b>创建 Bot</b>
-     <button className="bm-main" disabled={delivery||!!sending} onClick={()=>void restart()}>重新开始</button></div>
+   <div className="cs-toolbar"><a href="#/settings?tab=strategies">‹ 本机 Bot</a><b>{validate?'验证文案/视频策略':'创建 Bot'}</b>
+     <button className="bm-main" disabled={delivery||!!sending||uploading} onClick={()=>void restart()}>重新开始</button></div>
    <button type="button" className="cs-toggle" aria-expanded={drawer} onClick={()=>toggle(!drawer)}>
-     工作区 · {plan.filter(p=>!p[1]).length} 项待完成{approved?' · 可创建':''}</button>
+     工作区 · {delivered?'结束测试或创建Bot':plan.filter(p=>!p[1]).length+' 项待完成'}{approved?' · 可创建':''}</button>
    <div className="cs-layout">
     <div className="cs-conversation">
       <Steps s={s} delivering={delivery}/>
       <div ref={log} className="cs-log" role="log" aria-label="创建会话">
       {!s&&!busy&&!offline&&<div className="cs-start">
        <h3>从哪里开始？</h3>
-       {(['adapt','new'] as const).map(mode=><button key={mode} aria-label={mode==='adapt'?'克隆/微调 Bot':'全新创建'} onClick={()=>void send('start',{mode})}>
-        <svg width="28" height="28" viewBox="0 0 28 28" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
-         {mode==='adapt'?<><rect x="10" y="10" width="14" height="14" rx="3"/><path d="M6 18H5a2 2 0 0 1-2-2V6a3 3 0 0 1 3-3h10a2 2 0 0 1 2 2v1"/></>:<><circle cx="14" cy="14" r="11"/><path d="M14 9v10M9 14h10"/></>}</svg>
-        <span><b>{mode==='adapt'?'克隆/微调 Bot':'全新创建'}</b><small>{mode==='adapt'?'看懂市场 Bot，再按你的想法优化':'和总顾问一起，把投资思路变成策略'}</small></span><span>→</span>
+       {entries.map(([mode,label,description])=><button key={mode} aria-label={label} onClick={()=>void send('start',{mode})}>
+        <svg width="26" height="26" viewBox="0 0 28 28" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+         {mode==='adapt'?<><rect x="10" y="10" width="14" height="14" rx="3"/><path d="M6 18H5a2 2 0 0 1-2-2V6a3 3 0 0 1 3-3h10a2 2 0 0 1 2 2v1"/></>:
+          mode==='new'?<><circle cx="14" cy="14" r="11"/><path d="M14 9v10M9 14h10"/></>:
+          mode==='material'?<><rect x="3" y="5" width="22" height="18" rx="4"/><path d="m12 10 6 4-6 4z"/></>:
+          <><circle cx="12" cy="12" r="9"/><path d="m19 19 6 6M8 12l3 3 5-6"/></>}</svg>
+        <span><b>{label}</b><small>{description}</small></span><span>→</span>
        </button>)}
+       <Sources/>
       </div>}
       {s?.messages.map((m,i)=>{
         const round=m.role==='advisor'?/^第 (\d+) 轮 · P\d+/.exec(m.text)?.[1]:undefined;
@@ -264,7 +310,15 @@ export function BotStudio({data}:{data:Data}){
         </article>;
       })}
       {s?.sourceReport&&!s.proposal&&s.messages.length<=3&&<button disabled={busy} onClick={()=>void send('chat',{message:'原样保留原版所有规则、仓位和节奏，不做微调。请按原版在本机重新测试。',keepOriginal:true})}>原样保留，准备重测</button>}
-      {s?.proposal&&!delivery&&<section className="cs-report">
+      {material&&!s.hasBrief&&!s.busy&&<Sources/>}
+      {s?.report&&<div data-result><StrategyReport id={s.report.id}/>
+        <p>本次只做验证，还是继续创建 Bot？</p>
+        <div className="cs-choices"><button className="bm-main" disabled={busy} onClick={()=>void send('end')}>结束测试</button>
+        <button className="bm-main" disabled={busy} onClick={()=>void send('fork',{reportId:s.report!.id})}>创建Bot</button></div>
+      </div>}
+      {s?.parentReport&&<details onToggle={e=>showParent(e.currentTarget.open)}><summary>原始验证看板</summary>{parentOpen&&<StrategyReport id={s.parentReport}/>}</details>}
+      {validate&&s.proposal&&!busy&&!s.report&&!s.goals.blocked&&<button className="bm-main" onClick={()=>void send('simulate',{digest:s.proposal!.digest})}>重新验证原策略</button>}
+      {s?.proposal&&!validate&&!delivery&&<section className="cs-report">
         <b>{s.proposal.package.strategy.title} · 策略初稿</b>
         {s.policy&&<details><summary>本次执行的创建规范</summary>
           {s.policy.sources.map(x=><small key={x.name} title={x.sha256}>{x.name} · {x.sha256.slice(0,10)}</small>)}
@@ -288,24 +342,29 @@ export function BotStudio({data}:{data:Data}){
       {(error||s?.problem)&&<p role="alert">{error||s?.problem}</p>}
       {offline&&<button onClick={()=>reset(x=>x+1)}>重新读取</button>}
       </div>
-      {s&&!delivery&&<form className="cs-compose" onSubmit={e=>{e.preventDefault();if(text.trim())void chat(text.trim());}}>
-       <textarea aria-label="给总顾问发消息" placeholder={s.mode==='adapt'&&!s.sourceReport?'粘贴完整 ID 或分享码':'和总顾问讨论策略、测试条件或结果…'}
-         rows={3} maxLength={5000} value={text} onChange={e=>write(e.target.value)}
-         onKeyDown={e=>{if(e.key==='Enter'&&!e.nativeEvent.isComposing&&!e.shiftKey&&!busy){e.preventDefault();e.currentTarget.form?.requestSubmit();}}}/>
-       <div><small>{s.model} · Shift + Enter 换行</small><button className="bm-main" disabled={!text.trim()||busy||offline}>发送</button></div>
-      </form>}
+      {s&&!delivery&&!delivered&&<div className="cs-input">
+       <Composer studio autoFocus value={text} onChange={write} onSend={chat} onStop={()=>{}} running={false} sending={busy}
+        notice={null} disabled={offline} botId="advisor" attachments={attachments} uploading={uploading}
+        onAddFiles={addFiles} onRemoveAttachment={path=>attach(files=>files.filter(f=>f.path!==path))}
+        placeholder={material&&!s.hasBrief?'粘贴公开链接、文案或文字稿，也可添加附件…':s.mode==='adapt'&&!s.sourceReport?'粘贴完整 ID 或分享码':'和总顾问讨论策略、测试条件或结果…'}/>
+      </div>}
     </div>
     <aside data-open={drawer}>
-      <div className="cs-approve"><div tabIndex={approved?-1:0} title={reason}>
+      <div className="cs-approve">
+       {validate&&<div className="cs-choices" tabIndex={delivered?-1:0} title={testReason}>
+        <button className="bm-main" aria-describedby="cs-reason" disabled={busy||!delivered} onClick={()=>void send('end')}>结束测试</button>
+        <button className="bm-main" aria-describedby="cs-reason" disabled={busy||!delivered} onClick={()=>void send('fork',{reportId:s.report?.id})}>创建Bot</button>
+       </div>}
+       <div tabIndex={approved?-1:0} title={reason}>
        <button className="bm-main" disabled={s?.committing?!s.problem||busy:!approved} aria-describedby="cs-reason"
          onClick={()=>void send('confirm',s?.authorization)}>{s?.committing?(busy?'正在验收':'重试验收'):'同意创建'}</button></div>
        <small id="cs-reason">{reason}</small></div>
-      <section><h4>创建计划 <small>{plan.filter(p=>p[1]).length} / {plan.length}</small></h4>
+      <section><h4>{validate?'验证计划':'创建计划'} <small>{plan.filter(p=>p[1]).length} / {plan.length}</small></h4>
        <ol>{plan.map(([label,done],i)=><li key={label} data-status={done?'done':i===current&&s?'active':''}>
          <i>{done?'✓':''}</i>{label}</li>)}</ol>
-       {s&&pending.length>0&&<details><summary>待明确 · {pending.length} 项</summary>{pending.map(k=><small key={k}>{data.questions[k]}</small>)}</details>}
+       {s&&(!material||s.hasBrief)&&pending.length>0&&<details><summary>待明确 · {pending.length} 项</summary>{pending.map(k=><small key={k}>{data.questions[k]}</small>)}</details>}
       </section>
-      <section><h4>Bot 资料<small>选填</small></h4>
+      {!validate&&<section><h4>Bot 资料<small>选填</small></h4>
        <button className="cs-face" type="button" disabled={busy||delivery} onClick={()=>show(!portraits)}>
         {form.portrait||identity?.portrait?<img alt="" src={botPortraitUrl(form.portrait||identity!.portrait)}/>:<span>＋</span>}选择头像</button>
        {portraits&&<div className="cs-portraits"><button onClick={()=>{edit({...form,portrait:''});show(false);}}>自动</button>{data.portraits.map(p=>
@@ -314,7 +373,7 @@ export function BotStudio({data}:{data:Data}){
        <label>英文名<input disabled={busy||delivery} value={form.id} placeholder={identity?.id||'例  value_finder'} onChange={e=>edit({...form,id:e.target.value})}/></label>
        <small>{form.id?'完整 ID　'+profile.id:'留空由总顾问拟定，简介根据定稿生成。'}</small>
        {changed&&s&&<button disabled={busy||delivery} onClick={()=>void send('preview')}>保存资料</button>}
-      </section>
+      </section>}
     </aside>
    </div>
  </section>;

@@ -1,5 +1,5 @@
 import {ideasEnabled} from './appPath';
-import {IdeaDesk} from './components/IdeaDesk';
+
 import {FundWorkbench, StrategyBoard, StrategyMarket} from './components/StrategyMarket';
 import { SidebarToggleIcon } from './components/SidebarToggleIcon';
 import { BotInfoPanel, BotDetailsContext } from './components/BotInfoPanel';
@@ -61,7 +61,8 @@ import { Composer } from './components/Composer';
 import { DeliverablePreview } from './components/DeliverablePreview';
 import { SearchOverlay } from './components/SearchOverlay';
 import { ServiceBanner } from './components/ServiceBanner';
-import { Settings } from './components/Settings';
+const IdeaDesk=lazy(()=>import('./components/IdeaDesk').then(m=>({default:m.IdeaDesk})));
+const Settings=lazy(()=>import('./components/Settings').then(m=>({default:m.Settings})));
 import { Sidebar } from './components/Sidebar';
 import { Timeline, type PendingMessage } from './components/Timeline';
 import { Welcome } from './components/Welcome';
@@ -1051,12 +1052,14 @@ export function App(): ReactElement {
             error={unreadLoadError} onLoadMore={() => void loadUnreadNotifications()}
             onOpen={notification => void openNotification(notification)}
           />} />}
-          {route.name==='workspace' && route.tool==='ideas' && (ideasEnabled?<IdeaDesk/>:<p>验证观点已停用。<a href="#/bot/advisor">返回总顾问</a></p>)}
+          {route.name==='workspace' && route.tool==='ideas' && (ideasEnabled?<Suspense fallback={<p role="status">正在打开验证想法…</p>}><IdeaDesk/></Suspense>:<p>验证想法已停用。<a href="#/bot/advisor">返回总顾问</a></p>)}
           {route.name==='workspace' && route.tool==='data' && <DataMarket/>}
           {route.name === 'settings' ? (
             <BotDetailsContext.Provider value={{bots,onUpdate:applyBotUpdate,onOpenDeliverable:openDeliverable,onOpenWorkspaceMap:openWorkspaceMap,memoryRevision}}>
+            <Suspense fallback={<p role="status">正在打开设置…</p>}>
             <Settings onProactiveSaved={setProactiveSettings} onLayoutSaved={setUnifiedBotLayout} onBrowserTest={()=>showBrowserPopup("Chives · 浏览器通知测试","这是一条来自 Chives 工作台的测试通知。")} ceoPortraitId={ceoPortraitId} onPortraitSaved={initialization.portraitSaved} initializeModel={initializationFocus==='model'} onModelInitialized={()=>setInitializationFocus(null)}
             />
+            </Suspense>
             </BotDetailsContext.Provider>
           ) : null}
 

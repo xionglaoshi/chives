@@ -1377,13 +1377,13 @@ export function createApp(options: CreateAppOptions): ChivesApp {
       },
     }));
   }
-  async function runCreationTrial(spec:FundStrategy,binding:string,years:number,signal:AbortSignal,phase:Phase,progress?:(n:number,total:number)=>void){
+  async function runCreationTrial(spec:FundStrategy,binding:string,years:number,signal:AbortSignal,phase:Phase,progress?:(n:number,total:number)=>void,studyEnd?:string){
     let dayIndex=0,dayCount=0;
     const key=fundScanKey(spec);
     const shared=phase==='delivery'?undefined:searchInputs.getStore();
     const started=shared?(shared.started??=now()):now();
-    const through=desk.closedDates(started,desk.dates.length).at(-1)??'';
-    const range=historyWindow(desk.dates,localTime(started).slice(0,10),through,years);
+    const through=studyEnd??desk.closedDates(started,desk.dates.length).at(-1)??'';
+    const range=historyWindow(desk.dates,studyEnd??localTime(started).slice(0,10),through,years);
     const model=creationRoute.getStore()?.model??effectiveModel().model;
     const scan=scanIdentity(spec);
     const evidence=windowLibrary(config.repoRoot,waves.daily,
@@ -1426,7 +1426,11 @@ export function createApp(options: CreateAppOptions): ChivesApp {
           const read=()=>scanner.load(key,day,cutoff);
           const board=original?applyWaveParameters(original,spec):shared?
             await shared.board(scan,day,cutoff,evidence.sessionRisk(day)?.sha256,read):await read();
-          if(board?.coverage.status==='missing')throw Error(day+' '+('reason' in board.coverage?String(board.coverage.reason):'缺少有效市场资料'));
+          if(board?.coverage.status==='missing'){
+            const {coverage}=board;
+            const gap=spec.executor==='fscore'?'缺少当日可核验的行业分类、财报或估值，无法判断行业低估及财务评分。':'缺少有效市场资料。';
+            throw Error(day+' '+('reason' in coverage?String(coverage.reason):gap)+' 有效 '+coverage.valid+' / '+coverage.expected+'，未使用未来资料补齐。');
+          }
           return board?{board,origin:'reconstructed'}:undefined;
         },
         researchBooks:researchBooks(joinPath(config.repoRoot,'runtime','research-factors','hf-books')),
@@ -3944,31 +3948,60 @@ export function createApp(options: CreateAppOptions): ChivesApp {
           try{
             const body=await readJsonObject(request);
             const through=desk.closedDates(now(),desk.dates.length).at(-1)??'';
-            const route=['read','detail','cancel'].includes(String(body.action))?undefined:creationModel(host.selected,effectiveModel().model);
-            const policy=body.action==='cancel'?undefined:creationPolicy();
+            const route=['read','detail','cancel','end','probe','reports','report'].includes(String(body.action))?undefined:creationModel(host.selected,effectiveModel().model);
+            const policy=route?creationPolicy():undefined;
             const binding=(v:{requestId:string;package:Parameters<typeof fundPackageDigest>[0]},phase:Phase)=>
               JSON.stringify([market.uid,v.requestId,fundPackageDigest(v.package),route,policy!.digest,phase]);
             const handle=()=>workshop.handle(body,{
+              ...(policy?{policy}:{}),
               ...(trials?{seed:(trial:string,digest:string)=>trials.seed(market.uid,trial,digest)}:{}),
+              files:async paths=>{
+                if(!preferences(store).attachmentsRead)throw Error('请先开启附件读取。');
+                const root=botWorkspace(config.dataDir,'advisor');
+                const files=validateMessageAttachments(root,paths);
+                const texts=[];
+                for(const file of files){
+                  if(file.size>4194304)throw Error('单份附件不能超过 4 MB。');
+                  const bytes=readFileSync(resolveWorkspacePath(root,file.path));
+                  const part=await previewExcerpt(config.repoRoot,{name:file.name,base64:bytes.toString('base64')});
+                  if(part.truncated)throw Error('附件内容过长，请摘录策略相关部分后重新发送。');
+                  texts.push('附件 '+file.name+'\n'+part.text);
+                }
+                return texts.join('\n\n');
+              },
               owner:market.uid,through,discard:id=>discardWorkshopReservation(fundRoot,id),
               used:registry.list().map(b=>({id:b.id,name:displayFor(b.id)?.name??b.name,introduction:'',
                 portrait:store.settings.get<string>('bot.portrait/'+b.id)??b.portrait_id??''})),
               ask:(message,signal)=>host.workshopTurn(message,signal),
               market,portraits:portraitCatalog().map(p=>p.id),
+              previewTest:async value=>{
+                if(!fundUsage.budget('*').enabled)throw Error('请先启用模拟账户预算。');
+                return previewFundPackage(value,await verifyCreationContext(value,owner));
+              },
               preview:async value=>{
                 if(!fundUsage.budget('*').enabled||center.disabled().has('tools/fund_revision'))
                   throw Error('请先启用模拟账户预算及每周策略复盘工具。');
                 return previewFundPackage(value,await verifyCreationContext(value,owner));
               },
-              run:(v,years,signal,research,progress,delivery)=>{
+              studyWindow:async signal=>{
+                const library=windowLibrary(config.repoRoot,waves.daily,joinPath(config.repoRoot,'runtime','research-factors','windows'),signal);
+                try{
+                  const covered=await library.coveredThrough(through);
+                  const day=desk.dates.findLast(date=>date<=covered);
+                  if(!day)throw Error('暂无完整的历史撮合日期。');
+                  const range=historyWindow(desk.dates,day,day,3);
+                  return {...range,days:desk.dates.filter(date=>date>=range.from&&date<=day).length};
+                }finally{library.close();}
+              },
+              run:(v,years,signal,research,progress,delivery,studyEnd)=>{
                 const phase=delivery?'delivery':research?'research':'candidate';
                 return runCreationTrial(installedStrategy(v.package,v.package.id,v.package.name),
-                  binding(v,phase),years,signal,phase,progress);
+                  binding(v,phase),years,signal,phase,progress,studyEnd);
               },
-              load:(v,t,delivery)=>{
+              load:(v,t,delivery,studyEnd)=>{
                 const phase=delivery?'delivery':'candidate';
                 return verifiedCreation(joinPath(config.dataDir,'creation-history'),binding(v,phase),t,
-                  desk.closedDates(now(),desk.dates.length).at(-1)??'',phase);
+                  studyEnd??desk.closedDates(now(),desk.dates.length).at(-1)??'',phase);
               },
               benchmark:async dates=>{
                 const rows=await Promise.all([...new Set(dates.map(d=>d.slice(0,4)))].map(y=>

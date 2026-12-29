@@ -1,5 +1,5 @@
 import {IdeaDesk} from '../src/components/IdeaDesk';
-import {cleanup,fireEvent,render,screen} from '@testing-library/react';
+import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {afterEach,expect,it,vi} from 'vitest';
 import {BotManagement} from '../src/components/BotManagement';
 import {jsonResponse} from './testUtils';
@@ -41,6 +41,7 @@ it('retains corrections after overflow and never removes a repeated negation fro
     static override revokeObjectURL(){}
   });
   render(<IdeaDesk/>);
+  fireEvent.click(screen.getByText(/本机材料校对与样本研究/));
   fireEvent.click(screen.getByText('读入视频、音频、图片或字幕'));
   const editor=screen.getByLabelText('材料原文') as HTMLTextAreaElement;
   const load=async(text:string)=>{
@@ -60,4 +61,54 @@ it('retains corrections after overflow and never removes a repeated negation fro
   await load(b);
   await load(b);
   expect(editor.value).toBe('[文字 00:00] '+a+'\n[文字 00:00] '+b);
+});
+
+it('keeps an unreadable draft, checks a changed link and transfers it once without asking again',async()=>{
+  localStorage.removeItem('chives.ideas.draft.v1');
+  const actions:Record<string,string>[]=[];
+  vi.stubGlobal('fetch',vi.fn(async(_u,init)=>{
+    const data=JSON.parse(init.body);actions.push(data);
+    if(data.action==='probe'){
+      if(data.url.includes('bad'))throw Error('blocked');
+      return jsonResponse({platform:'雪球',kind:'公开正文',characters:420});
+    }
+    if(data.action==='start')return jsonResponse({id:'studio'});
+    return jsonResponse({items:[]});
+  }));
+  const renderPortal=()=>render(<IdeaDesk/>);
+  const first=renderPortal();
+  fireEvent.change(screen.getByLabelText('外部链接'),{target:{value:'https://bad.example/demo'}});
+  fireEvent.change(screen.getByLabelText(/想法与测试要求/),{target:{value:'要求交易成本翻倍'}});
+  fireEvent.click(screen.getByText('开始验证'));
+  expect(await screen.findByText(/链接不可读，请检查该链接是否可由AI读取/)).toBeTruthy();
+  expect(actions.some(a=>a.action==='start')).toBe(false);
+  first.unmount();renderPortal();
+  expect((screen.getByLabelText(/想法与测试要求/) as HTMLTextAreaElement).value).toBe('要求交易成本翻倍');
+  fireEvent.change(screen.getByLabelText('外部链接'),{target:{value:'https://xueqiu.com/123'}});
+  fireEvent.click(screen.getByText('测试可读性'));await screen.findByText(/公开正文 · 420/);
+  fireEvent.click(screen.getByText('开始验证'));
+  await waitFor(()=>expect(location.hash).toContain('session=studio'));
+  expect(actions.filter(a=>a.action==='probe')).toHaveLength(2);
+  expect(actions.filter(a=>a.action==='start')).toMatchObject([{mode:'validate',notes:'要求交易成本翻倍',url:'https://xueqiu.com/123'}]);
+  expect(localStorage.getItem('chives.ideas.draft.v1')).toBeNull();
+  sessionStorage.removeItem('chives.validation.current');
+});
+
+it('opens a local report from history and branches into adjustments',async()=>{
+ const actions:Record<string,string>[]=[];
+ const info={id:'case',created:0,title:'样本策略',origin:'公开材料',total:10,dd:1};
+ vi.stubGlobal('fetch',vi.fn(async(_u,init)=>{
+   const data=JSON.parse(init.body);actions.push(data);
+   if(data.action==='report')return jsonResponse({info,path:'/local/report.html',html:'<h2>研究看板</h2>'});
+   if(data.action==='fork')return jsonResponse({id:'copy'});
+   return jsonResponse({items:data.action==='reports'?[info]:[]});
+ }));
+ render(<IdeaDesk/>);
+ fireEvent.click(await screen.findByText('样本策略'));
+ const frame=await screen.findByTitle('三年历史模拟研究看板');
+ expect(frame.getAttribute('sandbox')).toBe('');
+ expect(frame.getAttribute('srcdoc')).toContain('研究看板');
+ fireEvent.click(screen.getByText('继续创建Bot'));
+ await waitFor(()=>expect(location.hash).toContain('session=copy'));
+ expect(actions.at(-1)).toEqual({action:'fork',reportId:'case'});
 });

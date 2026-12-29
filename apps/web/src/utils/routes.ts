@@ -1,5 +1,5 @@
 export const workbenchTools = {
-  ideas: '验证观点',
+  ideas: '验证想法',
   meeting: '开始会议',
   market: '动态看板',
   holdings: '用户持仓',
@@ -18,6 +18,9 @@ export type AppRoute =
   | { name: 'profile'; botId: string; view?: 'data' | 'tools' }
   | { name: 'conversation'; botId: string | null };
 
+// Startup and every part of the wordmark use this same destination.
+export const defaultEntry:AppRoute = {name:'overview',market:true};
+
 export const retiredRoutes: Record<string, string> = { operator: 'advisor', emma:'advisor', noah:'advisor', jerry:'advisor', trader:'advisor', luna:'advisor', ceo:'advisor', mmo:'advisor', cio:'advisor', analyst:'advisor', cef:'advisor', hqr:'advisor', cro:'advisor' };
 
 function decode(value: string): string | null {
@@ -31,7 +34,7 @@ function decode(value: string): string | null {
 
 /** Parses `#/bots`, `#/settings`, `#/bot/<id>`, and `#/bot/<id>/profile`. */
 export function readRoute(hash: string): AppRoute {
-  if (hash === '' || hash === '#' || hash === '#/') return {name:'conversation',botId:'advisor'};
+  if (hash === '' || hash === '#' || hash === '#/') return defaultEntry;
   if (/^#\/workspace\/surge\/?(?:\?|$)/.test(hash)) return {name:'workspace',tool:'surge'};
   if (hash === '#/workspace/strategies' || hash === '#/workspace/strategies/') return {name:'overview',market:true};
   const tool = hash.replace(/^#\/workspace\//, '').split('?')[0]??'';

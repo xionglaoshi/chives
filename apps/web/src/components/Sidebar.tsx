@@ -6,15 +6,73 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties
 
 import type { BotSummary } from '@chives/server/protocol';
 
-import { routeHash, workbenchTools, type WorkbenchTool } from '../utils/routes';
+import { defaultEntry, routeHash, workbenchTools, type WorkbenchTool } from '../utils/routes';
 import { Logo } from '../brand/Logo';
 import { BotList, BotRail } from './BotList';
 import { desk, type Preferences } from './deskApi';
 import './Sidebar.css';
 
-const personalTools = [
-  {id: 'watchlist', icon: 'M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9z'},
-] as const;
+const shortcuts=['battle','watchlist','ideas','meeting'] as const;
+type Shortcut=typeof shortcuts[number];
+const shortcutStorage='chives.sidebar.shortcuts.v1';
+function restoreShortcuts(){
+ let saved:{order?:unknown;hidden?:unknown}={};
+ try{saved=JSON.parse(localStorage.getItem(shortcutStorage)??'{}')??{};}catch{/* local preference only */}
+ const clean=(v:unknown):Shortcut[]=>Array.isArray(v)?v.filter((x):x is Shortcut=>shortcuts.includes(x)):[];
+ return {order:[...new Set([...clean(saved.order),...shortcuts])],hidden:clean(saved.hidden)};
+}
+function Shortcuts({market,battle,tool,showMarket,showBattle,open}:{
+ market:boolean;battle:boolean;tool:WorkbenchTool|null;showMarket:()=>void;showBattle:()=>void;open:(id:WorkbenchTool)=>void}){
+ const [prefs,set]=useState(restoreShortcuts),[more,expand]=useState(false);
+ const [target,hover]=useState<Shortcut>(),drag=useRef<Shortcut|undefined>(undefined);
+ const entries=prefs.order.filter(k=>k!=='ideas'||ideasEnabled);
+ const visible=entries.filter(k=>!prefs.hidden.includes(k)),hidden=entries.filter(k=>prefs.hidden.includes(k));
+ function save(next:typeof prefs){
+   set(next);
+   try{localStorage.setItem(shortcutStorage,JSON.stringify(next));}catch{/* usable in current tab */}
+ }
+ function move(from:Shortcut,to:Shortcut){
+   if(!visible.includes(from)||!visible.includes(to)||from===to)return;
+   const order=prefs.order.filter(k=>k!==from);
+   order.splice(prefs.order.indexOf(to),0,from);
+   save({...prefs,order});
+ }
+ const icon={
+   watchlist:'M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9z',
+   ideas:'M17 10a7 7 0 1 1-14 0a7 7 0 0 1 14 0m-2 5 6 6M7 10l2 2 4-4',
+   meeting:'M16.5 12.5a4.5 4.5 0 1 1-9 0a4.5 4.5 0 0 1 9 0M13.55 4a1.55 1.55 0 1 1-3.1 0a1.55 1.55 0 0 1 3.1 0M6.15 17a1.55 1.55 0 1 1-3.1 0a1.55 1.55 0 0 1 3.1 0M20.95 17a1.55 1.55 0 1 1-3.1 0a1.55 1.55 0 0 1 3.1 0'
+ };
+ function row(id:Shortcut,pinned:boolean){
+   const name=id==='battle'?'AI大逃杀':workbenchTools[id],label=(pinned?'取消固定':'固定')+name;
+   return <div className="shortcut-row" key={id} draggable={pinned} data-drop={target===id}
+    onDragStart={e=>{drag.current=id;e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',id);}}
+    onDragOver={e=>{if(pinned&&drag.current){e.preventDefault();hover(id);}}}
+    onDragEnd={()=>{drag.current=undefined;hover(undefined);}}
+    onDrop={e=>{if(drag.current&&pinned){e.preventDefault();move(drag.current,id);}drag.current=undefined;hover(undefined);}}>
+    <button type="button" aria-label={name} title={pinned?name+' · 拖动排序，或按 Alt + ↑ / ↓':name}
+     aria-current={(id==='battle'?battle:tool===id)?'page':undefined}
+     onKeyDown={e=>{if(pinned&&e.altKey&&['ArrowUp','ArrowDown'].includes(e.key)){
+       e.preventDefault();const to=visible[visible.indexOf(id)+(e.key==='ArrowUp'?-1:1)];if(to)move(id,to);
+     }}} onClick={()=>{expand(false);if(id==='battle')showBattle();else open(id);}}>
+     {id==='battle'?<BoardIcon board="surge"/>:<svg viewBox="0 0 24 24" aria-hidden="true"><path d={icon[id]}/></svg>}<span>{name}</span>
+    </button>
+    <button type="button" className="shortcut-pin" aria-label={label} title={label} aria-pressed={pinned}
+      onClick={()=>{save({...prefs,hidden:pinned?[...prefs.hidden,id]:prefs.hidden.filter(k=>k!==id)});if(!pinned&&hidden.length===1)expand(false);}}>
+     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 3 7 7-2 1-2-1-4 5 .5 3L6 10.5l3 .5 5-4-1-2zM9 15l-6 6"/></svg>
+    </button>
+   </div>;
+ }
+ return <section className="desk-shortcuts" aria-label="快捷入口区">
+  <button type="button" aria-label="Bot市场" title="Bot市场" aria-current={market?'page':undefined} onClick={showMarket}>
+   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11v10h16V11M3 8l2-5h14l2 5M3 8v1a3 3 0 0 0 6 0V8m0 0v1a3 3 0 0 0 6 0V8m0 0v1a3 3 0 0 0 6 0V8M9 21v-6h6v6"/></svg>
+   <span>Bot市场</span>
+  </button>
+  {visible.map(id=>row(id,true))}
+  {!!hidden.length&&<><button type="button" title="更多入口" aria-label="更多入口" aria-expanded={more} onClick={()=>expand(!more)}>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h1m6 0h1m6 0h1" strokeWidth="3"/></svg><span>更多入口</span></button>
+    {more&&<div className="shortcut-more">{hidden.map(id=>row(id,false))}</div>}</>}
+ </section>;
+}
 
 const recommendation = `推荐你试试 Chives 老韭菜。连接自己的 AI Agent，就能在本机做 A 股研究、创建模拟交易 Bot，也能在市场查看策略、克隆改造并参与比赛。仅模拟交易，公开 Bot 的策略和模拟记录会同步到市场。模型和数据服务由你自行选择。
 
@@ -229,55 +287,18 @@ export function Sidebar({
       aria-label="Bot 列表" style={{ '--sidebar-width': `${width}px` } as CSSProperties}>
       <div className="sidebar__brand">
         <div className="sidebar__identity">
-        <a className="sidebar__home" onClick={onHome} href={routeHash({ name: 'overview' })} aria-label="Chives，打开AI大逃杀" title="AI大逃杀">
+        <a className="sidebar__home" onClick={onHome} href={routeHash(defaultEntry)} aria-label="Chives，返回首页" title="返回首页">
           <Logo size={28} title="Chives" />
           <span className="sidebar__wordmark">Chives</span>
         </a>
-        <SidebarVersion/>
+        <SidebarVersion home={routeHash(defaultEntry)} onHome={onHome}/>
         </div>
         {!phone && <button type="button" className="sidebar__toggle" aria-expanded={!compact}
           aria-label={toggleLabel} title={toggleLabel} onClick={toggleSidebar}>
           <SidebarToggleIcon collapsed={compact} />
         </button>}
       </div>
-      <section className="desk-shortcuts" aria-label="快捷入口区">
-        <div className="sidebar-tool-row">
-          <button type="button" aria-current={allBotsActive?'page':undefined} onClick={onShowAll} title="AI大逃杀" aria-label="AI大逃杀">
-            <BoardIcon board="surge" /><span>AI大逃杀</span>
-          </button>
-        </div>
-        {ideasEnabled&&<button type="button" title="验证观点" aria-current={activeTool==='ideas'?'page':undefined} onClick={()=>onTool('ideas')}>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6M7 10l2 2 4-4"/></svg>
-          <span>验证观点</span>
-        </button>}
-        <button type="button" aria-label="Bot市场" title="Bot市场" aria-current={marketActive?'page':undefined} onClick={onShowMarket}>
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M4 11v10h16V11M3 8l2-5h14l2 5M3 8v1a3 3 0 0 0 6 0V8m0 0v1a3 3 0 0 0 6 0V8m0 0v1a3 3 0 0 0 6 0V8M9 21v-6h6v6"/>
-          </svg>
-          <span>Bot市场</span>
-        </button>
-        {personalTools.map(({id, icon}) => (
-          <button key={id} type="button" aria-label={workbenchTools[id]} title={workbenchTools[id]}
-            aria-current={activeTool === id ? 'page' : undefined}
-            onClick={() => onTool(id)}>
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d={icon}/>
-            </svg>
-            <span>{workbenchTools[id]}</span>
-          </button>
-        ))}
-        <div className="sidebar-tool-row">
-          <button type="button" aria-label="开始会议" title="开始会议" aria-current={activeTool === 'meeting' ? 'page' : undefined} onClick={() => onTool('meeting')}>
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <circle cx="12" cy="12.5" r="4.5" />
-              <circle cx="12" cy="4" r="1.55" />
-              <circle cx="4.6" cy="17" r="1.55" />
-              <circle cx="19.4" cy="17" r="1.55" />
-            </svg>
-            <span>开始会议</span>
-          </button>
-        </div>
-      </section>
+      <Shortcuts market={!!marketActive} battle={!!allBotsActive} tool={activeTool} showMarket={onShowMarket} showBattle={onShowAll} open={onTool}/>
       <hr className="sidebar__divider" />
       {loading && bots.length === 0 ? (
         <SidebarSkeleton />

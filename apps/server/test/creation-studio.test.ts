@@ -137,3 +137,75 @@ it('refuses to use a candidate account a second time as a delivery',async()=>{
    expect(f.install).not.toHaveBeenCalled();
  }finally{f.clear();}
 });
+
+it('turns materials into a private verified report and forks only into a new, unapproved design',async()=>{
+ const f=fixture(),source='财务改善后的买点和卖点按月检查，未披露年报时不进行操作。';
+ try{
+   const a=await f.step('start',{mode:'validate'});
+   expect(a.mode).toBe('validate');
+   await expect(f.step('end')).rejects.toThrow('先完成');
+   f.ask.mockResolvedValueOnce('## 原文规则\n每月调仓，先核对已披露报告。<script>wrong()</script>');
+   const result=await f.step('chat',{message:source,notes:'不使用杠杆'});
+   expect(result.problem).toBeFalsy();expect(result.report.total).toBe(100);
+   expect(f.ask.mock.calls[1]![0]).toContain('不使用杠杆');
+   expect(f.c.run).toHaveBeenCalledTimes(1);expect(result.authorization).toBeUndefined();
+   await expect(f.step('confirm')).rejects.toThrow('仅交付');
+   const reportId=result.report.id;
+   await f.step('end');
+   const studio=new CreationStudio(f.dir);
+   const read=(action:string,owner='local')=>studio.handle({action,reportId},{...f.c,owner}) as Promise<any>;
+   await expect(read('report','other')).rejects.toThrow('找不到');
+   await expect(read('fork','other')).rejects.toThrow('找不到');
+   expect((await read('reports','other')).items).toHaveLength(0);
+   const report=await read('report');
+   expect(existsSync(report.path)).toBe(true);expect(report.html).toContain('三年历史模拟');
+   expect(report.html).not.toContain('<script>');expect(report.html).toContain('不使用杠杆');
+   const next=await read('fork');expect(next.stage).toBe(3);expect(next.mode).toBe('material');
+   expect(next.id).not.toBe(a.id);expect(next.authorization).toBeUndefined();expect(next.versions).toEqual([]);
+   await studio.handle({action:'cancel',id:next.id},f.c);
+   expect((await read('report')).html).toEqual(report.html);
+   expect((await read('fork')).id).not.toBe(next.id);expect(f.install).not.toHaveBeenCalled();
+ }finally{f.clear();}
+});
+it('rejects hindsight and incomplete material trials, retains the source for retry',async()=>{
+ const f=fixture();
+ try{
+   const run=f.c.run;
+   f.c.run=async(...args)=>({...await run(...args),phase:'research'});
+   const d=await f.step('start',{mode:'validate',message:'按股价变化检查动量是否足够，根据成交量判断是否应该卖出。'});
+   expect(d.problem).toContain('不完整');expect(d.report).toBeUndefined();
+   f.c.run=async(...args)=>({...await run(...args),daily:[]});
+   const v=await f.step('simulate',{digest:d.proposal.digest});
+   expect(v.report).toBeUndefined();expect(v.hasBrief).toBe(true);
+   expect((await f.step('reports')).items).toEqual([]);
+ }finally{f.clear();}
+});
+it('uses a document as a design brief without starting a validation or installing an account',async()=>{
+ const f=fixture();
+ try{
+   f.c.files=async()=>'财务修复与估值低位的股票，在公开信息变化后才进行调仓。';
+   f.ask.mockResolvedValueOnce('## 估值和公开信息\n按月核对。');
+   const s=await f.step('start',{mode:'material',attachments:[{path:'uploads/demo.txt'}]});
+   expect(s.proposal).toBeTruthy();expect(s.hasBrief).toBe(true);expect(s.stage).toBe(1);
+   expect(f.c.run).not.toHaveBeenCalled();expect(f.install).not.toHaveBeenCalled();
+ }finally{f.clear();}
+});
+it('checks the actual calendar length and only forks an owned validation into a new simulation',async()=>{
+ const f=fixture();
+ try{
+   const subject='仅按已披露的九项评分和市净率做交易，按风险上限确定持仓。';
+   f.c.studyWindow=async()=>({from,through,days:726});
+   let d=await f.step('start',{mode:'validate',message:subject});
+   expect(d.problem).toContain('不完整');expect(d.report).toBeUndefined();
+   f.c.studyWindow=async()=>({from,through,days:2});
+   d=await f.step('simulate',{digest:d.proposal.digest});
+   const branch=await f.step('fork',{reportId:d.report.id});
+   expect(branch.parentReport).toBe(d.report.id);
+   expect(branch.authorization).toBeUndefined();
+   await expect(new CreationStudio(f.dir).handle({action:'read',id:d.id},f.c)).rejects.toThrow('没有找到');
+   const next=await f.step('simulate',{digest:branch.proposal.digest});
+   expect(next.stages,next.problem).toContain(4);
+   expect(next.versions.length).toBeGreaterThan(1);
+   expect(f.install).not.toHaveBeenCalled();
+ }finally{f.clear();}
+});

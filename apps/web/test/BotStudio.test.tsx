@@ -50,3 +50,33 @@ it('only authorizes the explicitly accepted version and locks while delivering',
  expect(sent.at(-1)).toMatchObject({...auth,action:'confirm',revision:3});
  expect((screen.getByText('重新开始') as HTMLButtonElement).disabled).toBe(true);
 });
+
+it('separates validation actions and attachment uploads from the consent to create',async()=>{
+ const calls:Record<string,unknown>[]=[];
+ const profile={...session,mode:'validate'};
+ vi.stubGlobal('fetch',vi.fn(async(url,init)=>{
+   if(String(url).endsWith('/uploads'))return jsonResponse({name:'signal.md',size:30,path:'uploads/signal.md',kind:'document'});
+   const input=JSON.parse(init.body);calls.push(input);
+   if(input.action==='start')return jsonResponse(profile);
+   if(input.action==='chat')return jsonResponse({...profile,hasBrief:true,report:{id:'r'},stage:3,ended:true});
+   if(input.action==='report')return jsonResponse({info:{id:'r'},path:'report.html',html:'<h1>验证完成</h1>'});
+   if(input.action==='fork')return jsonResponse({...session,mode:'material',id:'branch',stage:3,hasBrief:true,parentReport:'r'});
+   throw Error('unexpected action');
+ }));
+ render(<BotStudio data={{portraits:[],questions:{}}}/>);
+ expect(screen.getByRole('button',{name:'基于文案/视频创建Bot'})).toBeTruthy();
+ fireEvent.click(screen.getByRole('button',{name:'验证文案/视频策略'}));
+ await screen.findByText('讲讲你的想法');
+ for(const name of ['结束测试','创建Bot','同意创建'])expect((screen.getByRole('button',{name}) as HTMLButtonElement).disabled).toBe(true);
+ expect(screen.queryByText('Bot 资料')).toBeNull();
+ fireEvent.change(document.querySelector('.composer__file-input')!,{target:{files:[new File(['信号'],'signal.md')]}});
+ await screen.findByText('signal.md');
+ fireEvent.click(screen.getByRole('button',{name:'发送'}));
+ await screen.findByTitle('三年历史模拟研究看板');
+ expect(calls.find(a=>a.action==='chat')?.attachments).toEqual([{path:'uploads/signal.md'}]);
+ expect((screen.getByRole('button',{name:'同意创建'}) as HTMLButtonElement).disabled).toBe(true);
+ fireEvent.click(screen.getAllByRole('button',{name:'创建Bot'})[0]!);
+ await screen.findByText('Bot 资料');
+ expect(sessionStorage.getItem(key)).toBe('branch');
+ expect(calls.some(a=>a.action==='confirm')).toBe(false);
+});
