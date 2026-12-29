@@ -1,0 +1,152 @@
+import {useEffect,useState} from 'react';
+import type {BotSummary,FundStudy,StudyReview} from '@chives/server/protocol';
+import {appPath} from '../appPath';
+import {botPortraitUrl} from './BotPortraitPicker';
+import {Curve,DayPicker,Figures,funds,History,Holdings,Ledger,Overlay,type Pulse,Tabs,useDeskView} from './FundDashboard';
+import {FundResearch} from './FundResearch';
+import {FundLabView} from './FundLabView';
+import type {Fund} from './FundView';
+import {MarkdownDocument} from './MarkdownDocument';
+import {MarketReport,PortalLog} from './PublicMarket';
+import {StockTextLinks} from './StockQuoteLink';
+import {desk} from './deskApi';
+
+type Sync={uid:string;seq:number;ack:number;requested:number;stamp:string|null;problem?:string};
+type Archive={instance:string;release:string;revision:number;uploadable:boolean;sync:Sync|null};
+const tabs=['当前持仓','计划买入','正在调研','交易历史','策略详解','研究看板','版本迭代','参赛荣誉','评测报告'] as const;
+const research=['创建与迭代','评估记录','策略研究','每日复盘'] as const;
+const address=(id:string)=>'fund-archive?botId='+encodeURIComponent(id);
+const clock=(stamp:string)=>new Date(stamp).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false});
+const sources:Record<string,string>={'settlement-review':'结算复盘','historical-study':'历史模拟优化',
+  autonomous:'自主迭代',conversation:'会话调整',manual:'手动调整','market-update':'市场版本更新'};
+function Versions({id}:{id:string}){
+  const {data,waiting}=useDeskView<{date:string;scheduled:{at:string}|null;
+    history:{at:string;day?:string;index:number;release:string;source:string;reason:string;base:string;digest:string}[]}>(address(id)+'&section=versions');
+  if(!data)return waiting;
+  return <>
+    {data.scheduled&&<p>待生效 · {clock(data.scheduled.at)} 已批准，下一交易日应用。</p>}
+    {data.history.slice().reverse().map(item=><article className="fd-entry" key={item.index}>
+      <strong>修订 {item.index}　{item.release}　{sources[item.source]??'策略调整'}</strong>
+      <small>{clock(item.at)} {item.day&&' · '+item.day+' 生效'}　{item.base.slice(0,8)} → {item.digest.slice(0,8)}</small>
+      <p>{item.reason}</p></article>)}
+    <article className="fd-entry"><strong>初版 · 创建本机 Bot</strong><small>{clock(data.date)}</small></article>
+  </>;
+}
+function Guide({id}:{id:string}){
+  const {data,waiting}=useDeskView<{strategyGuide?:{title:string;markdown:string};hasIntroVideo:boolean}>('bot-guide?botId='+encodeURIComponent(id));
+  if(!data)return waiting;
+  return <>{data.hasIntroVideo&&<video controls preload="none" src={appPath('/api/bots/'+encodeURIComponent(id)+'/intro-video')}/>}
+    {data.strategyGuide?.markdown?<><h3>{data.strategyGuide.title}</h3><MarkdownDocument>{data.strategyGuide.markdown}</MarkdownDocument></>:<p>尚无策略说明。</p>}</>;
+}
+function Study({id}:{id:string}){
+  const {data,waiting}=useDeskView<{research:FundStudy|null;experiments:StudyReview[]}>('bot-research?botId='+encodeURIComponent(id));
+  if(!data)return waiting;
+  if(data.research)return <FundResearch study={data.research} reviews={data.experiments}/>;
+  return <>{!data.experiments.length&&<p>尚无研究记录。</p>}{data.experiments.map((item,i)=><p key={i}>{item.date}　{item.stage}　{item.result}</p>)}</>;
+}
+function Assessments({id}:{id:string}){
+  const [date,choose]=useState('');
+  const dates=useDeskView<{dates:string[]}>(funds(id,'omissions'));
+  const day=date||dates.data?.dates[0]||'';
+  const {data,waiting}=useDeskView<{records:{code:string;name?:string;reason:string;symbols?:Record<string,string>}[]}>(day?funds(id,'omissions&date='+day):'');
+  if(!dates.data)return dates.waiting;
+  if(!day)return <p>暂无未买入评估记录。</p>;
+  return <><DayPicker days={dates.data.dates.slice().reverse()} date={day} choose={choose}/>
+    {data?data.records.map((r,i)=><article className="fd-entry" key={i}><b>{r.name} {r.code}</b><p><StockTextLinks text={r.reason}/></p></article>):waiting}</>;
+}
+function Analysis({id,version}:{id:string;version:string|undefined}){
+  const {data,waiting}=useDeskView<Pick<Fund,'lab'|'pilot'|'research'>>(funds(id,'analysis'));
+  if(!data)return waiting;
+  const r=data.research;
+  return <>
+    {data.lab&&<FundLabView lab={data.lab} version={version} expanded/>}
+    {data.pilot?.message&&<p>{data.pilot.message}</p>}
+    {r?<><p>最近十次结算中有效复盘 {r.eligible} 次。完成五日对照 {r.completed} 次，跑赢沪深300 {r.leading} 次。</p>
+      {r.entries.slice().reverse().map(x=><article className="fd-entry" key={x.date}>
+        <b>{x.date} · {x.status}</b><p>{x.hypothesis} {x.signals}</p>
+        <small>计划 {x.plans} 项　未入选 {x.omitted} 项　未成交 {x.failed} 项　超额收益 {x.excess==null?'—':(100*x.excess).toFixed(2)+'%'}</small>
+        {x.questions.map((q,i)=><p key={i}>{q}</p>)}</article>)}</>:<p>暂无新的研究记录。</p>}
+  </>;
+}
+function Reviews({id,pulse}:{id:string;pulse:Pulse}){
+  const [day,choose]=useState('');
+  const series=useDeskView<Pick<Pulse,'series'>>(funds(id,'trend'));
+  const days=series.data?.series.map(r=>r[0]).filter(d=>!pulse.liveAsOf||pulse.last?.date!==d)??[];
+  const date=day||days.at(-1);
+  const {data,waiting}=useDeskView<Fund['reviews'][number]|null>(date?funds(id,'review&date='+date):'');
+  if(!series.data)return series.waiting;
+  if(!date)return <p>暂无已结算的交易日。</p>;
+  const details=data?.details;
+  return <><DayPicker days={days} date={date} choose={choose}/>
+    {data===undefined?waiting:!data?.lines.length&&!details?<p>该日暂无复盘。</p>:<>
+      {data?.lines.map((line,i)=><p key={i}><StockTextLinks text={line}/></p>)}
+      {details?.checks.map(r=><article className="fd-entry" key={r.label}><b>{r.label} · {r.state}</b><p>{r.detail}</p></article>)}
+      {details?.focus&&<><h3>{details.focus.title}</h3>{details.focus.observations.map(stock=><p key={stock.code}>{stock.name} {stock.code}　{Object.entries(stock.metrics).map(([k,v])=>k+' '+(v??'—')).join('　')}</p>)}</>}
+    </>}
+  </>;
+}
+function Research({id,pulse}:{id:string;pulse:Pulse}){
+  const [tab,choose]=useState<typeof research[number]>(research[0]);
+  return <>
+    <Tabs value={tab} options={research} label="研究分类" onChange={choose} sub/>
+    {tab==='创建与迭代'&&<Study id={id}/>}
+    {tab==='评估记录'&&<Assessments id={id}/>}
+    {tab==='策略研究'&&<Analysis id={id} version={pulse.version}/>}
+    {tab==='每日复盘'&&<Reviews id={id} pulse={pulse}/>}
+  </>;
+}
+export function ArchiveButton({bot}:{bot:BotSummary}){
+  const [open,show]=useState(false);
+  return <><button className="bot-info__guide" type="button" aria-haspopup="dialog" onClick={()=>show(true)}>Bot档案</button>
+    {open&&<LocalArchive bot={bot} close={()=>show(false)}/>}</>;
+}
+function LocalArchive({bot,close}:{bot:BotSummary;close:()=>void}){
+  const {id}=bot;
+  const [tab,choose]=useState<typeof tabs[number]>(tabs[0]);
+  const [date,inspect]=useState(''),[busy,uploading]=useState(false),[feedback,notify]=useState('');
+  const [tick,refresh]=useState(0);
+  const archive=useDeskView<Archive>(address(id),tick);
+  const {data:pulse,waiting}=useDeskView<Pulse>(funds(id,'pulse'),tick);
+  const info=archive.data,sync=info?.sync,base=sync?sync.uid+'/'+id:'';
+  const pending=!!sync&&sync.requested>sync.ack;
+  useEffect(()=>{
+    if(pending){const t=setTimeout(()=>refresh(v=>v+1),10000);return ()=>clearTimeout(t);}
+  },[pending,tick]);
+  async function upload(){
+    if(!info?.uploadable||busy)return;
+    uploading(true);notify('');
+    try{
+      const result=await desk<Sync>(address(id),'POST',{instance:info.instance});
+      notify(result.requested>0&&result.ack>=result.requested?'服务器已确认 · 第 '+result.ack+' 次同步':result.problem||'已排队，等待服务器确认');
+      refresh(v=>v+1);
+    }catch(error){notify(error instanceof Error?error.message:'档案上传失败，请稍后重试');}
+    finally{uploading(false);}
+  }
+  return <Overlay title="Bot档案" close={close} wide actions={<button className="fd-black" disabled={busy||!info?.uploadable}
+    title={info?.uploadable?'立即更新市场公开档案，不上传私人会话':'仅限本人未归档的公开 Bot'} onClick={()=>void upload()}>{busy?'正在上传…':'档案上传'}</button>}>
+    <header className="fd-profile"><img width="62" height="62" alt="" src={botPortraitUrl(bot.portraitId??'man-01')}/>
+      <div><h2>{bot.name} <em>本机档案</em></h2>
+        <span className="fd-muted">{id}　{info?.release}　{pulse?.last?.date}</span></div>
+      {!info?archive.waiting:<div role="status" className="fd-muted">
+        {feedback&&<b>{feedback==='已排队，等待服务器确认'&&!pending&&sync?.ack?'服务器已确认 · 第 '+sync.ack+' 次同步':feedback}</b>}
+        {sync?(pending?'公开档案待同步':sync.stamp?'最近同步 '+clock(sync.stamp):'等待首次同步'):'仅本机可见'}
+        {pending&&sync?.problem&&<p>{sync.problem}</p>}
+      </div>}</header>
+    {bot.fundIntroduction&&<p>{bot.fundIntroduction}</p>}
+    {pulse&&<Figures data={pulse}/>}
+    <Tabs label="档案分区" value={tab} options={tabs} onChange={choose}/>
+    <section className="fd-section" key={tab}>
+      {tab==='当前持仓'&&(!pulse?waiting:pulse.last?<><Holdings day={pulse.last} pulse={pulse} inspect={inspect}/>
+        <div className="fd-archive-trend"><Curve bot={bot} data={pulse} inspect={inspect}/></div></>:<p>尚无持仓记录。</p>)}
+      {tab==='计划买入'&&<Ledger id={id} group="plans"/>}
+      {tab==='正在调研'&&<Ledger id={id} group="research"/>}
+      {tab==='交易历史'&&<Ledger id={id} group="trades"/>}
+      {tab==='策略详解'&&<Guide id={id}/>}
+      {tab==='研究看板'&&(pulse?<Research id={id} pulse={pulse}/>:waiting)}
+      {tab==='版本迭代'&&<Versions id={id}/>}
+      {(tab==='参赛荣誉'||tab==='评测报告')&&(!info?archive.waiting:!base||!sync?.ack?<p>暂无已同步的服务器档案。</p>:
+        tab==='参赛荣誉'?<PortalLog path={'site-honors/'+base} honors/>:<MarketReport base={base} seq={sync.ack} followed={false}/>)}
+    </section>
+    {date&&pulse&&<History id={id} pulse={pulse} start={date} close={()=>inspect('')}/>}
+  </Overlay>;
+}

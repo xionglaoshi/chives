@@ -1019,6 +1019,94 @@ export class WaveFund {
       curve:days.map(d=>({date:d.date,equity:d.equity})),
       valuationCorrections:Object.values(s?.valuations??{}).reverse()};
   }
+  // Only the active snapshot travels on a poll. Detail views never mutate state.
+  workbenchOverview(full=false){
+    this.checkLedger();
+    const s=this.state;
+    const days=(s?.days??[]).map(d=>withValuation(d,s?.valuations));
+    if(s?.live&&s.live.date>(days.at(-1)?.date??''))days.push(s.live);
+    const last=days.at(-1);
+    const opening=s?.opening?.revision===s?.revision&&!s?.live?s?.opening:undefined;
+    let peak=initial,dd=0,previousHolding=-1,activeCount=0,peakWeight=-1,peakDate='',many='';
+    const compact=days.map((d,i)=>{
+      const value=d.equity;
+      if(value!==null){peak=Math.max(peak,value);dd=Math.max(dd,1-value/peak);}
+      const weight=value&&d.positions.every(r=>Number.isFinite(r.close))?
+        Math.round(d.positions.reduce((v,r)=>v+r.shares*r.close,0)/value*1000)/10:null;
+      if(d.positions.length){
+        previousHolding=i;
+        if(d.positions.length>1)many=d.date;
+        if(weight!==null&&weight>peakWeight&&d.date.slice(0,4)===last?.date.slice(0,4)){
+          peakWeight=weight;peakDate=d.date;
+        }
+      }
+      activeCount+=d.trades.length;
+      return [d.date,value,d.benchmark??null,weight,d.positions.length,i] as const;
+    });
+    const indices=new Set<number>();
+    if(!full&&days.length>240){
+      for(let i=0;i<days.length;i+=12){
+        let lo=i,hi=i,ref=i;
+        for(let j=i;j<Math.min(days.length,i+12);j++){
+          const d=days[j]!,prior=days[j-1];
+          if(d.equity===null||d.benchmark==null||!!prior?.positions.length!==!!d.positions.length){
+            if(prior)indices.add(j-1);indices.add(j);
+          }
+          if((d.equity??Infinity)<(days[lo]!.equity??Infinity))lo=j;
+          if((d.equity??0)>(days[hi]!.equity??0))hi=j;
+          const base=days[i]!.benchmark??0;
+          if(Math.abs((d.benchmark??base)-base)>Math.abs((days[ref]!.benchmark??base)-base))ref=j;
+        }
+        indices.add(lo);indices.add(hi);indices.add(ref);
+      }
+      indices.add(0);indices.add(days.length-1);
+    }
+    const ratio=(base:number|null|undefined)=>last?.equity==null||!base?null:Math.abs(last.equity-base)<.005?0:last.equity/base-1;
+    const now=new Date((last?.date??'1970-01-01')+'T00:00:00Z');
+    const prevMonth=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),0));
+    prevMonth.setUTCDate(Math.min(prevMonth.getUTCDate(),now.getUTCDate()));
+    const cutoff=prevMonth.toISOString().slice(0,10);
+    const pending=opening?.orders??last?.pending??[];
+    const previous=days.at(-2),monthBase=days.findLast(d=>d.date<=cutoff),yearBase=days.findLast(d=>d.date.slice(0,4)<(last?.date.slice(0,4)??''));
+    return {initial,status:s?.status??'new',version:s?.version,days:days.length,through:s?.replayThrough,
+      ...summarizePerformance(last,days),note:s?.note,drawdown:days.length&&days.every(d=>d.equity!=null)?dd:null,
+      daily:ratio(previous?previous.equity:initial),month:ratio(monthBase?monthBase.equity:initial),ytd:ratio(yearBase?yearBase.equity:initial),
+      trades:activeCount,lastHeld:days[previousHolding]?.date,many,peakDate,since:previousHolding>=0?days[previousHolding+1]?.date:undefined,
+      absent:last?days.length-previousHolding-1:0,liveAsOf:s?.live?.generated,
+      series:indices.size?compact.filter((_,i)=>indices.has(i)):compact,
+      changes:s?.ruleTransitions?.map(t=>t.effectiveDay)??[],
+      last:last?{date:last.date,equity:last.equity,cash:last.cash,gaps:last.gaps,
+        receivable:last.receivables?.reduce((sum,a)=>sum+a.amount,0)??0,
+        positions:last.positions.map(({code,name,shares,cost,close,trend,bought,lockedDistributions})=>
+          ({code,name,shares,cost,close,trend,bought,lockedDistributions})),
+        pending:pending.map(({code,name,side,signal,budget,reason})=>({code,name,side,signal,budget,reason})),
+        next:opening?.date,review:last.review.slice(0,3)}:null};
+  }
+  // Use the settled frame as the signal source until the next settlement. Inventory
+  // and orders still follow the latest intraday account. No deep journal or model review.
+  workbenchSelection(){
+    this.checkLedger();
+    const s=this.state,closed=s?.days.at(-1),active=s?.live??closed;
+    const pending=s?.opening&&s.opening.revision===s.revision&&!s.live?s.opening.orders:active?.pending??[];
+    const days=s?.days??[];
+    return {id:s?.id,version:s?.version,...(s?.replayThrough?{replayThrough:s.replayThrough}:{}),
+      last:active?{date:(closed??active).date,snapshot:closed?.snapshot,evidence:closed?.evidence??[],positions:active.positions,pending}:null,
+      trades:[...days.flatMap(d=>d.trades),...s?.live?.trades??[]].reverse()};
+  }
+  workbenchDistributions(){
+    this.checkLedger();
+    const s=this.state;
+    return [...(s?.days??[]).flatMap(day=>day.corporateActions??[]),...s?.live?.corporateActions??[]].reverse();
+  }
+  workbenchDay(date:string){
+    this.checkLedger();
+    const s=this.state;
+    const raw=s?.live?.date===date?s.live:s?.days.find(d=>d.date===date);
+    if(!raw)return null;
+    const {equity,cash,positions,trades,gaps,review}=withValuation(raw,s?.valuations);
+    return {date,equity,cash,gaps,review,positions:positions.map(({code,name,cost,shares,close,trend,bought,lockedDistributions})=>
+      ({code,name,cost,shares,close,trend,bought,lockedDistributions})),trades};
+  }
   omissionHistory(date?:string,names:Readonly<Record<string,string>>={}){
     this.checkLedger();
     const days=this.state?.days??[];

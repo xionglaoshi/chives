@@ -14,13 +14,13 @@ const date=(stamp:string)=>new Date(stamp).toLocaleDateString('zh-CN',{timeZone:
 function MetricLine({value}:{value:Measurement}){
   return <>准确率 {pct(value.accuracy)}（{value.wins}/{value.exits}） · 年化 {pct(value.annual)} · 回撤 {pct(value.drawdown)}</>;
 }
-export function FundLabView({lab,version}:{lab:LabData;version?:string|undefined}){
+export function FundLabView({lab,version,expanded}:{lab:LabData;version?:string|undefined;expanded?:boolean}){
   const {study,revisions,drafts,scheduled,evolution}=lab;
   const report=study?.report?.version===version?study?.report:undefined;
   const winner=report?.candidates.find(c=>c.id===report.leader);
   const rejected=report?.candidates.filter(c=>!['待独立回放','保留待补证'].includes(c.reason)).length??0;
   const status=study?.status==='failed'?'待重试':study?.status==='running'?'回测中':report?'已复测':evolution?'自主研究第 '+evolution.round+' 轮':'等待当前版本研究';
-  return <details className="fund-lab">
+  return <details className="fund-lab" open={expanded}>
     <summary>策略优化 · {report?'第 '+report.round+' 轮 · ':''}{status}
       {report&&<> · 已比较 {report.candidates.length} 组 · 淘汰 {rejected} 组</>} · 版本记录</summary>
     <div className="fund-lab-body">

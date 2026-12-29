@@ -1,3 +1,4 @@
+import {isFundBot} from '@chives/server/protocol';
 import { SidebarToggleIcon } from './SidebarToggleIcon';
 import {CollaborationToday} from './CollaborationToday';
 import {AdviceInbox} from './AdviceInbox';
@@ -50,7 +51,7 @@ interface Props {
 
 export function BotWorkbench({ dock, children, chatCollapsed=false, onChatCollapsed, sharedShare, onSharedShare, ...props }: Props) {
   const shareKey = 'chives.bot-workbench.' + props.bot.id + '.share';
-  const [ownShare, setOwnShare] = useState(() => readWorkbenchShare(shareKey, props.bot.id === 'wave_fund' ? 38 : 34));
+  const [ownShare, setOwnShare] = useState(() => readWorkbenchShare(shareKey, isFundBot(props.bot) ? 62 : 34));
   const share = sharedShare ?? ownShare;
   const [phone, setPhone] = useState(() => window.matchMedia(phoneQuery).matches);
   const panel = useRef<HTMLElement>(null);

@@ -320,3 +320,41 @@ it('staggers bulky research while another Bot can send its trade immediately',as
     rmSync(dir,{recursive:true,force:true});
   }
 },12_000);
+
+it('sends daily and manual full packages once, shares concurrent clicks and keeps unacknowledged uploads pending',async()=>{
+  const dir=mkdtempSync(join(tmpdir(),'market-archive-'));
+  const events:{seq:number;package?:unknown}[]=[];
+  let offline=false;
+  vi.stubGlobal('fetch',async(url:string,options:{body:string})=>{
+    if(offline)throw Error('offline');
+    if(url.endsWith('/devices'))return Response.json({registered:true});
+    const row=JSON.parse(options.body);
+    events.push(row);
+    return Response.json({ack:row.seq});
+  });
+  const pkg=packageFixture(),id='wave_fund',account=new WaveFund('',dir,id,'zhushenglang');
+  const sources=()=>[{account,model:'test',fund:{identity:{id,name:'测试',ownerId:sync.uid},revisions:{active:()=>pkg}}}];
+  const open=():MarketSync=>new MarketSync(dir,sources as unknown as ConstructorParameters<typeof MarketSync>[1],'http://127.0.0.1:1');
+  let sync=open();
+  try{
+    account.change('clone',new Date());
+    sync.sync();await sync.flush(true);
+    await sync.close();
+    sync=open();sync.sync();await sync.flush(true);
+    expect(events).toHaveLength(1);
+    const a=sync.upload(id),b=sync.upload(id);
+    expect(a).toBe(b);
+    expect(await a).toMatchObject({ack:2,requested:2});
+    expect(events.map(e=>!!e.package)).toEqual([true,true]);
+    offline=true;
+    expect(await sync.upload(id)).toMatchObject({ack:2,requested:3});
+    offline=false;
+    await sync.flush(true);
+    expect(sync.archiveStatus(id)).toMatchObject({ack:3,requested:3});
+    expect(events[2]?.package).toBeTruthy();
+    sync.sync();await sync.flush(true);
+    expect(events).toHaveLength(3);
+  }finally{
+    await sync.close();vi.unstubAllGlobals();rmSync(dir,{recursive:true,force:true});
+  }
+});

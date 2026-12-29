@@ -1,5 +1,6 @@
 import {ideasEnabled} from './appPath';
 
+import {FundWelcome,type Brief} from './components/FundDashboard';
 import {FundWorkbench, StrategyBoard, StrategyMarket} from './components/StrategyMarket';
 import { SidebarToggleIcon } from './components/SidebarToggleIcon';
 import { BotInfoPanel, BotDetailsContext } from './components/BotInfoPanel';
@@ -182,6 +183,7 @@ export function App(): ReactElement {
   const settingsQuery = route.name === 'settings' ? new URLSearchParams(window.location.hash.split('?')[1]) : null;
   const creatingFund = settingsQuery?.get('tab') === 'strategies' && settingsQuery.get('create') === 'fund';
   const [reference,setReference] = useState('');
+  const [fundBrief,recordBrief]=useState<Brief>();
   const [composerText, setComposerText] = useState('');
   const [askFile, setAskFile] = useState<{botId:string;file:File} | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -205,7 +207,7 @@ export function App(): ReactElement {
   },[browserPopup]);
   const [sending, setSending] = useState(false);
   const [unifiedBotLayout, setUnifiedBotLayout] = useState(true);
-  const [sharedShare, setSharedShare] = useState(() => readWorkbenchShare(sharedBotShareKey));
+  const [sharedShare, setSharedShare] = useState(() => readWorkbenchShare(sharedBotShareKey,0));
   useEffect(()=>{
     let active = true;
     void desk<Preferences>('prefs').then(prefs => {
@@ -1020,13 +1022,13 @@ export function App(): ReactElement {
           watchRevision={watchRevision} adviceRevision={adviceRevision} onUnreadAdvice={updateUnreadAdvice}
           onAdvice={item=>openConversationTarget({botId:selectedBot.id,messageId:item.messageId,advice:true,inspiration:item.kind==='inspiration'})}
           dock={dock} chatCollapsed={chatCollapsed} onChatCollapsed={setChatCollapsed}
-          {...(unifiedBotLayout ? {sharedShare, onSharedShare: (share: number) => {
+          {...(unifiedBotLayout ? {sharedShare:sharedShare||(manager?62:34), onSharedShare: (share: number) => {
             setSharedShare(share);
             storeWorkbenchShare(sharedBotShareKey, share);
           }} : {})}
           onLocateTask={id => openConversationTarget({ botId: selectedBot.id, taskId: id })}
         >
-          {manager ? <FundWorkbench bot={selectedBot} open={openConversationTarget}/>
+          {manager ? <FundWorkbench bot={selectedBot} open={openConversationTarget} report={recordBrief}/>
             : selectedBot.id === 'advisor' ? <Hotspots onAskExpert={askOperator} /> : undefined}
         </BotWorkbench>}
 
@@ -1136,7 +1138,10 @@ export function App(): ReactElement {
                     </button>
                   </div>
                 ) : null}
-                {showWelcome ? (
+                {showWelcome&&manager&&selectedBot.hired!==false ? (
+                  <FundWelcome id={selectedBot.id} name={selectedBot.name} brief={fundBrief} draft={composerText}
+                    ask={draft=>{openConversationTarget({botId:selectedBot.id,draft});saveDraft(draft);}}/>
+                ) : showWelcome ? (
                   <Welcome botId={selectedBot.id} botName={selectedBot.name} botRole={selectedBot.role}
                     onSend={handleSend} disabled={serverUnavailable || selectedBot.hired === false} />
                 ) : null}

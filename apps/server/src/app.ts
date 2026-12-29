@@ -1,3 +1,4 @@
+import {marketScreenReader,workbenchRows} from './strategies/market-selection.js';
 import {searchInputs,scanIdentity} from './strategies/creation-inputs.js';
 import type {Phase} from './strategies/creation-audit.js';
 import {creationPolicy} from './bots/creation-policy.js';
@@ -931,6 +932,13 @@ export function createApp(options: CreateAppOptions): ChivesApp {
     if(JSON.stringify(previous.at(-1))!==JSON.stringify(row))
       store.settings.set('fund.study.progress/'+instance,[...previous,row]);
   }
+  const strategyEvidenceDirectory=joinPath(config.dataDir,'fund-strategy-evidence');
+  const currentEvidenceKey=(spec:FundStrategy,id=spec.id)=>fundEvidenceKey(id,accounts.get(spec.botId)?.revisedRules());
+  const screenReader=marketScreenReader();
+  function archiveReader(account:WaveFund,spec:FundStrategy){
+    const key=currentEvidenceKey(spec);
+    return screenReader(account,key,date=>readStrategyEvidence(strategyEvidenceDirectory,key,date,waves.daily)?.board);
+  }
   const market=host?new MarketSync(config.dataDir,bot=>(bot?[localFunds.get(bot)]:[...localFunds.values()]).flatMap(fund=>{
     if(!fund)return [];
     const account=accounts.get(fund.identity.id);
@@ -941,7 +949,8 @@ export function createApp(options: CreateAppOptions): ChivesApp {
     }
     const display=displayFor(fund.identity.id);
     const portrait=store.settings.get<string>('bot.portrait/'+fund.identity.id);
-    return account?[{fund,account,experiments:studyHistory(fund.identity.instanceId).slice(-260),...(display?{display}:{}),...(portrait?{portrait}:{}),provider:host.name,model:model??'模型未报告',modelTokens:usage.modelTokens,modelUsage:usage.modelUsage}]:[];
+    const readScreen=account?(report:ReturnType<WaveFund['workbenchSelection']>)=>archiveReader(account,fund.strategy)(report):undefined;
+    return account?[{fund,account,...(readScreen?{readScreen}:{}),experiments:studyHistory(fund.identity.instanceId).slice(-260),...(display?{display}:{}),...(portrait?{portrait}:{}),provider:host.name,model:model??'模型未报告',modelTokens:usage.modelTokens,modelUsage:usage.modelUsage}]:[];
   }),undefined,options.machineSeed):undefined;
   const fundStatus=new Map<string,string>();
   let lastFundPerformance = new Map<string,FundPerformanceSummary>();
@@ -1565,8 +1574,6 @@ export function createApp(options: CreateAppOptions): ChivesApp {
   const companyActionDirectory=joinPath(dirname(dirname(waves.daily)),'corporate-actions');
   const companyActions=new CompanyActionStore(companyActionDirectory);
   const companyActionSync=new CompanyActionSync(companyActionDirectory,config.gatewayUrl,now,events=>signals.publishMany(events));
-  const strategyEvidenceDirectory=joinPath(config.dataDir,'fund-strategy-evidence');
-  const currentEvidenceKey=(spec:FundStrategy,id=spec.id)=>fundEvidenceKey(id,accounts.get(spec.botId)?.revisedRules());
   function backtestAccuracyKey(botId:string){
     const installed=localFunds.get(botId);
     if(installed)return installed.identity.legacy?
@@ -3887,7 +3894,35 @@ export function createApp(options: CreateAppOptions): ChivesApp {
           throw new AppError(410,'retired','已切换为总顾问和专属策略基金经理。');
         }
         const account=section.startsWith('funds/')?accounts.get(section.slice(6)):undefined;
-        if(section==='bot-management'&&method==='GET'){
+        if(section==='fund-archive'&&(method==='GET'||method==='POST')){
+          if(fromPublicGateway(request)||request.headers['x-chives-public-auth']||request.headers['x-chives-market-origin'])
+            throw new AppError(403,'local_only','请从本机打开 Bot 档案。');
+          const id=url.searchParams.get('botId')??'';
+          const local=localFunds.get(id),ledger=accounts.get(id);
+          if(!local||!ledger||ledger.trashed)throw new AppError(404,'fund','没有找到本机 Bot。');
+          const owned=!!market&&local.identity.ownerId===market.uid;
+          const enabled=owned&&ledger.workbenchOverview().status!=='archived';
+          if(method==='POST'){
+            if(!market||!enabled)
+              throw new AppError(403,'local_only','仅可更新本人未归档的公开 Bot。');
+            const input=z.strictObject({instance:z.string()}).parse(await readJsonObject(request));
+            if(input.instance!==local.identity.instanceId)throw new AppError(409,'fund','本机实例已改变，请重新打开档案。');
+            try{result=await market.upload(id);}
+            catch(error){throw new AppError(409,'sync',error instanceof Error?error.message:'上传失败，请检查公开队列。');}
+          }else if(url.searchParams.get('section')==='versions'){
+            const history=local.revisions.history().map((entry,index)=>{
+              const draft=local.revisions.get(entry.id);
+              return {index:index+1,at:entry.at,day:entry.effectiveDay,release:draft.package.release,reason:draft.reason,
+                source:draft.source?.kind??'manual',digest:draft.digest,base:draft.base};
+            });
+            result={date:local.identity.installedAt,release:local.revisions.active().release,history,
+              scheduled:local.revisions.scheduled()??null};
+          }else{
+            result={instance:local.identity.instanceId,release:local.revisions.active().release,
+              revision:local.revisions.history().length,uploadable:enabled,
+              sync:owned&&market?market.archiveStatus(id):null};
+          }
+        }else if(section==='bot-management'&&method==='GET'){
           if(fromPublicGateway(request)||request.headers['x-chives-public-auth']||request.headers['x-chives-market-origin'])
             throw new AppError(403,'local_only','请在本机管理 Bot。');
           result={questions,portraits:portraitCatalog(),pool:[],
@@ -4422,7 +4457,15 @@ export function createApp(options: CreateAppOptions): ChivesApp {
           if(!date||!recentDates.includes(date))throw new AppError(404,'strategy','该策略日期不可用');
           let board:WaveDay|undefined;
           const archived=history?.read(date);
-          try{board=archived??await loadFundBoard(spec,date);}
+          // Reuse the same verified settlement as the dashboard. Older, unsealed
+          // dates and accounts without a snapshot still use the normal scanner.
+          if(!archived&&fund){
+            try{
+              const ledger=fund.workbenchSelection();
+              if(ledger.last?.date===date)board=archiveReader(fund,spec)(ledger)?.board;
+            }catch{issue='结算快照无法核对，本次按可用数据重新计算';}
+          }
+          try{board=archived??board??await loadFundBoard(spec,date);}
           catch{if(!fund)throw new AppError(409,'strategy_data','该交易日暂缺可核验的策略数据');}
           if(!board&&fund)board={date,generated:date,version:'unavailable',coverage:{status:'missing',valid:0,expected:0},stocks:[],picks:[]};
           if(!board||!('stocks' in board))throw new AppError(409,'strategy_data','策略数据尚未就绪');
@@ -4443,7 +4486,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
             if(previousDay&&board.coverage.status==='complete'){
               try{
                 prior=history?.read(previousDay)??readStrategyEvidence(strategyEvidenceDirectory,currentEvidenceKey(spec),previousDay,waves.daily)?.board
-                  ??await loadFundBoard(spec,previousDay);
+                  ??(fund&&url.searchParams.get('storedPrior')==='1'?undefined:await loadFundBoard(spec,previousDay));
               }catch{/* A missing prior session does not imply a new signal. */}
             }
             let snapshot:ReturnType<WaveFund['strategyBoardAccount']>;
@@ -4460,6 +4503,50 @@ export function createApp(options: CreateAppOptions): ChivesApp {
               counts:Object.fromEntries(['观察','可买入','策略退出'].map(event=>[event,signals.filter(row=>row.events.includes(event)).length]))};
           }
         } else if (account && method === 'GET') {
+          const view=url.searchParams.get('view');
+          if(view&&['pulse','trend','day','selection','analysis','distributions'].includes(view)){
+            if(fromPublicGateway(request)||request.headers['x-chives-public-auth']||request.headers['x-chives-market-origin'])
+              throw new AppError(403,'local_only','仅可在本机查看档案。');
+            const id=section.slice(6);
+            if(view==='pulse'||view==='trend'){
+              const data=account.workbenchOverview(view==='trend');
+              if(view==='pulse'){
+                sendJson(response,200,data);return;
+              }
+              const rows=data.series.map(row=>[...row]);
+              // Only request missing prices on explicit inspection. Preserve unsettled gaps.
+              const context=compassContext();
+              if(data.liveAsOf&&data.last){
+                const live=await compass.fundBenchmark(context,data.last.date,data.liveAsOf).catch(()=>undefined);
+                if(live&&rows.at(-1))rows.at(-1)![2]=live.close;
+              }
+              const missing=data.series.filter(r=>!r[2]&&(!data.liveAsOf||r[0]!==data.last?.date)).map(r=>r[0]);
+              if(missing.length){
+                const ref=await compass.benchmark(missing[0]!,missing.at(-1)!,context.closedDay).catch(()=>[]);
+                const mapped=new Map(ref.map(r=>[r.date,r.close]));
+                for(const row of rows)if(row[2]==null)row[2]=mapped.get(String(row[0]))??null;
+              }
+              sendJson(response,200,{series:rows});return;
+            }
+            if(view==='day'){
+              const date=url.searchParams.get('date')??'';
+              if(!/^\d{4}-\d\d-\d\d$/.test(date))throw new AppError(400,'date','请选择交易日。');
+              const row=account.workbenchDay(date);
+              if(!row)throw new AppError(404,'date','该日没有结算或估值记录。');
+              sendJson(response,200,row);return;
+            }
+            if(view==='distributions'){
+              sendJson(response,200,account.workbenchDistributions());return;
+            }
+            if(view==='selection'){
+              const spec=localFunds.get(id)?.strategy??catalog.find(row=>row.botId===id);
+              if(!spec)throw new AppError(404,'fund','找不到本机策略。');
+              sendJson(response,200,workbenchRows(url.searchParams.get('group')==='trades'?account.report(desk.directory):account.workbenchSelection(),archiveReader(account,spec),url.searchParams));return;
+            }
+            const active=account.usageIdentity();
+            sendJson(response,200,{lab:fundLabView(id,active?.version),research:account.research(),
+              pilot:store.settings.get('shadow.v1/'+active?.id),benchmarkKey:backtestAccuracyKey(id)});return;
+          }
           if(url.searchParams.get('view')==='performance-evidence'){
             if(fromPublicGateway(request)||request.headers['x-chives-public-auth']||request.headers['x-chives-market-origin'])
               throw new AppError(403,'local_only','经营证据仅在本机可读');
@@ -4580,7 +4667,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
           result={role:local?fundOperatingText(local).duties:store.settings.get<{role:string}>('bot.guide/'+id)?.role??'',
             ...(local?{introduction:displayFor(id)?.introduction??local.introduction,hasIntroVideo,exportable:isLocal&&canExportFund(local.identity),
               hasResearch:!!local.revisions.active().research,editable:local.identity.market?.rights.modify!==false,strategyGuide:{
-              id:local.strategy.id,title:local.strategy.title,markdown:readBotGuide(local),
+              id:local.strategy.id,title:local.strategy.title,markdown:url.searchParams.get('brief')==='1'?'':readBotGuide(local),
             }}:{})};
         }else if(section==='bot-persona'){
           if(method!=='GET'){methodNotAllowed(response,'GET');return;}

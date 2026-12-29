@@ -1,9 +1,9 @@
+import {FundDashboard,type Brief} from './FundDashboard';
 import {isFundBot} from '@chives/server/protocol';
 import {PublicMarket} from './PublicMarket';
 import {useEffect,useRef,useState} from 'react';
 import type {BotSummary,StrategyBoardStage,StrategyDiagnosis,StrategyWorkbenchBoard,WaveDiagnosis,WaveStock} from '@chives/server/protocol';
 import {BotInfoPanel} from './BotInfoPanel';
-import {FundView} from './FundView';
 import {WaveDiagnosisView,WaveReview,WaveStockDetail,waveFilters,wavePhase,waveStageRows,type WaveBoardPayload} from './Surge';
 import {StockQuoteLink} from './StockQuoteLink';
 import {workbenchStageLabels} from './strategyBoardStages';
@@ -42,17 +42,14 @@ function FundMarketTasks({botId}:{botId:string}){
 
 type OpenFundConversation=(target:{botId:string;draft?:string;askFile?:File;reference?:string})=>void;
 
-export function FundWorkbench({bot,open,enter,roster}:{
+export function FundWorkbench({bot,open,enter,roster,report}:{
+  report?:(v:Brief)=>void;
   bot:BotSummary;open:OpenFundConversation;enter?:()=>void;roster?:(active:boolean)=>void;
 }){
   const canChat=bot.hired!==false;
   const select=(reference:string)=>open({botId:bot.id,reference});
-  return <>
-    <FundView key={bot.id} bot={bot} workbench {...(canChat?{select}:{})} {...(enter?{enter}:{})} {...(roster?{roster}:{})}/>
-    <div className="fund-strategy-detail">
-      <StrategyBoard key={bot.id} bot={bot} open={open} canChat={canChat}/>
-    </div>
-  </>;
+  return <FundDashboard key={bot.id} bot={bot} report={report} enter={enter} roster={roster} select={canChat?select:undefined}
+    diagnostics={<StrategyBoard bot={bot} open={open} canChat={canChat}/>}/>;
 }
 
 export function StrategyMarket({bots,market,detail,onEnter,onRoster,open,...info}:Omit<InfoProps,'bot'|'memoryRevision'|'marketTasks'|'strategy'> & {
@@ -206,6 +203,7 @@ export function StrategyBoard({bot,open,canChat=true}:{
   const [waiting,setWaiting]=useState<{key:string;source:'daily'|'calendar'}>();
   const [lastBoard,setLastBoard]=useState<{key:string;scope:string;board:Board}>();
   const [day,setDay]=useState('');
+  const [compare,enableComparison]=useState(false);
   const [selectedStage,setStage]=useState<StrategyBoardStage>();
   const stage=selectedStage??bot.fundCards?.boardStage??'watch';
   const [query,setQuery]=useState('');
@@ -218,6 +216,7 @@ export function StrategyBoard({bot,open,canChat=true}:{
   const [diagnosisError,setDiagnosisError]=useState('');
   const search=new URLSearchParams({stage,state:legacyStates[stage]??stage,q:query,page:String(page)});
   if(day)search.set('date',day);
+  if(!compare)search.set('storedPrior','1');
   const wavePath='surge'+(day?'?date='+day:'');
   const waveKey=wavePath+'#'+refresh;
   const boardPath=!wave&&spec?'strategy-board/'+spec.id+'?'+search:'';
@@ -313,7 +312,7 @@ export function StrategyBoard({bot,open,canChat=true}:{
   return <article className="market-board wave strategy-board">
     <header className="strategy-market__head"><h1>{bot.name}策略选股</h1>
       <div className="strategy-actions strategy-board__tools">
-        <select aria-label="交易日" value={day} onChange={e=>{setDay(e.currentTarget.value);setPage(0);setQuery('');setWaveFilter('');}}>
+        <select aria-label="交易日" value={day} onChange={e=>{enableComparison(false);setDay(e.currentTarget.value);setPage(0);setQuery('');setWaveFilter('');}}>
           <option value="">最新收盘</option>
           {(wave?wavePayload?.dates??waveResponse?.data.dates:lastBoard?.board.dates)?.map(date=><option key={date} value={date}>
             {date}{!wave&&replaySignals?.[date]?' · 模拟选股 '+replaySignals[date]+' 只':''}
@@ -333,7 +332,9 @@ export function StrategyBoard({bot,open,canChat=true}:{
         {!overview.priorDate&&!overview.replayDate&&' · 上一交易日观察数据待核'}</small>}
       {overview.carried?<small>保留 {overview.carried} 只历史观察，供复核，不产生买单。</small>:null}
       {overview.historyIssue&&<small>{overview.historyIssue}</small>}
-      {latestScreen&&<small><button type="button" onClick={()=>{setDay(latestScreen);setPage(0);setQuery('');setStage('watch');}}>
+      {!wave&&!compare&&'accountDate' in overview&&!overview.priorDate&&!overview.replayDate&&
+        <small><button type="button" onClick={()=>enableComparison(true)}>补算上一交易日，核对连续入围</button></small>}
+      {latestScreen&&<small><button type="button" onClick={()=>{enableComparison(false);setDay(latestScreen);setPage(0);setQuery('');setStage('watch');}}>
         回看最近模拟选股 · {latestScreen}</button></small>}
     </p>:wavePayload?<p role="status">{'status' in wavePayload.board?wavePayload.board.status:'暂无策略数据'}</p>:<p role="status">正在读取策略数据…</p>}
     <div className="strategy-board__cards" role="group" aria-label="按策略阶段查看股票">

@@ -33,6 +33,7 @@ it('shows the full fund workbench and keeps the official catalog out of Bot mana
   const spec=catalog.find(strategy=>strategy.id==='volume')!;
   const bot=makeBot({id:spec.botId,name:spec.name,hired:true});
   const day='2026-12-09';
+  let paused=false;
   const fetcher=vi.fn(async (input,init?:RequestInit)=>{
     const url=new URL(String(input),'http://localhost');
     if(url.pathname.endsWith('/bot-guide'))return jsonResponse({strategyGuide:{id:spec.id,title:'本机放量策略',markdown:'## 参考来源\n\n独立版本'}});
@@ -41,8 +42,11 @@ it('shows the full fund workbench and keeps the official catalog out of Bot mana
     if(url.pathname.endsWith('/strategy-board/volume'))return jsonResponse({
       date:day,dates:[day],version:'v1',coverage:{valid:1,expected:1,status:'complete'},total:0,stocks:[],counts:{观察:0},
     });
+    if(url.searchParams.get('view')==='selection')return jsonResponse({date:day,complete:true,counts:{research:0,plans:1,sell:0,exits:0,trades:0,ordered:1,qualified:0},rows:[],total:1});
+    if(init?.method==='PUT')paused=true;
     if(url.pathname.endsWith('/funds/'+bot.id))return jsonResponse({
-      initial:1_000_000,status:init?.method==='PUT'?'paused':'running',days:2,drawdown:0,
+      initial:1_000_000,status:paused?'paused':'running',days:2,drawdown:0,changes:[],
+      series:[['2026-12-08',1_000_000,100,0,0,0],[day,1_003_000,102,0,0,1]],
       curve:[{date:'2026-12-08',equity:1_000_000},{date:day,equity:1_003_000}],
       ...(init?.method==='PUT'?{}:{benchmark:[{date:'2026-12-08',close:100},{date:day,close:102}]}),
       last:{date:day,equity:1_003_000,cash:990_000,positions:[],gaps:[],omissions:[],pending:[
@@ -58,19 +62,19 @@ it('shows the full fund workbench and keeps the official catalog out of Bot mana
     onUpdate={()=>{}} onOpenDeliverable={()=>{}} onOpenWorkspaceMap={()=>{}}/>);
   const workbench=await screen.findByRole('region',{name:'Bot工作台'});
   const account=within(workbench).getByRole('region',{name:bot.name+'模拟账户'});
-  await within(account).findByRole('heading',{name:'业绩曲线'});
-  expect(within(account).getByRole('heading',{name:'当前持仓'})).toBeTruthy();
-  expect(within(account).getByText('调仓记录 · 0')).toBeTruthy();
-  expect(within(account).getByText('评估记录 · 0')).toBeTruthy();
-  expect(within(account).getByText('每日复盘')).toBeTruthy();
+  await within(account).findByRole('region',{name:'业绩曲线'});
+  expect(within(account).getByRole('heading',{name:/当前持仓/})).toBeTruthy();
+  expect(await within(account).findByRole('button',{name:/调仓记录.*0/})).toBeTruthy();
+  expect(within(account).queryByText(/评估记录/)).toBeNull();
+  expect(within(account).queryByText('每日复盘')).toBeNull();
   expect(within(account).getByRole('button',{name:'进入Bot'})).toBeTruthy();
   fireEvent.click(within(account).getByRole('button',{name:/浦发银行/}));
   expect(open).toHaveBeenCalledWith({botId:bot.id,reference:expect.stringContaining('浦发银行 600000.SH')});
-  expect(within(workbench).getByRole('heading',{name:bot.name+'策略选股'})).toBeTruthy();
-  expect(fetcher.mock.calls.some(([input])=>String(input).endsWith('/funds/'+bot.id+'?view=workbench'))).toBe(true);
+  expect(within(workbench).getByRole('heading',{name:'策略选股'})).toBeTruthy();
+  expect(fetcher.mock.calls.some(([input])=>String(input).endsWith('/funds/'+bot.id+'?view=pulse'))).toBe(true);
   fireEvent.click(within(account).getByRole('button',{name:'暂停运行'}));
   await within(account).findByRole('button',{name:'恢复运行'});
-  expect(within(account).getByText(/沪深300 2.00%/)).toBeTruthy();
+  expect(within(account).getByText('+2.00%')).toBeTruthy();
 
   const info=within(screen.getByRole('region',{name:'Bot资料区'}));
   expect(document.querySelector('.bot-info__identity')?.closest('button')).toBeNull();
@@ -93,9 +97,11 @@ it('shows the full fund workbench and keeps the official catalog out of Bot mana
   fetcher.mockClear();
   render(<BotInfoPanel bot={bot} onUpdate={()=>{}} onOpenDeliverable={()=>{}}/>);
   const conversationInfo=within(screen.getByRole('region',{name:'Bot资料区'}));
-  const conversationGuide=await conversationInfo.findByRole('button',{name:'策略详解',exact:true});
+  const conversationGuide=await conversationInfo.findByRole('button',{name:'Bot档案',exact:true});
   expect(conversationInfo.getByRole('button',{name:'Bot详情',exact:true}).nextElementSibling).toBe(conversationGuide);
+  expect(conversationInfo.queryByRole('button',{name:'策略详解'})).toBeNull();
   fireEvent.click(conversationGuide);
+  fireEvent.click(await screen.findByRole('button',{name:'策略详解'}));
   expect(await screen.findByRole('heading',{name:'本机放量策略',exact:true})).toBeTruthy();
   expect(fetcher.mock.calls.some(([input])=>String(input).endsWith('/strategy-catalog'))).toBe(false);
 });
@@ -113,6 +119,7 @@ it('uses the installed Bot introduction and its own strategy guide after cloning
   }));
   render(<BotInfoPanel bot={bot} onUpdate={()=>{}} onOpenDeliverable={()=>{}}/>);
   await screen.findByText('我用周线确认趋势，用日线定位买点。');
+  fireEvent.click(screen.getByRole('button',{name:'Bot档案'}));
   fireEvent.click(screen.getByRole('button',{name:'策略详解'}));
   expect(await screen.findByRole('heading',{name:'双线潮的投资规则'})).toBeTruthy();
   expect(screen.getByText('按组合权重进行确认。')).toBeTruthy();

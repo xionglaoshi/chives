@@ -20,7 +20,7 @@ function fixture(research?:unknown,ratingStats={}){
      botDown:-.5,indexDown:-1,follows:0,clones:0,limits:[100,20],...ratingStats}}});
    if(url.includes('site-report'))return jsonResponse({annual:{value:.25,total:20,wins:19},daily:{value:null,total:20,wins:0},nav:{value:1.2,total:100000,wins:99999},week:{value:.01,total:3,wins:2}});
    if(url.includes('site-'))return jsonResponse({seq:1,items:[],next:null,total:0});
-   return jsonResponse({summary,state:{positions:[],research:[],curve:[{date:'2026-01-01',equity:100}],journal:{orders:[{name:'示例股',code:'600519.SH',side:'买入',budget:10,reason:'回踩确认'}]}},versions:[{version}],package:{research,guide:'## 公开策略示例',strategy:{title:'趋势'}}});
+   return jsonResponse({summary,state:{positions:[],research:[],curve:[{date:'2026-01-01',equity:100}],journal:{selection:[{name:'示例股',code:'600519.SH',category:'等待买点'},{name:'等候股',code:'600001.SH',category:'等待买点'},{name:'等候股',code:'600001.SH',category:'等待买点'}],orders:[{name:'示例股',code:'600519.SH',side:'买入',budget:10,reason:'回踩确认'}]}},versions:[{version}],package:{research,guide:'## 公开策略示例',strategy:{title:'趋势'}}});
  });
  vi.stubGlobal('fetch',request);
  return request;
@@ -57,6 +57,8 @@ it('loads details on demand, shows percentile bars and carries the exact version
  await screen.findByText('暂无版本记录');
  expect(request.mock.calls.some(([url])=>String(url).includes('site-report'))).toBe(false);
  fireEvent.click(screen.getByText('计划买入'));
+ expect(screen.getAllByText('等候股')).toHaveLength(1);
+ expect(screen.getByText(/等待买点 · 未下单/)).toBeTruthy();
  expect(screen.getByText('示例股').closest('a')?.href).toBe('https://quote.eastmoney.com/sh600519.html');
  expect(screen.getByText('回踩确认')).toBeTruthy();
  await screen.findByText('123.45');

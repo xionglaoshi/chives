@@ -30,7 +30,7 @@ function UsageBreakdown({groups}:{groups:ModelUsage[]|null|undefined}){
 }
 type Detail={summary:Row;offline?:boolean;cachedAt?:string;versions:{seq:number;version:string;stamp:string}[];
  package:{research?:FundStudy;portrait?:string;guide:string;introduction:string;strategy:{title:string;rules:string;execution?:unknown;composite?:unknown;nativeParameters?:unknown;executor?:unknown;mechanical?:unknown;cadence?:unknown}};state:{
- replayThrough?:string;journal?:{experiments?:StudyReview[];orders:{name:string;code:string;side:string;budget:number;reason:string}[];transitions?:{to:string;effectiveDay:string}[]};valuation?:{day:string;generated:string;phase:"live"|"settled"}|null;hits?:(Security&{date:string;at:string})[];modelTokens?:number|null;modelUsage?:ModelUsage[]|null;researchPhase?:'opening'|'close'|null;research:Security[];positions:(Security&{shares:number;cost:number;close:number})[];
+ replayThrough?:string;journal?:{experiments?:StudyReview[];selection?:(Security&{category?:string})[];orders:{name:string;code:string;side:string;budget:number;reason:string}[];transitions?:{to:string;effectiveDay:string}[]};valuation?:{day:string;generated:string;phase:"live"|"settled"}|null;hits?:(Security&{date:string;at:string})[];modelTokens?:number|null;modelUsage?:ModelUsage[]|null;researchPhase?:'opening'|'close'|null;research:Security[];positions:(Security&{shares:number;cost:number;close:number})[];
  trades:(Security&{shares:number;price:number;side:string;date:string;at:string;cost:number})[];curve:{date:string;equity:number|null}[]}};
 const sharedVersion=/^chivesmcp:([a-z][a-z0-9_]{0,31})@(u_[0-9a-f]{32})\/([0-9a-f]{64})$/;
 function ShareStrategy({value}:{value:string}){
@@ -344,9 +344,9 @@ function SiteSecurityPage({row,section}:{row:Row;section:'positions'|'research'}
      !data?<p role="status">正在读取{title}…</p>:
        data.items.length?<MarketStocks kind={section} items={data.items} equity={row.equity}/>:<p>{positions?'当前没有持仓':'没有正在调研的股票'}</p>}
    {data&&(trail.length>0||data.next!==null)&&<nav aria-label={title+'分页'}>
-     <button disabled={!trail.length} onClick={()=>setTrail(trail.slice(0,-1))}>上一页</button>
+     <button disabled={!trail.length} onClick={()=>{setData(undefined);setTrail(trail.slice(0,-1));}}>上一页</button>
      <span>第 {trail.length+1} 页 · {data.total} 项</span>
-     <button disabled={data.next===null} onClick={()=>{if(data.next!==null)setTrail([...trail,data.next]);}}>下一页</button>
+     <button disabled={data.next===null} onClick={()=>{if(data.next!==null){setData(undefined);setTrail([...trail,data.next]);}}}>下一页</button>
    </nav>}
  </section>;
 }
@@ -862,19 +862,13 @@ const detailTabs=[
 function PortalDetail({detail,code,followed,toggle}:{detail:Detail;code:string;followed:boolean;toggle:()=>void}){
  const r={...detail.summary,portrait:detail.summary.portrait||detail.package.portrait||''},base=r.uid+'/'+r.bot;
  const [info,put]=useState<Row>(),[tab,choose]=useState<typeof detailTabs[number][0]>('positions'),[page,go]=useState(0),[notice,say]=useState('');
- const [report,score]=useState<Record<string,{value:number|null;total:number;wins:number}>>();
+
  const [span,period]=useState(0);
  useEffect(()=>{
    let active=true;
    void api<Row>('site-info/'+base).then(v=>{if(active)put(v);}).catch(()=>{if(active)say('作者与关注信息暂不可用');});
    return ()=>{active=false;};
  },[base,followed,r.seq]);
- useEffect(()=>{
-   if(tab!=='report')return;
-   let active=true;
-   void api<NonNullable<typeof report>>('site-report/'+base).then(v=>{if(active)score(v);}).catch(()=>{if(active)say('评测暂不可用');});
-   return ()=>{active=false;};
- },[tab,base,r.seq]);
  async function download(){
    say('正在打包公开仓库…');
    try{
@@ -889,10 +883,19 @@ function PortalDetail({detail,code,followed,toggle}:{detail:Detail;code:string;f
  const shown=curve.filter(x=>!span||Date.parse(x.date)>=end-span*86400000);
  const vs=shown.map(x=>x.equity/r.initial),lo=Math.min(...vs,1),hi=Math.max(...vs,1);
  const points=vs.map((n,i)=>[64+i*424/Math.max(1,vs.length-1),175-150*(n-lo)/(hi-lo||1)]);
- const plans=(detail.state.journal?.orders??[]).filter(x=>['买入','buy','BUY'].includes(x.side));
-
+ const orders=detail.state.journal?.orders??[];
+ const intended=tab==='plans'?detail.state.journal?.selection??[]:[];
+ const reserved=new Set(orders.map(x=>x.code));
+ const plans:(Security&{reason:string;budget?:number;side?:string})[]=orders.filter(x=>['买入','buy','BUY'].includes(x.side));
+ for(const x of intended){
+   if(!x.code||!x.name||reserved.has(x.code)||!['等待买点','已达买点'].includes(x.category??''))continue;
+   reserved.add(x.code);
+   plans.push({code:x.code,name:x.name,reason:x.category+' · 未下单'});
+ }
+ const planOverflow=intended.some(x=>x.category==='计划过大未附全表');
  const total=tab==='plans'?plans.length:0;
- const names:Record<string,string>={nav:'基金净值',annual:'平均年化收益率',ytd:'今年累计收益率',daily:'当日收益率',week:'近一周收益率',month:'近一月收益率',drawdown:'最大回撤'};
+ const planPage=Math.min(page,Math.max(0,Math.ceil(total/20)-1));
+
  return <article className="portal-detail">
  <div className="portal-head">
  {r.portrait&&<img width="92" height="92" src={botPortraitUrl(r.portrait)} alt="Bot 头像"/>}
@@ -917,7 +920,10 @@ function PortalDetail({detail,code,followed,toggle}:{detail:Detail;code:string;f
    (id!=='study'||detail.package.research)&&<button key={id} aria-pressed={tab===id} onClick={()=>{choose(id);go(0);}}>{label}</button>
  )}</nav>
  {tab==='positions'&&<SiteSecurityPage row={r} section="positions"/>}
- {tab==='plans'&&(plans.length?<MarketStocks kind="plans" items={plans.slice(page*20,page*20+20)} equity={r.equity}/>:<p>暂无买入计划</p>)}
+ {tab==='plans'&&<>
+   {planOverflow&&<p role="status">候选名单超过公开容量，请在正在调研中查看选股结果。</p>}
+   {plans.length?<MarketStocks kind="plans" items={plans.slice(planPage*20,planPage*20+20)} equity={r.equity}/>:!planOverflow&&<p>暂无买入计划</p>}
+ </>}
  {tab==='research'&&<SiteSecurityPage row={r} section="research"/>}
  {tab==='trades'&&<SiteTradeHistory row={r}/>}
  {tab==='strategy'&&<section className="sd-reader">
@@ -931,15 +937,12 @@ function PortalDetail({detail,code,followed,toggle}:{detail:Detail;code:string;f
  </section>}
  {tab==='study'&&detail.package.research&&<FundResearch key={base+r.version} study={detail.package.research} reviews={detail.state.journal?.experiments}/>}
  {(tab==='timeline'||tab==='honors')&&<PortalLog key={base+tab+r.seq} path={'site-'+tab+'/'+base} honors={tab==='honors'}/>}
- {tab==='report'&&<><ChivesRating base={base} seq={r.seq} followed={followed}/><h2>全市场业绩对比</h2><small>超越比例为本 Bot 严格胜过的数量占市场全部 Bot 的比例。并列不计，缺少数据并列末位，最大回撤越小越好。</small>{Object.entries(names).map(([k,label])=>{
- const a=report?.[k],n=a?.total?100*a.wins/a.total:null;
- return <div className="portal-bar" key={k}><div>{label}　{a?.value==null?'暂无数据':k==='nav'?a.value.toFixed(4):percent(a.value)}<strong>{n==null?'样本不足':'超越了 '+Math.min(n,99.99).toFixed(2)+'% 的 Bot'}</strong></div><meter min={0} max={100} value={n??0}/></div>;
- })}</>}
- {total>20&&<nav><button disabled={!page} onClick={()=>go(page-1)}>上一页</button>第 {page+1} 页<button disabled={(page+1)*20>=total} onClick={()=>go(page+1)}>下一页</button></nav>}
+ {tab==='report'&&<MarketReport base={base} seq={r.seq} followed={followed}/>}
+ {total>20&&<nav><button disabled={!planPage} onClick={()=>go(planPage-1)}>上一页</button>第 {planPage+1} 页 · {total} 项<button disabled={(planPage+1)*20>=total} onClick={()=>go(planPage+1)}>下一页</button></nav>}
  </article>;
 }
 
-function PortalLog({path,honors}:{path:string;honors:boolean}){
+export function PortalLog({path,honors}:{path:string;honors:boolean}){
  const [page,move]=useState(0);
  const [data,load]=useState<{items:{day?:string;stamp?:string;title:string;version?:string;changes?:string[]}[];next:number|null}>();
  const [error,fail]=useState('');
@@ -954,4 +957,20 @@ function PortalLog({path,honors}:{path:string;honors:boolean}){
  return <>{data.items.length?data.items.map((v,i)=><div key={i} className="portal-log"><small>{v.day??when(v.stamp)}　{v.version&&short(v.version)}</small><div><b>{v.title}</b></div>
  {v.changes?.map((x,j)=><p key={j}>{x}</p>)}</div>):<p>{honors?'暂无参赛荣誉':'暂无版本记录'}</p>}
  {(page>0||data.next!==null)&&<nav><button disabled={!page} onClick={()=>move(page-1)}>上一页</button>第 {page+1} 页<button disabled={data.next===null} onClick={()=>move(page+1)}>下一页</button></nav>}</>;
+}
+
+export function MarketReport({base,seq,followed}:{base:string;seq:number;followed:boolean}){
+ const [notice,say]=useState('');
+ const [report,score]=useState<Record<string,{value:number|null;total:number;wins:number}>>();
+ useEffect(()=>{
+   score(undefined);
+   let active=true;
+   void api<NonNullable<typeof report>>('site-report/'+base).then(v=>{if(active)score(v);}).catch(()=>{if(active)say('评测暂不可用');});
+   return ()=>{active=false;};
+ },[base,seq]);
+ const names:Record<string,string>={nav:'基金净值',annual:'平均年化收益率',ytd:'今年累计收益率',daily:'当日收益率',week:'近一周收益率',month:'近一月收益率',drawdown:'最大回撤'};
+ return <>{notice&&<p role="alert">{notice}</p>}<ChivesRating base={base} seq={seq} followed={followed}/><h2>全市场业绩对比</h2><small>超越比例为本 Bot 严格胜过的数量占市场全部 Bot 的比例。并列不计，缺少数据并列末位，最大回撤越小越好。</small>{Object.entries(names).map(([k,label])=>{
+ const a=report?.[k],n=a?.total?100*a.wins/a.total:null;
+ return <div className="portal-bar" key={k}><div>{label}　{a?.value==null?'暂无数据':k==='nav'?a.value.toFixed(4):percent(a.value)}<strong>{n==null?'样本不足':'超越了 '+Math.min(n,99.99).toFixed(2)+'% 的 Bot'}</strong></div><meter min={0} max={100} value={n??0}/></div>;
+ })}</>;
 }

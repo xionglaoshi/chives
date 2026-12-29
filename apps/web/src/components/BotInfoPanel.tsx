@@ -1,3 +1,4 @@
+import {ArchiveButton} from './FundArchive';
 import {StudyButton} from './FundResearch';
 import {MarkdownDocument} from './MarkdownDocument';
 import {createContext,useEffect, useId, useRef, useState, type ReactNode} from 'react';
@@ -73,7 +74,7 @@ export function BotInfoPanel({bot,onDismissDetails,onUpdate,onOpenDeliverable,on
   useEffect(()=>{
     const ticket=++current.current;
     setShowGuide(false);setGuideError('');
-    void desk<NonNullable<typeof profileCopy>>('bot-guide'+query).then(row=>{
+    void desk<NonNullable<typeof profileCopy>>('bot-guide'+query+(isFundBot(bot)&&!marketTasks?'&brief=1':'')).then(row=>{
       if(ticket===current.current)setProfileResult({id:bot.id,data:row});
     }).catch(()=>{});
     return ()=>{current.current++;};
@@ -99,7 +100,7 @@ export function BotInfoPanel({bot,onDismissDetails,onUpdate,onOpenDeliverable,on
                 window.location.hash='#/settings?tab=tasks';
               }}>任务管理</button>
             </div>;
-  return <><section className="bot-info" style={onDismissDetails?{display:'contents'}:undefined} aria-label="Bot资料区">
+  return <><section className={manageFund&&!marketTasks?'bot-info bot-info--fund':'bot-info'} style={onDismissDetails?{display:'contents'}:undefined} aria-label="Bot资料区">
     {!onDismissDetails&&<>
     <div className="bot-info__identity">
       <img alt="" src={botPortraitUrl(bot.portraitId??'man-01')}/>
@@ -110,6 +111,7 @@ export function BotInfoPanel({bot,onDismissDetails,onUpdate,onOpenDeliverable,on
     </div>
     <div className="bot-info__media">
       <button type="button" className="bot-info__guide" aria-haspopup="dialog" onClick={()=>openManagement('identity')}>Bot详情</button>
+      {manageFund&&!marketTasks?<ArchiveButton key={bot.id} bot={bot}/>:<>
       {bot.id==='advisor'?<button type="button" className="bot-info__guide" onClick={()=>{location.hash='/settings?tab=strategies&create=fund';}}>创建Bot</button>:(!fund||profileCopy?.hasIntroVideo)&&
       <button className="bot-info__video" type="button" aria-haspopup="dialog" onClick={()=>{setVideoError(false);video.current?.showModal();}}>
         <span aria-hidden="true">▶</span><span>Bot简介</span>
@@ -118,6 +120,7 @@ export function BotInfoPanel({bot,onDismissDetails,onUpdate,onOpenDeliverable,on
         策略详解
       </button>}
       {profileCopy?.hasResearch&&<StudyButton key={bot.id} id={bot.id} name={bot.name}/>}
+      </>}
     </div>
     {guideError&&<small role="alert" style={{gridColumn:"1 / -1"}}>{guideError}</small>}
     <dialog className="bot-info__modal bot-info__video-modal" ref={video} aria-labelledby={videoTitle}

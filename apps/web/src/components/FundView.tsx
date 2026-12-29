@@ -9,14 +9,14 @@ import './FundView.css';
 
 type Order = {code:string; name:string; signal:string; side:string; reason:string; budget?:number; strategyBasis?:FundOrderBasis};
 type Draw={probability:number;draw:number;filled:boolean;bid:number|null;ask:number|null;at:string;limit:boolean};
-function Decision({value}:{value:Draw|undefined}){
+export function Decision({value}:{value:Draw|undefined}){
   if(!value)return null;
   const {bid,ask,probability,draw,filled,at,limit}=value;
   return <small>{bid===null?'成交容量估算':(limit?'限价排队':'五档盘口')+'　买 '+bid+' 股 / 卖 '+ask+' 股'}
     {'　'+new Date(at).toLocaleTimeString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false})}
     {'　成交概率 '+(100*probability).toFixed(2)+'%　骰值 '+draw.toFixed(6)+'　'+(filled?'通过':'未通过')}</small>;
 }
-type Trade = Order & {date:string; status:string; shares:number; price:number|null; cost:number;
+export type Trade = Order & {date:string; status:string; shares:number; price:number|null; cost:number;
   draw?:Draw;matching?:{draw?:Draw;requestedShares:number;referencePrice:number;slippageBps:number;gross:number};remainder?:string};
 type Omission={code:string;name?:string;reason:string;symbols?:Record<string,string>};
 type ReviewEntry={date:string;lines:string[];details?:FundReview};
@@ -25,7 +25,7 @@ const distributionLabel:Record<Distribution['stage'],string>={
   confirmed:'已确认应收',paid:'已到账','shares-pending':'送转待上市','shares-credited':'送转已到账',
 };
 type SimulatedPortfolio={gain:number;drawdown:number;exits:number;missingOpen:number;carriedMarks:number};
-type Fund = Partial<FundPerformanceSummary> & {
+export type Fund = Partial<FundPerformanceSummary> & {
   ideaEvidence?:{id:string;revision:number;trial:string;digest:string;mode:string};
   replayThrough?:string;
   initial:number; days:number; drawdown:number|null; status:'new'|'running'|'paused'|'archived';note?:string;version?:string;
@@ -74,7 +74,7 @@ function JournalDate({label,dates,value,onChange}:{
   </div>;
 }
 
-function FundOrderExplanation({order}: {order: Order}) {
+export function FundOrderExplanation({order}: {order: Order}) {
   const {strategyBasis: basis, signal, side, reason} = order;
   if (side === '卖出') return <small className="fund-record__reason">退出依据 · {signal} · {reason}</small>;
   return <>
@@ -386,9 +386,9 @@ export function FundView({bot,enter,select,workbench=false,roster}:{
   </section>;
 }
 
-const periods = fundPerformancePeriods.filter(period=>period!=='今年以来');
+export const periods = fundPerformancePeriods.filter(period=>period!=='今年以来');
 type Period = typeof periods[number];
-function startOfPeriod(date:string, period:Period) {
+export function startOfPeriod(date:string, period:Period) {
   if(period==='历史以来')return '';
   const offset={'近1月':1,'近3月':3,'近半年':6,'近1年':12}[period];
   const end=new Date(date+'T00:00:00Z');
