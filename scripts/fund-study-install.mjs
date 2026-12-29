@@ -43,7 +43,7 @@ for(const [i,row] of rows.entries()){
     assert(t.side===(qty>0?'买入':'卖出')&&t.shares>0);
     if(trigger>=0)assert.equal(study.dates[trigger],t.signal);
     near(t.shares,Math.abs(qty),1e-7);near(price,t.price);near(fee,t.cost);
-    const h=holdings.get(t.code)??{qty:0,cost:0};
+    const h=holdings.get(t.code)??{qty:0,cost:0,bought:date,entryPrice:t.price};
     const paid=t.shares*t.price;
     if(qty>0){cash-=paid+t.cost;h.cost+=paid+t.cost;h.qty+=t.shares;}
     else{
@@ -61,6 +61,8 @@ for(const [i,row] of rows.entries()){
   for(const p of positions){
     const h=holdings.get(p.code);
     near(p.shares,h.qty,.00001);near(p.cost,h.cost);
+    assert.equal(p.bought,h.bought);
+    if(p.entryPrice!==undefined)near(p.entryPrice,h.entryPrice);
     assert(p.close>0&&p.shares*p.close<=equity*.35);value+=p.shares*p.close;
   }
   near(value,equity);
@@ -70,10 +72,40 @@ for(const [i,row] of rows.entries()){
   history.push({date,benchmark,positions,trades,equity,cash:row.cash,replayAdjustments,
     defense:marketDefense(policy,prior?.defense??0,closes.slice(-60),1-equity/top),
     previous:prior?digest(prior):'',snapshot:digest(row),generated:new Date(date+'T15:00:00+08:00').toISOString(),
-    review:['创建前历史模拟 · 复权等价股数，首五分钟均价模拟成交'],pending:[],evidence:[],omissions:[],gaps:[]});
+    review:['创建前历史模拟 · 复权等价股数，首五分钟均价模拟成交'],pending:row.pending??[],evidence:[],omissions:[],gaps:[]});
 }
 assert.equal(fills,primary.fills.length);
-assert.equal(holdings.size,0,'仅支持空仓结转，未平仓回放需先核实公司行动及可卖股数');
+// Mark to market at the cutoff. No liquidation, rounding into cash, or new
+// orders here. Live trading needs the original exit basis and tradable units.
+const closing=history.at(-1);
+for(const p of closing.positions){
+  const state=p.protection;
+  assert(Number.isSafeInteger(p.shares)&&p.shares>0,
+    p.code+' 复权等价数量含零股小数，需按实际公司行动核实股数和现金，保留持仓待核');
+  assert(state&&[p.factor,p.entryPrice,state.entry,state.reference,state.priorIndex,state.fraction].every(n=>Number.isFinite(n)&&n>0)
+    &&state.fraction<=1&&typeof state.armed==='boolean'&&typeof state.tight==='boolean'&&(!state.tight||state.armed),
+    p.code+' 缺少期末持仓的原始估值或风控状态，请从原始回放补齐，不能清仓代替');
+  const i=study.dates.indexOf(p.bought);
+  assert(i>0&&history[i].positions.some(v=>v.code===p.code));
+  const entry=history[i].positions.find(v=>v.code===p.code);
+  near(state.entry,p.entryPrice*entry.factor,1e-6);
+  near(state.priorIndex,history[i-1].benchmark,1e-6);
+}
+const ordered=new Set();
+assert(Array.isArray(closing.pending));
+for(const o of closing.pending){
+  assert(o&&typeof o.reason==='string'&&o.reason.trim()&&typeof o.name==='string'&&typeof o.code==='string'
+    &&study.dates.includes(o.signal)&&!ordered.has(o.code),'期末计划缺少原始信号或重复');
+  ordered.add(o.code);
+  const held=holdings.get(o.code);
+  if(o.side==='卖出'){
+    assert(held&&o.signal>=held.bought&&(o.reduce===undefined||
+      (Number.isSafeInteger(o.reduce)&&o.reduce>0&&o.reduce<=held.qty)),'期末卖单没有对应持仓');
+  }else{
+    assert(o.side==='买入'&&o.signal===closing.date&&Number.isFinite(o.budget)&&o.budget>0&&
+      (o.restore?held:!held&&o.evidence?.mechanicalMetrics?.reference>0),'期末买单的计划或依据不完整');
+  }
+}
 const ownerId=read(join(repo,'user-data/secrets/market/device.json')).uid;
 const now=new Date();
 function install(root){
@@ -88,7 +120,7 @@ function install(root){
   assert.equal(report.status,'running');
   assert(report.days>=history.length);
   assert.equal(digest(read(join(dir,'account.json')).state.days.slice(0,history.length)),digest(history));
-  return {bot:identity.id,status:report.status,through:report.replayThrough,days:report.days,fills,adjustments,cash,drawdown,stamp};
+  return {bot:identity.id,status:report.status,through:report.replayThrough,days:report.days,fills,adjustments,cash,equity:closing.equity,positions:closing.positions.length,pending:closing.pending.length,drawdown,stamp};
 }
 const scratch=mkdtempSync(join(tmpdir(),'chives-replay-'));
 try{

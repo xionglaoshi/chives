@@ -694,6 +694,41 @@ it('requires the same risk panel, the actual denominator and a same-day close fo
  }
 });
 
+it.each([false,true])('marks the last holding to market and carries only a real exit signal (exit=%s)',async exit=>{
+ const {dir,...input}=sample();
+ const {WaveFund}=await import('../src/strategies/fund.js');
+ const {simulateCreation,verifiedCarry}=await import('../src/strategies/creation-history.js');
+ try{
+  const through=dates[1]!,next=dates[2]!;
+  const summary=await simulateCreation(dir,'mark-at-end',1,{...input,through,
+   load:async d=>{
+    const board=await input.load(d);
+    if(!exit&&d===through)board.stocks[0]!.events=[];
+    return board;
+   },
+   opening:d=>({at:stamp(d),source:'回归行情',quotes:[priced(d,10)]}),
+   plan:async d=>d.candidates.map(c=>({code:c.code,budget:50000,reason:'试买'}))});
+  const history=verifiedCarry(dir,'mark-at-end',summary,through);
+  const close=history.at(-1)!;
+  expect(close.positions).toHaveLength(1);
+  const holding=close.positions[0]!;
+  expect(close.equity).toBeCloseTo(close.cash+holding.shares*11,2);
+  expect(close.pending.map(o=>o.side)).toEqual(exit?['卖出']:[]);
+  const acc=()=>new WaveFund('',dir,'carry_fund','turtle');
+  acc().change('clone',new Date(next+'T08:00:00+08:00'),history);
+  const carried=acc().report();
+  expect(carried.last?.positions).toMatchObject([{code,shares:holding.shares,cost:holding.cost,bought:through}]);
+  expect(carried.last?.cash).toBe(close.cash);
+  expect(carried.trades.map(t=>t.side)).toEqual(['买入']);
+  await acc().tick(()=>new Date(stamp(next)),dates,async()=>undefined,input.daily,
+    async()=>[priced(next,11.6,11)],async()=>[]);
+  const after=acc().report();
+  expect(after.last?.positions).toHaveLength(exit?0:1);
+  expect(after.trades.map(t=>t.side)).toEqual(exit?['卖出','买入']:['买入']);
+  if(exit)expect(after.trades[0]?.date).toBe(next);
+ }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
 it('carries the final buy into live trading only for an uninterrupted pre-open creation',async()=>{
  const {dir,...input}=sample();
  const {WaveFund}=await import('../src/strategies/fund.js');
