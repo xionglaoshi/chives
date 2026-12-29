@@ -100,7 +100,7 @@ def write_report(result: dict[str, Any], run_dir: Path) -> None:
     lines.append("## 0. 结论（先行）")
     lines.append("")
     lines.append(
-        f"- 信号 {summary['signal_count']} 个：成交 {per['count']} 笔，买不到 {per['unfilled_limit_up']} 笔，"
+        f"- 信号 {summary['signal_count']} 个，成交 {per['count']} 笔，未能买入 {per['unfilled_limit_up'] + per.get('unfilled_depth', 0)} 笔，"
         f"停牌超 5 日放弃 {per['suspension_abandoned']} 笔，超出区间 {per['out_of_range']} 笔。"
     )
     lines.append(
@@ -154,7 +154,8 @@ def write_report(result: dict[str, Any], run_dir: Path) -> None:
             [
                 ["信号数", per["signals"]],
                 ["成交笔数", per["count"]],
-                ["买不到（开盘涨停）", per["unfilled_limit_up"]],
+                ["无盘口且开盘涨停", per["unfilled_limit_up"]],
+                ["盘口判定未买入", per.get("unfilled_depth", 0)],
                 ["停牌超 5 日放弃", per["suspension_abandoned"]],
                 ["超出回测区间", per["out_of_range"]],
                 ["胜率", _pct(per["win_rate_pct"])],
@@ -304,7 +305,7 @@ def write_report(result: dict[str, Any], run_dir: Path) -> None:
     lines.append("")
     lines.append(
         "- ST 身份按当日已有证据的证券简称识别。旧池记录可能使用当前简称近似，须以当日覆盖记录复核。"
-        "\n- 成交按开盘价一次性撮合，未模拟盘中流动性、冲击成本与涨跌停后的排队。"
+        "\n- 有五档资料时参考十万元订单的盘口判定和均价，结果见 opening_draws.json。缺档使用日线近似。组合未按实际下单量重新排队，不能用于正式核账。"
         "\n- 复权因子用于把持有期收益接到同一口径；现金分红不再单独计息或扣税。"
         "\n- 指数日线经网关 `market_bars` 取，缓存于 `runtime/surge/backtest/benchmarks/`；"
         "指数与个股交易日不一致时按上一可用收盘前向填充。"

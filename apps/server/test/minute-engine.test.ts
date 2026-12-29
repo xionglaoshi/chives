@@ -98,9 +98,10 @@ describe('minute clock',()=>{
        return {date:h.date,sha:sha(data),rows:241,stocks:1,estimated:false};
      });
      writeFileSync(join(dir,'2024-01.json'),JSON.stringify({days}));
-     const input={dir,dates:[day1,day2],plans:[{rule,execution:allocation,label:'样本'}],signal:new AbortController().signal,years:1,binding:'case'};
+     const input={dir,dates:[day1,day2],paths:16,plans:[{rule,execution:{...allocation,fixedAllocationPct:0.4},label:'样本'}],signal:new AbortController().signal,years:1,binding:'case'};
      const [a]=await runMinuteStudy(input),[b]=await runMinuteStudy(input);
      expect(a!.minute!.digest).toBe(b!.minute!.digest);
+     expect(a!.minute!.simulation).toMatchObject({paths:16,book:0,gaps:2});
      expect(a!.trades).toBe(2);expect(a!.minute!.prefixes).toBe(4);
      expect(minuteCoverage(dir,[day1,day2],day2,3)).toMatchObject({ready:false,issue:expect.stringContaining('交易日历不足')});
      expect(()=>minuteCoverage(dir,[day1,day2],day2,0)).toThrow(/一至五年/);

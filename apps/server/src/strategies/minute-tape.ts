@@ -3,12 +3,13 @@ import {readFileSync,readdirSync,existsSync,statSync} from 'node:fs';
 import {join} from 'node:path';
 import {gunzip} from 'node:zlib';
 import {promisify} from 'node:util';
+import {cashAction,type CashAction} from './company-actions.js';
 import {historyWindow} from './creation-history.js';
 import {minuteScope,type IntradayRule} from '../api/intraday.js';
 
 export type MinuteStock={code:string;prev:number;up:number;lo:number;total:number;floating:number;adv:number;
   age:number|null;hit:number|null;eligible:boolean;off:number;count:number;mark:number|null};
-export type TapeHeader={benchmark?:IntradayRule['benchmark'];benchmarkSha?:string;schema:number;date:string;source:string;estimated:boolean;universe:number;touched:number;
+export type TapeHeader={cashActions?:CashAction[];morning?:import('./morning-factors.js').MorningFactors;benchmark?:IntradayRule['benchmark'];benchmarkSha?:string;schema:number;date:string;source:string;estimated:boolean;universe:number;touched:number;
   sealed:number;uncertain:number;market:[number,number,number][];stocks:MinuteStock[];audit:Record<string,number>};
 export type Tape=TapeHeader&{bytes:Buffer;sha:string};
 export type TapeRow={date:string;sha:string;estimated:boolean;rows:number;stocks:number};
@@ -87,7 +88,7 @@ export async function readTape(dir:string,row:TapeRow):Promise<Tape>{
   const meta=JSON.parse(raw.toString('utf8',0,cut)) as TapeHeader;
   const bytes=raw.subarray(cut+1);
   if(cut<1||meta.schema!==1||meta.date!==row.date||meta.stocks.length!==row.stocks||
-    bytes.length!==row.rows*32||typeof meta.estimated!=='boolean'||meta.estimated!==row.estimated||!meta.market.length)
+    bytes.length!==row.rows*32||typeof meta.estimated!=='boolean'||meta.estimated!==row.estimated||!meta.market.length&&!(meta.benchmark==='csi300'&&meta.stocks.every(s=>s.count<=1)))
     throw Error('分钟分片结构错误 '+row.date);
   const seen=new Set<string>();
   let end=0,sparse=0;
@@ -109,4 +110,19 @@ export async function readTape(dir:string,row:TapeRow):Promise<Tape>{
   }
   if(end!==row.rows)throw Error('分钟行数不符 '+row.date);
   return {...meta,audit:{...meta.audit,sparse},bytes,sha:row.sha};
+}
+
+export function cashCalendar(dir:string,dates:readonly string[]){
+  const payouts=new Map<string,CashAction[]>(),file=join(dir,'cash-actions.json');
+  if(!existsSync(file))return payouts;
+  for(const row of cashAction.array().parse(JSON.parse(readFileSync(file,'utf8')))){
+    const i=dates.indexOf(row.exDate);
+    if(i<=0)continue;
+    const current=payouts.get(row.exDate)??[];
+    if(row.id!==row.code+'@'+row.exDate||row.paymentDate!==row.exDate||row.recordDate!==dates[i-1]||
+      Date.parse(row.knownAt)>=Date.parse(row.recordDate+'T09:30:00+08:00')||current.some(x=>x.code===row.code)||
+      (row.cashForReference??0)>row.cashPerShare)throw Error('现金分派时点或条款待核 '+row.id);
+    current.push(row);payouts.set(row.exDate,current);
+  }
+  return payouts;
 }

@@ -15,6 +15,8 @@ from __future__ import annotations
 import bisect
 import json
 import sqlite3
+import shutil
+import subprocess
 from collections import defaultdict
 from contextlib import closing
 from dataclasses import dataclass
@@ -111,8 +113,53 @@ class DailyStoreBacktestSource:
 
     def __init__(self, db_path: Path | str | None = None) -> None:
         self.store = DailyStore(db_path)
+        self._decisions: dict[tuple[str, date, str], dict[str, Any]] = {}
+        self.receipts: list[dict[str, Any]] = []
+        self._root = Path(__file__).resolve().parents[4]
+        self._private = self.store.path.resolve() == self._root / "runtime/marketdata/daily.sqlite"
+        self._checked: set[tuple[str, date, str]] = set()
+        self._books_enabled = False
         self.calendar = self.store.calendar()
         self.index = {day: offset for offset, day in enumerate(self.calendar)}
+
+    def prepare_draws(self, signals: list["Signal"], end: int) -> None:
+        # Do not mix quotes from a local account with another user's test data.
+        root = self._root / "runtime/research-factors/hf-books"
+        if not self._private or not any((root / part / "index.json").is_file()
+                                        for part in ("", "additional", "server-capture")):
+            return
+        self._books_enabled = True
+        requests: dict[str, set[tuple[str, str]]] = defaultdict(set)
+        for signal in signals:
+            for side, day in (("buy", signal.signal_date), ("sell", signal.main_out_date)):
+                if day is None or day not in self.index:
+                    continue
+                start = self.index[day] + 1
+                for d in self.calendar[start:min(end + 1, start + MAX_SUSPEND_DAYS)]:
+                    requests[d.isoformat()].add((signal.code, side))
+        self._read_books(requests)
+
+    def _read_books(self, requests: dict[str, set[tuple[str, str]]]) -> None:
+        payload = {day: sorted(batch) for day, batch in requests.items()}
+        if not payload:
+            return
+        process = subprocess.run(
+            [shutil.which("node") or "node", str(self._root / "scripts/opening-dice.mjs")],
+            input=json.dumps(payload), text=True, capture_output=True, check=True, timeout=600,
+        )
+        self._checked.update((code, date.fromisoformat(day), side)
+                             for day, batch in requests.items() for code, side in batch)
+        for row in json.loads(process.stdout):
+            self._decisions[row["code"], date.fromisoformat(row["date"]), row["side"]] = row
+
+    def opening_draw(self, code: str, day: date, side: str) -> dict[str, Any] | None:
+        # A blocked exit can stay pending beyond the five prefetched sessions.
+        if self._books_enabled and (code, day, side) not in self._checked:
+            self._read_books({day.isoformat(): {(code, side)}})
+        decision = self._decisions.get((code, day, side))
+        if decision:
+            self.receipts.append(decision)
+        return decision
 
     def close(self) -> None:
         self.store.close()
@@ -263,7 +310,7 @@ def load_signals(
 
 
 def find_buy(source: BacktestSource, signal: Signal, end_index: int) -> tuple[str, int | None, PriceBar | None]:
-    """Next trading day open; suspension rolls up to five days; one-word limit-up cannot buy."""
+    """Take the first book when available and keep suspension handling separate."""
     start_index = source.index[signal.signal_date] + 1
     for offset in range(start_index, end_index + 1):
         delay = offset - (start_index - 1)
@@ -272,6 +319,12 @@ def find_buy(source: BacktestSource, signal: Signal, end_index: int) -> tuple[st
         bar = source.bar(signal.code, source.calendar[offset])
         if bar is None:
             continue
+        check = getattr(source, "opening_draw", None)
+        decision = check(signal.code, bar.day, "buy") if check else None
+        if decision:
+            if not decision["price"]:
+                return "unfilled_depth", offset, bar
+            return "ok", offset, bar
         limit_up = source.limit_up_price(signal.code, bar.day)
         if limit_up is not None and round_half_up_to_cent(bar.open) == limit_up:
             return "unfilled_limit_up", offset, bar
@@ -294,7 +347,8 @@ def evaluate_signal(source: BacktestSource, signal: Signal, end_index: int, cuto
     status, buy_index, bar = find_buy(source, signal, end_index)
     if status != "ok" or buy_index is None or bar is None:
         return TradePlan(signal=signal, status=status)
-    buy_exec = bar.open * (1.0 + BUY_SLIPPAGE)
+    book = getattr(source, "_decisions", {}).get((signal.code, bar.day, "buy"))
+    buy_exec = book["price"] if book else bar.open * (1.0 + BUY_SLIPPAGE)
     plan = TradePlan(
         signal=signal,
         status="ok",
@@ -321,17 +375,21 @@ def evaluate_signal(source: BacktestSource, signal: Signal, end_index: int, cuto
         if sell_bar is None:
             continue
         limit_down = source.limit_down_price(signal.code, day)
-        if limit_down is not None and round_half_up_to_cent(sell_bar.open) == limit_down:
+        check = getattr(source, "opening_draw", None)
+        decision = check(signal.code, day, "sell") if check else None
+        if decision and not decision["price"]:
+            continue
+        if not decision and limit_down is not None and round_half_up_to_cent(sell_bar.open) == limit_down:
             continue
         plan.sell_index = offset
         plan.sell_day = day
         plan.sell_open = sell_bar.open
         plan.sell_factor = sell_bar.adj_factor
-        plan.sell_exec = round(sell_bar.open * (1.0 - SELL_SLIPPAGE), 6)
+        plan.sell_exec = round(decision["price"] if decision else sell_bar.open * (1.0 - SELL_SLIPPAGE), 6)
         plan.exit_reason = signal.main_out_reason or "主升浪移出"
         return plan
 
-    return _mark_unclosed(source, plan, end_index, "截止日跌停或停牌未卖出")
+    return _mark_unclosed(source, plan, end_index, "截至期末仍受盘口、跌停或停牌限制")
 
 
 def _mark_unclosed(source: BacktestSource, plan: TradePlan, end_index: int, reason: str) -> TradePlan:
@@ -977,6 +1035,7 @@ def run_backtest(
         cutoff = source.calendar[end_index]
 
         signals = load_signals(surge_db, scheme, start_day, cutoff)
+        source.prepare_draws(signals, end_index)
         plans = [evaluate_signal(source, signal, end_index, cutoff) for signal in signals]
         _assert_no_lookahead(source, plans)
 
@@ -1064,6 +1123,7 @@ def run_backtest(
         portfolio_stats = portfolio_metrics(portfolio["equity_rows"], portfolio["trades"], portfolio["turnover_notional"])
         per_trade_stats = summarize_returns(per_trade)
         per_trade_stats["signals"] = len(signals)
+        per_trade_stats["unfilled_depth"] = status_counts.get("unfilled_depth", 0)
         per_trade_stats["unfilled_limit_up"] = status_counts.get("unfilled_limit_up", 0)
         per_trade_stats["suspension_abandoned"] = status_counts.get("suspension_abandoned", 0)
         per_trade_stats["out_of_range"] = status_counts.get("out_of_range", 0)
@@ -1074,6 +1134,8 @@ def run_backtest(
         run_id = f"{scheme}_{start_day.strftime('%Y%m%d')}_{cutoff.strftime('%Y%m%d')}"
         summary = {
             "run_id": run_id,
+            "execution_model": "depth-imbalance-v1",
+            "book_checks": len(source.receipts),
             "scheme": scheme,
             "scheme_label": SCHEME_LABELS[scheme],
             "signal_event": SCHEME_EVENTS[scheme],
@@ -1095,11 +1157,11 @@ def run_backtest(
             "out_of_sample": out_of_sample,
             "groups": groups,
             "rules": {
-                "entry": "信号日的下一个交易日开盘价（未复权）；开盘即涨停买不到；停牌顺延最多 5 个交易日。",
-                "exit": "主升浪池移出日的下一个交易日开盘价（未复权）；开盘即跌停顺延。",
+                "entry": "信号日的下一个交易日开盘价（未复权）；有存档时以固定十万元参考委托测试五档成交概率，逐笔价格供研究，组合不重算深度；缺盘口时涨停不估成交；停牌顺延最多 5 个交易日。",
+                "exit": "主升浪池移出日的下一个交易日开盘价（未复权）；有盘口按概率判定，缺盘口且跌停顺延。",
                 "commission": "佣金万 2.5，双边，单笔最低 5 元。",
                 "stamp_tax": "卖出印花税：2023-08-28 前 0.1%，之后 0.05%。",
-                "slippage": "买入 +0.1%，卖出 -0.1%。",
+                "slippage": "有五档记录用可成交均价，缺档的日线研究按买入 +0.1%、卖出 -0.1% 估算。",
                 "adjustment": "成交用未复权价；持有期收益用复权因子比例衔接，避免除权日假亏损。",
                 "per_trade_capital": PER_TRADE_CAPITAL,
                 "initial_capital": INITIAL_CAPITAL,
@@ -1112,6 +1174,7 @@ def run_backtest(
         }
         return {
             "summary": summary,
+            "opening_draws": source.receipts,
             "per_trade_rows": per_trade,
             "portfolio_trades": portfolio["trades"],
             "skipped": portfolio["skipped"],
@@ -1145,6 +1208,7 @@ def write_result(result: dict[str, Any], run_root: Path | str | None = None) -> 
     root = Path(run_root) if run_root else default_run_root()
     run_dir = root / str(result["summary"]["run_id"])
     run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / "opening_draws.json").write_text(json.dumps(result.get("opening_draws", []), ensure_ascii=False), encoding="utf-8")
     _write_csv(run_dir / "trades.csv", result["per_trade_rows"])
     _write_csv(run_dir / "portfolio_trades.csv", result["portfolio_trades"])
     _write_csv(run_dir / "skipped.csv", result["skipped"])
@@ -1152,6 +1216,7 @@ def write_result(result: dict[str, Any], run_root: Path | str | None = None) -> 
 
     result["summary"]["paths"] = {
         "run_dir": str(run_dir),
+        "opening_draws": str(run_dir / "opening_draws.json"),
         "trades": str(run_dir / "trades.csv"),
         "portfolio_trades": str(run_dir / "portfolio_trades.csv"),
         "skipped": str(run_dir / "skipped.csv"),

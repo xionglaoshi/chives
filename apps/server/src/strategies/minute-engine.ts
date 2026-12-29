@@ -1,28 +1,34 @@
-import type {IntradayRule} from '../api/intraday.js';
+import {morningDay} from './morning.js';
+import type {IntradayRule,AfternoonRule} from '../api/intraday.js';
 import type {ExecutionPolicy} from '../api/execution.js';
 import type {MinuteStock,Tape} from './minute-tape.js';
-import {fees,lot,matchOpening,verifiedBook,type Tick} from './fund-execution.js';
+import {fees,lot,matchOpening,verifiedBook} from './fund-execution.js';
 
 export const clock=(at:number)=>String(Math.floor(at/60)).padStart(2,'0')+':'+String(at%60).padStart(2,'0');
 const money=(n:number)=>Math.round(n*100)/100;
 const next=(at:number)=>at===690?781:at+1;
 const elapsed=(at:number)=>at-570-(at>690?90:0);
-type Position={code:string;date:string;shares:number;mark:number;cost:number;volumes:Record<number,number>;delayed:boolean};
+type Position={code:string;date:string;shares:number;mark:number;cost:number;volumes:Record<number,number>;delayed:boolean;entryPrice?:number;sealed?:boolean};
 export type MinuteAccount={cash:number;positions:Record<string,Position>;last:string};
 export const initialAccount=():MinuteAccount=>({cash:1e6,positions:{},last:''});
-export type Depth=ReadonlyMap<string,Tick>;
+import type {Depth} from './minute-books.js';
+export type {Depth} from './minute-books.js';
+import {paperPath,volumeDraw,type DrawReceipt} from './liquidity-dice.js';
+export type MatchEvidence={draw?:DrawReceipt;gap?:string};
 const visible=(depth:Depth,s:MinuteStock,at:number,date:string)=>{
+  const end=Date.parse(date+'T'+clock(at)+':00+08:00');
   const tick=depth.get(s.code+'@'+at);
   if(!tick||tick.code!==s.code||tick.prev_close!==s.prev||tick.limit_up!==s.up||tick.limit_down!==s.lo||
      !Number.isFinite(tick.volume_shares)||tick.volume_shares<=0||!verifiedBook(tick)||
-     Date.parse(tick.quote_time)!==Date.parse(date+'T'+clock(at)+':00+08:00'))return;
+     !(Date.parse(tick.quote_time)>end-60000&&Date.parse(tick.quote_time)<=end)||
+     !(tick.price>=s.lo&&tick.price<=s.up))return;
   return tick;
 };
-export type MinuteEvent={code:string;time:number;action:'signal'|'buy'|'exit'|'sell'|'hold'|'miss';reason:string;
+export type MinuteEvent=MatchEvidence&{code:string;time:number;action:'signal'|'buy'|'exit'|'sell'|'hold'|'miss'|'dividend';reason:string;
   order?:number;price?:number;shares?:number;cost?:number;details?:Record<string,number>};
 type Signal={s:MinuteStock;time:number;ratio:number;details:Record<string,number>};
 type Row={t:number;open:number;high:number;low:number;price:number;volume:number;amount:number};
-const rowAt=(bytes:Buffer,off:number):Row=>({
+export const rowAt=(bytes:Buffer,off:number):Row=>({
   t:bytes.readUInt32LE(off),open:bytes.readUInt32LE(off+4)/100,high:bytes.readUInt32LE(off+8)/100,
   low:bytes.readUInt32LE(off+12)/100,price:bytes.readUInt32LE(off+16)/100,
   volume:bytes.readUInt32LE(off+20),amount:bytes.readDoubleLE(off+24),
@@ -31,7 +37,7 @@ function valid(r:Row){
   return r.low>0&&r.high>=Math.max(r.price,r.open)&&r.low<=Math.min(r.price,r.open)&&
     Number.isFinite(r.amount)&&r.amount>=0&&(r.volume===0?r.amount===0:r.amount>0);
 }
-function scan(tape:Tape,s:MinuteStock,r:IntradayRule,market:Map<number,number>,until:number,
+function scan(tape:Tape,s:MinuteStock,r:AfternoonRule,market:Map<number,number>,until:number,
               counts:Record<string,number>):Signal|undefined {
   const drop=(key:string)=>{counts[key]=(counts[key]??0)+1;return undefined;};
   if(!s.eligible||s.count===0)return drop('缺参考或行情');
@@ -71,22 +77,38 @@ function scan(tape:Tape,s:MinuteStock,r:IntradayRule,market:Map<number,number>,u
 function value(account:MinuteAccount){
   return money(account.cash+Object.values(account.positions).reduce((n,p)=>n+p.mark*p.shares,0));
 }
-function fill(s:MinuteStock,bar:Row,r:IntradayRule,sell:boolean,max:number,depth:Depth|undefined,date:string){
+export function fill(s:MinuteStock,bar:Row,r:IntradayRule,sell:boolean,max:number,depth:Depth|undefined,date:string,
+                     evidence:MatchEvidence={}){
   const unit=lot(s.code);
-  if(!unit||!bar.volume||!valid(bar)||!s.lo||!s.up||bar.high>s.up+.001||bar.low<s.lo-.001||
-     (sell?bar.low<=s.lo:bar.high>=s.up))return;
-  if(depth&&unit){
-    const quote=visible(depth,s,bar.t,date);
-    if(!quote||quote.price!==bar.price)return;
-    // The quote may contain cumulative volume. The strategy caps participation in this bar only.
-    const capacity=Math.min(quote.volume_shares,Math.floor(bar.volume*r.capacityBps/10000));
-    const order=matchOpening({...quote,volume_shares:capacity},unit,sell,sell?max:0,sell?0:max);
-    if(!('fill' in order))return;
-    const {averagePrice:price,shares,fees:cost,gross}=order.fill;
-    if(price<bar.low-.001||price>bar.high+.001)return;
+  if(!unit||!bar.volume||!valid(bar)||!s.lo||!s.up||bar.high>s.up+.001||bar.low<s.lo-.001)return;
+  const quote=depth&&visible(depth,s,bar.t,date);
+  const capacity=Math.floor(bar.volume*r.capacityBps/10000);
+  if(quote){
+    const end=Date.parse(date+'T'+clock(bar.t)+':00+08:00');
+    if(quote.price<bar.low-.001||quote.price>bar.high+.001||Date.parse(quote.quote_time)===end&&quote.price!==bar.price){
+      evidence.gap='盘口与分钟行情不符';return;
+    }
+    // The following bar constrains participation only. The probability and depth
+    // must use the first observed quote, never the best quote during that minute.
+    const order=matchOpening(quote,unit,
+      sell,sell?max:0,sell?0:max,sell?max:0,undefined,depth!.simulation??paperPath,capacity);
+    if('failure' in order){
+      if(order.draw)evidence.draw=order.draw;
+      if(order.evidenceGap)evidence.gap=order.failure;
+      return;
+    }
+    const {averagePrice:price,shares,fees:cost,gross,draw}=order.fill;
+    // Lifting visible offers or hitting bids can cost *more* than waiting for
+    // subsequent prints. Never improve the book price using the future range.
+    if(sell?price>bar.high+.001:price<bar.low-.001){evidence.gap='盘口价格优于分钟边界，待核';return;}
+    if(draw)evidence.draw=draw;
     return {price,shares,cost,gross};
   }
-  // Match only inside the following continuous interval. Touching a limit is ambiguous without depth.
+  if(depth){
+    evidence.gap='缺少有效盘口';
+    if(!depth.estimateGaps||depth.get(s.code+'@'+bar.t))return;
+  }
+  if(sell?bar.high<=s.lo:bar.low>=s.up){evidence.gap='封板且缺排队证据';return;}
   const vwap=bar.amount/bar.volume;
   if(vwap<bar.low-.011||vwap>bar.high+.011)return;
   const price=sell?Math.max(bar.low,Math.floor(vwap*(100-r.slipBps/100))/100):
@@ -95,7 +117,14 @@ function fill(s:MinuteStock,bar:Row,r:IntradayRule,sell:boolean,max:number,depth
   let shares=Math.floor(bound/unit.step)*unit.step;
   while(shares>=unit.min){
     const gross=money(price*shares),cost=fees(gross,sell);
-    if(sell||gross+cost<=max)return {price,shares,cost,gross};
+    if(sell||gross+cost<=max){
+      if(depth?.simulation){
+        const requested=sell?max:Math.floor(Math.min(unit.max,max/price)/unit.step)*unit.step;
+        evidence.draw=volumeDraw(s.code,date+'T'+clock(bar.t)+':00+08:00',sell,requested,shares,capacity,depth.simulation);
+        if(!evidence.draw.filled)return;
+      }
+      return {price,shares,cost,gross};
+    }
     shares-=unit.step;
   }
 }
@@ -110,23 +139,9 @@ function previousVolumes(t:Tape,s:MinuteStock,until:number){
   return values;
 }
 
-// This reducer always starts from the last completed close. Truncating the input at any
-// exchange minute must reproduce the exact same order/event prefix, including failed attempts.
-export function minuteDay(t:Tape,rule:IntradayRule,p:ExecutionPolicy,prior:MinuteAccount,until=900,depth?:Depth){
-  if((t.benchmark??'main-equal')!==rule.benchmark)throw Error('分钟基准与策略不一致');
-  if(t.date<=prior.last||!Number.isInteger(until)||until<570||until>900)throw Error('盘中时钟重复或越界');
-  const account=structuredClone(prior),events:MinuteEvent[]=[],counts:Record<string,number>={};
-  const byCode=new Map(t.stocks.map(s=>[s.code,s]));
+export function afternoonSignals(t:Tape,rule:AfternoonRule,p:ExecutionPolicy,until:number){
+  const signals:Signal[]=[],counts:Record<string,number>={};
   const market=new Map(t.market.filter(([at,m,n])=>at<=until&&Number.isFinite(m)&&n>0).map(([at,m])=>[at,m]));
-  const signals:Signal[]=[],held=Object.values(account.positions);
-  const cursors=new Map<string,number>();
-  const sold=new Set<string>();
-  const exits=new Map<string,{high:number;line:boolean;locked:boolean;sent:number;volume:number;valid:boolean;expected:number}>();
-  for(const h of held){
-    if(h.date>=t.date)throw Error('可卖日期不符');
-    exits.set(h.code,{high:0,line:true,locked:false,sent:0,volume:0,valid:true,expected:571});
-    if(!byCode.has(h.code))events.push({code:h.code,time:570,action:'miss',reason:'持仓缺参考，顺延'});
-  }
   let eligible=0;
   for(const s of t.stocks){
     const age=rule.limitStyle==='close'?s.age:s.hit;
@@ -136,6 +151,27 @@ export function minuteDay(t:Tape,rule:IntradayRule,p:ExecutionPolicy,prior:Minut
     if(candidate)signals.push(candidate);
   }
   signals.sort((a,b)=>a.time-b.time||b.ratio-a.ratio||a.s.code.localeCompare(b.s.code));
+  return {signals,eligible,counts};
+}
+
+// This reducer always starts from the last completed close. Truncating the input at any
+// exchange minute must reproduce the exact same order/event prefix, including failed attempts.
+export function minuteDay(t:Tape,rule:IntradayRule,p:ExecutionPolicy,prior:MinuteAccount,until=900,depth?:Depth,pool?:ReturnType<typeof afternoonSignals>){
+  if((t.benchmark??'main-equal')!==rule.benchmark)throw Error('分钟基准与策略不一致');
+  if(t.date<=prior.last||!Number.isInteger(until)||until<570||until>900)throw Error('盘中时钟重复或越界');
+  if(rule.version==='morning-v1')return morningDay(t,rule,p,prior,until,depth);
+  const account=structuredClone(prior),events:MinuteEvent[]=[];
+  const byCode=new Map(t.stocks.map(s=>[s.code,s]));
+  const held=Object.values(account.positions);
+  const {signals,eligible,counts}=pool??afternoonSignals(t,rule,p,until);
+  const cursors=new Map<string,number>();
+  const sold=new Set<string>();
+  const exits=new Map<string,{high:number;line:boolean;locked:boolean;sent:number;volume:number;valid:boolean;expected:number}>();
+  for(const h of held){
+    if(h.date>=t.date)throw Error('可卖日期不符');
+    exits.set(h.code,{high:0,line:true,locked:false,sent:0,volume:0,valid:true,expected:571});
+    if(!byCode.has(h.code))events.push({code:h.code,time:570,action:'miss',reason:'持仓缺参考，顺延'});
+  }
   const active=new Set(held.map(h=>h.code));
   const pending=new Map<string,Signal>();
   let buys=0,idx=0;
@@ -174,24 +210,25 @@ export function minuteDay(t:Tape,rule:IntradayRule,p:ExecutionPolicy,prior:Minut
       x.line=x.line&&b.low===s.up;
       if(at<571||at>896)continue;
       if(x.sent){
-        const result=fill(s,b,rule,true,h.shares,depth,t.date);
+        const audit:MatchEvidence={};
+        const result=fill(s,b,rule,true,h.shares,depth,t.date,audit);
         if(result){
           const {price,shares,cost,gross}=result;
           account.cash=money(account.cash+gross-cost);
           h.shares-=shares;
-          events.push({code,time:at,order:x.sent,action:'sell',reason:h.shares?'部分卖出':'完成退出',price,shares,cost});
+          events.push({...audit,code,time:at,order:x.sent,action:'sell',reason:h.shares?'部分卖出':'完成退出',price,shares,cost});
           if(!h.shares){delete account.positions[code];active.delete(code);sold.add(code);}
-        }else if(at===next(x.sent))events.push({code,time:at,order:x.sent,action:'miss',reason:'无法卖出，等待后续可成交分钟'});
+        }else if(at===next(x.sent)||audit.draw||audit.gap)events.push({...audit,code,time:at,order:x.sent,action:'miss',reason:'无法卖出，等待后续可成交分钟'});
         continue;
       }
       if(!h.delayed&&at<rule.exitFrom)continue;
       const quote=depth?visible(depth,s,at,t.date):undefined;
       const book=quote?.price===b.price?quote.order_book:undefined;
       const stillLocked=rule.holdLimit&&x.valid&&b.price===s.up&&
-        (!depth||book?.bids[0]?.price===s.up&&!book.asks.length)&&
+        (!depth||depth.estimateGaps&&!quote||book?.bids[0]?.price===s.up&&!book.asks.length)&&
         (x.line||x.volume<(h.volumes[at]??0));
       if(stillLocked&&!h.delayed){
-        if(!x.locked)events.push({code,time:at,action:'hold',reason:depth?'已见涨停买盘且无卖盘':x.line?'一字涨停价格近似':'同期缩量涨停价格近似'});
+        if(!x.locked)events.push({code,time:at,action:'hold',reason:quote?'已见涨停买盘且无卖盘':x.line?'一字涨停价格近似':'同期缩量涨停价格近似'});
         x.locked=true;continue;
       }
       if(x.locked||h.delayed||at>=rule.exitBy||b.price<=x.high*(1-rule.pullbackPct/100)){
@@ -207,16 +244,17 @@ export function minuteDay(t:Tape,rule:IntradayRule,p:ExecutionPolicy,prior:Minut
       const budget=Math.min(account.cash,nav*Math.min(p.fixedAllocationPct!,p.maxSinglePct)/100,
         account.cash-nav*(1-p.maxTotalPct/100));
       const full=Object.keys(account.positions).length>=p.maxPositions||buys>=(p.maxDailyBuys??Infinity);
-      const deal=b&&!full&&at<=896&&at===next(o.time)?fill(o.s,b,rule,false,budget,depth,t.date):undefined;
+      const audit:MatchEvidence={};
+      const deal=b&&!full&&at<=896&&at===next(o.time)?fill(o.s,b,rule,false,budget,depth,t.date,audit):undefined;
       if(!deal){
-        events.push({code,time:at,action:'miss',order:o.time,reason:full?'仓位或每日笔数上限':'下一分钟缺行情、触板或可成交量不足'});
+        events.push({...audit,code,time:at,action:'miss',order:o.time,reason:full?'仓位或每日笔数上限':'下一分钟缺行情、触板或可成交量不足'});
         active.delete(code);continue;
       }
       const {price,shares,cost,gross}=deal;
       buys++;
       account.cash=money(account.cash-gross-cost);
       account.positions[code]={code,shares,mark:b!.price,date:t.date,cost:gross+cost,volumes:{},delayed:false};
-      events.push({code,time:at,order:o.time,action:'buy',price,shares,cost,reason:depth?'按下一分钟可见盘口撮合':'按下一分钟量价撮合'});
+      events.push({...audit,code,time:at,order:o.time,action:'buy',price,shares,cost,reason:audit.draw?.model==='depth-imbalance-v1'?'按下一分钟可见盘口撮合':'按下一分钟量价撮合'});
     }
     while(signals[idx]?.time===at){
       const o=signals[idx++]!,code=o.s.code;

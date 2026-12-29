@@ -1,3 +1,4 @@
+import {paperPath,drawEvent,type DrawPath} from './liquidity-dice.js';
 import { verifyFixedClose } from './fund-decisions.js';
 import { carrySecurity, sessionCode } from './security-transition.js';
 import { createHash } from 'node:crypto';
@@ -26,6 +27,7 @@ type EarningsReplayCheck={date:string;reference:string;asOf:string;status:'verif
   decisionComplete:boolean;
   source:BoardOrigin;capturedAt?:string;hash?:string;boardHash?:string;reason?:string};
 export interface ReplayInput {
+  scenario?:DrawPath;
   isolateUnavailable?:boolean;
   strictCreation?:boolean;
   verifiedOpeningRisk?:(day:string)=>string|undefined;
@@ -158,7 +160,10 @@ export async function replayFund(input:ReplayInput) {
     )`);
     const insert=daily.prepare('INSERT INTO bars (code,date,close,adj_factor,volume) VALUES (?,?,?,?,?)');
     const account=new WaveFund(input.repoRoot??'',directory,'research',input.strategy,false,input.configuration);
-    account.enableMemoryLedger();
+    const scenario=input.scenario??paperPath;
+    drawEvent('validate',scenario);
+    if(input.strictCreation&&(scenario.path!==paperPath.path||scenario.seed!==paperPath.seed))throw Error('正式验收须使用固定模拟路径');
+    account.enableMemoryLedger(scenario);
     account.change('clone',new Date(input.from+'T08:00:00+08:00'));
     const exclusions:{date:string;phase:'open'|'close';code:string;reason:string}[]=[];
     const observations:{date:string;source:string|null;coverage:'verified'|'partial'|'missing';planned:number;unquoted:number;
@@ -480,7 +485,7 @@ export async function replayFund(input:ReplayInput) {
     const won=exits.filter(t=>t.return>0),lost=exits.filter(t=>t.return<0);
     return {
       strategy:input.strategy,version:report.version,from:input.from,through:input.through,
-      sample:'research',
+      sample:'research',scenario,
       executionPolicy:input.window?windowExecutionPolicy:openingExecutionPolicy,
       allocationPolicy:input.configuration?.assessment?'model_veto_fixed_v1':input.configuration?.execution?.fixedAllocationPct?'fixed_nav_v1':input.plan?'caller-supplied':'top10_equal_budget_baseline',
       complete,settledDays:report.curve.length,requestedDays:days.length,openingCoverage,openingDays:observations.length,

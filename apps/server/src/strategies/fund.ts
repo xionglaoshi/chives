@@ -1,3 +1,4 @@
+import {paperPath,type DrawPath,type DrawReceipt} from './liquidity-dice.js';
 import {settleSurprise} from './surprise.js';
 import { carrySecurity, sessionCode, signalBarCode } from './security-transition.js';
 import {assertFixedLimits} from '../api/execution.js';
@@ -51,11 +52,12 @@ export function readyOpeningQuote(quote:Tick,date:string,observed:Date){
 }
 export type Position={protection?:Protection;peakReturn?:number;code:string;name:string;shares:number;cost:number;close:number;factor:number;bought:string;trend:string;entry?:WaveStock['evidence'];entryPrice?:number;fscoreReviewedAt?:string;lockedDistributions?:LockedDistribution[];ruleVersion?:string};
 type Order={reduce?:number;restore?:true;fraction?:number;code:string;name:string;side:'买入'|'卖出';reason:string;signal:string;budget?:number;evidence?:WaveStock['evidence'];decisionId?:string;ruleVersion?:string;ruleSnapshot?:string};
-type Execution=Order & {date:string;price:number|null;shares:number;cost:number;status:string;at:string;quote?:Tick;
+type Execution=Order & {draw?:DrawReceipt;date:string;price:number|null;shares:number;cost:number;status:string;at:string;quote?:Tick;
   matching?:SimulatedFill;requestedShares?:number;remainder?:'买入余量撤销'|'剩余持仓待退出';realizedPnl?:number;
   soldCost?:number;openedOn?:string;evidenceGap?:true};
 type MatchingAccount={date:string;cash:number;pending:Order[];positions:Position[];gaps:string[];trades:Execution[]};
 type OpeningMatchInput={
+  drawPath?:DrawPath;
   controls?:Controls;
   policy:typeof openingExecutionPolicy; at:string; prior:string; enabled:boolean;
   account:Omit<MatchingAccount,'trades'>; quotes:Tick[]; actions:readonly CompanyAction[];
@@ -153,7 +155,7 @@ export function candidates(board:WaveDay,book:Position[]){
       return {...stock,entryChecks:checks};
     });
 }
-export function execute(day:MatchingAccount, prior:string, ticks:Tick[], now:Date, enabled:boolean, actions:readonly CompanyAction[]=[],guard?:Controls,windowBatch?:WindowBatch){
+export function execute(day:MatchingAccount, prior:string, ticks:Tick[], now:Date, enabled:boolean, actions:readonly CompanyAction[]=[],guard?:Controls,windowBatch?:WindowBatch,drawPath:DrawPath|null=paperPath){
   const stamp=localTime(now), date=stamp.slice(0,10), time=stamp.slice(11);
   const todo=day.pending.slice().sort((a,b)=>Number(b.side==='卖出')-Number(a.side==='卖出'));
   day.pending=[];
@@ -178,7 +180,7 @@ export function execute(day:MatchingAccount, prior:string, ticks:Tick[], now:Dat
       reject('五分钟窗口缺失或冲突',true);continue;
     }
     if(!windowBatch&&!verifiedBook(q)){reject('开盘盘口缺失或待核',true);continue;}
-    if(sell?q.price<=q.limit_down:q.price>=q.limit_up){reject(sell?'跌停无法卖出':'涨停无法买入');continue;}
+    if(!drawPath&&(sell?q.price<=q.limit_down:q.price>=q.limit_up)){reject(sell?'跌停无法卖出':'涨停无法买入');continue;}
     if(sell&&(!held||held.bought>=date)){reject('无可卖持仓或当日买入');continue;}
     if(held&&sell&&Math.abs(exclusionReference(held.close,actions,order.code,date)-q.prev_close)>0.011){reject('除权或前收盘价待核',true);continue;}
     const restore=!!(order.restore&&!sell&&held?.protection&&held.protection.fraction<1&&guard);
@@ -214,8 +216,9 @@ export function execute(day:MatchingAccount, prior:string, ticks:Tick[], now:Dat
       };
     }
     const quantity=sell?Math.min(held?.shares??0,order.reduce??Infinity):0;
-    const match=windowBatch?matchWindow(q as HistoricalBar,windowBatch.policy,rules,sell,quantity,budget,available,accept):matchOpening(q,rules,sell,quantity,budget,available,accept);
+    const match=windowBatch?matchWindow(q as HistoricalBar,windowBatch.policy,rules,sell,quantity,budget,available,accept,drawPath??undefined):matchOpening(q,rules,sell,quantity,budget,available,accept,drawPath??undefined);
     if('failure' in match){
+      if(match.draw)result.draw=match.draw;
       if(match.requestedShares!==undefined)result.requestedShares=match.requestedShares;
       reject(violation||match.failure,match.evidenceGap);continue;
     }
@@ -296,7 +299,7 @@ function openingReceipts(state:State,date?:string){
       if(match.hash!==digest(input)||input.account.date!==day.date)return {...base,status:'撮合输入摘要不符'};
       if(input.policy!==openingExecutionPolicy)return {...base,status:'撮合规则版本不可用'};
       const replay:MatchingAccount={...structuredClone(input.account),trades:[]};
-      execute(replay,input.prior,input.quotes,new Date(input.at),input.enabled,input.actions,input.controls);
+      execute(replay,input.prior,input.quotes,new Date(input.at),input.enabled,input.actions,input.controls,undefined,input.drawPath??null);
       const end=offset+replay.trades.length;
       if(digest(replay.trades)!==digest(day.trades.slice(offset,end)))return {...base,status:'成交回执不一致'};
       if(openingBalances(replay)!==match.outputHash)return {...base,status:'现金、持仓或剩余委托不一致'};
@@ -590,7 +593,11 @@ export class WaveFund {
     }catch{this.invalid=true;}
   }
   /** 隔离回放不需要逐 tick 把整本增长中的账本写到临时盘；调用方负责在结束后丢弃该实例。 */
-  enableMemoryLedger(){ this.memoryLedger=true; }
+  private scenario:DrawPath=paperPath;
+  enableMemoryLedger(scenario:DrawPath=paperPath){
+    if(this.publishSignals||this.state)throw Error('仅全新隔离回放可以设置模拟路径');
+    this.memoryLedger=true;this.scenario={...scenario};
+  }
   private checkLedger(){
     if(!this.invalid){
       try{this.invalid=ledgerStamp(this.file)!==this.diskStamp;}
@@ -668,12 +675,12 @@ export class WaveFund {
     if(this.publishSignals&&day.pending.length){
       const {date,cash,pending,positions,gaps}=day;
       input=structuredClone({
-        policy:openingExecutionPolicy,at:at.toISOString(),prior,enabled,
+        policy:openingExecutionPolicy,drawPath:this.scenario,at:at.toISOString(),prior,enabled,
         account:{date,cash,pending,positions,gaps},quotes,actions,...(guard?{controls:guard}:{}),
         ...(day.companyActionIssues?.length?{companyActionIssues:day.companyActionIssues}:{}),
       });
     }
-    execute(day,prior,quotes,at,enabled,actions,guard,windowBatch);
+    execute(day,prior,quotes,at,enabled,actions,guard,windowBatch,this.scenario);
     if(input){
       const proof={input,hash:digest(input),outputHash:openingBalances(day)};
       if(day.openingMatch)(day.openingMatches??=[]).push(proof);

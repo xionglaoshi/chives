@@ -279,7 +279,10 @@ it('reconstructs a wave holding from the original fill even when its signal has 
   expect(report[2]?.positionExit).toMatchObject({reason:'主升浪移出',matchedAt:'2026-12-10T01:30:10.000Z',
     shares:100,price:10,holdingSessions:1,openingHash:expect.stringMatching(/^[0-9a-f]{64}$/)});
   await expect(replay([early])).rejects.toThrow('开盘窗口缺少此股的有效原始盘口');
-  await expect(replay([archive('01',11,true),ready])).rejects.toThrow('涨停无法买入');
+  const atLimit=archive('01',11,true);
+  expect((await replay([atLimit,ready]))[2]?.positionExit).toMatchObject({price:11,matchedAt:'2026-12-10T01:30:01.000Z'});
+  atLimit.quotes[0]!.order_book!.asks=[];
+  await expect(replay([atLimit,ready])).rejects.toThrow('涨停无法买入');
 });
 
 it('cleans only the same request’s incomplete staging directory and preserves an archived identity',()=>{

@@ -61,9 +61,13 @@ function minuteNotes(t:TrialSummary){
    mismatches+=(d.audit.price??0)+(d.audit.volume??0);
    absent+=(d.audit.missing??0)+(d.audit.sparse??0);
    checks+=d.eligible;
-   const lines=d.events.filter(e=>e.action!=='buy'&&e.action!=='sell').map(e=>{
-     const x=e.details;
-     return clock(e.time)+' '+escape(e.code)+'　'+escape(e.reason)+(x?.vwap?' · 新高 '+clock(x.highAt!)+' · 现价 '+x.price+
+   const lines=d.events.filter(e=>e.draw||e.gap||e.action!=='buy'&&e.action!=='sell').map(e=>{
+     const x=e.details,a=e.draw;
+     const evidence=(e.gap?' · '+escape(e.gap):'')+(a?' · '+(a.model==='depth-imbalance-v1'?
+       (a.limit?'限价排队':'五档盘口')+'，买 '+a.bid+' / 卖 '+a.ask:'估算容量')+
+       ' · '+escape(new Date(Date.parse(a.at)+28800000).toISOString().slice(11,23))+
+       ' · 概率 '+pct(100*a.probability)+' · 骰值 '+a.draw.toFixed(6)+' · '+(a.filled?'通过':'未通过'):'');
+     return clock(e.time)+' '+escape(e.code)+'　'+escape(e.reason)+evidence+(x?.vwap?' · 新高 '+clock(x.highAt!)+' · 现价 '+x.price+
        ' · 均价 '+x.vwap.toFixed(3)+' · 涨幅 '+pct(x.change!)+ (m.rule.benchmark==='csi300'?' · 沪深300 ':' · 主板等权 ')+pct(x.market!)+' · 量比 '+x.ratio!.toFixed(2)+
        ' · 换手 '+pct(x.turn!)+' · 市值 '+x.cap!.toFixed(2)+' 亿':'');
    });
@@ -74,10 +78,35 @@ function minuteNotes(t:TrialSummary){
  }
  const compare=m.alternatives?.length?'<h2>固定规则对照</h2>'+m.alternatives.map(a=>'<p>'+escape(a.label)+'　累计 '+pct(a.total)+
    '　年化 '+pct(a.annual)+'　回撤 '+pct(a.dd)+'　成交 '+a.trades+' 笔</p>').join(''):'';
+ const distribution=m.simulation;
+ const range=(values:number[],digits:number,scale=1)=>{
+   const list=[...values].sort((a,b)=>a-b);
+   return [.05,.50,.95].map(q=>{
+     const k=(list.length-1)*q,lo=Math.floor(k),f=k-lo;
+     return (scale*(list[lo]!*(1-f)+list[Math.ceil(k)]!*f)).toFixed(digits);
+   });
+ };
+ const table=(name:string,cells:string[])=>'<tr><th>'+name+'</th>'+cells.map(c=>'<td>'+c+'</td>').join('')+'</tr>';
+ const queued=m.records.flatMap(d=>d.events.flatMap(e=>e.draw?.limit?[e.draw]:[]));
+ const queuedResult=(side:'buy'|'sell')=>{
+   const events=queued.filter(e=>e.side===side);
+   return (side==='buy'?'涨停买入':'跌停卖出')+'通过 '+events.filter(e=>e.filled).length+' / '+events.length+' 次';
+ };
+ const panel=distribution?'<h2>成交概率与结果分布</h2><p>固定策略独立运行 '+distribution.paths+' 条资金路径。上方业绩与逐日账本固定显示第 0 条路径。</p>'+
+   '<table><thead><tr><th>指标</th><th>第 5 百分位</th><th>中位数</th><th>第 95 百分位</th></tr></thead><tbody>'+
+   table('期末净值',range(distribution.nav,4))+table('最大回撤（%）',range(distribution.dd,2,100))+
+   table('买入次数',range(distribution.buys,0))+'</tbody></table>'+
+   '<p>主路径共 '+distribution.draws+' 次判定，使用盘口 '+distribution.book+' 次，其中限价排队 '+distribution.limit+
+   ' 次。概率介于 0 和 1 之间的判定 '+distribution.uncertain+' 次，全部判定中未通过 '+distribution.rejected+' 次。</p>'+
+   (queued.length?'<p>'+queuedResult('buy')+'，'+queuedResult('sell')+'。按五档对手量除以同侧量估计概率，最高为 100%。无对手量按 0 处理，成交量另受可见档位和参与率约束。</p>':'')+
+   '<p>主路径缺失或冲突 '+distribution.gaps+' 次，有 '+distribution.gapCounts.filter(n=>n>0).length+' 条路径遇到缺口，每条最多 '+Math.max(...distribution.gapCounts)+' 次。'+
+   (distribution.allowEstimates?'允许用分钟成交容量估算缺失盘口，估算记录单列。':'未使用分钟成交容量代替缺失盘口。')+
+   '五档来源 '+escape(distribution.source)+'。抽样范围只反映成交假设的影响，不能推断未来收益。随机种子 '+escape(distribution.seed)+'。</p>'+
+   (distribution.gapExamples?.length?'<details><summary>查看各路径盘口问题样例</summary>'+distribution.gapExamples.map(escape).join('<br>')+'</details>':''):'';
  const intro='<h2>分钟研究 · '+escape(m.label)+' · '+(m.rule.benchmark==='csi300'?'沪深300同步分钟':'主板等权同步分钟')+'</h2><p>'+escape(m.scope)+'</p>'+
    '<p>预筛 '+checks+' 个股票日，入场信号 '+m.signals+' 个，受阻记录 '+m.missed+' 条，截断重放 '+m.prefixes+' 次。'+
    '成交额估算涉及 '+m.proxies+' 天，分钟缺失或稀疏 '+absent+' 个股票日，收盘或总量对账差异 '+mismatches+' 项。'+
-   '未模拟分红送转及逐笔盘口，留仓跨除权日需额外核对。</p>'+compare+
+   '仅处理已核验的现金分派。缺少逐笔排队顺序，分派与送转仍需复核。</p>'+panel+compare+
    '<details><summary>未通过的条件</summary>'+[...reasons].sort((a,b)=>b[1]-a[1]).map(([k,v])=>'<p>'+escape(k)+'<span>'+v+'</span></p>').join('')+
    '<small>同股同日按首个失效条件或当日通过的最远一步统计。全程证据指纹 '+escape(m.digest)+'</small></details>';
  return {intro,detail};

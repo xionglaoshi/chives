@@ -8,8 +8,16 @@ import { formatStrategyComparison } from './strategyChecks';
 import './FundView.css';
 
 type Order = {code:string; name:string; signal:string; side:string; reason:string; budget?:number; strategyBasis?:FundOrderBasis};
+type Draw={probability:number;draw:number;filled:boolean;bid:number|null;ask:number|null;at:string;limit:boolean};
+function Decision({value}:{value:Draw|undefined}){
+  if(!value)return null;
+  const {bid,ask,probability,draw,filled,at,limit}=value;
+  return <small>{bid===null?'成交容量估算':(limit?'限价排队':'五档盘口')+'　买 '+bid+' 股 / 卖 '+ask+' 股'}
+    {'　'+new Date(at).toLocaleTimeString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false})}
+    {'　成交概率 '+(100*probability).toFixed(2)+'%　骰值 '+draw.toFixed(6)+'　'+(filled?'通过':'未通过')}</small>;
+}
 type Trade = Order & {date:string; status:string; shares:number; price:number|null; cost:number;
-  matching?:{requestedShares:number;referencePrice:number;slippageBps:number;gross:number};remainder?:string};
+  draw?:Draw;matching?:{draw?:Draw;requestedShares:number;referencePrice:number;slippageBps:number;gross:number};remainder?:string};
 type Omission={code:string;name?:string;reason:string;symbols?:Record<string,string>};
 type ReviewEntry={date:string;lines:string[];details?:FundReview};
 type Distribution={date:string;stage:'confirmed'|'paid'|'shares-pending'|'shares-credited';shares:number;amount:number;action:{id:string;code:string;source:string}};
@@ -283,6 +291,7 @@ export function FundView({bot,enter,select,workbench=false,roster}:{
               {select&&<button type="button" className="fund-record__reference" aria-label={'引用调仓 '+t.name}
                 onClick={()=>select([t.date,t.name,t.code,t.side,t.status,'信号日',t.signal,t.reason].join(' '))}>引用</button>}
               <FundOrderExplanation order={t}/>
+              <Decision value={t.matching?.draw??t.draw}/>
               {t.price!==null && <small>{t.shares} 股 × {t.price.toLocaleString('zh-CN',{maximumFractionDigits:4})} 元　费用 {t.cost} 元</small>}
               {t.matching&&<small>申报 {t.matching.requestedShares} 股　参考价 {money(t.matching.referencePrice)} 元　滑点 {t.matching.slippageBps} 基点
                 {t.remainder?'　'+t.remainder:''}</small>}

@@ -11,7 +11,7 @@ const common={
   recordDate:day,exDate:day,knownAt:stamp,source:z.string().url().startsWith('https://'),
   revision:z.string().regex(/^[a-f0-9]{64}$/),
 };
-const cashAction=z.object({...common,type:z.literal('cash-dividend'),paymentDate:day,cashPerShare:z.number().finite().positive(),
+export const cashAction=z.object({...common,type:z.literal('cash-dividend'),paymentDate:day,cashPerShare:z.number().finite().positive(),
   cashForReference:z.number().finite().positive().optional(),
 }).strict();
 const stockAction=z.object({...common,type:z.literal('stock-distribution'),paymentDate:day,cashPerShare:z.number().finite().nonnegative(),

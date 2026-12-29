@@ -1,5 +1,6 @@
 import {z} from 'zod';
 import {executionPolicy} from '../api/execution.js';
+import {paperPath,volumeDraw,type DrawReceipt} from '../strategies/liquidity-dice.js';
 import {fees,lot} from '../strategies/fund-execution.js';
 import {fixedAllocations,type Allocation} from '../strategies/fund-decisions.js';
 import {room,withinLimits} from '../strategies/fund-limits.js';
@@ -13,7 +14,7 @@ export type Bar={warm:number[];date:string;code:string;open:number|null;close:nu
   volume?:number|null;flat:boolean;base:{limit?:number|null;passed:boolean|null}[];filters:{value:number|null;passed:boolean|null}[]};
 type RoundTrip={signal:string;bought:string;entry:number;entryCost:number;adjustment:number;
  exitSignal:string;exitClose:number;exitMean:number;grossChange:number;net:number};
-type Step={signal?:string;budget?:number;adjustment?:number;roundTrip?:RoundTrip;date:string;code:string;action:string;reason:string;price?:number;shares?:number;cost?:number};
+type Step={draw?:DrawReceipt;signal?:string;budget?:number;adjustment?:number;roundTrip?:RoundTrip;date:string;code:string;action:string;reason:string;price?:number;shares?:number;cost?:number};
 const cent=(v:number)=>Math.round(v*100)/100;
 
 export function estimate(rows:Bar[],params:z.infer<typeof assumptions>,filtered:boolean){
@@ -24,6 +25,15 @@ export function estimate(rows:Bar[],params:z.infer<typeof assumptions>,filtered:
     if(!byDay.has(b.date))byDay.set(b.date,new Map());
     byDay.get(b.date)!.set(b.code,b);
   }
+  // Isolated daily estimate only. Never consult the execution day's final
+  // turnover at its open. The previous session supplies a 1% capacity proxy.
+  const priorVolume=new Map<string,number>();
+  const risk=(date:string,code:string,sell:boolean,shares:number)=>{
+    const volume=priorVolume.get(code);
+    if(!volume)return {};
+    const draw=volumeDraw(code,date+'T09:30:00+08:00',sell,shares,shares,Math.floor(volume/100),paperPath);
+    return {draw};
+  };
   const history=new Map<string,number[]>();
   const trades:Step[]=[];
   const curve:{date:string;equity:number;cash:number;positions:number}[]=[];
@@ -52,13 +62,15 @@ export function estimate(rows:Bar[],params:z.infer<typeof assumptions>,filtered:
       const b=bars.get(code)!;
       const h=holdings.find(x=>x.code===code)!;
       if(b.flat||!b.open){trades.push({date,code,action:'待卖',reason:'无可验证价格区间，顺延'});continue;}
+      const receipt=risk(date,code,true,h.shares);
+      if(receipt.draw&&!receipt.draw.filled){trades.push({...receipt,date,code,action:'待卖',reason:'前日成交容量估算未通过'});continue;}
       const price=cent(b.open*(1-slippage/10000)),gross=cent(price*h.shares),cost=fees(gross,true);
       cash=cent(cash+gross-cost);totalFees+=cost;turnover+=gross;
       const entry=entries.get(code)!;
       const grossChange=cent(gross-cent(entry.entry*h.shares));
       const net=cent(grossChange+entry.adjustment-entry.entryCost-cost);
       entries.delete(code);
-      trades.push({date,code,action:'卖出',price,shares:h.shares,cost,roundTrip:{...entry,...exit,grossChange,net},reason:'此前收盘跌破均线'});
+      trades.push({...receipt,date,code,action:'卖出',price,shares:h.shares,cost,roundTrip:{...entry,...exit,grossChange,net},reason:'此前收盘跌破均线'});
       holdings=holdings.filter(x=>x.code!==code);
       exits.delete(code);
     }
@@ -74,14 +86,20 @@ export function estimate(rows:Bar[],params:z.infer<typeof assumptions>,filtered:
         const gross=cent(price*shares),cost=fees(gross,false);
         const pos:Position={code,name:code,shares,cost:gross+cost,close:price,factor:b.factor,bought:date,trend:''};
         if(cent(gross+cost)<=available&&withinLimits(policy,cent(cash-gross-cost),[...holdings,pos])){
+          const receipt=risk(date,code,false,shares);
+          if(receipt.draw&&!receipt.draw.filled){
+            trades.push({...receipt,date,code,action:'未买',signal,budget,reason:'前日成交容量估算未通过'});break;
+          }
           cash=cent(cash-gross-cost);holdings.push(pos);totalFees+=cost;turnover+=gross;
           entries.set(code,{signal,bought:date,entry:price,entryCost:cost,adjustment:0});
-          trades.push({date,code,action:'买入',signal,budget,reason:'上次收盘入选，按开盘价和滑点估算',price,shares,cost});break;
+          trades.push({...receipt,date,code,action:'买入',signal,budget,reason:'上次收盘入选，按开盘价和滑点估算',price,shares,cost});break;
         }
         shares-=unit.step;
       }
       if(shares<unit.min)skip('计入费用和交易单位后无合规数量');
     }
+    priorVolume.clear();
+    for(const row of bars.values())if(row.volume&&Number.isFinite(row.volume)&&row.volume>0)priorVolume.set(row.code,row.volume);
     const eligible:Bar[]=[];
     for(const b of bars.values()){
       const {code,close,factor}=b;

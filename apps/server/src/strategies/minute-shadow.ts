@@ -11,7 +11,12 @@ type Checkpoint={version:string;date:string;through:number;previous:MinuteAccoun
   prefix:string;events:MinuteEvent[];key:string};
 function fingerprint(t:Tape,depth:Depth,limit:number){
   const h=createHash('sha256');
+  if(t.cashActions)h.update(JSON.stringify(t.cashActions));
   h.update(t.benchmark??'main-equal');
+  if(t.morning){
+    const {schema,date,prior,model,stocks,frames}=t.morning;
+    h.update(JSON.stringify([schema,date,prior,model,stocks,Object.entries(frames).filter(([m])=>Number(m)<=limit)]));
+  }
   h.update(JSON.stringify(t.market.filter(([at])=>at<=limit)));
   for(const {off,count,mark,...reference} of t.stocks){
     h.update(JSON.stringify(reference));
@@ -32,12 +37,18 @@ const follows=(n:number)=>n===690?781:n===897?900:n+1;
 export function advanceShadow(dir:string,t:Tape,at:number,depth:Depth,calendar:readonly string[],
                               rule:IntradayRule,limits:ExecutionPolicy,now:Date){
   const stamp=new Date(+now+8*3600000).toISOString();
+  if(depth.estimateGaps||depth.simulation)throw Error('实时影子账户不接受估算或指定模拟路径');
+  for(const [key,tick] of depth){
+    const m=Number(key.split('@')[1]),ms=Date.parse(tick.quote_time)-Date.parse(t.date+'T00:00:00+08:00');
+    if(key!==tick.code+'@'+m||!Number.isInteger(m)||m>at||!(ms>(m-1)*60000&&ms<=m*60000))
+      throw Error('盘口超出经营时钟');
+  }
   if(t.date!==stamp.slice(0,10)||at!==Number(stamp.slice(11,13))*60+Number(stamp.slice(14,16))||
-     !validMinute(at)||!calendar.includes(t.date)||t.estimated||!t.market.some(([m])=>m===at)||
+     !validMinute(at)||!calendar.includes(t.date)||t.estimated||!(t.benchmark==='csi300'&&at===570&&!t.market.length)&&!t.market.some(([m])=>m===at)||
      t.market.some(([m])=>m>at)||t.stocks.some(s=>at<900&&s.mark!=null||
        s.count>0&&t.bytes.readUInt32LE((s.off+s.count-1)*32)>at))throw Error('行情超出经营时钟、存在估算或缺少最新基准');
-  const r=intradayRule.parse(rule),p=minuteExecution(limits);
-  const version=sha(JSON.stringify([r,p])),file=join(dir,'minute-shadow.json');
+  const r=intradayRule.parse(rule),p=minuteExecution(limits,r);
+  const version=sha(JSON.stringify([r,p,"depth-imbalance-v1"])),file=join(dir,'minute-shadow.json');
   const saved:Checkpoint|undefined=existsSync(file)?JSON.parse(readFileSync(file,'utf8')):undefined;
   const same=saved?.date===t.date;
   const prefix=fingerprint(t,depth,at);

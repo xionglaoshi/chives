@@ -189,3 +189,38 @@ def test_find_buy_never_returns_signal_day():
     assert status == "ok"
     assert index is not None and index > source.index[D[0]]
     assert bar is not None and bar.day == D[1]
+
+
+def test_archived_limit_draws_control_entry_and_deferred_exit():
+    code = "600000.SH"
+    source = FakeSource({code: {D[1]: (11, 11, 1.0), D[2]: (9, 9, 1.0), D[8]: (9, 9, 1.0)}},
+                        limit_up={(code, D[1]): Decimal("11.00")},
+                        limit_down={(code, D[8]): Decimal("9.00")})
+    source._decisions = {(code, D[1], "buy"): {"price": None},
+                         (code, D[2], "sell"): {"price": None},
+                         (code, D[8], "sell"): {"price": 9}}
+    source.opening_draw = lambda c, d, side: source._decisions[c, d, side]
+    s = signal(out_day=D[1])
+    assert evaluate_signal(source, s, 9, D[9]).status == "unfilled_depth"
+    source._decisions[code, D[1], "buy"]["price"] = 11
+    plan = evaluate_signal(source, s, 9, D[9])
+    assert (plan.buy_exec, plan.sell_day, plan.sell_exec) == (11, D[8], 9)
+
+
+def test_delayed_quote_lookup_is_cached_even_when_book_is_missing(monkeypatch):
+    from surge_engine.backtest import DailyStoreBacktestSource
+    from types import SimpleNamespace
+    from pathlib import Path
+    src = DailyStoreBacktestSource.__new__(DailyStoreBacktestSource)
+    src._checked, src._decisions, src.receipts = set(), {}, []
+    src._books_enabled, src._root = True, Path(".")
+    calls = []
+
+    def run(*args, **kwargs):
+        calls.append(kwargs["input"])
+        return SimpleNamespace(stdout="[]")
+
+    monkeypatch.setattr("surge_engine.backtest.subprocess.run", run)
+    for _ in range(2):
+        assert src.opening_draw("600000.SH", D[8], "sell") is None
+    assert len(calls) == 1 and D[8].isoformat() in calls[0]

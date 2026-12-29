@@ -150,6 +150,7 @@ class BacktestManager:
         self.strategies = strategies
         self.store = store
         self.run_root = Path(run_root)
+        self._builtin = runner is None
         self.runner = runner or self._default_runner
         self.now = now or now_iso
         self._threads: dict[str, threading.Thread] = {}
@@ -204,6 +205,8 @@ class BacktestManager:
         if end_date < start_date:
             raise ValueError("结束日早于起始日")
         params_key = f"{strategy_id}|{scheme}|{start_date.isoformat()}|{end_date.isoformat()}"
+        if self._builtin:
+            params_key += "|depth-imbalance-v1"
         run_id = f"{scheme}_{start_date.strftime('%Y%m%d')}_{end_date.strftime('%Y%m%d')}"
         run_dir = self.run_root / run_id
 
@@ -213,7 +216,9 @@ class BacktestManager:
         running = self.store.latest_running_for(params_key)
         if running is not None:
             return self._payload(running, cached=False)
-        if (run_dir / "summary.json").is_file():
+        existing = run_dir / "summary.json"
+        if existing.is_file() and (not self._builtin or
+                                   json.loads(existing.read_text("utf-8")).get("execution_model") == "depth-imbalance-v1"):
             job = self._record_completed(
                 strategy_id, scheme, start_date, end_date, params_key, run_id, run_dir, cached=True
             )

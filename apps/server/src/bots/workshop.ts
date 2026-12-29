@@ -150,7 +150,7 @@ export function compileWorkshop(d:Draft,catalog:FundStrategy[]):FundPackage{
       plan.maxHoldingSessions||plan.cadence&&plan.cadence!=='daily'||plan.buy||plan.sell||plan.veto)
      throw Error('请单独给出完整的盘中事件规则，不可附带未执行的日线或组合条件');
    strategy=fundStrategySchema.parse({...base,rules,cadence:'daily',intraday:plan.intraday,
-     reviewFocus:{title:plan.title,metrics:{ratio:'实时量比',vwap:'分时均价',turn:'换手率',cap:'市值',market:'主板等权'}}});
+     reviewFocus:{title:plan.title,metrics:{ratio:'实时量比',vwap:'分时均价',turn:'换手率',cap:'市值',market:plan.intraday.benchmark==='csi300'?'沪深300':'主板等权'}}});
  }else if(plan.kind==='reference'){
    if(!source)throw Error('需要先核验市场策略。');
    const original=fundRuleTemplate(source.strategy);

@@ -26,7 +26,9 @@ it('retains an unfilled exit and never splits an odd holding remainder',()=>{
   const position={code,name:'测试',shares:250,cost:2500,bought:prior,close:10,factor:1,trend:'待退出'};
   const order={code,name:'测试',side:'卖出' as const,signal:prior,reason:'机械退出'};
   const fund=account([order],[position]);
-  execute(fund,prior,[quote],at,true);
+  // Isolate odd-lot handling from queue pressure. The separate dice suite
+  // exercises failure, partial depth and fixed repeat draws.
+  execute(fund,prior,[{...quote,order_book:{...quote.order_book!,asks:[]}}],at,true);
   expect(fund.trades[0]).toMatchObject({shares:100,status:'部分成交',remainder:'剩余持仓待退出',price:9.99,realizedPnl:-6.51,
     matching:{requestedShares:250,unfilledShares:150,gross:999,slippageBps:10}});
   expect(fund.positions[0]).toMatchObject({shares:150,cost:1500});

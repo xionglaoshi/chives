@@ -1,3 +1,4 @@
+import {morningRule,minuteExecution} from '../api/intraday.js';
 import {matchesOvernight,minuteInterest,researchDraft,sampleAllocation,type minuteService} from './minute-workshop.js';
 import {overnightExample} from '../api/intraday.js';
 import {PublicMaterials,StrategyReports,type ReportInfo} from '../ideas/strategy-reports.js';
@@ -36,11 +37,12 @@ type Options=Callbacks&{minute?:ReturnType<typeof minuteService>;previewTest?:Ca
   record?:(id:string,rows:import('../api/protocol.js').StudyReview[])=>void;
   discard:(id:string)=>void;through:string;
   run:(v:Ready,y:number,s:AbortSignal,research:boolean,progress:(n:number,total:number)=>void,delivery?:boolean,studyEnd?:string)=>Promise<TrialSummary>};
-const request=z.object({action:z.enum(['minuteDraft','start','read','cancel','chat','preview','simulate','select','accept','confirm','detail','probe','reports','report','fork','end']),
+const request=z.object({action:z.enum(['morningDraft','minuteDraft','start','read','cancel','chat','preview','simulate','select','accept','confirm','detail','probe','reports','report','fork','end']),
   id:z.uuid().optional(),revision:z.number().int().optional(),mode:z.enum(['new','adapt','material','validate']).optional(),
   url:z.string().trim().max(4096).optional(),reportId:z.uuid().optional(),notes:z.string().trim().max(5000).optional(),
   attachments:z.array(z.object({path:z.string().min(1).max(512)})).max(6).optional(),
   message:z.string().trim().max(48000).optional(),profile:profileSchema.partial().optional(),idea:z.unknown().optional(),
+  morning:morningRule.optional(),allocation:executionPolicy.optional(),
   digest:z.string().optional(),receipt:z.string().optional(),key:z.string().optional(),background:z.boolean().optional(),
   keepOriginal:z.boolean().optional(),years:z.number().int().min(1).max(5).optional()});
 type Request=z.infer<typeof request>;
@@ -230,9 +232,13 @@ export class CreationStudio{
     }else{
       s.parentReport=report.id;stage(s,3,'盘中研究完成，可继续调整');
     }
+    const sim=trial.minute.simulation;
+    const nav=sim?[...sim.nav].sort((a,b)=>a-b):[];
+    const distribution=sim?'固定主路径净值 '+sim.nav[0]!.toFixed(4)+'，'+sim.paths+' 条路径净值中位数 '+
+      ((nav[Math.floor((nav.length-1)/2)]!+nav[Math.floor(nav.length/2)]!)/2).toFixed(4)+'。主路径盘口缺失或冲突 '+sim.gaps+' 次。':'';
     say(s,trial.from+' 至 '+trial.through+' 逐分钟研究完成，产生 '+trial.minute.signals+' 个信号、'+trial.trades+
       ' 笔成交。累计收益 '+report.total.toFixed(2)+'%，复合年化 '+report.annual.toFixed(2)+'%，最大回撤 '+report.dd.toFixed(2)+
-      '%。'+trial.minute.scope+'看板已保存到「验证想法」。');
+      '%。'+distribution+trial.minute.scope+'看板已保存到「验证想法」。');
   }
   private async validate(s:Session,c:Options,signal:AbortSignal){
     const value=s.draft.ready;
@@ -613,7 +619,18 @@ export class CreationStudio{
       const revision=d.revision;
       try{
         if(input.profile&&['chat','preview'].includes(action))s.manual=profileSchema.parse({...s.manual,...input.profile,introduction:''});
-        if(action==='minuteDraft'){
+        if(action==='morningDraft'){
+          if(!input.morning||!input.allocation||!c.minute||d.mode!=='new'||s.intake||d.source||d.seed||
+             s.versions.length||s.round||s.delivery||s.committing)throw Error('需要明确的独立早盘规则和仓位');
+          const rule=input.morning,limits=minuteExecution(input.allocation,rule);
+          const next=structuredClone(d);
+          delete next.advice;
+          next.profile={...next.profile,introduction:'捕捉近期触板股票早盘新高回落后的隔夜动量。结合量价、行业强弱与历史封板特征分档控仓，次日分批离场。'};
+          profile(next,s,c);researchDraft(next,rule,limits);
+          s.draft=next;invalidate(s);s.goals.blocked='';s.goals.years=input.years??3;
+          say(s,'已按输入参数登记早盘隔夜规则。'+Object.values(next.answers).join('\n\n'));
+          stage(s,1,'早盘规则已核对，等待三年回放');
+        }else if(action==='minuteDraft'){
           if(!s.intake||!s.brief||d.ready||s.versions.length||s.round||!c.minute||
             !matchesOvernight(s.brief))throw Error('需要尚未定稿的盘中材料');
           const next=structuredClone(d);

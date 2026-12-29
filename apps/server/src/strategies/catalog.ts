@@ -60,7 +60,7 @@ export const fundStrategySchema = z.strictObject({
   if(spec.intraday){
     if(builtIn||spec.executor||spec.mechanical||spec.composite||spec.nativeParameters||spec.assessment||spec.cadence!=='daily')
       ctx.addIssue({code:'custom',message:'盘中事件必须作为独立规则执行'});
-    try{minuteExecution(spec.execution);}catch(e){ctx.addIssue({code:'custom',message:e instanceof Error?e.message:'盘中仓位无效'});}
+    try{minuteExecution(spec.execution,spec.intraday);}catch(e){ctx.addIssue({code:'custom',message:e instanceof Error?e.message:'盘中仓位无效'});}
   }
   if(spec.executor&&(spec.mechanical||spec.composite||builtIn&&(spec.executor!==spec.id||!spec.nativeParameters)))
     ctx.addIssue({code:'custom',path:['executor'],message:'专用执行器副本须使用独立策略 ID'});
