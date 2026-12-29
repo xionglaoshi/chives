@@ -1,3 +1,4 @@
+import { verifyFixedClose } from './fund-decisions.js';
 import { carrySecurity, sessionCode } from './security-transition.js';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
@@ -428,15 +429,18 @@ export async function replayFund(input:ReplayInput) {
       const decision=related?.phase==='close'&&related.signalDate===day?related:undefined;
       const decisionComplete=!decision||decision.phase!=='close'||decision.signalDate!==day||decision.outcome==='complete';
       const needsDecision=board?.stocks.some(s=>s.events.includes('可买入')&&!settled.positions.some(p=>p.code===s.code));
-      if(input.strictCreation&&(inputError||settled.gaps.length||!decisionComplete||
-          needsDecision&&!decision||decision?.batches.some(b=>!b.receipt?.id||!b.receipt.model||!b.prompt||b.failure||
-          b.promptSha256!==createHash('sha256').update(b.prompt).digest('hex'))))
-        throw Error(day+' 估值或必要的逐日模型决策证据不完整');
+      const policy=input.configuration?.execution;
+      const mechanical=policy?.fixedAllocationPct&&!input.configuration?.assessment;
+      const evidenceComplete=!decision?!needsDecision:decisionComplete&&(
+        mechanical?!!board&&verifyFixedClose(decision,settled,board.stocks,policy):
+        decision.batches.every(b=>!!b.model&&!!b.receipt?.id&&!!b.receipt.model&&!!b.prompt
+          &&b.promptSha256===createHash('sha256').update(b.prompt).digest('hex')&&!b.failure));
+      if(input.strictCreation){
+        if(inputError||settled.gaps.length)throw Error(day+' '+(inputError||settled.gaps.slice(0,3).join('、')));
+        if(!evidenceComplete)throw Error(day+(mechanical?' 固定仓位预算与订单证据不完整':' 必要的逐日模型决策证据不完整'));
+      }
       const auditedReconstruction=origin==='reconstructed'&&auditable&&!!coverage&&auditedClose(day,coverage,riskHash,input.verifiedOpeningRisk?.(day))
-        &&!inputError&&!settled.gaps.length&&!!rows?.length
-        &&(!decision?!needsDecision:decision.phase==='close'&&decision.signalDate===day&&decision.outcome==='complete'
-          &&decision.batches.every(b=>!!b.model&&!!b.receipt?.id&&!!b.receipt.model&&!!b.prompt
-            &&b.promptSha256===createHash('sha256').update(b.prompt).digest('hex')&&!b.failure));
+        &&!inputError&&!settled.gaps.length&&!!rows?.length&&evidenceComplete;
       checks.push({date:day,...(origin==='reconstructed'?{auditedReconstruction}:{}),priced:settled.equity!==null&&!!rows?.length,strategyData,decisionComplete,
         planning:report.note??'',...source,
         ...(rows?.length?{valuationHash:archive?.valuationHash??frozen?.hash??createHash('sha256').update(JSON.stringify(rows)).digest('hex'),

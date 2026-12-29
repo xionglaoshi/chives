@@ -4,7 +4,8 @@ import { z } from 'zod';
 import { AppError } from '../errors.js';
 import type { WaveStock } from '../api/protocol.js';
 import type { ModelCallReceipt } from '../settings/billing.js';
-import type { Position } from './fund.js';
+import type { FundDay, Position } from './fund.js';
+import { isDeepStrictEqual } from 'node:util';
 
 export const allocationSchema=z.object({decisions:z.array(z.object({
   code:z.string(),budget:z.number().finite().nonnegative(),reason:z.string().trim().min(1).max(240),
@@ -85,6 +86,45 @@ export function fixedAllocations(guard:Controls,cash:number,positions:Position[]
     if(budget>0)reserved.push({code,budget,reason,sector});
     return {code,budget,reason};
   });
+}
+
+// Mechanical sizing never dispatches a model. Verify the batch and the orders
+// against the close snapshot, including previously reserved cash across batches.
+export function verifyFixedClose(decision:FundDecision,day:FundDay,stocks:WaveStock[],policy:Controls['policy']){
+  const guard=decision.controls;
+  if(!guard||!policy.fixedAllocationPct||!isDeepStrictEqual(guard.policy,policy)||
+     decision.outcome!=='complete'||decision.phase!=='close'||decision.signalDate!==day.date||
+     decision.snapshot!==day.snapshot||decision.initialCash!==day.cash)return false;
+  const rows=new Map(stocks.map(row=>[row.code,row]));
+  const pool:WaveStock[]=[];
+  for(const code of decision.candidateCodes){
+    const row=rows.get(code);
+    if(!row)return false;
+    pool.push(row);
+    rows.delete(code);
+  }
+  const eligible=pool.filter((row,i)=>!signalIssue(policy,row,i+1)&&
+    room(guard,day.cash,day.positions,[],row.code,row.evidence?.sector).budget>0);
+  const expected=fixedAllocations(guard,day.cash,day.positions,[],eligible);
+  const count=Math.ceil(expected.length/batchSize);
+  if(decision.batches.length!==count)return false;
+  let spent=0;
+  const orders=day.pending.filter(o=>o.side==='买入'&&o.decisionId===decision.id);
+  let buys=0;
+  for(const [i,batch] of decision.batches.entries()){
+    const offset=i*batchSize,part=expected.slice(offset,offset+batchSize);
+    if(batch.failure||batch.model||batch.receipt||batch.prompt||batch.input.date!==day.date||
+       batch.input.batch.index!==i+1||batch.input.batch.total!==count||
+       toCents(batch.input.cash)!==toCents(day.cash)-spent||
+       !isDeepStrictEqual(batch.input.candidates,eligible.slice(offset,offset+batchSize))||
+       !isDeepStrictEqual(batch.proposed,part)||!isDeepStrictEqual(batch.accepted,part))return false;
+    for(const pick of part)if(pick.budget>0){
+      const order=orders[buys++];
+      if(!order||order.code!==pick.code||order.budget!==pick.budget||order.signal!==day.date)return false;
+      spent+=toCents(pick.budget);
+    }
+  }
+  return orders.length===buys&&toCents(decision.plannedCash)===spent;
 }
 
 export async function allocateFund(plan:Planner,data:{date:string;phase:Phase;targetDay?:string;

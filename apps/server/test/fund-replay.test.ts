@@ -544,11 +544,52 @@ it('pins the entire original universe on a unit basis and refuses any price, vol
   expect(replayBasis([later],[row])).toBeUndefined();
 });
 
+import {verifyFixedClose} from '../src/strategies/fund-decisions.js';
+import type {FundDay} from '../src/strategies/fund.js';
+
+it('audits fixed close orders across batches and rejects missing or modified budgets',async()=>{
+ const {dir,...input}=sample();
+ try{
+   const execution={fixedAllocationPct:2,maxSinglePct:10,maxTotalPct:75,maxPositions:30};
+   const board=await input.load(input.from);
+   board.stocks=Array.from({length:26},(_,i)=>({...board.stocks[0]!,code:String(600000+i)+'.SH'}));
+   board.coverage.expected=board.coverage.valid=26;
+   let closed:FundDay|undefined;
+   await replayFund({...input,through:input.from,strictCreation:true,configuration:{execution},
+     opening:()=>undefined,load:async()=>board,record:day=>{closed=day;},
+     plan:async()=>{throw Error('unexpected model call');}});
+   const day=closed!,decision=day.decision!;
+   expect(decision.batches).toHaveLength(2);
+   const valid=()=>verifyFixedClose(decision,day,board.stocks,execution);
+   expect(valid()).toBe(true);
+   const second=decision.batches[1]!;
+   second.accepted[0]!.budget++;
+   expect(valid()).toBe(false);
+   second.accepted[0]!.budget--;
+   expect(valid()).toBe(true);
+   day.pending.pop();
+   expect(valid()).toBe(false);
+   decision.batches.pop();
+   expect(valid()).toBe(false);
+ }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
+it('still requires a genuine request and receipt for discretionary and veto decisions',async()=>{
+ const {dir,...input}=sample();
+ try{
+  for(const configuration of [{},{execution:{fixedAllocationPct:8,maxSinglePct:10,maxTotalPct:50,maxPositions:5},
+    assessment:{mode:'veto-v1' as const,thesis:'经营改善',entry:'回款改善',invalidation:'应收恶化'}}]){
+    await expect(replayFund({...input,configuration,through:input.from,strictCreation:true,
+      opening:()=>undefined,plan:async()=>[{code,budget:1,reason:'缺少回执'}]})).rejects.toThrow('逐日模型决策证据不完整');
+  }
+ }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
 it('runs fixed exposure in the shared ledger without calling the discretionary planner',async()=>{
  const {dir,...input}=sample();
  try{
    let calls=0;
-   const report=await replayFund({...input,
+   const report=await replayFund({...input,strictCreation:true,
      configuration:{cadence:'daily',execution:{fixedAllocationPct:8,maxSinglePct:10,maxTotalPct:50,maxPositions:5}},
      plan:async()=>{calls++;return [];},
      opening:day=>({at:stamp(day),source:'模拟测试固定输入',
