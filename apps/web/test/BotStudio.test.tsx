@@ -1,0 +1,51 @@
+import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
+import {afterEach,expect,it,vi} from 'vitest';
+import {BotStudio} from '../src/components/BotStudio';
+import {jsonResponse} from './testUtils';
+
+const blank={id:'',name:'',introduction:'',portrait:''};
+const key='chives.workshop.current';
+const session={id:'test',revision:1,mode:'new',stage:0,stages:[0],status:'了解需求',goals:{years:3,drawdown:15,ratio:60,returnPct:null},
+  manual:blank,profile:blank,model:'codex / test · xhigh',messages:[{role:'advisor',text:'讲讲你的想法'}],versions:[],pending:['entry']};
+afterEach(()=>{cleanup();vi.unstubAllGlobals();sessionStorage.clear();location.hash='';});
+it('starts blank with no authorization, persists a new meeting, and restarts explicitly',async()=>{
+ const fetch=vi.fn(async (_url,init)=>jsonResponse(JSON.parse(init.body).action==='cancel'?{cancelled:true}:session));
+ vi.stubGlobal('fetch',fetch);vi.stubGlobal('confirm',()=>true);
+ render(<BotStudio data={{questions:{entry:'买点？'},portraits:[]}}/>);
+ expect(screen.queryByRole('textbox',{name:'给总顾问发消息'})).toBeNull();
+ expect((screen.getByText('同意创建') as HTMLButtonElement).disabled).toBe(true);
+ expect(screen.queryByText('取消创建')).toBeNull();
+ fireEvent.click(screen.getByRole('button',{name:'全新创建'}));
+ expect(await screen.findByText('讲讲你的想法')).toBeTruthy();
+ expect(sessionStorage.getItem(key)).toBe('test');
+ fireEvent.click(screen.getByText('重新开始'));
+ await waitFor(()=>expect(sessionStorage.getItem(key)).toBeNull());
+ expect(fetch.mock.calls.map(([,init])=>JSON.parse(init.body).action)).toEqual(['start','cancel']);
+});
+it('only authorizes the explicitly accepted version and locks while delivering',async()=>{
+ sessionStorage.setItem(key,'test');
+ const sent:any[]=[];
+ const version={key:'P1',group:1,round:1,total:104,annual:24,dd:16,score:16,base:'P0',gain:4,overall:4,warning:true,
+   target:120,reference:200,gaps:['回撤高出 1 个百分点'],label:'试验版'};
+ const base={...session,group:1,round:1,stages:[0,1,2,3],stage:3,ended:true,pending:[],
+    proposal:{digest:'proposal',package:{strategy:{title:'试验'},guide:'规则',cards:{layout:[]}}},
+    versions:[version],research:[],messages:[{role:'advisor',text:'第 1 轮 · P1'}]};
+ const auth={digest:'digest',receipt:'receipt'};
+ vi.stubGlobal('fetch',vi.fn(async(_url,init)=>{
+   const request=JSON.parse(init.body);sent.push(request);
+   return jsonResponse({...base,selected:request.action==='read'?undefined:'P1',revision:sent.length,
+     ...(request.action==='accept'?{authorization:auth,accepted:'P1',board:[]}:{}),
+     ...(request.action==='confirm'?{stage:5,busy:true,committing:true}:{})});
+ }));
+ render(<BotStudio data={{portraits:[],questions:{}}}/>);
+ expect(await screen.findByText(/提升不足 5/)).toBeTruthy();
+ fireEvent.click(screen.getByText('用这版'));
+ const accept=await screen.findByText('接受 P1 的未达标项');
+ expect((screen.getByText('同意创建') as HTMLButtonElement).disabled).toBe(true);
+ fireEvent.click(accept);
+ await waitFor(()=>expect((screen.getByText('同意创建') as HTMLButtonElement).disabled).toBe(false));
+ fireEvent.click(screen.getByText('同意创建'));
+ await screen.findByText('Bot正在创建及验收测试中');
+ expect(sent.at(-1)).toMatchObject({...auth,action:'confirm',revision:3});
+ expect((screen.getByText('重新开始') as HTMLButtonElement).disabled).toBe(true);
+});

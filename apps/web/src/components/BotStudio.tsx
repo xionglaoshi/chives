@@ -1,0 +1,304 @@
+import {useEffect,useRef,useState} from 'react';
+import {botPortraitUrl} from './BotPortraitPicker';
+import {desk} from './deskApi';
+import {appPath} from '../appPath';
+import {MarkdownDocument} from './MarkdownDocument';
+import {trendDraft} from './trendPackage';
+import './BotStudio.css';
+
+type Profile={name:string;id:string;portrait:string;introduction:string};
+type Day={date:string;equity:number|null;selected?:string[];fills?:string[];holdings?:number;cash?:number};
+type Version={key:string;group:number;round:number;label:string;from:string;through:string;years:number;
+  total:number;annual:number;dd:number;target:number|null;reference:number;score:number;days:number;trades:number;
+  outcome?:{trades:number;losses:number;earlyExits:number;pullbackPct:number};gaps:string[];warning:boolean;gain?:number;overall?:number;base?:string;exclusions?:number;execution:object};
+type Session={id:string;revision:number;model:string;mode:string;status:string;busy:boolean;stage:number;stages:number[];
+  minutes?:number;manual:Profile;profile:Profile;round:number;group:number;messages:{text:string;role:string}[];
+  answers:Record<string,string>;pending:string[];problem?:string;sourceReport?:{name:string;code:string;logic:string;rules:string;
+    points:Day[];analysis:string;through?:string;concentration?:number;trades:{date:string;name:string;side:string;price:number;shares:number}[]};
+  goals:{years:number;blocked?:string;ratio:number;returnPct:number|null;drawdown:number;specified:boolean};
+  proposal?:{digest:string;package:{guide:string;strategy:{title:string;rules:string};cards:{layout:{id:string;label:string}[]}}};
+  versions:Version[];selected?:string;accepted?:string;ended?:boolean;created?:string;committing?:boolean;marketConfirmed?:boolean;
+  board?:{id:string;label:string;count:number;examples:string[]}[];
+  authorization?:{digest:string;receipt:string;study:number};research:{round:number;label:string;total:number|null;reason:string}[]};
+type Data={questions:Record<string,string>;portraits:{id:string;name:string}[]};
+const blank={name:'',id:'',portrait:'',introduction:''};
+const key='chives.workshop.current';
+const stages=['了解需求','策略初稿','初次模拟','策略调整','再次模拟','成品交付'];
+const pct=(n:number)=>n.toFixed(2)+'%';
+const errorText=(e:unknown)=>e instanceof Error?e.message:'操作未完成，请重试';
+const post=(body:object)=>desk<Session>('bot-workshop','POST',body);
+const canonical=(id:string)=>!id||/_fund\d*$/.test(id)?id:id+'_fund';
+const phase=(s:Session|undefined,index:number,delivering:boolean)=>{
+  if(delivering)return index===5?'active':s?.stages?.includes(index)?'done':'';
+  if(!s)return '';
+  if(index===s.stage)return s.authorization?'done':'active';
+  return s.stages?.includes(index)?'done':'';
+};
+function Steps({s,delivering}:{s:Session|undefined;delivering:boolean}){
+ return <div className="cs-top">
+   <div className="cs-advisor"><img src={botPortraitUrl('portrait-langley')} alt=""/>总顾问</div>
+   <div className="cs-progress"><ol aria-label="创建进度">{stages.map((name,i)=>{
+     const p=phase(s,i,delivering);
+     return <li key={name} data-status={p} aria-current={p==='active'?'step':undefined}>{name}
+       <i aria-label={p==='done'?'已完成':p?'进行中':'待完成'}>{p==='done'?'✓':''}</i></li>;
+   })}</ol>
+   {delivering?<small role="status">Bot正在创建及验收测试中</small>:s?.busy&&[2,4].includes(s.stage)?
+    <small role="status">正在历史模拟中，{s.minutes?'预计耗时'+s.minutes+'分钟':'总顾问正在估算耗时'} · 第 {s.round} 轮</small>:null}</div>
+ </div>;
+}
+function Chart({days}:{days:Day[]}){
+ const [at,point]=useState(-1),[risk,toggle]=useState(false);
+ const rows=days.filter(d=>d.equity!==null);
+ if(rows.length<2||!rows[0]!.equity)return <small>没有可比较的连续净值。</small>;
+ const start=rows[0]!.equity;
+ let peak=start;
+ const values=rows.map(d=>{peak=Math.max(peak,d.equity!);return 100*(d.equity!/(risk?peak:start)-1);});
+ const hi=Math.max(0,...values),lo=Math.min(0,...values);
+ const x=(i:number)=>8+464*i/(rows.length-1),y=(n:number)=>10+108*(hi-n)/(hi-lo||1);
+ const active=at<0?rows.length-1:Math.min(at,rows.length-1),d=rows[active]!;
+ const annual=new Map<string,number>();
+ for(const row of rows)annual.set(row.date.slice(0,4),row.equity!);
+ let prior=start;
+ return <div className="cs-chart">
+   <div><button type="button" aria-pressed={!risk} onClick={()=>toggle(false)}>累计收益</button>
+    <button type="button" aria-pressed={risk} onClick={()=>toggle(true)}>回撤</button></div>
+   <svg role="img" aria-label="逐日表现，移动鼠标查看日期和数值" viewBox="0 0 480 130"
+     onPointerMove={e=>{const box=e.currentTarget.getBoundingClientRect();point(Math.max(0,Math.round(((e.clientX-box.left)*480/box.width-8)/464*(rows.length-1))));}}>
+     <path d={'M8 '+y(0)+'H472'} stroke="currentColor" opacity=".2"/>
+     <polyline points={values.map((v,i)=>x(i)+','+y(v)).join(' ')} fill="none" stroke={risk?'#bd543a':'#0b8067'} strokeWidth="2"/>
+     <path d={'M'+x(active)+' 5V125'} stroke="currentColor" opacity=".5" strokeDasharray="3 3"/>
+     <circle cx={x(active)} cy={y(values[active]!)} r="4" fill="currentColor"/>
+   </svg>
+   <input type="range" min={0} max={rows.length-1} value={active} aria-label="交易日" onChange={e=>point(+e.target.value)}/>
+   <b>{d.date}　{pct(values[active]!)}　净值 {(d.equity!/1e6).toFixed(4)}</b>
+   {d.holdings!==undefined&&<small>持仓 {d.holdings} 只 · 待买 {d.selected?.join('、')||'无'} · 成交 {d.fills?.join('、')||'无'}</small>}
+   <small>{[...annual].map(([year,v])=>{const ret=v/prior-1;prior=v;return year+' 年 '+pct(ret*100);}).join('　')}</small>
+ </div>;
+}
+function Source({report:r}:{report:NonNullable<Session['sourceReport']>}){
+ return <section className="cs-report"><strong>{r.name} · 公开模拟账户</strong>
+   <p>{r.logic}</p>
+   {r.through&&<small>历史模拟截至 {r.through}，此后为上线模拟。{r.concentration!==undefined?'最新最大单票占比 '+pct(r.concentration):''}</small>}
+   <details><summary>选股与交易规则</summary><p>{r.rules}</p><small>{r.code}</small></details>
+   <Chart days={r.points}/>
+   <details><summary>公开成交样本 · {r.trades.length} 笔</summary>{r.trades.map((t,i)=><p key={i}>{t.date}　{t.name}　{t.side} {t.shares} 股 × {t.price}</p>)}</details>
+   <small>公开曲线可能跨越多个策略版本。微调时将按相同条件重跑原版。</small>
+   <p>{r.analysis}</p>
+ </section>;
+}
+function VersionCard({v,s,choose,disabled}:{v:Version;s:Session;choose:()=>void;disabled:boolean}){
+ const [days,setDays]=useState<Day[]>(),[error,fail]=useState('');
+ const [expanded,open]=useState(false);
+ useEffect(()=>{
+   if(!expanded||days)return;
+   void desk<{trial:{daily:Day[]}}>('bot-workshop','POST',{action:'detail',id:s.id,key:v.key})
+     .then(x=>setDays(x.trial.daily)).catch(e=>fail(errorText(e)));
+ },[s.id,v.key,expanded,days]);
+ return <div className="cs-version" data-selected={v.key===s.selected}>
+   <strong>{v.key}　{v.label}</strong>
+   <small>{v.from} 至 {v.through} · {v.days} 个结算日 · {v.trades} 笔成交 · 数据受限 {v.exclusions??0} 次</small>
+   <div className="cs-numbers"><span>累计收益<b>{pct(v.total)}</b></span><span>复合年化<b>{pct(v.annual)}</b></span><span>最大回撤<b>{pct(v.dd)}</b></span></div>
+   {v.outcome&&v.outcome.trades>0&&<small>{v.outcome.trades} 笔卖出，{v.outcome.losses} 笔亏损。卖出后 20 个交易日内更高价买回 {v.outcome.earlyExits} 次。</small>}
+   {v.gain!==undefined&&<p>较 {v.base} {v.gain>=0?'+':''}{v.gain.toFixed(2)} 个百分点，较首版 {v.overall!.toFixed(2)} 个百分点。</p>}
+   {v.warning&&<p className="cs-note">提升不足 5 个百分点，建议停止微调或换个思路。</p>}
+   <p className={v.gaps.length?'cs-note':'cs-good'}>{v.gaps.join('，')||'已达标'}</p>
+   <button type="button" onClick={()=>open(!expanded)}>{expanded?'收起':'曲线与参数'}</button>{' '}
+   {s.group===v.group&&<button type="button" disabled={disabled||!s.ended||v.target===null} onClick={choose}>{v.key===s.selected?'已选 '+v.key:'用这版'}</button>}
+   {expanded&&<>{days?<Chart days={days}/>:<p>{error||'读取中…'}</p>}<small>{JSON.stringify(v.execution)}</small></>}
+ </div>;
+}
+function Round({n,s,pick,disabled}:{n:number;s:Session;pick:(k:string)=>void;disabled:boolean}){
+ const vs=s.versions.filter(v=>v.round===n).sort((a,b)=>Number(!!a.gaps.length)-Number(!!b.gaps.length)||b.score-a.score);
+ if(!vs.length)return null;
+ const first=vs[0]!;
+ return <section className="cs-report">
+   <strong>第 {n} 轮　逐日回放</strong>
+   <small>最高收益 {[...vs].sort((a,b)=>b.total-a.total)[0]?.key} · 最低回撤 {[...vs].sort((a,b)=>a.dd-b.dd)[0]?.key}</small>
+   <p>研究参考 {pct(first.reference)} · 收益目标 {first.target===null?'待设定':pct(first.target)}</p>
+   <details><summary>事后研究 · 仅供比较</summary>
+     {s.research.filter(r=>r.round===n).map((r,i)=><p key={i}>{r.label}　{r.total===null?r.reason:pct(r.total)}</p>)}
+     <small>参考值来自首轮看完全部历史后选出的最高收益，同组固定。逐日回放另起账户，历史调参仍有过拟合风险。</small></details>
+   {vs.map(v=><VersionCard key={v.key} v={v} s={s} disabled={disabled} choose={()=>pick(v.key)}/>)}
+ </section>;
+}
+
+export function BotStudio({data}:{data:Data}){
+ const [legacy]=useState(()=>trendDraft(location.hash));
+ const [s,set]=useState<Session>(),[form,edit]=useState({...blank,name:legacy?.name??''});
+ const [text,write]=useState(legacy?'按日线突破前 '+legacy.entry+' 日高点买入，跌破 '+legacy.exit+' 日均线或满 '+legacy.days+' 日退出。':'');
+ const [error,fail]=useState(''),[sending,wait]=useState(''),[portraits,show]=useState(false);
+ const [restore,reset]=useState(0),[offline,retry]=useState(false),[receipt,sync]=useState(''),[drawer,toggle]=useState(false);
+ const epoch=useRef(0),log=useRef<HTMLDivElement>(null),receiptId=useRef('');
+ const delivery=sending==='confirm'||!!s?.committing;
+ const busy=!!sending||!!s?.busy;
+ const pending=s?.pending??[],picked=s?.versions?.find(v=>v.key===s.selected);
+ const profile={...form,id:canonical(form.id.trim()),name:form.name.trim()};
+ const changed=!!s?.manual&&(['name','id','portrait'] as const).some(k=>profile[k]!==s.manual[k]);
+ const approved=!!s?.authorization&&!changed&&!s.problem&&!busy&&!delivery;
+ const reason=approved?'将公开策略、研究摘要及模拟历史':busy?'总顾问正在处理，请稍候':changed?'保存资料并核对定稿':s?.problem||
+   (!s?.proposal?'请与总顾问补齐策略规则，完成历史模拟':!s.ended?'请先完成历史模拟':picked?.gaps.length&&s.accepted!==picked.key?'请先明确接受未达标项':'请在对话中选用已测试的版本并核对工作台');
+ function apply(next:Session,restoreForm=false){
+   set(next);
+   if(restoreForm&&next.manual)edit(next.manual);
+   sessionStorage.setItem(key,next.id);
+   if(next.created&&!next.problem&&!next.committing&&receiptId.current!==next.created){
+     receiptId.current=next.created;if(next.marketConfirmed)finish();else void checkReceipt(next.created);
+   }
+ }
+ function finish(){
+   sessionStorage.removeItem(key);sync('市场已确认接收。');
+   const hash=location.hash;
+   window.setTimeout(()=>{if(location.hash===hash)location.hash='/';},1000);
+ }
+ async function checkReceipt(id:string){
+   sync('正在核对市场回执…');
+   try{
+     const response=await fetch(appPath('/api/chivesmcp/market/sync'),{method:'POST',headers:{'Content-Type':'application/json','X-Chives-Kernel-Manager':'local'},body:'{}'});
+     if(!response.ok)throw Error();
+     const result=await response.json(),row=result.bots?.find((b:{bot:string})=>b.bot===id);
+     if(!row||!Number.isSafeInteger(row.seq)||row.seq<=0||row.seq!==row.ack){sync('已在本机创建，等待市场同步。');return;}
+     finish();
+   }catch{sync('已在本机创建，市场回执待核。');}
+ }
+ useEffect(()=>{
+   let active=true;
+   const resume=new URLSearchParams(location.hash.split('?')[1]).get('session');
+     const source=sessionStorage.getItem('market.clone'),id=resume||sessionStorage.getItem(key);
+     if(!source&&!id&&!legacy)return;
+   const task=window.setTimeout(()=>{
+     wait('read');fail('');retry(false);
+     void (async()=>{
+       if(source&&id){
+         if(!window.confirm('已有创建草稿。确定停止原任务、清除草稿并开始克隆吗？')){
+           sessionStorage.removeItem('market.clone');return post({action:'read',id});
+         }
+         await post({action:'cancel',id});sessionStorage.removeItem(key);
+       }
+       if(source)return post({action:'start',mode:'adapt',message:source,background:true});
+       if(id)return post({action:'read',id});
+       return post({action:'start',mode:'new',profile});
+     })().then(d=>{if(active){sessionStorage.removeItem('market.clone');apply(d,true);}})
+       .catch(e=>{if(active){fail(errorText(e));retry(true);}}).finally(()=>{if(active)wait('');});
+   },0);
+   return ()=>{active=false;window.clearTimeout(task);};
+ },[restore]);
+ useEffect(()=>{
+   if(!s?.busy||offline||sending==='restart')return;
+   let active=true;
+   const timer=window.setTimeout(()=>{void post({action:'read',id:s.id}).then(d=>{if(active)apply(d);})
+     .catch(e=>{if(active){fail(errorText(e));retry(true);}});},1400);
+   return ()=>{active=false;window.clearTimeout(timer);};
+ },[s,offline,sending]);
+ useEffect(()=>{if(!log.current)return;
+   if(s?.sourceReport&&s.messages.length===1)log.current.scrollTop=0;
+   else log.current.scrollTop=log.current.scrollHeight;},[s?.messages.length,s?.revision,error,s?.sourceReport?.code]);
+ async function send(action:string,extra:Record<string,unknown>={}){
+   if(busy)return;
+   const current=++epoch.current;
+   fail('');wait(action);
+   try{
+     const next=await post({id:s?.id,revision:s?.revision,action,
+       ...(['start','chat','preview'].includes(action)?{profile}:{}),
+       background:['chat','simulate','confirm','select','accept','preview'].includes(action),...extra});
+     if(current!==epoch.current)return;
+     apply(next);if(action==='chat')write('');
+   }catch(e){if(current===epoch.current){fail(errorText(e));if(s)retry(true);}}
+   finally{if(current===epoch.current)wait('');}
+ }
+ async function restart(){
+   const id=s?.id??sessionStorage.getItem(key);
+   if(id&&!window.confirm('停止当前创建任务并清除本次对话、模拟文件和草稿？'))return;
+   ++epoch.current;wait('restart');
+   try{
+     if(id&&!error.includes('没有找到此用户'))await post({action:'cancel',id});
+     sessionStorage.removeItem(key);sessionStorage.removeItem('market.clone');
+     set(undefined);edit(blank);write('');show(false);fail('');retry(false);
+     if(new URLSearchParams(location.hash.split('?')[1]).has('session'))location.hash='/settings?tab=strategies&create=fund';
+   }catch(e){fail(errorText(e));}finally{wait('');}
+ }
+ const plan:[string,boolean][]=[
+   ['了解需求',!!s&&!pending.length],['生成可执行策略',!!s?.proposal],
+   ['逐日模拟与对比',!!s?.ended],['选定交付版本',!!picked&&!!s?.ended],
+   ['核验策略选股面板',!!s?.board],['确认资料与公开范围',!!s?.authorization&&!changed],
+   ['创建账户与每周复盘',!!s?.created&&!s.problem]];
+ const current=plan.findIndex(([,done])=>!done);
+ if(s?.created&&!s.problem&&!s.committing)return <section className="bm bm-workshop cs-complete">
+   <h3>已创建「{s.profile.name}」</h3><p role="status">{receipt}</p>
+   {receipt!=='市场已确认接收。'&&<button onClick={()=>void checkReceipt(s.created!)}>重新同步</button>}
+   <a href={'#/bot/'+s.created}>打开工作台</a></section>;
+ const chat=(message:string)=>send('chat',{message});
+ const identity=s?.profile;
+ return <section className="bm bm-workshop cs" aria-label="创建Bot">
+   <div className="cs-toolbar"><a href="#/settings?tab=strategies">‹ 本机 Bot</a><b>创建 Bot</b>
+     <button className="bm-main" disabled={delivery||!!sending} onClick={()=>void restart()}>重新开始</button></div>
+   <button type="button" className="cs-toggle" aria-expanded={drawer} onClick={()=>toggle(!drawer)}>
+     工作区 · {plan.filter(p=>!p[1]).length} 项待完成{approved?' · 可创建':''}</button>
+   <div className="cs-layout">
+    <div className="cs-conversation">
+      <Steps s={s} delivering={delivery}/>
+      <div ref={log} className="cs-log" role="log" aria-label="创建会话">
+      {!s&&!busy&&!offline&&<div className="cs-start">
+       <h3>从哪里开始？</h3>
+       {(['adapt','new'] as const).map(mode=><button key={mode} aria-label={mode==='adapt'?'克隆/微调 Bot':'全新创建'} onClick={()=>void send('start',{mode})}>
+        <svg width="28" height="28" viewBox="0 0 28 28" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
+         {mode==='adapt'?<><rect x="10" y="10" width="14" height="14" rx="3"/><path d="M6 18H5a2 2 0 0 1-2-2V6a3 3 0 0 1 3-3h10a2 2 0 0 1 2 2v1"/></>:<><circle cx="14" cy="14" r="11"/><path d="M14 9v10M9 14h10"/></>}</svg>
+        <span><b>{mode==='adapt'?'克隆/微调 Bot':'全新创建'}</b><small>{mode==='adapt'?'看懂市场 Bot，再按你的想法优化':'和总顾问一起，把投资思路变成策略'}</small></span><span>→</span>
+       </button>)}
+      </div>}
+      {s?.messages.map((m,i)=>{
+        const round=m.role==='advisor'?/^第 (\d+) 轮 · P\d+/.exec(m.text)?.[1]:undefined;
+        return <article key={i} data-role={m.role}>
+          <small>{m.role==='advisor'?'总顾问':'我'}</small>
+          <MarkdownDocument mode="conversation">{m.text}</MarkdownDocument>
+          {s.sourceReport&&m.text==='已核对「'+s.sourceReport.name+'」的公开版本。'&&<Source report={s.sourceReport}/>}
+          {round&&<Round n={+round} s={s} pick={k=>void send('select',{key:k})} disabled={busy||changed||delivery}/>}
+        </article>;
+      })}
+      {s?.sourceReport&&!s.proposal&&s.messages.length<=3&&<button disabled={busy} onClick={()=>void send('chat',{message:'原样保留原版所有规则、仓位和节奏，不做微调。请按原版在本机重新测试。',keepOriginal:true})}>原样保留，准备重测</button>}
+      {s?.proposal&&!delivery&&<section className="cs-report">
+        <b>{s.proposal.package.strategy.title} · 策略初稿</b>
+        <details><summary>查看规则和选股工作台</summary><p>{s.proposal.package.guide}</p><p>{s.proposal.package.cards.layout.map(c=>c.label).join(' → ')}</p></details>
+        <p>{s.goals.years} 年 · {s.goals.returnPct===null?'参考收益的 '+s.goals.ratio+'%':'累计收益 '+s.goals.returnPct+'%'} · 回撤 ≤ {s.goals.drawdown}%</p>
+        <small>初始 100 万 · 含交易成本 · 未达标时最多再调三轮。模拟会使用宿主额度，可在下方修改测试条件。</small>
+        {!busy&&<button className="bm-main" disabled={changed||!!s.goals.blocked} onClick={()=>void send('simulate',{digest:s.proposal!.digest})}>{s.round?'再做一组模拟':'开始历史模拟'}</button>}
+      </section>}
+      {s?.ended&&picked&&picked.gaps.length>0&&s.accepted!==picked.key&&!delivery&&<button disabled={busy} onClick={()=>void send('accept',{key:picked.key})}>接受 {picked.key} 的未达标项</button>}
+      {s?.authorization&&<section className="cs-report"><b>交付预览 · {s.profile.name} · {s.selected}</b>
+        <p>{s.profile.introduction}</p><small>{s.profile.id} · 研究看板 {s.authorization.study} 套逐日结果</small>
+        <div className="cs-board">{s.board?.map(b=><span key={b.id} title={b.examples.join('、')}>{b.label}<b>{b.count}</b></span>)}</div>
+      </section>}
+      {busy&&<p role="status" className="cs-working">{delivery?'正在核对交付条件':s?.busy?s.status:'正在处理…'}</p>}
+      {(error||s?.problem)&&<p role="alert">{error||s?.problem}</p>}
+      {offline&&<button onClick={()=>reset(x=>x+1)}>重新读取</button>}
+      </div>
+      {s&&!delivery&&<form className="cs-compose" onSubmit={e=>{e.preventDefault();if(text.trim())void chat(text.trim());}}>
+       <textarea aria-label="给总顾问发消息" placeholder={s.mode==='adapt'&&!s.sourceReport?'粘贴完整 ID 或分享码':'和总顾问讨论策略、测试条件或结果…'}
+         rows={3} maxLength={5000} value={text} onChange={e=>write(e.target.value)}
+         onKeyDown={e=>{if(e.key==='Enter'&&!e.nativeEvent.isComposing&&!e.shiftKey&&!busy){e.preventDefault();e.currentTarget.form?.requestSubmit();}}}/>
+       <div><small>{s.model} · Shift + Enter 换行</small><button className="bm-main" disabled={!text.trim()||busy||offline}>发送</button></div>
+      </form>}
+    </div>
+    <aside data-open={drawer}>
+      <div className="cs-approve"><div tabIndex={approved?-1:0} title={reason}>
+       <button className="bm-main" disabled={s?.committing?!s.problem||busy:!approved} aria-describedby="cs-reason"
+         onClick={()=>void send('confirm',s?.authorization)}>{s?.committing?(busy?'正在验收':'重试验收'):'同意创建'}</button></div>
+       <small id="cs-reason">{reason}</small></div>
+      <section><h4>创建计划 <small>{plan.filter(p=>p[1]).length} / {plan.length}</small></h4>
+       <ol>{plan.map(([label,done],i)=><li key={label} data-status={done?'done':i===current&&s?'active':''}>
+         <i>{done?'✓':''}</i>{label}</li>)}</ol>
+       {s&&pending.length>0&&<details><summary>待明确 · {pending.length} 项</summary>{pending.map(k=><small key={k}>{data.questions[k]}</small>)}</details>}
+      </section>
+      <section><h4>Bot 资料<small>选填</small></h4>
+       <button className="cs-face" type="button" disabled={busy||delivery} onClick={()=>show(!portraits)}>
+        {form.portrait||identity?.portrait?<img alt="" src={botPortraitUrl(form.portrait||identity!.portrait)}/>:<span>＋</span>}选择头像</button>
+       {portraits&&<div className="cs-portraits"><button onClick={()=>{edit({...form,portrait:''});show(false);}}>自动</button>{data.portraits.map(p=>
+         <button key={p.id} disabled={busy} onClick={()=>{edit({...form,portrait:p.id});show(false);}}><img alt={p.name} src={botPortraitUrl(p.id)} loading="lazy"/></button>)}</div>}
+       <label>中文名<input disabled={busy||delivery} value={form.name} placeholder={identity?.name||'3～10 个汉字'} onChange={e=>edit({...form,name:e.target.value})}/></label>
+       <label>英文名<input disabled={busy||delivery} value={form.id} placeholder={identity?.id||'例  value_finder'} onChange={e=>edit({...form,id:e.target.value})}/></label>
+       <small>{form.id?'完整 ID　'+profile.id:'留空由总顾问拟定，简介根据定稿生成。'}</small>
+       {changed&&s&&<button disabled={busy||delivery} onClick={()=>void send('preview')}>保存资料</button>}
+      </section>
+    </aside>
+   </div>
+ </section>;
+}

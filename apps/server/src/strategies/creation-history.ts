@@ -23,7 +23,30 @@ export function historyWindow(calendar:readonly string[],today:string,through:st
   return {from,through};
 }
 const hash=(value:string)=>createHash('sha256').update(value).digest('hex');
-export type TrialSummary={excludedCount?:number;daily?:{date:string;equity:number|null;cash:number;holdings:number;selected:string[];fills:string[]}[];id:string;years:number;from:string;through:string;days:number;expected:number;
+export type OutcomeReview={trades:number;earlyExits:number;missedPct:number;pullbackPct:number;losses:number;worstLoss:number};
+// This runs only after the last settlement. No data flows back into an individual historical decision.
+export function hindsight(history:FundDay[]):OutcomeReview{
+  const peaks=new Map<string,number>();
+  let trades=0,earlyExits=0,missedPct=0,pullbackPct=0,losses=0,worstLoss=0;
+  for(const [index,d] of history.entries()){
+    for(const t of d.trades){
+      if(t.shares<=0||!t.price)continue;
+      if(t.side==='买入'){peaks.set(t.code,t.price);continue;}
+      trades++;
+      const peak=peaks.get(t.code);
+      if(peak)pullbackPct=Math.max(pullbackPct,100*(1-t.price/peak));
+      if((t.realizedPnl??0)<0){losses++;worstLoss=Math.min(worstLoss,t.realizedPnl!);}
+      // Compare only a later observed re-entry into the same security. Never assume a fill at the high.
+      const next=history.slice(index+1,index+21).flatMap(day=>day.trades)
+        .find(x=>x.code===t.code&&x.side==='买入'&&x.shares>0&&x.price!==null);
+      if(next?.price&&next.price>t.price){earlyExits++;missedPct=Math.max(missedPct,100*(next.price/t.price-1));}
+      if(!d.positions.some(p=>p.code===t.code))peaks.delete(t.code);
+    }
+    for(const p of d.positions)peaks.set(p.code,Math.max(peaks.get(p.code)??0,p.close));
+  }
+  return {trades,earlyExits,missedPct,pullbackPct,losses,worstLoss};
+}
+export type TrialSummary={outcome?:OutcomeReview;excludedCount?:number;daily?:{date:string;equity:number|null;cash:number;holdings:number;selected:string[];fills:string[]}[];id:string;years:number;from:string;through:string;days:number;expected:number;
   trades:number;equity:number|null;drawdown:number|null;allowed:boolean;reason:string;receipt:string};
 export async function connectedTrial<T>(response:import('node:http').ServerResponse,run:(signal:AbortSignal)=>Promise<T>){
   const controller=new AbortController();
@@ -71,8 +94,8 @@ export async function simulateCreation(root:string,binding:string,years:number,i
     writeFileSync(join(dir,'balance.json'),data,{flag:'wx',mode:0o600});
     const daily=history.map(d=>({date:d.date,equity:d.equity,cash:d.cash,holdings:d.positions.length,
       selected:d.pending.filter(o=>o.side==='买入').map(o=>o.code),
-      fills:d.trades.filter(t=>t.shares>0).map(t=>[t.side,t.code,t.shares+'股',t.price+'元'].join(' '))}));
-    const result={id,years,daily,excludedCount:report.exclusions.length,from:input.from,through:input.through,days:report.settledDays,expected:report.requestedDays,
+      fills:d.trades.filter(t=>t.shares>0).map(t=>[t.side,t.code,t.shares+'股',t.price+'元',t.signal,t.reason].join(' '))}));
+    const result={id,years,daily,outcome:hindsight(history),excludedCount:report.exclusions.length,from:input.from,through:input.through,days:report.settledDays,expected:report.requestedDays,
       trades:report.trades.filter(t=>t.shares>0).length,equity:close?.equity??null,drawdown:report.metrics.maximumDrawdown,
       allowed,reason,receipt:hash(data)};
     save('summary.json',result);

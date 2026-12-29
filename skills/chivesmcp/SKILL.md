@@ -35,4 +35,4 @@ state.valuation.day 是交易日，phase 为 live 时 close 是盘中标记价�
 
 ## 在本机协助创建和复盘
 
-在安装目录按 docs/Bot创建开发记录.md 操作。用户要求创建并授权历史模拟时，用 node scripts/fund-bot-create.mjs --plan 需求.json 启动总顾问会议并试算。通过 --workshop 本轮.json 补充、重测或取消。allowed 只表示可以接续，另核对盈利、风险和资料缺口。仅在用户明确确认公开和保留该版本后提交 confirm。超时先按原会议 read。用 --review-status Bot英文ID 核对每周策略复盘，区分历史对照、独立验证、已排期和已生效。
+使用本机 chives_bot_studio 工具，按 docs/Bot创建开发记录.md 操作。start 指定 mode=new 或 adapt，克隆可在 message 传分享码。chat 只追问缺失规则。后续带 id，修改须带 revision。busy 时用 read 查询，避免重复启动。仅在用户同意试算后用 simulate，digest 取 proposal.digest。可用 detail 查看方案，按用户选择 select 对应 key。研究参考只用于比较。须展示未达标项并得到明确接受，才用 accept 同一 key。展示公开范围、拟用身份和回放结论，再取得用户明确的创建与公开同意后，用 authorization 的 digest、receipt 执行 confirm。接受差距与正式同意是两个动作。取消清除草稿需用户明确要求。新工具不可见时用 node scripts/fund-bot-create.mjs --workshop 请求.json，沿用同一会话。用 --review-status Bot英文ID 核对每周策略复盘，区分已排期和已生效。

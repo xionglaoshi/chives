@@ -48,7 +48,7 @@ function Study({study:s,reviews=[]}:{study:FundStudy;reviews?:StudyReview[]|unde
   const cagr=(t:Trial)=>(t.nav[end]!/t.nav[0]!)**(1/years)-1;
   const loss=(t:Trial)=>-Math.min(...points(t.nav,true));
   const lines=[{label:id,data:selected.nav,color:'#058777'},...(compare&&compare!==selected?[{label:compare.id,data:compare.nav,color:'#cc8033'}]:[]),
-    {label:'沪深300',data:s.benchmark,color:'#8792b5'}].map(x=>({...x,v:points(x.data,dd)}));
+    ...(s.benchmark.every(n=>n>0)?[{label:'沪深300',data:s.benchmark,color:'#8792b5'}]:[])].map(x=>({...x,v:points(x.data,dd)}));
   const all=lines.flatMap(x=>x.v),hi=Math.max(0,...all),lo=Math.min(0,...all);
   const y=(n:number)=>14+(hi-n)/Math.max(hi-lo,.001)*164,x=(i:number)=>58+i/end*688;
   const tabs=['方案比较','逐笔成交','个股损益','复测与压力','入围信号',...s.grids.map(g=>g.stage+'参数'),'迭代记录'];
@@ -118,7 +118,7 @@ function Study({study:s,reviews=[]}:{study:FundStudy;reviews?:StudyReview[]|unde
       <summary>{s.dates[day]} · 当日资产 {yuan(selected.nav[day]!)} 元 · {trades.length?trades.length+' 笔成交':'无成交'}</summary>
       {trades.map(([,i,r,q,p],k)=><div key={k}>{symbol(i)}　{q>0?'买入':'卖出'} {yuan(Math.abs(q))} 股 × {yuan(p)} 元　{r}</div>)}
     </details>
-    <p>绿点买入，橙点卖出。初始 100 万元 · {s.trials.length} 套逐日方案 · {s.checks.length} 项复测 · {yuan(count)} 组参数。采用 {s.primary}，样本内筛选有过拟合风险。回放按复权等价股数计算，创建后使用模拟盘撮合。</p>
+    <p>绿点买入，橙点卖出。初始 100 万元 · {s.trials.length} 套逐日方案 · {s.checks.length} 项复测 · {yuan(count)} 组参数。采用 {s.primary}，样本内筛选有过拟合风险。{s.benchmark.some(n=>!n)?'基准行情不全，已隐藏沪深300。':''}历史模拟与后续账户的成交环境可能不同。</p>
     <div className="fs-controls">{tabs.map((l,i)=><button type="button" key={l} aria-pressed={tab===i} onClick={()=>changeTab(i)}>{l}</button>)}</div>
     {tab===0&&<p>点击方案可切换上方曲线。固定入场年化使用相同的初始买入标的、时点和数量，用于比较退出效果。</p>}
     {tab===tabs.length-1&&<p>{reviews.length?'这是创建后的模拟经营记录。历史对照用于筛选，独立验证通过后才可换版。市场保留最近 260 条摘要。':'尚无创建后的复盘记录。每周复盘会在这里留下结论，提出修改后可对照原版和候选版。'}</p>}

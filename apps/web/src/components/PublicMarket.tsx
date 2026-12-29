@@ -1,17 +1,14 @@
 import {FundResearch} from './FundResearch';
 import type {FundStudy,StudyReview} from '@chives/server/protocol';
-import {reviewFetch} from './deskApi';
 import {ChivesRating} from "./ChivesRating";
 import {MarketStocks} from './MarketStocks';
 import {MarkdownDocument} from './MarkdownDocument';
 import {botPortraitUrl} from './BotPortraitPicker';
 import {ideasEnabled} from '../appPath';
 import {MarketIdea} from './IdeaCard';
-import {ExecutionFields,ExecutionSummary,type Values} from './ExecutionFields';
-import {BotHostStatus} from './HostNotice';
+import {ExecutionSummary} from './ExecutionFields';
 import {Fragment,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {appPath} from '../appPath';
-import {executionPolicy} from '@chives/server/combined';
 import {MarketRules} from './MarketRules';
 import {HitHistory} from './HitHistory';
 import {RaceReport,rankingNote,type RankInfo} from './RaceReport';
@@ -64,7 +61,7 @@ function valuationLabel(v:Detail['state']['valuation']){
 class MissingRecord extends Error{}
 class MarketPageExpired extends Error{}
 async function api<T>(path:string,body?:unknown,signal?:AbortSignal):Promise<T>{
- const r=await (path==='clone'?reviewFetch:fetch)(appPath('/api/chivesmcp/market/'+path),body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{cache:'no-store',signal:signal??null});
+ const r=await fetch(appPath('/api/chivesmcp/market/'+path),body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{cache:'no-store',signal:signal??null});
  const result=await r.json();
  if(result.error?.code==='market_missing')throw new MissingRecord(result.error.message);
  if(result.error?.code==='market_page_changed')throw new MarketPageExpired(result.error.message);
@@ -356,11 +353,10 @@ function SiteSecurityPage({row,section}:{row:Row;section:'positions'|'research'}
 
 export function PublicMarket({race,enter,accounts,publicId,publicVersion,lineageId,creatorId,holdingCode,askAdvisor}:{holdingCode?:string|undefined;askAdvisor?:(draft:string)=>void;creatorId?:string|undefined;lineageId?:string|undefined;publicId?:string|undefined;publicVersion?:string|undefined;race:boolean;enter:(s:string)=>void;accounts?:LocalAccount[]}){
 
- const [limits,setLimits]=useState<Values>({});
- const [list,setList]=useState<Listing>(),[detail,open]=useState<Detail>(),[owner,setOwner]=useState(''),[name,setName]=useState('');
+ const [list,setList]=useState<Listing>(),[detail,open]=useState<Detail>(),[owner,setOwner]=useState('');
  const [query,search]=useState(''),[kind,select]=useState<'return5'|'hits'>('return5');
- const [error,report]=useState(''),[loading,setLoading]=useState(false),[clone,showClone]=useState(false);
- const [version,setVersion]=useState(''),receipts=useRef(new Map<string,string>()),seq=useRef(0),fetchId=useRef(0);
+ const [error,report]=useState(''),[loading,setLoading]=useState(false);
+ const [version,setVersion]=useState(''),seq=useRef(0),fetchId=useRef(0);
  const [page,show]=useState(0);
  const [pair,rememberPair]=useState<string[]>([]);
  const refreshing=useRef(false);
@@ -499,14 +495,14 @@ export function PublicMarket({race,enter,accounts,publicId,publicVersion,lineage
        syncFail('收到较早的记录，保留当前数据，稍后重试。');return;
      }
      syncFail('');
-     if(pinned||clone){
+     if(pinned){
        open({...result,package:detail!.package});
      }else{
        open(result);setVersion(result.summary.version);
      }
    }catch(e){
      if(id!==seq.current)return;
-     if(e instanceof MissingRecord){open(undefined);showClone(false);syncFail('');setList(undefined);setPageTrail([]);report(e.message);}
+     if(e instanceof MissingRecord){open(undefined);syncFail('');setList(undefined);setPageTrail([]);report(e.message);}
      else syncFail('暂时无法更新，保留当前记录，稍后重试。');
    }
    finally{if(id===seq.current)refreshing.current=false;}
@@ -528,9 +524,9 @@ export function PublicMarket({race,enter,accounts,publicId,publicVersion,lineage
    window.addEventListener('online',resume);
    document.addEventListener('visibilitychange',tick);
    return ()=>{clearInterval(id);window.removeEventListener('online',resume);document.removeEventListener('visibilitychange',tick);};
- },[race,uid,bot,pinned,clone,version,loading,detail?.summary.seq,marketQuery,pageTrail,list?.cursor,creatorId,onlyFollowed,followIds,publicId,lineageId,holdingCode,filters,marketSort,minePage,minePage?owner:null]);
+ },[race,uid,bot,pinned,version,loading,detail?.summary.seq,marketQuery,pageTrail,list?.cursor,creatorId,onlyFollowed,followIds,publicId,lineageId,holdingCode,filters,marketSort,minePage,minePage?owner:null]);
  async function inspect(r:Pick<Row,'uid'|'bot'>,ver='',fromHistory=false,shared=false){
-   const id=++seq.current;refreshing.current=false;setLoading(true);report('');showClone(false);setName('');setLimits({});
+   const id=++seq.current;refreshing.current=false;setLoading(true);report('');
    try{
      const result=await api<Detail>('bots/'+r.uid+'/'+r.bot+(ver?'/'+ver:'')+'?refresh=1'+(race?'':'&compact=2'));
      if(id===seq.current){
@@ -581,32 +577,6 @@ export function PublicMarket({race,enter,accounts,publicId,publicVersion,lineage
      origin.current=undefined;
    }
  },[race,publicId,Boolean(detail)]);
- async function create(){
-   if(!detail||loading||!clone)return;
-   const id=++seq.current;
-   refreshing.current=false;
-   setLoading(true);report('');
-   try{
-     const row=detail.summary;
-     const viewer=owner||(await api<{uid:string}>('status')).uid;
-     if(!viewer||id!==seq.current)return;
-     const execution=detail.package.strategy.execution?undefined:limits;
-     if(execution&&!executionPolicy.safeParse(execution).success)throw Error('请填全仓位限制，单票不可高于总仓。');
-     const key='chives.pendingClone.'+JSON.stringify([viewer,row.uid,row.bot,version,name.trim(),execution]);
-     let requestId=receipts.current.get(key);
-     try{
-       const saved=sessionStorage.getItem(key);
-       if(saved&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(saved))requestId=saved;
-     }catch{/* Storage may be disabled in an embedded browser. */}
-     requestId??=crypto.randomUUID();
-     receipts.current.set(key,requestId);
-     try{sessionStorage.setItem(key,requestId);}catch{/* Keep the in-memory receipt. */}
-     const r=await api<{id:string}>('clone',{uid:row.uid,bot:row.bot,version,requestId,execution,...(name.trim()?{name:name.trim()}:{})});
-     receipts.current.delete(key);
-     try{if(sessionStorage.getItem(key)===requestId)sessionStorage.removeItem(key);}catch{/* No session storage. */}
-     if(id===seq.current)enter(r.id);
-   }catch(e){report((e as Error).message);}finally{setLoading(false);}
- }
  const sharing=!race&&query.trim().startsWith('chivesmcp:');
  const shared=sharing?sharedVersion.exec(query.trim()):null;
  const shareCode=detail?'chivesmcp:'+identity(detail.summary)+'/'+version:'';
@@ -619,7 +589,7 @@ export function PublicMarket({race,enter,accounts,publicId,publicVersion,lineage
  const local=accounts?.find(a=>a.id===r?.bot&&r.uid===owner);
  const from=list?.dates?.[0],to=list?.dates?.at(-1);
  return <section className={race ? "public-market" : "public-market public-market--portal"} ref={marketPane}>
-   <header><div>{(detail||publicId)&&<button className="link-button" disabled={clone&&loading} onClick={()=>{if(publicId){location.hash=returnHash;return;}seq.current++;open(undefined);report('');setLoading(false);}}>‹ 返回{race?'榜单':'市场'}</button>}
+   <header><div>{(detail||publicId)&&<button className="link-button" onClick={()=>{if(publicId){location.hash=returnHash;return;}seq.current++;open(undefined);report('');setLoading(false);}}>‹ 返回{race?'榜单':'市场'}</button>}
    {(!r||race)&&<h1>{r?.portrait&&<img width={40} height={40} alt="" src={botPortraitUrl(r.portrait)}/>} {r?.name??(race?'AI 大逃杀':lineageId?'直接衍生作品':creatorId?(list?.bots[0]?.nickname??'创作者')+' 的公开作品':holdingCode?'模拟持仓 · '+holdingCode:minePage?'我的':'Bot 市场')}</h1>}</div>
    {!race&&!r&&!creatorId&&!lineageId&&!holdingCode&&<button className="primary" onClick={()=>{myPage(!minePage);setOnlyFollowed(false);setFilters({});search('');setMarketSort('annual');}}>{minePage?'返回市场':'我的'}</button>}
    {!race&&!r&&<button type="button" onClick={()=>{location.hash='/settings?tab=strategies&create=fund';}}>创建基金 Bot</button>}
@@ -632,42 +602,31 @@ export function PublicMarket({race,enter,accounts,publicId,publicVersion,lineage
      {syncError&&<p role="status">{syncError}</p>}
      <p className="pm-id">{identity(r)} {accountState(r.status)} · 最近模型或宿主 {r.model} · {detail.state.modelTokens==null?'宿主未提供用量':'全部模型已知累计 '+detail.state.modelTokens.toLocaleString('zh-CN')+' Tokens'}</p>
      <p className="pm-note">{valuationLabel(detail.state.valuation)} · 客户端上报 {when(r.stamp)} · 服务器接收 {when(r.received)}</p>
-     <p className="pm-note">公开数据每 10 秒更新。{(pinned||clone)&&<>当前策略固定为 {short(version)}，持仓和成交仍显示最新上报。{!clone&&<button className="link-button" onClick={()=>void inspect(r)}>跟随最新策略</button>}</>}</p>
+     <p className="pm-note">公开数据每 10 秒更新。{(pinned)&&<>当前策略固定为 {short(version)}，持仓和成交仍显示最新上报。{<button className="link-button" onClick={()=>void inspect(r)}>跟随最新策略</button>}</>}</p>
      <div className="pm-actions">
        {sharedVersion.test(shareCode)&&<ShareStrategy key={shareCode} value={shareCode}/>}
        {r.uid===owner&&(!accounts||local&&!local.archived)&&<button onClick={()=>enter(r.bot)}>进入我的工作台</button>}
        {local&&<a href={local.href}>{local.archived?'查看归档账户':'管理模拟账户'}</a>}
        {r.uid===owner&&accounts&&!local&&<small>本机未找到原账本，请从用户数据备份恢复。</small>}
-       <button className="primary" disabled={loading||clone} onClick={()=>{seq.current++;refreshing.current=false;showClone(true);}}>克隆此策略</button>
+       <button className="primary" disabled={loading} onClick={()=>{try{sessionStorage.setItem('market.clone',shareCode);location.hash='/settings?tab=strategies&create=fund';}catch{report('会话存储不可用，请复制分享码后从创建页进入。');}}}>克隆此策略</button>
      </div>
-     {ideasEnabled&&!clone&&<MarketIdea strategy={detail.package.strategy} key={"idea"+shareCode} author={r.uid} bot={r.bot} version={version}/>}
-     {!clone&&<Discussion key={shareCode} author={r.uid} bot={r.bot} version={version} owner={owner}/>}
-     {clone&&<ExecutionSummary value={detail.package.strategy.execution}/>}
-     {clone&&<MarketRules strategy={detail.package.strategy}/>}
-     {clone&&<form onSubmit={e=>{e.preventDefault();void create();}}>
-       <p className="pm-clone-version" role="status">将克隆选定版本 <strong title={version}>{short(version)}</strong>。{version!==r.version&&<>原作者{detail.offline?'缓存中的':'最近上报的'}版本为 <strong title={r.version}>{short(r.version)}</strong>。如需更换，请取消后重新选择。</>}</p>
-       <p>新 Bot 独立建账，默认开启自动运行，受全部 Bot 的设置限制并消耗本机 Agent 额度。完整策略、调研标的及模拟交易将公开。原作者的持仓、战绩和数据商授权不会复制。</p>
-    <BotHostStatus/>
-       {!detail.package.strategy.execution&&<ExecutionFields value={limits} change={setLimits} disabled={loading}/>}
-       <label>新名称<input disabled={loading} placeholder="3～10 个汉字，同名时必填" value={name} onChange={e=>setName(e.target.value)} pattern="\p{Script=Han}{3,10}" title="请填写 3～10 个汉字"/></label>
-       <button disabled={loading} className="primary">克隆并公开</button>
-       <button type="button" disabled={loading} onClick={()=>{if(version!==r.version)pin(true);showClone(false);}}>取消</button>
-     </form>}
+     {ideasEnabled&&<MarketIdea strategy={detail.package.strategy} key={"idea"+shareCode} author={r.uid} bot={r.bot} version={version}/>}
+     {<Discussion key={shareCode} author={r.uid} bot={r.bot} version={version} owner={owner}/>}
      <nav>{['经营概况','持仓与调研','历史成交','策略与版本','上报记录','涨停记录'].map((n,i)=><button key={n} aria-pressed={page===i} onClick={()=>show(i)}>{n}</button>)}</nav>
      {(page===0||page===3)&&<>
        {!race&&<div className="pm-actions">
          <button type="button" onClick={()=>showLineage(r)}>查看直接衍生作品</button>
          {r.parent&&<button type="button" onClick={()=>showLineage(r.parent!)}>查看同源衍生作品</button>}
        </div>}
-       {r.parent&&<p className="pm-id">克隆自 {identity(r.parent)} · {short(r.parent.version)}　<button className="link-button" disabled={loading||clone} onClick={()=>{if(race)void inspect(r.parent!,r.parent!.version,true,true);else visit(r.parent!,r.parent!.version);}}>查看克隆时的原策略</button></p>}
+       {r.parent&&<p className="pm-id">克隆自 {identity(r.parent)} · {short(r.parent.version)}　<button className="link-button" disabled={loading} onClick={()=>{if(race)void inspect(r.parent!,r.parent!.version,true,true);else visit(r.parent!,r.parent!.version);}}>查看克隆时的原策略</button></p>}
        {!!forks?.length&&<details><summary>从此版本克隆的公开 Bot（{forks.length}）</summary>
-         {forks.map(x=><p className="pm-id" key={identity(x)}><button className="link-button" disabled={loading||clone} onClick={()=>void inspect(x,x.version,true,true)}>{x.name}</button>　{identity(x)}</p>)}
+         {forks.map(x=><p className="pm-id" key={identity(x)}><button className="link-button" disabled={loading} onClick={()=>void inspect(x,x.version,true,true)}>{x.name}</button>　{identity(x)}</p>)}
        </details>}
      </>}
      {page===0&&<>
        <div className="pm-facts">{[['模拟资产',price(r.equity)],['可用现金',price(r.cash)],['累计收益率',percent(r.equity==null?null:r.equity/r.initial-1)],['成交笔数',r.fills]].map(([k,v])=><div key={k}><small>{k}</small><strong>{v}</strong></div>)}</div>
-       {!clone&&<ExecutionSummary value={detail.package.strategy.execution}/>}
-       {!clone&&<MarketRules strategy={detail.package.strategy}/>}
+       {<ExecutionSummary value={detail.package.strategy.execution}/>}
+       {<MarketRules strategy={detail.package.strategy}/>}
        {(detail.package.strategy.mechanical??detail.package.strategy.composite??detail.package.strategy.nativeParameters)!=null&&<small>作者说明</small>}
        <h2>{detail.package.strategy.title}</h2><p>{r.introduction??detail.package.introduction}</p><p>{detail.package.strategy.rules}</p>
 
@@ -685,12 +644,12 @@ export function PublicMarket({race,enter,accounts,publicId,publicVersion,lineage
        dates={standing?list?.dates:undefined} score={standing?.hits}/>}
      {page===2&&race&&<TradeHistory key={identity(r)} trades={detail.state.trades}/>}
      {page===2&&!race&&<SiteTradeHistory key={identity(r)} row={r}/>}
-     {page===4&&<History key={identity(r)} row={r} disabled={loading||clone} inspectVersion={v=>void inspect(r,v,true)}/>}
+     {page===4&&<History key={identity(r)} row={r} disabled={loading} inspectVersion={v=>void inspect(r,v,true)}/>}
      {page===3&&<>
-       <label>策略版本　<select disabled={clone||loading} value={version} onChange={e=>void inspect(r,e.target.value)}>
+       <label>策略版本　<select disabled={loading} value={version} onChange={e=>void inspect(r,e.target.value)}>
        {detail.versions.map(x=><option key={x.seq} value={x.version}>{when(x.stamp)} · {short(x.version)}</option>)}</select></label>
-       {!clone&&<ExecutionSummary value={detail.package.strategy.execution}/>}
-       {!clone&&<MarketRules strategy={detail.package.strategy}/>}
+       {<ExecutionSummary value={detail.package.strategy.execution}/>}
+       {<MarketRules strategy={detail.package.strategy}/>}
        {(detail.package.strategy.mechanical??detail.package.strategy.composite??detail.package.strategy.nativeParameters)!=null&&<h3>作者说明</h3>}
        {detail.package.research&&<details><summary>研究看板</summary><FundResearch study={detail.package.research} reviews={detail.state.journal?.experiments}/></details>}
        <MarkdownDocument>{detail.package.guide}</MarkdownDocument>

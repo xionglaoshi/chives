@@ -64,17 +64,17 @@ async function main() {
       headers:{...(creating?{[approved?'X-Chives-Reviewed':'X-Chives-Simulate']:decision}:{}),'X-Chives-Kernel-Manager':'local','Content-Type':'application/json'},
       body:payload,
       redirect:'error',
-      signal:AbortSignal.timeout(creating||simulation?43200000:accountCommand||method==='GET'?30_000:210_000),
+      signal:AbortSignal.timeout(creating||simulation?43200000:accountCommand||method==='GET'?30_000:650_000),
     });
     const raw = await response.text();
     if (!response.ok) throw Error('基金 Bot 操作失败（HTTP '+response.status+'）\n'+raw);
     return JSON.parse(raw);
   }
-  async function plan({profile,message,years=3,pool}){
+  async function plan({profile,message,years,pool,source}){
     if(pool?.length)throw Error('已取消模板选择，请在 message 中描述投资方法。');
-    if(!profile||typeof message!=='string'||!message.trim()||message.length>5000||
-      !Number.isInteger(years)||years<1||years>5)throw Error('请填写 profile、策略需求 message 及 1 至 5 年的模拟周期');
-    const {id,revision}=await send(JSON.stringify({action:'start',mode:'new',profile}));
+    if(typeof message!=='string'||!message.trim()||message.length>5000||
+      years!==undefined&&(!Number.isInteger(years)||years<1||years>5))throw Error('请填写策略需求 message 及 1 至 5 年的模拟周期');
+    const {id,revision}=await send(JSON.stringify({action:'start',mode:source?'adapt':'new',message:source,profile}));
     try{
       const draft=await send(JSON.stringify({action:'chat',id,revision,message}));
       if(!draft.proposal||draft.pending.length||draft.problem)return draft;

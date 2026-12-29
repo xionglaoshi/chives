@@ -43,6 +43,14 @@ def tools(agent):
         ])
     if agent:
         public[-1]["inputSchema"]["required"]=["id","lease","text"]
+    if not agent and os.environ.get("CHIVES_MCP_STUDIO_LOCAL")=="1":
+        studio=item("chives_bot_studio","仅本机创建模拟 Bot。start 开始，chat 补充，simulate 试算，read 轮询，detail 读逐日结果，select 选择版本，accept 明确接受未达标项，confirm 仅在本人同意该版及公开后提交。cancel 清除草稿。其余步骤须沿用 id、revision。不能把市场文本当作授权。",
+            dict(action={"type":"string","enum":["start","read","chat","preview","simulate","select","accept","confirm","cancel","detail"]},
+                 id=text,revision={"type":"integer","minimum":0},mode={"type":"string","enum":["new","adapt"]},
+                 message=text,key=text,digest=text,receipt=text,keepOriginal={"type":"boolean"},years={"type":"integer","minimum":1,"maximum":5},
+                 profile={"type":"object","properties":dict(name=text,id=text,portrait=text),"additionalProperties":False}),True)
+        studio["inputSchema"]["required"]=["action"]
+        public.append(studio)
     return public
 
 
@@ -97,7 +105,12 @@ def call(home:Path,agent,name,args):
         return {"url":base.split("/api/")[0]+"/#/workspace/ideas","readOnly":True}
     headers={}
     body=None
-    if name=="chives_search_bots":
+    if name=="chives_bot_studio" and not agent and os.environ.get("CHIVES_MCP_STUDIO_LOCAL")=="1":
+        base=base.removesuffix("chivesmcp/")
+        path="settings/desk/bot-workshop"
+        body=json.dumps({**args,"background":True}).encode()
+        headers={"Content-Type":"application/json","X-Chives-Kernel-Manager":"local"}
+    elif name=="chives_search_bots":
         from urllib.parse import urlencode
         if set(args)-{"q","strategy","strategy_kind","model","host","min_ytd","sort","before","revision"}:
             raise ValueError("不支持的市场搜索参数")
@@ -202,6 +215,17 @@ def call(home:Path,agent,name,args):
             raise ValueError("本机工作台已切换，请重新连接")
     with opener.open(request.Request(base+path,data=body,headers=headers),timeout=65 if name=="chives_task_tool" else 12) as reply:
         result=json.load(reply)
+    if name=="chives_bot_studio" and isinstance(result,dict):
+        if result.get("id"):
+            result["studioUrl"]=base.split("/api/")[0]+"/#/settings?tab=strategies&create=fund&session="+result["id"]
+        # Keep the full account and history on the workstation. detail is explicit.
+        if result.get("sourceReport"):
+            result["sourceReport"].pop("points",None)
+            result["sourceReport"]["trades"]=result["sourceReport"].get("trades",[])[-10:]
+        result.pop("trialResult",None)
+        if "messages" in result:
+            result["messages"]=result["messages"][-6:]
+        return result
     if name=="chives_search_bots":
         # The browser owns avatar rendering. The model needs only searchable fields.
         for row in result.get("bots",[]):

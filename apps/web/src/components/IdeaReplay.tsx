@@ -30,7 +30,7 @@ export function IdeaReplay({id,trial,history,events,evidenceFor}:{evidenceFor:Lo
    if(!active||busy)return;
    wait(true);notice('');
    try{
-     if(sessionStorage.getItem('chives.workshop.current'))throw Error('还有未结束的创建会议，请先在 Bot 管理中继续或取消该会议。');
+     if(sessionStorage.getItem('chives.workshop.current'))throw Error('还有未结束的创建会议，请先在 Bot 管理中继续或重新开始。');
      const meeting=await desk<{id:string}>('bot-workshop','POST',{action:'start',mode:'new',idea:{trial,digest:active}});
      sessionStorage.setItem('chives.workshop.current',meeting.id);
      window.location.hash='/settings?tab=strategies&create=fund';

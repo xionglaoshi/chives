@@ -1,3 +1,4 @@
+import {creationRoute} from './creation-model.js';
 import {pathToFileURL} from 'node:url';
 import {answerPlan,numericChecks} from '../answer-plan.js';
 import {embeddedBinary} from './embedded.js';
@@ -184,7 +185,9 @@ export class HostDriver implements HarnessDriver{
   async run(text:string,bot:string,options:ModelCallOptions & {timeoutMs?:number;low?:boolean;mark?:(key:string)=>void}={},sink?:HarnessSink,context?:Context,probe=false){
     if(this.closed||options.signal?.aborted)throw Error('任务已取消');
     const agent=probe?'dsh':this.choice, label=probe?'DeepSeek Harness':this.name, executable=probe?embeddedBinary(this.data):this.binary(agent);
-    if(options.noTools&&!context)context={bot,persona:'',tools:[],market:false,env:{},connections:[]};
+    const route=creationRoute.getStore();
+    if(route&&(!executable||agent!==route.host))throw Error('创建期间宿主已变更或不可用，请恢复连接。');
+    if((options.noTools||route)&&!context)context={bot,persona:'',tools:[],market:false,env:{},connections:[]};
     if(!probe&&/浏览器|桌面|网页|computer.use/i.test(text))text='需要操作网页或桌面时，使用当前宿主已经授权并提供的浏览器自动化或 computer-use 工具。若本会话没有相应工具，请说明限制，网页内容可请用户提供正文或截图。\n\n'+text;
     if(probe&&!executable)throw Error('独立宿主不可用');
     const embedded=probe||this.embedded;
@@ -219,7 +222,8 @@ export class HostDriver implements HarnessDriver{
     const assets=context&&names.length&&['opencode','claude','dsh','codebuddy'].includes(agent)?
       {command:pythonCommand(),args:[join(this.root,'scripts/bot-assets.py'),this.data,context.bot,policy],names}:undefined;
     const args=this.command(agent,pythonCommand(),context,assets);
-    if(agent==='codex'&&options.low)args.splice(-1,0,'-c','model_reasoning_effort="low"');
+    if(agent==='codex'&&route)args.splice(-1,0,'-m',route.model,'-c','model_reasoning_effort="xhigh"');
+    else if(agent==='codex'&&options.low)args.splice(-1,0,'-c','model_reasoning_effort="low"');
     if(agent==='codex'&&context&&!context.market&&!names.length&&!context.connections.length){
       args.splice(-1,0,'-c','web_search="disabled"',...['apps','plugins','memories','browser_use','image_generation']
         .flatMap(key=>['-c','features.'+key+'=false']));
@@ -244,15 +248,16 @@ export class HostDriver implements HarnessDriver{
     }
     const overlay=join(cwd,randomUUID()+'.yml');
     const simplePlugin=join(this.root,'overlays','brief-reply.plugin.mjs');
-    const brief=agent==='dsh'&&!model&&options.low&&existsSync(simplePlugin);
+    const brief=!route&&agent==='dsh'&&!model&&options.low&&existsSync(simplePlugin);
     const offline=agent==='dsh'&&!model&&context&&!context.market&&!assets&&!context.connections.length&&process.env.CHIVES_DSH_MINIMAL!=='0';
-    if(agent==='dsh'&&(!context||context.market||assets||brief||offline)){
+    if(agent==='dsh'&&(!context||context.market||assets||brief||offline||route)){
       const config={serverName:'chives',transport:'stdio',command:pythonCommand(),
         args:[join(this.root,'scripts/chives_mcp.py'),'--port',new URL(this.gateway).port,
           ...(context?.marketTools?['--only',context.marketTools.join(',')]:[])],failOnStartupError:true};
       const servers=[...(!context||context.market?[config]:[]),
         ...(assets?[{...config,serverName:'assets',command:assets.command,args:assets.args}]:[])];
       const insert:object[]=servers.map(config=>({id:'chives-local-'+config.serverName,name:'@deepseek-ai/dsh-mcp-client',config}));
+      if(route)insert.push({id:'chives-creation-model',name:pathToFileURL(join(this.root,'overlays','creation-model.plugin.mjs')).href,config:route});
       if(brief)insert.push({id:'chives-brief-reply',name:pathToFileURL(simplePlugin).href});
       // Headless turns that cannot use tools need neither native tools nor their schemas.
       // Leave sandbox, approval, credentials, provider and accounting untouched.
@@ -272,7 +277,7 @@ export class HostDriver implements HarnessDriver{
     const abort=cancellation(child);
     options.signal?.addEventListener('abort',abort,{once:true});
     let timedOut=false;
-    const timer=setTimeout(()=>{timedOut=true;abort();},options.timeoutMs??150_000);
+    const timer=setTimeout(()=>{timedOut=true;abort();},route?Math.max(options.timeoutMs??0,600_000):options.timeoutMs??150_000);
     const done=new Promise<number|null>((accept,reject)=>{child.once('error',reject);child.once('close',accept);});
     const stream=createInterface({input:child.stdout,crlfDelay:Infinity});
     const messages:string[]=[];

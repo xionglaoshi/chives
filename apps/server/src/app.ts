@@ -186,7 +186,9 @@ import {prepareFundInstall,installedStrategy} from './bots/fund-install.js';
 import {creationScanCutoff,connectedTrial,simulateCreation,historyWindow,verifiedCreation} from './strategies/creation-history.js';
 import {mkdtempSync as trialTemp,writeFileSync as trialWrite,rmSync as trialRemove} from 'node:fs';
 import {tmpdir as trialTmpdir} from 'node:os';
-import {BotWorkshop,questions} from './bots/workshop.js';
+import {CreationStudio} from './bots/creation-studio.js';
+import {creationRoute,creationModel} from './harness/creation-model.js';
+import {questions} from './bots/workshop.js';
 import {MarketSync,checkPublicRules,MissingMarketRecord} from './market-sync.js';
 
 import { HttpConnector } from './harness/http-connector.js';
@@ -560,7 +562,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
   const officialStrategies=fundCatalog(config.repoRoot);
   const ideasEnabled=process.env.CHIVES_DISABLE_IDEAS!=='1';
   const research=ideasEnabled?new Research(store.db):undefined;
-  const workshop=new BotWorkshop([]);
+  const workshop=new CreationStudio(config.dataDir);
   const operatingTexts=loadFundOperatingTexts(config.repoRoot);
   const fundOperatingText=(fund:ReturnType<typeof readInstalledFund>)=>expandLegacyFundOperatingText(fund,
     fund.identity.legacy?operatingTexts[fundExecutor(fund.strategy)]:undefined);
@@ -1372,7 +1374,8 @@ export function createApp(options: CreateAppOptions): ChivesApp {
       },
     }));
   }
-  async function runCreationTrial(spec:FundStrategy,binding:string,years:number,signal:AbortSignal){
+  async function runCreationTrial(spec:FundStrategy,binding:string,years:number,signal:AbortSignal,progress?:(n:number,total:number)=>void){
+    let dayIndex=0,dayCount=0;
     const key=fundScanKey(spec);
     const started=now();
     const through=desk.closedDates(started,desk.dates.length).at(-1)??'';
@@ -1398,7 +1401,9 @@ export function createApp(options: CreateAppOptions): ChivesApp {
         binding,years,{
         ...range,calendar:desk.dates,daily:waves.daily,repoRoot:config.repoRoot,strategy:spec.id,configuration:spec,
         ...(windows?{window:windows.load,windowStats:windows.stats}:{}),
+        checkpoint:async()=>{progress?.(++dayIndex,dayCount);},
         preflight:async(dayList:readonly string[])=>{
+          dayCount=dayList.length+1;
           if(windows)await windows.prepareTrial(dayList,range.from);
           else await evidence.prepareDistributions(through,range.from,dayList);},
         signal,
@@ -3928,19 +3933,72 @@ export function createApp(options: CreateAppOptions): ChivesApp {
           const owner={ownerId:market.uid,catalogWorkshop:true as const};
           try{
             const body=await readJsonObject(request);
-            result=body.action==='cancel'?workshop.cancel(body.id,id=>discardWorkshopReservation(fundRoot,id)):
-              await workshop.handle(body,{
+            const through=desk.closedDates(now(),desk.dates.length).at(-1)??'';
+            const route=['read','detail','cancel'].includes(String(body.action))?undefined:creationModel(host.selected,effectiveModel().model);
+            const binding=(v:{requestId:string;package:Parameters<typeof fundPackageDigest>[0]},research=false)=>
+              JSON.stringify([market.uid,v.requestId,fundPackageDigest(v.package),route,research?'research':'formal']);
+            const handle=()=>workshop.handle(body,{
               ...(trials?{seed:(trial:string,digest:string)=>trials.seed(market.uid,trial,digest)}:{}),
+              owner:market.uid,through,discard:id=>discardWorkshopReservation(fundRoot,id),
+              used:registry.list().map(b=>({id:b.id,name:displayFor(b.id)?.name??b.name,introduction:'',
+                portrait:store.settings.get<string>('bot.portrait/'+b.id)??b.portrait_id??''})),
               ask:(message,signal)=>host.workshopTurn(message,signal),
               market,portraits:portraitCatalog().map(p=>p.id),
-              preview:async value=>previewFundPackage(value,await verifyCreationContext(value,owner)),
-              simulate:async(value,years,signal)=>runCreationTrial(installedStrategy(value.package,value.package.id,value.package.name),
-                JSON.stringify([owner.ownerId,value.requestId,fundPackageDigest(value.package),effectiveModel().model]),years,signal),
-              install:async (value,signal,idea,source,trial)=>{
-                if(!trial)throw Error('缺少历史模拟结果');
-                const carry=verifiedCreation(joinPath(config.dataDir,'creation-history'),
-                  JSON.stringify([owner.ownerId,value.requestId,fundPackageDigest(value.package),effectiveModel().model]),trial,
-                  desk.closedDates(now(),desk.dates.length).at(-1)??'');
+              preview:async value=>{
+                if(!fundUsage.budget('*').enabled||center.disabled().has('tools/fund_revision'))
+                  throw Error('请先启用模拟账户预算及每周策略复盘工具。');
+                return previewFundPackage(value,await verifyCreationContext(value,owner));
+              },
+              run:(v,years,signal,research,progress)=>runCreationTrial(installedStrategy(v.package,v.package.id,v.package.name),
+                binding(v,research),years,signal,progress),
+              load:(v,t)=>verifiedCreation(joinPath(config.dataDir,'creation-history'),binding(v),t,
+                desk.closedDates(now(),desk.dates.length).at(-1)??''),
+              benchmark:async dates=>{
+                const rows=await Promise.all([...new Set(dates.map(d=>d.slice(0,4)))].map(y=>
+                  compass.benchmark(y+'-01-01',y+'-12-31',through)));
+                return new Map(rows.flat().map(x=>[x.date,x.close]));
+              },
+              rehearse:async (value,carry,source)=>{
+                const publisherId=source?.code.split('@')[1]?.split('/')[0];
+                const context=await verifyCreationContext(value,source&&publisherId?{...owner,workshopSource:{pkg:source.pkg,publisherId}}:owner);
+                const root=trialTemp(joinPath(trialTmpdir(),'chives-studio-preview-'));
+                try{
+                  const identity=installFundPackage(value,{...context,installationRoot:root,...carry});
+                  const fund=readInstalledFund(root,identity.id);
+                  const account=new WaveFund(config.repoRoot,root,identity.id,fund.strategy.id,true,fund.strategy,identity.accountId,fund.paths.fund);
+                  const report=account.report(),last=carry.historicalClose.at(-1)!;
+                  if(!account.running||report.replayThrough!==last.date||report.last?.equity!==last.equity||
+                    report.last?.cash!==last.cash||report.days!==carry.historicalClose.length||
+                    report.trades.length!==carry.historicalClose.reduce((n,d)=>n+d.trades.length,0)||
+                    account.strategySelectionHistory()?.dates.length!==report.days||!fund.originalCards?.layout?.length)
+                    throw Error('隔离试装未通过账户与选股历史核对。');
+                }finally{trialRemove(root,{recursive:true,force:true});}
+              },
+              record:(id,rows)=>{
+                const instance=localFunds.get(id)?.identity.instanceId;
+                if(!instance)throw Error('尚未找到已安装的研究档案。');
+                const prior=studyHistory(instance);
+                if(!prior.some(r=>r.stage.includes('轮逐日回放'))){
+                  store.settings.set('fund.study.progress/'+instance,[...rows,...prior]);
+                  market.capture(id);
+                }
+              },
+              sync:async id=>{
+                try{
+                  await market.flush(true);
+                  const row=market.status().bots.find(b=>b.bot===id);
+                  return !!row&&typeof row.seq==='number'&&row.seq>0&&row.ack===row.seq;
+                }catch{return false;}
+              },
+              verify:(id,trial)=>{
+                const fund=localFunds.get(id),account=accounts.get(id),report=account?.report();
+                if(!fund||!account?.running||!reviewEnabled(fund)||!localFundCards.has(id)||
+                  !report||account.strategySelectionHistory()?.dates.length!==trial.days||report.replayThrough!==trial.through||report.days<trial.days||
+                  report.last?.date===trial.through&&report.last.equity!==trial.equity)
+                  throw Error('账户已提交，自动运行、历史接续或周复盘尚未通过复核，请恢复后重试验收。');
+              },
+              install:async (value,signal,idea,source,trial,carry)=>{
+                if(!trial||!carry)throw Error('缺少核验后的正式模拟数据');
                 const preview=previewFundPackage(value,await verifyCreationContext(value,owner));
                 if(preview.id!==value.package.id)throw Error('此 ID 已使用，请修改英文名并重新预览。');
                 signal.throwIfAborted();
@@ -3950,6 +4008,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
                 return created;
               },
             });
+            result=await (route?creationRoute.run(route,handle):handle());
           }catch(error){
             throw new AppError(400,'workshop',error instanceof Error?error.message:'创建Bot请求失败');
           }

@@ -19,7 +19,7 @@ from chives_data.mcp_server import main
 
 if __name__ == "__main__":
     # Only this invocation may select task access or the dedicated Hermes bridge.
-    for key in ("CHIVES_MCP_ASSIST", "CHIVES_MCP_HERMES_ASSETS", "CHIVES_MCP_WORKBENCH"):
+    for key in ("CHIVES_MCP_STUDIO_LOCAL", "CHIVES_MCP_ASSIST", "CHIVES_MCP_HERMES_ASSETS", "CHIVES_MCP_WORKBENCH"):
         os.environ.pop(key, None)
     if "--hermes-assets" in sys.argv:
         if len(sys.argv)!=2:
@@ -49,6 +49,8 @@ if __name__ == "__main__":
         if not address:
             raise SystemExit("无法确认本机工作台身份，请启动后重连")
         os.environ["CHIVES_MCP_WORKBENCH"]=str(location.parents[1])
+        if not assisting:
+            os.environ["CHIVES_MCP_STUDIO_LOCAL"]="1"
         port=str(address["gateway"])
         sys.argv.extend(["--port",port])
     raise SystemExit(main())

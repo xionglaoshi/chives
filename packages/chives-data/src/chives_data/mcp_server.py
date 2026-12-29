@@ -156,9 +156,9 @@ def build_server(
                 entry['inputSchema']['required'].remove('lease')
                 entry['description']='使用当前工作台任务的 id，传 tool=list 和 arguments={} 查看可用岗位工具，再按授权执行。'
             local.add(entry['name'])
-            read=entry['name'] not in ('chives_next_task','chives_answer','chives_task_tool')
+            read=entry['name'] not in ('chives_bot_studio','chives_next_task','chives_answer','chives_task_tool')
             tool_objects.append(types.Tool(**entry,annotations=types.ToolAnnotations(readOnlyHint=read,
-                destructiveHint=False,idempotentHint=read,openWorldHint=read)))
+                destructiveHint=entry["name"]=="chives_bot_studio",idempotentHint=read,openWorldHint=read or entry["name"]=="chives_bot_studio")))
 
     @server.list_tools()
     async def list_tools() -> list[types.Tool]:

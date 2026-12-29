@@ -29,30 +29,21 @@ async function fixture(compact=false,skip=false){
     await act(async()=>{await vi.advanceTimersByTimeAsync(10000);});
   };
 }
-it('updates the visible ledger but pins an open clone and rejects an older offline response',async()=>{
+it('sends a pinned share code to the studio and rejects older market updates',async()=>{
   const advance=await fixture();
   fireEvent.click(screen.getByText('持仓与调研'));
   fireEvent.click(screen.getByText('克隆此策略'));
-  const input=screen.getByRole('textbox') as HTMLInputElement;
-  fireEvent.change(input,{target:{value:'新名字'}});
+  expect(sessionStorage.getItem('market.clone')).toBe('chivesmcp:example@u_12345/v1');
+  expect(location.hash).toContain('create=fund');
   await advance(2);
   expect(screen.getByText(/200 股/)).toBeTruthy();
-  expect(input.value).toBe('新名字');
-  expect(screen.getByText(/固定为 v1/)).toBeTruthy();
-  const notice=screen.getByText(/将克隆选定版本/);
-  expect(notice.querySelectorAll('strong')[0]?.title).toBe('v1');
-  expect(notice.querySelectorAll('strong')[1]?.title).toBe('v2');
   await advance(1,true);
   expect(screen.getByText(/保留当前数据/)).toBeTruthy();
-  expect(screen.getByText(/200 股/)).toBeTruthy();
   await advance(3);
   expect(screen.getByText(/300 股/)).toBeTruthy();
-  expect(notice.querySelectorAll('strong')[0]?.title).toBe('v1');
-  expect(notice.querySelectorAll('strong')[1]?.title).toBe('v3');
   expect(screen.queryByText(/保留当前数据/)).toBeNull();
-  fireEvent.click(screen.getByText('取消'));
-  fireEvent.click(screen.getByText('经营概况'));
-  expect(screen.getByText('版本1')).toBeTruthy();
+  expect(sessionStorage.getItem('market.clone')).toBe('chivesmcp:example@u_12345/v1');
+  sessionStorage.removeItem('market.clone');location.hash='';
 });
 it('keeps expanded history entries through a new upload and reconnects after offline cache',async()=>{
   const advance=await fixture();
@@ -318,41 +309,12 @@ it('preserves the current page during an interruption and resumes on reconnect',
   expect(screen.queryByRole('alert')).toBeNull();
 });
 
-it.each([true,false])('keeps the clone receipt stable after a lost response and prevents edits during publication (storage=%s)',async storage=>{
-  vi.stubGlobal('prompt',vi.fn(()=> '3'));
-  if(!storage)vi.stubGlobal('sessionStorage',new Proxy({},{get(){throw Error('storage disabled');}}));
-  else sessionStorage.clear();
+it('does not fall back to immediate publication when session storage is unavailable',async()=>{
+  vi.stubGlobal('sessionStorage',new Proxy({},{get(){throw Error('storage disabled');}}));
   await fixture();
   fireEvent.click(screen.getByText('克隆此策略'));
-  const input=screen.getByPlaceholderText('3～10 个汉字，同名时必填') as HTMLInputElement;
-  const requests:{requestId:string,name:string,version:string}[]=[];
-  let fail!:()=>void;
-  const previous=globalThis.fetch;
-  vi.stubGlobal('fetch',(url:string,init:RequestInit)=>{
-    if(!url.endsWith('/clone'))return previous(url,init);
-    requests.push(JSON.parse(String(init.body)));
-    return new Promise((_,reject)=>{fail=()=>reject(Error('回执丢失'));});
-  });
-  const rename=(value:string)=>fireEvent.change(input,{target:{value}});
-  for(const [key,value] of [['单票上限 %','10'],['总仓上限 %','60'],['最多持股数','6']])
-    fireEvent.change(screen.getByLabelText(key!),{target:{value}});
-  rename('复核者');
-  for(const name of ['复核者','复核者','观察者']){
-    rename(name);
-    fireEvent.click(screen.getByText('克隆并公开'));
-    expect(input.disabled).toBe(true);
-    expect((screen.getByText('取消') as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByText(/返回榜单/) as HTMLButtonElement).disabled).toBe(true);
-    await act(async()=>fail());
-    expect(input.disabled).toBe(false);
-    rename('临时名');
-  }
-  expect(requests).toHaveLength(3);
-  expect(requests[0]).toMatchObject({execution:{maxSinglePct:10,maxTotalPct:60,maxPositions:6}});
-  expect(requests[0].version).toBe('v1');
-  expect(requests[1]).toEqual(requests[0]);
-  expect(requests[2].requestId).not.toBe(requests[0].requestId);
-  if(storage)sessionStorage.clear();
+  expect(screen.getByText(/会话存储不可用/)).toBeTruthy();
+  expect(screen.queryByText('克隆并公开')).toBeNull();
 });
 
 it('opens ranked touches with exchange timestamps and the holding before each print',async()=>{

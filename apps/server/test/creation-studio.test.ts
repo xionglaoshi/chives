@@ -1,0 +1,104 @@
+import {expect,it,vi} from 'vitest';
+import {randomUUID} from 'node:crypto';
+import {mkdtempSync,rmSync,writeFileSync,existsSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {CreationStudio} from '../src/bots/creation-studio.js';
+import {questions} from '../src/bots/workshop.js';
+import {grade,smallGain} from '../src/bots/studio-results.js';
+import {selectionFrame} from '../src/strategies/selection-history.js';
+import {creationModel,creationRoute} from '../src/harness/creation-model.js';
+import {previewFundPackage} from '../src/bots/fund-install.js';
+
+const layout=[{id:'qualified',label:'今日入选'},{id:'planned',label:'待买入'},{id:'exited',label:'已退出'}];
+const answers=Object.fromEntries(Object.keys(questions).map(k=>[k,'明确使用九项财务改善规则，按日核对风控。']));
+const plan={execution:{maxSinglePct:10,maxTotalPct:50,maxPositions:5,fixedAllocationPct:10},title:'财务修复',kind:'financial',minimumScore:8,layout};
+const suggestion={name:'修复基金',id:'repair_fund',portrait:'man-01',introduction:'跟踪财务改善。'};
+const from='2023-12-25',through='2026-12-25';
+function fixture(goal=0){
+ const dir=mkdtempSync(join(tmpdir(),'studio-')),studio=new CreationStudio(dir);
+ const payload={reply:'设计完成',answers,plan,suggestion,estimate:42,test:{returnPct:goal}};
+ const ask=vi.fn(async (message:string)=>message.includes('为以下已定稿')?'本策略依据财务改善和估值复核信号。':
+   message.startsWith('作为研究员')?'{"ideas":[]}':message.startsWith('用中文')?'分析与建议':JSON.stringify(payload));
+ const install=vi.fn(async()=>({id:suggestion.id}));
+ let active=0,peak=0;
+ const formal=new Set<string>();
+ const c:Parameters<CreationStudio['handle']>[1]={ask,install,owner:'local',used:[],portraits:['man-01','woman-01'],through,
+   market:{read:vi.fn(),cloneSpec:vi.fn()},preview:async value=>previewFundPackage(value,
+    {installationRoot:dir,ownerId:'local',reservedIds:[],reservedNames:[],now:new Date(),catalogWorkshop:true}),
+   run:vi.fn(async(v,years,signal,research)=>{
+     const id=randomUUID();if(!research)formal.add(id);
+     peak=Math.max(peak,++active);await new Promise(r=>setTimeout(r,1));active--;signal.throwIfAborted();
+     const equity=research?2100000:v.package.strategy.execution!.trailingStopPct?2040000:2000000;
+     return {id,receipt:id,years,from,through,days:2,expected:2,trades:0,equity,drawdown:.1,allowed:true,reason:'已核账',
+       daily:[from,through].map((date,i)=>({date,equity:i?equity:1e6,holdings:0,cash:1e6,fills:[],selected:[]}))};
+   }),load:(_v,t)=>{
+     expect(formal.has(t.id)).toBe(true);
+     return {historicalClose:[from,through].map((date,i)=>({date,equity:i?t.equity:1e6,cash:1e6,positions:[],pending:[],trades:[]} as any)),
+       selections:[from,through].map(date=>selectionFrame({date,generated:date,version:'case',picks:[],stocks:[],coverage:{status:'complete',valid:1,expected:1}}))};
+   },benchmark:async()=>new Map(),verify:vi.fn(),discard:vi.fn()};
+ let d:any;
+ async function step(action:string,extra:object={}){
+   d=await studio.handle({id:d?.id,revision:d?.revision,action,...extra},c);return d;
+ }
+ const design=async()=>{
+   await step('start');
+   expect(d.messages.length).toBe(1);
+   await step('chat',{message:'基于财务改善，按标准筛选。'});
+   expect(d.problem).toBeFalsy();expect(d.minutes).toBe(42);
+   await step('simulate',{digest:d.proposal.digest});
+   expect(d.problem).toBeFalsy();expect(peak).toBe(2);
+   return d;
+ };
+ return {step,design,dir,c,ask,install,clear:()=>rmSync(dir,{recursive:true,force:true})};
+}
+it('separates hindsight, runs at most three adjustments, records acceptance and binds delivery to the exact trial',async()=>{
+ const f=fixture(500);
+ try{
+   let d=await f.design();
+   expect(d.round).toBe(4);expect(d.reference).toBeCloseTo(110);
+   expect(d.versions.find((v:any)=>v.warning&&v.gain===4)).toMatchObject({gain:4,base:'P1'});
+   const resumed:any=await new CreationStudio(f.dir).handle({action:'read',id:d.id},f.c);
+   expect(resumed.round).toBe(4);
+   await expect(new CreationStudio(f.dir).handle({action:'read',id:d.id},{...f.c,owner:'other'})).rejects.toThrow('此用户');
+   d=await f.step('select',{key:'P2'});expect(d.authorization).toBeUndefined();
+   d=await f.step('confirm',{digest:d.proposal.digest});expect(f.install).not.toHaveBeenCalled();
+   d=await f.step('accept',{key:'P2'});
+   expect(d.problem).toBeFalsy();expect(d.board).toHaveLength(3);expect(d.authorization.study).toBeGreaterThan(1);
+   const approved=d.authorization;
+   d=await f.step('confirm',{...approved,receipt:'research'});expect(f.install).not.toHaveBeenCalled();
+   d=await f.step('confirm',approved);expect(d.created).toBe(suggestion.id);
+   await f.step('confirm',approved);expect(f.install).toHaveBeenCalledTimes(1);
+   expect((f.install.mock.calls[0] as any)[0].package.research.primary).toBe('P2');
+ }finally{f.clear();}
+});
+it('keeps receipts on an explanation, resets them on a rule change and deletes a restarted session',async()=>{
+ const f=fixture();
+ try{
+   let d=await f.design();expect(d.round).toBe(1);
+   d=await f.step('select',{key:'P1'});expect(d.authorization).toBeTruthy();
+   f.ask.mockResolvedValueOnce(JSON.stringify({reply:'解释',answers:{},intent:'explain'}));
+   const prior=d.authorization;
+   d=await f.step('chat',{message:'为何退出'});expect(d.authorization).toEqual(prior);
+   d=await f.step('chat',{message:'改变规则'});expect(d.authorization).toBeUndefined();
+   d=await f.step('select',{key:'P1'});expect(d.authorization).toBeUndefined();
+   const file=join(f.dir,'creation-sessions',d.id+'.json');await f.step('cancel');expect(existsSync(file)).toBe(false);
+ }finally{f.clear();}
+});
+it('keeps the five point boundary and does not waive missing evidence or nonpositive targets',()=>{
+ expect(smallGain({gain:5,trial:{years:3}} as any)).toBe(false);
+ expect(smallGain({gain:4.9,trial:{years:2}} as any)).toBe(false);
+ const t={allowed:true,from,through,equity:1e6,drawdown:.15,days:2,expected:2} as any;
+ expect(grade(t,{returnPct:null,drawdown:15} as any,0).target).toBeNull();
+ expect(()=>grade({...t,allowed:false},{} as any,100)).toThrow();
+});
+it('uses the highest ranked visible capable model inside one async creation context only',async()=>{
+ const f=fixture();
+ try{
+   const models=['first','second','third'].map((slug,i)=>({slug,priority:i,visibility:'list',supported_reasoning_levels:i?[{effort:'xhigh'}]:[]}));
+   writeFileSync(join(f.dir,'models_cache.json'),JSON.stringify({models}));
+   const route=creationModel('codex','',f.dir);expect(route.model).toBe('second');
+   const task=creationRoute.run(route,async()=>{await Promise.resolve();expect(creationRoute.getStore()).toEqual(route);});
+   expect(creationRoute.getStore()).toBeUndefined();await task;
+ }finally{f.clear();}
+});
