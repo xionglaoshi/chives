@@ -40,6 +40,7 @@ export function replayBasis(archive:readonly ValuationRow[],current:readonly Val
 
 export async function compareFundRules(input:ComparisonInput,
   repoRoot:string,before:FundStrategy,after:FundStrategy,loadWaveBase?:(day:string)=>Promise<WaveDay|undefined>){
+  if(before.intraday||after.intraday)throw Error('盘中方案须通过分钟复盘工具比较，仅能保存研究结果');
   if(!loadWaveBase&&[before,after].some(spec=>fundExecutor(spec)==='zhushenglang'))
     throw Error('主升浪规则修订对照需要原版策略快照');
   const directory=mkdtempSync(join(tmpdir(),'chives-rule-comparison-'));

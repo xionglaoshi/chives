@@ -1,3 +1,4 @@
+import {intradayRule,minuteExecution} from '../api/intraday.js';
 import {executionPolicy} from '../api/execution.js';
 import { randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
@@ -45,6 +46,7 @@ export const fundStrategySchema = z.strictObject({
   assessment:z.strictObject({mode:z.literal('veto-v1'),thesis:nonempty.max(1800),entry:nonempty.max(1800),
     invalidation:nonempty.max(1800)}).optional(),
   nativeParameters:z.record(z.string(),z.number()).optional(),
+  intraday: intradayRule.optional(),
   mechanical: mechanicalStrategy.optional(),
   composite: compositeStrategy.optional(),
 }).superRefine((spec,ctx)=>{
@@ -55,6 +57,11 @@ export const fundStrategySchema = z.strictObject({
   if(spec.assessment&&!spec.execution?.fixedAllocationPct)
     ctx.addIssue({code:'custom',message:'模型审查需要明确固定仓位比例'});
   const builtIn=builtInExecutors.some(id=>id===spec.id);
+  if(spec.intraday){
+    if(builtIn||spec.executor||spec.mechanical||spec.composite||spec.nativeParameters||spec.assessment||spec.cadence!=='daily')
+      ctx.addIssue({code:'custom',message:'盘中事件必须作为独立规则执行'});
+    try{minuteExecution(spec.execution);}catch(e){ctx.addIssue({code:'custom',message:e instanceof Error?e.message:'盘中仓位无效'});}
+  }
   if(spec.executor&&(spec.mechanical||spec.composite||builtIn&&(spec.executor!==spec.id||!spec.nativeParameters)))
     ctx.addIssue({code:'custom',path:['executor'],message:'专用执行器副本须使用独立策略 ID'});
   if(spec.nativeParameters)validateFundNativeParameters(spec.executor,spec.nativeParameters,(field,message)=>
@@ -65,7 +72,7 @@ export const fundStrategySchema = z.strictObject({
     ['dividend','value','momentum','lowvol'].includes(canonical)?'monthly':'daily';
   if(spec.executor&&spec.cadence!==cadence)
     ctx.addIssue({code:'custom',path:['cadence'],message:'专用执行器沿用原策略周期'});
-  if(!builtIn&&!spec.executor&&!spec.mechanical&&!spec.composite)
+  if(!builtIn&&!spec.executor&&!spec.mechanical&&!spec.composite&&!spec.intraday)
     ctx.addIssue({code:'custom',path:['mechanical'],message:'策略没有可执行规则，请登记机械规则或接入共享策略引擎'});
   if(spec.composite&&(builtIn||spec.mechanical||spec.cadence==='financial'))
     ctx.addIssue({code:'custom',path:['composite'],message:'复合策略须独立登记，且使用日、周或月调仓'});

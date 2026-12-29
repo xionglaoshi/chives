@@ -50,7 +50,7 @@ export function hindsight(history:FundDay[]):OutcomeReview{
   }
   return {trades,earlyExits,missedPct,pullbackPct,losses,worstLoss};
 }
-export type TrialSummary={phase?:Phase;policy?:string;study?:ReturnType<SignalStudy['results']>;
+export type TrialSummary={minute?:import('./minute-replay.js').MinuteStudy;phase?:Phase;policy?:string;study?:ReturnType<SignalStudy['results']>;
   stress?:ReturnType<typeof riskStudy>;outcome?:OutcomeReview;excludedCount?:number;daily?:{date:string;equity:number|null;cash:number;holdings:number;selected:string[];fills:string[]}[];id:string;years:number;from:string;through:string;days:number;expected:number;
   trades:number;equity:number|null;drawdown:number|null;allowed:boolean;reason:string;receipt:string};
 export async function connectedTrial<T>(response:import('node:http').ServerResponse,run:(signal:AbortSignal)=>Promise<T>){

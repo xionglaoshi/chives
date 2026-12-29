@@ -189,6 +189,7 @@ import {prepareFundInstall,installedStrategy} from './bots/fund-install.js';
 import {creationScanCutoff,connectedTrial,simulateCreation,historyWindow,verifiedCreation} from './strategies/creation-history.js';
 import {mkdtempSync as trialTemp,writeFileSync as trialWrite,rmSync as trialRemove} from 'node:fs';
 import {tmpdir as trialTmpdir} from 'node:os';
+import {minuteService} from './bots/minute-workshop.js';
 import {CreationStudio} from './bots/creation-studio.js';
 import {creationRoute,creationModel} from './harness/creation-model.js';
 import {questions} from './bots/workshop.js';
@@ -1378,6 +1379,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
     }));
   }
   async function runCreationTrial(spec:FundStrategy,binding:string,years:number,signal:AbortSignal,phase:Phase,progress?:(n:number,total:number)=>void,studyEnd?:string){
+    if(spec.intraday)throw Error('盘中策略请使用分钟研究，不能套用日线撮合或建账');
     let dayIndex=0,dayCount=0;
     const key=fundScanKey(spec);
     const shared=phase==='delivery'?undefined:searchInputs.getStore();
@@ -3969,7 +3971,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
                 }
                 return texts.join('\n\n');
               },
-              owner:market.uid,through,discard:id=>discardWorkshopReservation(fundRoot,id),
+              minute:minuteService(config.repoRoot,desk.dates,through),owner:market.uid,through,discard:id=>discardWorkshopReservation(fundRoot,id),
               used:registry.list().map(b=>({id:b.id,name:displayFor(b.id)?.name??b.name,introduction:'',
                 portrait:store.settings.get<string>('bot.portrait/'+b.id)??b.portrait_id??''})),
               ask:(message,signal)=>host.workshopTurn(message,signal),

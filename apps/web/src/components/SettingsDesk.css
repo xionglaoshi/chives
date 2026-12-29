@@ -183,3 +183,5 @@ html[data-font-size=large] #root{zoom:1.1;height:90.91vh}html[data-font-size=sma
     --switch-off: GrayText;
   }
 }
+
+.desk-settings.desk-fund-studio { grid-template-columns: minmax(0, 1fr); }

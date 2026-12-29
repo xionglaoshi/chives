@@ -18,6 +18,8 @@ type Version={key:string;group:number;round:number;label:string;from:string;thro
   stress?:{segments:number[];withoutBestPct:number;doubledCostPct:number;empty:number};
   outcome?:{trades:number;losses:number;earlyExits:number;pullbackPct:number};gaps:string[];warning:boolean;gain?:number;overall?:number;base?:string;exclusions?:number;execution:object};
 type Session={report?:ReportInfo;parentReport?:string;hasBrief?:boolean;id:string;revision:number;model:string;mode:string;status:string;busy:boolean;stage:number;stages:number[];
+  capability?:{canDraft:boolean;compiled:boolean;ready:boolean;days:number;available:number;through:string;latest:string;
+    from:string;firstGap:string;issue?:string;scope:string;checks:string[][];example:Record<string,string>};
   minutes?:number;manual:Profile;profile:Profile;round:number;group:number;messages:{text:string;role:string}[];
   answers:Record<string,string>;pending:string[];problem?:string;sourceReport?:{name:string;code:string;logic:string;rules:string;
     points:Day[];analysis:string;through?:string;concentration?:number;trades:{date:string;name:string;side:string;price:number;shares:number}[]};
@@ -159,8 +161,9 @@ export function BotStudio({data}:{data:Data}){
  const pending=s?.pending??[],picked=s?.verified;
  const profile={...form,id:canonical(form.id.trim()),name:form.name.trim()};
  const changed=!!s?.manual&&(['name','id','portrait'] as const).some(k=>profile[k]!==s.manual[k]);
+ const minute=s?.capability;
  const approved=!!s?.authorization&&!changed&&!s.problem&&!busy&&!delivery;
- const reason=validate?testReason:approved?'将公开策略、研究摘要及模拟历史':busy?'总顾问正在处理，请稍候':changed?'保存资料并核对定稿':s?.problem||
+ const reason=validate?testReason:minute?.compiled?'分钟研究可查看看板，正式创建还需核实盘口及实时经营。':approved?'将公开策略、研究摘要及模拟历史':busy?'总顾问正在处理，请稍候':changed?'保存资料并核对定稿':s?.problem||
    (!s?.proposal?'请与总顾问补齐策略规则，完成历史模拟':!s.ended?'请先完成历史模拟':picked?.gaps.length&&s.accepted!==picked.key?'请先明确接受未达标项':'请在对话中选用已测试的版本并核对工作台');
  function apply(next:Session,restoreForm=false){
    set(next);
@@ -218,9 +221,12 @@ export function BotStudio({data}:{data:Data}){
    return ()=>{active=false;window.clearTimeout(timer);};
  },[s,offline,sending]);
  useEffect(()=>{if(!log.current)return;
-   if(s?.report){const board=log.current.querySelector('.idea-board, [data-result]');board?.scrollIntoView({block:'start'});}
+   const target=s?.report?log.current.querySelector('[data-result]'):
+     !error&&!s?.problem&&s?.capability?.canDraft?log.current.querySelector('.cs-capability'):null;
+   // Scroll only the transcript. Moving the outer settings scroller can put the title under the global toolbar.
+   if(target)log.current.scrollTop+=target.getBoundingClientRect().top-log.current.getBoundingClientRect().top-12;
    else if(s?.sourceReport&&s.messages.length===1)log.current.scrollTop=0;
-   else log.current.scrollTop=log.current.scrollHeight;},[s?.messages.length,s?.revision,error,s?.sourceReport?.code]);
+   else log.current.scrollTop=log.current.scrollHeight;},[s?.messages.length,s?.revision,error,s?.sourceReport?.code,s?.report?.id,s?.busy]);
  async function send(action:string,extra:Record<string,unknown>={}){
    if(busy)return;
    const current=++epoch.current;
@@ -228,7 +234,7 @@ export function BotStudio({data}:{data:Data}){
    try{
      const next=await post({id:s?.id,revision:s?.revision,action,
        ...(['start','chat','preview'].includes(action)?{profile}:{}),
-       background:['chat','simulate','confirm','select','accept','preview'].includes(action),...extra});
+       background:['chat','minuteDraft','simulate','confirm','select','accept','preview'].includes(action),...extra});
      if(current!==epoch.current)return;
      if(action==='end'){
        sessionStorage.removeItem(testKey);location.replace('#/workspace/ideas');return;
@@ -315,17 +321,38 @@ export function BotStudio({data}:{data:Data}){
         <div className="cs-choices"><button className="bm-main" disabled={busy} onClick={()=>void send('end')}>结束测试</button>
         <button className="bm-main" disabled={busy} onClick={()=>void send('fork',{reportId:s.report!.id})}>创建Bot</button></div>
       </div>}
-      {s?.parentReport&&<details onToggle={e=>showParent(e.currentTarget.open)}><summary>原始验证看板</summary>{parentOpen&&<StrategyReport id={s.parentReport}/>}</details>}
-      {validate&&s.proposal&&!busy&&!s.report&&!s.goals.blocked&&<button className="bm-main" onClick={()=>void send('simulate',{digest:s.proposal!.digest})}>重新验证原策略</button>}
+      {s?.parentReport&&<details onToggle={e=>showParent(e.currentTarget.open)}><summary>{minute?.compiled?'查看盘中研究看板':'原始验证看板'}</summary>{parentOpen&&<StrategyReport id={s.parentReport}/>}</details>}
+      {s&&!busy&&!s.report&&(minute||s.goals.blocked)&&<section className="cs-report cs-capability" aria-label="规则与数据检查">
+        <header><strong>{minute?'盘中规则检查':'策略规则待确认'}</strong>
+          {minute&&<span>{minute.compiled?'已编译':'待确认'} · 研究模拟</span>}</header>
+        {minute&&<>
+          <ul>{minute.checks.map(([label,status])=><li key={label}><span>{label}</span><small>{status}</small></li>)}</ul>
+          {minute.days>0?<div><p>{minute.from} 至 {minute.through}　{minute.available} / {minute.days} 个交易日</p>
+            <progress max={minute.days} value={minute.available} aria-label="分钟数据覆盖"/></div>:<p>{minute.issue||'本机尚未导入一分钟行情，原稿已保留。'}</p>}
+          {minute.days>0&&minute.issue&&<small>{minute.issue}</small>}
+          {minute.firstGap&&<small>首个缺失交易日为 {minute.firstGap}，补齐后可重新检查。</small>}
+          {minute.through&&minute.through!==minute.latest&&<small>最近收盘为 {minute.latest}，研究区间以已有分钟资料为准。</small>}
+          {minute.canDraft&&<>
+            <p>可单独验证以下隔夜方案。请核对原文和补充假设，其他要求可在对话中提出。</p>
+            <details open><summary>核对本次研究参数</summary>
+              {Object.entries(minute.example).map(([k,v])=><p key={k}>{v}</p>)}</details>
+            <button className="bm-main" onClick={()=>void send('minuteDraft')}>{validate&&minute.ready?'确认以上参数，开始三年验证':'按以上参数生成研究初稿'}</button>
+          </>}
+          {!minute.canDraft&&<small>{minute.scope}</small>}
+          {!minute.ready&&<button onClick={()=>void send('read')}>重新检查数据</button>}
+        </>}
+        {s.goals.blocked&&(minute?<details><summary>查看上次未解决的条件</summary><p>{s.goals.blocked}</p></details>:<p>{s.goals.blocked}</p>)}
+      </section>}
+      {validate&&s.proposal&&!busy&&!s.report&&!s.goals.blocked&&(!minute?.compiled||minute.ready)&&<button className="bm-main" onClick={()=>void send('simulate',{digest:s.proposal!.digest})}>{minute?.compiled?'按确认口径验证':'重新验证原策略'}</button>}
       {s?.proposal&&!validate&&!delivery&&<section className="cs-report">
         <b>{s.proposal.package.strategy.title} · 策略初稿</b>
         {s.policy&&<details><summary>本次执行的创建规范</summary>
           {s.policy.sources.map(x=><small key={x.name} title={x.sha256}>{x.name} · {x.sha256.slice(0,10)}</small>)}
           <p>先回看信号表现，再逐日对照不同方案。选定后按当时可知数据独立重跑，验收后才能建账。</p></details>}
         <details><summary>查看规则和选股工作台</summary><p>{s.proposal.package.guide}</p><p>{s.proposal.package.cards.layout.map(c=>c.label).join(' → ')}</p></details>
-        <p>{s.goals.years} 年 · {s.goals.returnPct===null?'参考收益的 '+s.goals.ratio+'%':'累计收益 '+s.goals.returnPct+'%'} · 回撤 ≤ {s.goals.drawdown}%</p>
-        <small>初始 100 万 · 含交易成本 · 未达标时最多再调三轮。模拟会使用宿主额度，可在下方修改测试条件。</small>
-        {!busy&&<button className="bm-main" disabled={changed||!!s.goals.blocked} onClick={()=>void send('simulate',{digest:s.proposal!.digest})}>{s.round?'再做一组模拟':'开始历史模拟'}</button>}
+        {minute?.compiled?<p>{s.goals.years} 年 · 仅回放已确认的分钟规则，调整后可重复研究。</p>:<><p>{s.goals.years} 年 · {s.goals.returnPct===null?'参考收益的 '+s.goals.ratio+'%':'累计收益 '+s.goals.returnPct+'%'} · 回撤 ≤ {s.goals.drawdown}%</p>
+        <small>初始 100 万 · 含交易成本 · 未达标时最多再调三轮。模拟会使用宿主额度，可在下方修改测试条件。</small></>}
+        {!busy&&<button className="bm-main" disabled={changed||!!s.goals.blocked||!!minute?.compiled&&!minute.ready} onClick={()=>void send('simulate',{digest:s.proposal!.digest})}>{s.round?'再做一组模拟':'开始历史模拟'}</button>}
       </section>}
       {s?.ended&&picked&&!delivery&&<section className="cs-report">
         <b>{picked.key} · 定稿独立回放</b><small>{picked.from} 至 {picked.through} · {picked.days} 个结算日 · {picked.trades} 笔成交</small>

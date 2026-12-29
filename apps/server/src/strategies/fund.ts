@@ -130,7 +130,7 @@ function orderBasisReader(days: readonly FundDay[], opening?: OpeningPlan) {
 type ClosePrice={code:string;close:number;factor:number;volume:number};
 type ValuationCorrection={date:string;recordedAt:string;settlementHash:string;source:'cn-daily-store';prices:ClosePrice[];equity:number};
 type RuleTransition={from:string;to:string;effectiveDay:string;at:string;receipt:string;previous:FundStrategy};
-type RuleConfiguration=Pick<FundStrategy,'mechanical'|'composite'|'cadence'|'executor'|'nativeParameters'|'execution'|'assessment'|'turnaround'>;
+type RuleConfiguration=Pick<FundStrategy,'mechanical'|'composite'|'intraday'|'cadence'|'executor'|'nativeParameters'|'execution'|'assessment'|'turnaround'>;
 type State={replayThrough?:string;trashedAt?:string;id:string;created:string;status:'running'|'paused'|'archived';version:string;
   changed:string;scope?:FundScope;days:FundDay[];live?:FundDay;opening?:OpeningPlan;note:string;revision:number;
   closeRetry?:CloseRetry;
@@ -521,7 +521,7 @@ function namedOmissions(day:FundDay,names:Readonly<Record<string,string>>) {
 
 export function fundRuleVersions(strategyId:string,config?:RuleConfiguration){
   const executor=config?.executor??strategyId;
-  const rule=config?.composite??config?.mechanical;
+  const rule=config?.composite??config?.mechanical??config?.intraday;
   const boardVersion=rule?strategyId+'-'+rule.version:config?.nativeParameters
     ? (executor==='zhushenglang'?strategyId:fundScanKey({...config,id:strategyId}))+'-v1':
     config?.executor?(executor==='zhushenglang'?'v1':executor+'-v1'):undefined;
@@ -1275,6 +1275,7 @@ export class WaveFund {
     corporateActions?:CompanyActionLookup,openingBoard?:OpeningBoard,
     reviewFocus?:FundStrategy['reviewFocus'],historicalBoard?:(strategy:FundStrategy,date:string)=>Promise<WaveDay|undefined>,
     historicalOpeningBoard?:HistoricalOpeningBoard,mode:'live'|'replay'|'isolated-replay'='live',modelReady:()=>boolean=()=>true,windowBatch?:WindowBatch){
+    if(this.config?.intraday)throw Error('盘中经营必须使用分钟时钟和独立盘口检查，不可调用开盘账户');
     if(windowBatch&&(mode==='live'||this.publishSignals))throw Error('历史均价仅用于隔离回放');
     if(!this.active||this.busy)return;
     this.checkLedger();

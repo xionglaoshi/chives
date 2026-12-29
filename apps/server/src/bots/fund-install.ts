@@ -113,7 +113,7 @@ export function readInstalledFund(installationRoot: string, id: string) {
   const rules=JSON.stringify(strategy,null,2)+'\n';
   const changed=!isDeepStrictEqual(strategy,configuration(pkg));
   const parameters={execution:strategy.execution,nativeParameters:strategy.nativeParameters,
-    mechanical:strategy.mechanical,composite:strategy.composite};
+    mechanical:strategy.mechanical,composite:strategy.composite,...(strategy.intraday?{intraday:strategy.intraday}:{})};
   const method=strategy.assessment;
   const methodGuide=method?[
     '## 本版投资判断',method.thesis,'### 放行与观望',method.entry,'### 判断失效',method.invalidation,
@@ -212,7 +212,7 @@ function readFundReservations(root:string,installed:readonly FundIdentity[]){
 
 export function installedStrategy(pkg:FundPackage,id:string,name:string) {
   const strategy=pkg.strategy;
-  const executor=!(strategy.mechanical||strategy.composite)?strategy.executor??strategy.id:undefined;
+  const executor=!(strategy.mechanical||strategy.composite||strategy.intraday)?strategy.executor??strategy.id:undefined;
   return fundStrategySchema.parse({...strategy,id,botId:id,name,...(executor?{executor}:{})});
 }
 
@@ -386,6 +386,7 @@ export function bindFundOwner(installationRoot:string,id:string,verifiedClaim:un
 
 export function installFundPackage(raw: unknown, context: FundInstallContext): FundIdentity {
   const checked=prepareFundInstall(raw,context);
+  if(checked.pkg.strategy.intraday)throw Error('分钟研究不具备逐笔委托和实时经营验收证据，不能正式建账');
   const {directory}=checked;
   const cases=checkCreationRuleCases(checked,context);
   return withFundInstallLock(directory,()=>{

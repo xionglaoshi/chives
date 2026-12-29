@@ -80,3 +80,17 @@ it('separates validation actions and attachment uploads from the consent to crea
  expect(sessionStorage.getItem(key)).toBe('branch');
  expect(calls.some(a=>a.action==='confirm')).toBe(false);
 });
+it('separates a research capability gap from a request failure and keeps approval unavailable',async()=>{
+ sessionStorage.setItem(key,'test');
+ const fetch=vi.fn(async()=>jsonResponse({...session,mode:'material',hasBrief:true,
+   goals:{...session.goals,blocked:'上版缺少盘中事件'},capability:{canDraft:true,compiled:false,ready:false,available:3,
+     days:728,from:'2023-12-25',through:'2026-12-25',latest:'2026-12-29',firstGap:'2024-01-02',
+     checks:[['盘中均价','可计算']],example:{sizing:'单票上限 20%'}}}));
+ vi.stubGlobal('fetch',fetch);
+ render(<BotStudio data={{questions:{entry:'买点？'},portraits:[]}}/>);
+ expect(await screen.findByText('盘中规则检查')).toBeTruthy();
+ expect(screen.queryByRole('alert')).toBeNull();
+ expect(screen.getByText(/首个缺失交易日/)).toBeTruthy();
+ expect((screen.getByText('同意创建') as HTMLButtonElement).disabled).toBe(true);
+ expect(screen.getByText('按以上参数生成研究初稿')).toBeTruthy();
+});

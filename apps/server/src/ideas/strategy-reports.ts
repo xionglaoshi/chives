@@ -1,3 +1,4 @@
+import {clock} from '../strategies/minute-engine.js';
 import {resolveVideo,unavailable} from './video-source.js';
 import {recognize} from './video-transcript.js';
 import {AppError} from '../errors.js';
@@ -50,7 +51,39 @@ export type ReportInfo={id:string;created:number;title:string;origin:string;thro
 export type Seed={draft:Draft;brief:string;origin:string};
 const escape=(v:unknown)=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
 const pct=(n:number)=>n.toFixed(2)+'%';
-function board(r:ReportInfo,seed:Seed,t:TrialSummary){
+function minuteNotes(t:TrialSummary){
+ const m=t.minute;
+ if(!m)return {intro:'',detail:new Map<string,string>()};
+ const reasons=new Map<string,number>(),detail=new Map<string,string>();
+ let mismatches=0,absent=0,checks=0;
+ for(const d of m.records){
+   for(const [k,v] of Object.entries(d.counts))reasons.set(k,(reasons.get(k)??0)+v);
+   mismatches+=(d.audit.price??0)+(d.audit.volume??0);
+   absent+=(d.audit.missing??0)+(d.audit.sparse??0);
+   checks+=d.eligible;
+   const lines=d.events.filter(e=>e.action!=='buy'&&e.action!=='sell').map(e=>{
+     const x=e.details;
+     return clock(e.time)+' '+escape(e.code)+'　'+escape(e.reason)+(x?.vwap?' · 新高 '+clock(x.highAt!)+' · 现价 '+x.price+
+       ' · 均价 '+x.vwap.toFixed(3)+' · 涨幅 '+pct(x.change!)+ (m.rule.benchmark==='csi300'?' · 沪深300 ':' · 主板等权 ')+pct(x.market!)+' · 量比 '+x.ratio!.toFixed(2)+
+       ' · 换手 '+pct(x.turn!)+' · 市值 '+x.cap!.toFixed(2)+' 亿':'');
+   });
+   const status=d.events.length?'已记录事件':d.counts['行情断档']||d.counts['缺参考或行情']?'可判断范围内无信号，存在缺数':'无信号';
+   detail.set(d.date,'<br><small>'+status+' · 主板 '+d.universe+' · 涨停预筛 '+d.eligible+' · 参考资料受限 '+d.uncertain+
+     (d.estimated?' · 成交额估算':'')+'</small><br>'+escape(Object.entries(d.counts).map(([k,v])=>k+' '+v).join(' / '))+
+     (lines.length?'<br>'+lines.join('<br>'):''));
+ }
+ const compare=m.alternatives?.length?'<h2>固定规则对照</h2>'+m.alternatives.map(a=>'<p>'+escape(a.label)+'　累计 '+pct(a.total)+
+   '　年化 '+pct(a.annual)+'　回撤 '+pct(a.dd)+'　成交 '+a.trades+' 笔</p>').join(''):'';
+ const intro='<h2>分钟研究 · '+escape(m.label)+' · '+(m.rule.benchmark==='csi300'?'沪深300同步分钟':'主板等权同步分钟')+'</h2><p>'+escape(m.scope)+'</p>'+
+   '<p>预筛 '+checks+' 个股票日，入场信号 '+m.signals+' 个，受阻记录 '+m.missed+' 条，截断重放 '+m.prefixes+' 次。'+
+   '成交额估算涉及 '+m.proxies+' 天，分钟缺失或稀疏 '+absent+' 个股票日，收盘或总量对账差异 '+mismatches+' 项。'+
+   '未模拟分红送转及逐笔盘口，留仓跨除权日需额外核对。</p>'+compare+
+   '<details><summary>未通过的条件</summary>'+[...reasons].sort((a,b)=>b[1]-a[1]).map(([k,v])=>'<p>'+escape(k)+'<span>'+v+'</span></p>').join('')+
+   '<small>同股同日按首个失效条件或当日通过的最远一步统计。全程证据指纹 '+escape(m.digest)+'</small></details>';
+ return {intro,detail};
+}
+export function board(r:ReportInfo,seed:Seed,t:TrialSummary){
+ const notes=minuteNotes(t);
  const {title,origin,total,annual,dd}=r;
  const days=t.daily!;
  let peak=1e6;
@@ -86,14 +119,14 @@ function board(r:ReportInfo,seed:Seed,t:TrialSummary){
    (stress.withoutBestPct<=0?'应关注单一盈利来源的依赖。':''):'');
  return '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src &#39;none&#39;; style-src &#39;unsafe-inline&#39;"><title>'+escape(title)+' · 研究看板</title><style>'+
  'body{font:14px/1.7 system-ui;color:#182924;margin:auto;max-width:860px;padding:16px;background:#fff;overflow-wrap:anywhere}small,footer,figcaption span{color:#65716f}h1{font-size:23px;margin:6px 0}h2{font-size:16px;margin:20px 0 4px}p,figure{margin:4px 0 12px}figure{padding:10px 0}figcaption,summary{font-weight:600}span{float:right;font-weight:400}section{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:16px 0}div{border-radius:12px;padding:10px;background:#f0f6f4;font-size:12px}b{display:block;font-size:clamp(14px,4vw,24px);color:#126b56;font-variant-numeric:tabular-nums}details{border-top:1px solid #dce4e2;padding:10px 0}summary{cursor:pointer}pre{font:inherit;white-space:pre-wrap}circle:hover{fill:#172c25}article{border-bottom:1px solid #eee;padding:8px 0}svg{width:100%}</style>'+
- '<small>CHIVES　 /　 验证想法　 /　 三年历史模拟</small><h1>'+escape(title)+'</h1><small>'+escape(origin)+' · '+escape(t.from)+' 至 '+escape(t.through)+'</small>'+
+ '<small>CHIVES　 /　 验证想法　 /　 '+(t.years===3?'三年':t.years+' 年')+'历史模拟</small><h1>'+escape(title)+'</h1><small>'+escape(origin)+' · '+escape(t.from)+' 至 '+escape(t.through)+'</small>'+
  '<section>'+[['累计收益',total],['复合年化',annual],['最大回撤',dd]].map(([k,n])=>'<div>'+k+'<b>'+pct(n as number)+'</b></div>').join('')+'</section>'+
  '<p>'+summary+'</p><p>以 100 万元起步，逐日核验 '+t.days+' / '+t.expected+' 个结算日，成交 '+t.trades+' 笔，期末资产 '+t.equity!.toFixed(2)+' 元。'+(t.excludedCount?'数据受限 '+t.excludedCount+' 次。':'')+'</p>'+
- plot('累计收益','gain','#117861')+'<details><summary>查看回撤曲线</summary>'+plot('从净值高点回撤','loss','#c95345')+'</details>'+
+ notes.intro+plot('累计收益','gain','#117861')+'<details><summary>查看回撤曲线</summary>'+plot('从净值高点回撤','loss','#c95345')+'</details>'+
  '<details><summary>按自然年分段（首尾可能不足一年）</summary>'+split+'</details>'+
  '<h2>可取之处</h2><p>'+strengths+'</p><h2>问题与局限</h2><p>'+issues+' 原材料可能晚于样本期，回放按当日可得数据执行。历史表现不能代表未来。</p>'+
  '<details><summary>材料解读与补充假设</summary><pre>'+escape(seed.brief)+'</pre></details><details><summary>实际执行的规则与仓位</summary><pre>'+escape(seed.draft.ready!.package.guide)+'\n'+escape(JSON.stringify(seed.draft.ready!.package.strategy.execution,null,2))+'</pre></details>'+
- '<h2>逐日账本</h2>'+[...rows].map(([month,ds])=>'<details><summary>'+escape(month)+'<span>'+ds.length+' 天 · '+ds.reduce((n,d)=>n+d.fills.length,0)+' 笔成交</span></summary>'+ds.map(d=>'<article>'+escape(d.date)+'　净值 '+(d.equity!/1e6).toFixed(4)+'　现金 '+d.cash.toFixed(2)+'　持仓 '+d.holdings+' 只'+(d.selected.length?'<br>拟买入　'+escape(d.selected.join('、')):'')+d.fills.map(f=>'<br>'+escape(f)).join('')+'</article>').join('')+'</details>').join('')+
+ '<h2>逐日账本</h2>'+[...rows].map(([month,ds])=>'<details><summary>'+escape(month)+'<span>'+ds.length+' 天 · '+pct(((ds.at(-1)!.equity!)/(points[points.indexOf(ds[0]!)-1]?.equity??1e6)-1)*100)+' · '+ds.reduce((n,d)=>n+d.fills.length,0)+' 笔成交</span></summary>'+ds.map(d=>'<article>'+escape(d.date)+'　净值 '+(d.equity!/1e6).toFixed(4)+'　现金 '+d.cash.toFixed(2)+'　持仓 '+d.holdings+' 只'+(notes.detail.get(d.date)??'')+(d.selected.length?'<br>拟买入　'+escape(d.selected.join('、')):'')+d.fills.map(f=>'<br>'+escape(f)).join('')+'</article>').join('')+'</details>').join('')+
  '<small>核验编号　'+escape(t.id)+'　仅供模拟研究，不创建账户。</small></html>';
 }
 export class StrategyReports{

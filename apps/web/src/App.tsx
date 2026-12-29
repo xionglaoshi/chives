@@ -179,6 +179,8 @@ export function App(): ReactElement {
 
   const { bots, loading, error: serverError, setBots, setBotStatus, reload } = useBots();
   const [route, setRoute] = useState<AppRoute>(() => readRoute(window.location.hash));
+  const settingsQuery = route.name === 'settings' ? new URLSearchParams(window.location.hash.split('?')[1]) : null;
+  const creatingFund = settingsQuery?.get('tab') === 'strategies' && settingsQuery.get('create') === 'fund';
   const [reference,setReference] = useState('');
   const [composerText, setComposerText] = useState('');
   const [askFile, setAskFile] = useState<{botId:string;file:File} | null>(null);
@@ -989,7 +991,7 @@ export function App(): ReactElement {
       <ServiceBanner serverError={serverError} eventStatus={eventStatus} onRetry={reload} />
       {!workbenchVisible && !(route.name==='workspace' && route.tool==='meeting') && dock}
       <div className={`app__body${workbenchVisible ? ' app__body--bot' : ''}${preview === null ? '' : ' app__body--preview'}`}>
-        {route.name !== 'settings' && !(route.name==='workspace'&&route.tool==='meeting') && (
+        {(route.name !== 'settings' || creatingFund) && !(route.name==='workspace'&&route.tool==='meeting') && (
           <ResponsiveNavigation label="工作台导航" shortLabel="导航" closeLabel="关闭导航">
             {(close, phone) => <Sidebar
               bots={hiredBots} selectedId={selectedId} loading={loading}
@@ -1057,7 +1059,7 @@ export function App(): ReactElement {
           {route.name === 'settings' ? (
             <BotDetailsContext.Provider value={{bots,onUpdate:applyBotUpdate,onOpenDeliverable:openDeliverable,onOpenWorkspaceMap:openWorkspaceMap,memoryRevision}}>
             <Suspense fallback={<p role="status">正在打开设置…</p>}>
-            <Settings onProactiveSaved={setProactiveSettings} onLayoutSaved={setUnifiedBotLayout} onBrowserTest={()=>showBrowserPopup("Chives · 浏览器通知测试","这是一条来自 Chives 工作台的测试通知。")} ceoPortraitId={ceoPortraitId} onPortraitSaved={initialization.portraitSaved} initializeModel={initializationFocus==='model'} onModelInitialized={()=>setInitializationFocus(null)}
+            <Settings creatingFund={creatingFund} onProactiveSaved={setProactiveSettings} onLayoutSaved={setUnifiedBotLayout} onBrowserTest={()=>showBrowserPopup("Chives · 浏览器通知测试","这是一条来自 Chives 工作台的测试通知。")} ceoPortraitId={ceoPortraitId} onPortraitSaved={initialization.portraitSaved} initializeModel={initializationFocus==='model'} onModelInitialized={()=>setInitializationFocus(null)}
             />
             </Suspense>
             </BotDetailsContext.Provider>

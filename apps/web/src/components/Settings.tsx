@@ -62,6 +62,7 @@ function initialAppearance(): AppearanceSettingsDto {
 }
 
 export interface SettingsProps {
+  creatingFund?: boolean;
   ceoPortraitId?:string;
   onPortraitSaved?:()=>void;
   initializeModel?:boolean;
@@ -71,7 +72,7 @@ export interface SettingsProps {
   onLayoutSaved?:(unified:boolean)=>void;
 }
 
-export function Settings({ ceoPortraitId='man-01',onPortraitSaved,initializeModel=false,onModelInitialized,onBrowserTest,onProactiveSaved,onLayoutSaved }: SettingsProps): ReactElement {
+export function Settings({ creatingFund=false, ceoPortraitId='man-01',onPortraitSaved,initializeModel=false,onModelInitialized,onBrowserTest,onProactiveSaved,onLayoutSaved }: SettingsProps): ReactElement {
   const fromHash=()=>new URLSearchParams(window.location.hash.split('?')[1]).get('tab') ?? 'account';
   const [page,select]=useState(fromHash),[prefs,setPrefs]=useState<Preferences|null>(null),[deskError,deskErr]=useState('');
   const [savedNotice, setSavedNotice] = useState(0);
@@ -260,13 +261,13 @@ export function Settings({ ceoPortraitId='man-01',onPortraitSaved,initializeMode
 
   const english=prefs?.locale==='en-US';
   return (
-    <div className="desk-settings">
+    <div className={creatingFund ? "desk-settings desk-fund-studio" : "desk-settings"}>
     <div className="desk-save-status" aria-live="polite" aria-atomic="true">
       {savedNotice > 0 && <span key={savedNotice}>设置已保存</span>}
     </div>
-    <ResponsiveNavigation label={english ? 'Settings navigation' : '设置目录'} shortLabel={english ? 'Menu' : '目录'} closeLabel={english ? 'Close menu' : '关闭目录'}>
+    {!creatingFund && <ResponsiveNavigation label={english ? 'Settings navigation' : '设置目录'} shortLabel={english ? 'Menu' : '目录'} closeLabel={english ? 'Close menu' : '关闭目录'}>
       {close => <SettingsNav page={page} english={english} go={id => { close(); go(id); }}/>}
-    </ResponsiveNavigation>
+    </ResponsiveNavigation>}
     <section className="desk-content" key={page}><div className="desk-page">{page!=='history'&&<header className="desk-header">{page === 'kernels' ? <div className="desk-kernel-heading">
       <h2>{english?(settingsEnglish[item[0]!]?.[0]??item[1]):item[1]}</h2>
       <div className="desk-kernel-actions">

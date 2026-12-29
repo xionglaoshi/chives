@@ -209,3 +209,22 @@ it('checks the actual calendar length and only forks an owned validation into a 
    expect(f.install).not.toHaveBeenCalled();
  }finally{f.clear();}
 });
+it('keeps the original intraday brief and waits for complete data without starting a daily simulation',async()=>{
+ const f=fixture();
+ try{
+   const {minuteService}=await import('../src/bots/minute-workshop.js');
+   f.c.minute=minuteService(f.dir,[from,through],through);
+   const brief='主板尾盘量比、换手率、市值、涨停历史、新高回踩均线，次日早盘卖出。';
+   f.ask.mockResolvedValueOnce(brief).mockResolvedValueOnce(JSON.stringify({reply:'请确认参数',answers:{},test:{blocked:'旧版无法模拟分时'}}));
+   await f.step('start',{mode:'validate'});
+   const old=await f.step('chat',{message:brief});
+   expect(old.problem).toBeFalsy();expect(old.capability.canDraft).toBe(true);
+   const draft=await f.step('minuteDraft');
+   expect(draft.problem).toBeFalsy();
+   expect(draft.proposal.package.strategy.intraday.changeHigh).toBe(5);
+   expect(draft.policy).toBeDefined();expect(draft.goals.blocked).toBe('');
+   expect(draft.capability.ready).toBe(false);expect(draft.authorization).toBeUndefined();
+   expect(draft.status).toContain('等待分钟行情');
+   expect(f.c.run).not.toHaveBeenCalled();expect(f.install).not.toHaveBeenCalled();
+ }finally{f.clear();}
+});

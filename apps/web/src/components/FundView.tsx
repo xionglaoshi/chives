@@ -238,8 +238,6 @@ export function FundView({bot,enter,select,workbench=false,roster}:{
         <img src={botPortraitUrl(bot.portraitId??'man-01')} alt=""/>
         <strong>{bot.name}</strong>
       </div>}
-      {bot.id!=='advisor'&&(fund?.replayThrough?<small>历史模拟至 {fund.replayThrough}</small>:fund?.lab?.study?.report&&fund.lab.study.report.version===fund.version?<LabHeadline lab={fund.lab} version={fund.version}/>:<FundBacktestAccuracy ledgerKey={fund?.backtestAccuracyKey}
-        version={fund?.version} originalVersion={fund?.ruleTransitions?.[0]?.from} />)}
       {enter && fund && <button className="fund-follow" type="button" disabled={pending}
         onClick={()=>active?enter():fund.status==='archived'?void change('restore'):dialog.current?.showModal()}>
         {active?'进入Bot':fund.status==='archived'?'恢复账户':'克隆'}
@@ -369,6 +367,13 @@ export function FundView({bot,enter,select,workbench=false,roster}:{
           </details>
         </>}
     </>}
+    {bot.id!=='advisor'&&fund&&!fund.replayThrough&&<details>
+      <summary>回测数据</summary>
+      {fund.lab?.study?.report&&fund.lab.study.report.version===fund.version
+        ?<LabHeadline lab={fund.lab} version={fund.version}/>
+        :<FundBacktestAccuracy ledgerKey={fund.backtestAccuracyKey}
+          version={fund.version} originalVersion={fund.ruleTransitions?.[0]?.from} />}
+    </details>}
   </section>;
 }
 

@@ -176,6 +176,7 @@ it('renders each official manager using its registered accuracy and leaves the a
   </>);
   const metrics=await screen.findAllByText(/^回测准确率 /);
   expect(metrics.map(element=>element.textContent)).toEqual(expected);
+  expect(metrics.every(element=>!element.closest("header"))).toBe(true);
   expect(within(screen.getByRole('region',{name:'总顾问模拟账户'})).queryByText(/回测准确率/)).toBeNull();
 });
 
@@ -336,4 +337,14 @@ it('keeps candidate wins out of the current version and distinguishes a measured
   const metric=await screen.findByText('回测准确率 0.00%（0/3 笔） · 财务代理 · 样本少');
   expect(metric.tagName).toBe('SUMMARY');
   expect(screen.getByText('候选（未启用） · 过滤实验 · 50.00%（1/2 笔）')).toBeTruthy();
+});
+
+it('keeps replay dates and fallback backtest text out of the performance header',async()=>{
+  vi.stubGlobal('fetch',vi.fn(async()=>jsonResponse({
+    status:'running',initial:1000000,days:1,trades:[],curve:[],reviews:[],replayThrough:'2026-12-25'
+  })));
+  const {container}=render(<FundView bot={makeBot({id:'sample_fund',name:'示例基金'})} workbench/>);
+  await screen.findByText('业绩曲线');
+  expect(container.querySelector('.fund-card > header')?.textContent).toBe('示例基金');
+  expect(screen.queryByText(/历史模拟至|回测准确率/)).toBeNull();
 });
