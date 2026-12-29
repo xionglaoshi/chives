@@ -1,6 +1,7 @@
 """Exercise the release editor against a disposable copy of the public files."""
 import json
 from pathlib import Path
+import re
 import shutil
 import sys
 import tempfile
@@ -30,6 +31,18 @@ class ReadmeVersion(unittest.TestCase):
         self.args.readme_draft=self.root/'draft.json'
         self.args.readme_draft.write_text(json.dumps(dict(base=version.readme_brief(self.root)['base'],
                                                           markdown='新介绍\n'+self.old)),'utf8')
+
+    def test_readme_navigation(self):
+        # The top navigation uses simple section titles as GitHub fragments.
+        sections={title.lower().replace(' ', '-') for title in re.findall(r'^## (.+)$',self.old,re.M)}
+        targets=re.findall(r'(?:\]\(|href="|src=")([^")]+)',self.old)
+        self.assertIn('#最近更新',targets)
+        for target in targets:
+            with self.subTest(target=target):
+                if target.startswith('#'):
+                    self.assertIn(target[1:],sections)
+                elif not target.startswith(('http://','https://')):
+                    self.assertTrue((ROOT/target.split('#')[0]).is_file(),target)
 
     def test_agent_and_history(self):
         self.draft()
