@@ -35,7 +35,7 @@ Error codes: `invalid_argument`, `unsupported_market`, `upstream_error`, `upstre
 | `cn_get_research_reports` | `code`, `limit` 1-50 (20) | eastmoney `stock_research_report_em` (metadata only, no PDF fetched) | 10 min |
 | `cn_get_valuation` | `code`, `years` 1-8 (3) | eastmoney `stock_value_em` | 10 min |
 | `cn_get_industry_valuation` | `date` (YYYY-MM-DD, default latest, look back at most 5 days), `limit` 1-200 (40) | cninfo `stock_industry_pe_ratio_cninfo` | 30 min per date |
-| `cn_get_index_valuation` | `index` (default 沪深300) | legulegu `stock_index_pe_lg`, `stock_a_ttm_lyr` (全A) | 30 min |
+| `cn_get_index_valuation` | `index` (default 中证全指) | CSI recent valuation for 中证全指, otherwise legulegu `stock_index_pe_lg`, `stock_a_ttm_lyr` (全A) | 30 min |
 | `cn_get_earnings_events` | `period`, `kind` forecast/express/report, `code?`, `limit` 1-200 (50) | eastmoney `stock_yjyg_em` / `stock_yjkb_em` / `stock_yjbb_em` | 30 min |
 | `cn_get_disclosure_schedule` | `period`, `code?`, `limit` 1-200 (50) | eastmoney `stock_yysj_em` | 30 min |
 | `cn_get_stock_news` | `code`, `limit` 1-20 (10) | eastmoney `stock_news_em` | 5 min |
@@ -45,8 +45,8 @@ Error codes: `invalid_argument`, `unsupported_market`, `upstream_error`, `upstre
 | `cn_get_irm_qa` | `code`, `limit` 1-30 (10) | cninfo `stock_irm_cninfo` | 5 min |
 | `cn_get_cb_list` | `underlying?`, `limit` 1-500 (50) | eastmoney `bond_zh_cov` (`bond_cb_list_em` in 1.20.65) | 30 min |
 | `cn_get_cb_quote` | `bond_codes` 1-20 six-digit strings | sina `bond_zh_hs_cov_spot` (`bond_cb_realtime_sina` in 1.20.65) for the quote; eastmoney `bond_zh_cov` for terms | 30 s quote / 30 min terms |
-| `cn_get_index_bars` | `index` (default 沪深300), `start?`, `end?`, `limit` 1-750 (250) | eastmoney `stock_zh_index_daily_em` (`index_zh_daily_em` in 1.20.65) | 30 min per window |
-| `cn_get_index_constituents` | `index` (default 沪深300), `limit` 1-1000 (500) | csindex `index_stock_cons_csindex` | 30 min |
+| `cn_get_index_bars` | `index` (default H00985), `start?`, `end?`, `limit` 1-750 (250) | eastmoney `stock_zh_index_daily_em` (`index_zh_daily_em` in 1.20.65) | 30 min per window |
+| `cn_get_index_constituents` | `index` (default 中证全指), `limit` 1-1000 (500) | csindex `index_stock_cons_csindex` | 30 min |
 | `cn_get_holders` | `code`, `period?`, `view` top10_float/funds, `limit` 1-50 (20, funds only) | eastmoney `stock_gdfx_free_top_10_em` / sina `stock_fund_stock_holder` | 30 min |
 | `cn_get_business_segments` | `code`, `period?`, `by` product/region/industry | eastmoney `stock_zygc_em` | 30 min |
 
@@ -65,7 +65,7 @@ Error codes: `invalid_argument`, `unsupported_market`, `upstream_error`, `upstre
   `premium_pct` are computed in code. Any missing input is `null` with a `reasons` entry; nothing is estimated.
   `price_time_mismatch` is added when the terms table and the quote were fetched on different days.
 - **Index whitelist for bars/constituents.** 上证指数 `000001.SH`, 深证成指 `399001.SZ`, 创业板指 `399006.SZ`,
-  沪深300 `000300.SH`, 中证500 `000905.SH`, 中证1000 `000852.SH`, 科创50 `000688.SH`, 上证50 `000016.SH`.
+  中证全指 `000985.SH`, 沪深300 `000300.SH`, 中证500 `000905.SH`, 中证1000 `000852.SH`, 科创50 `000688.SH`, 上证50 `000016.SH`.
   Names, six digits or canonical codes are accepted; anything else is `invalid_argument`. `cn_get_index_constituents`
   returns `count` = all constituents before `limit`, plus `returned`. csindex publishes no constituent file for
   深证成指 `399001.SZ` or 创业板指 `399006.SZ`; those two return `status: "empty"` with a `reason` and never call

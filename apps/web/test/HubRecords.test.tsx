@@ -6,7 +6,7 @@ const first:Day={day:'2026-12-15',nav:.98,previousBenchmark:4000,benchmark:4040,
 it('includes day one for both curves and reports full-history drawdown',()=>{
  const {container}=render(<HubRecords days={[first]}/>);
  screen.getByText('区间收益 -2.00%');
- screen.getByText('沪深300 +1.00%');
+ screen.getByText('中证全指全收益 +1.00%');
  screen.getByText('历史最大回撤 2.00%');
  const lines=container.querySelectorAll('polyline');
  expect(lines.length).toBe(2);
@@ -16,13 +16,13 @@ it('includes day one for both curves and reports full-history drawdown',()=>{
 });
 it('never assumes zero index return when the previous close is missing',()=>{
  render(<HubRecords days={[{...first,previousBenchmark:null}]}/>);
- screen.getByText('沪深300 数据不全');
+ screen.getByText('中证全指全收益 数据不全');
 });
 it('uses preceding year-end for a complete YTD period',()=>{
  render(<HubRecords days={[{...first,day:'2025-12-31',nav:1.2,benchmark:4000},{...first,day:'2026-01-05',nav:1.08,benchmark:4200}]}/>);
  fireEvent.click(screen.getByText('今年以来'));
  screen.getByText('区间收益 -10.00%');
- screen.getByText('沪深300 +5.00%');
+ screen.getByText('中证全指全收益 +5.00%');
  screen.getByText('历史最大回撤 10.00%');
 });
 it('按最后一段同版净值归一，计入切换首日并同步基准，账户历史保持不变',()=>{
@@ -33,7 +33,7 @@ it('按最后一段同版净值归一，计入切换首日并同步基准，账�
  fireEvent.click(screen.getByText('本发行版 1.1.0'));
  screen.getByText('区间收益 -5.00%');
  screen.getByText('本版最大回撤 5.00%');
- screen.getByText('沪深300 +1.00%');
+ screen.getByText('中证全指全收益 +1.00%');
  fireEvent.click(screen.getByText('账户连续业绩'));
  screen.getByText('净值 1.1400');
 });

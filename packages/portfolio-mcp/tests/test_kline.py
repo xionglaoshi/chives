@@ -127,7 +127,7 @@ def test_payload_without_bars_raises_kline_missing() -> None:
 
 
 def test_default_url_and_configuration() -> None:
-    assert resolve_gateway_url({}) == "http://127.0.0.1:8868"
+    assert resolve_gateway_url({}) == "http://127.0.0.1:18972"
     for bad in ("http://example.com:80", "http://127.0.0.1", "http://127.0.0.1:9/api"):
         with pytest.raises(GatewayError):
             resolve_gateway_url({"PORTFOLIO_GATEWAY_URL": bad})

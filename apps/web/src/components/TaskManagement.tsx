@@ -17,13 +17,13 @@ const stockTypes = {
 const marketTypes = { index_pct: '指数涨跌幅', regime: '大盘强弱' };
 const indexes = {
   '000001.SH': '上证指数', '399001.SZ': '深证成指', '399006.SZ': '创业板指',
-  '000300.SH': '沪深300', '000852.SH': '中证1000', '000688.SH': '科创50',
+  '000985.SH': '中证全指', '000852.SH': '中证1000', '000688.SH': '科创50',
 };
 const regimes = { strong: '强势', neutral: '中性', weak: '弱势' };
 const defaults: Record<string, Condition> = {
   price_cross: { direction: 'down', level: 1 }, price_in_range: { lo: 1, hi: 2 },
   pct_change: { direction: 'down', threshold_pct: 1 }, open_pct: { op: '<=', value: 0 },
-  volume_ratio: { op: '>=', value: 1 }, index_pct: { code: '000300.SH', op: '<=', value: 0 },
+  volume_ratio: { op: '>=', value: 1 }, index_pct: { code: '000985.SH', op: '<=', value: 0 },
   regime: { values: ['neutral'] },
 };
 

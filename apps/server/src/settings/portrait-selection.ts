@@ -18,7 +18,7 @@ const industryGroups=[
   {label:'消费与服务',values:['消费与零售','医药与医疗','金融','传媒与教育']},
   {label:'科技与通信',values:['电子与半导体','软件与互联网','通信']},
 ];
-const benchmarks=['沪深300','中证500','中证全指','恒生指数','标普500','无固定基准'];
+const benchmarks=['中证全指','中证500','恒生指数','标普500','无固定基准'];
 const numeric:Record<string,{values:number[];unit:string}>={
   months:{values:[0,3,6,12,18,24,36,60,84,120],unit:'个月'},
   percent:{values:[0,5,10,15,20,30,40,60,80,100],unit:'%'},

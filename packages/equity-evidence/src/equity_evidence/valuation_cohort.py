@@ -1,4 +1,4 @@
-"""Offline chronological CSI 300 benchmark. The dated public input pool is external."""
+"""Offline chronological CSI All Share cohort. The dated public input pool is external."""
 
 import argparse
 from collections import Counter, defaultdict
@@ -47,11 +47,10 @@ def inputs(pool, through):
         rows = json.loads(path.read_bytes())
         members = {r["con_code"] for r in rows}
         if (
-            len(rows) != 300
-            or len(members) != 300
+            len(members) < 1000 or len(members) != len(rows)
             or origin not in calendar
             or any(
-                r["trade_date"] != path.stem or r["index_code"] != "000300.SH"
+                r["trade_date"] != path.stem or r["index_code"] not in ("000985.SH","000985.CSI")
                 for r in rows
             )
         ):

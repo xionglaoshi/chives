@@ -50,7 +50,7 @@ export function segmentEvidence(t:TrialSummary,benchmark:Map<string,number>){
     else if(r>.03)up++;
     else flat++;
   }
-  return {up,down,flat,missing,weakPct:down?100*(weakReturn-1):null};
+  return {benchmarkCode:'H00985' as const,up,down,flat,missing,weakPct:down?100*(weakReturn-1):null};
 }
 
 // Diagnostic only: select from the same candidate set by the earliest two

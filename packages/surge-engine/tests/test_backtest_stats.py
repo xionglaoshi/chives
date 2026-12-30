@@ -123,7 +123,7 @@ def test_run_backtest_writes_outputs_and_never_uses_future_data(tmp_path: Path) 
         scheme="p1",
         start=date(2020, 1, 1),
         end=date(2020, 1, 10),
-        benchmark_closes={"hs300": {}, "csi1000": {}},
+        benchmark_closes={"all_share_tr": {}, "csi1000": {}},
         run_root=tmp_path,
     )
     summary_data = result["summary"]
@@ -155,7 +155,7 @@ def test_benchmark_cache_reuses_downloaded_bars(tmp_path: Path) -> None:
         return [(day, 1000.0 + index) for index, day in enumerate(DAYS) if start <= day <= end]
 
     first = load_benchmarks(tmp_path, start=DAYS[0], end=DAYS[-1], fetch=fetch)
-    assert set(first) == {"hs300", "csi1000"}
+    assert set(first) == {"all_share_tr", "csi1000"}
     assert len(calls) == 2
     second = load_benchmarks(tmp_path, start=DAYS[0], end=DAYS[-1], fetch=fetch)
     assert second == first

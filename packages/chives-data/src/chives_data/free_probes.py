@@ -25,10 +25,10 @@ def check_adapter(g, args):
         "sina": (lambda:g.sources.sina_daily("sh600519",start,end,""), ("date","close")),
         "tencent": (lambda:g.sources.tencent_quotes(["sh600519","sh000001"]).values(), ("name","price")),
         "eastmoney": (lambda:g.company_sources.search("600519",2), ("code","name")),
-        "csi": (lambda:g.company_sources.index_constituents("000300"), ("指数代码","成分券代码")),
+        "csi": (lambda:g.company_sources.index_constituents("000985"), ("指数代码","成分券代码")),
         "ths": (lambda:g.company_sources.profit_forecast_ths("600519","预测年报每股收益"), ("年度","均值")),
         "baidu": (lambda:g.company_sources.baidu_valuation("600519","市盈率(TTM)","近一年"), ("date","value")),
-        "legu": (lambda:g.company_sources.index_valuation("沪深300"), ("日期","指数")),
+        "legu": (lambda:g.company_sources.index_valuation("中证全指"), ("日期","指数")),
     }
     stale=False
     status="ok"

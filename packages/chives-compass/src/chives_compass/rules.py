@@ -10,7 +10,7 @@ from .calc import metrics
 from .config import RuleConfig
 from .models import Breadth, IndexQuote, StockQuote
 
-MAIN_INDEX_CODES = ("000001.SH", "399001.SZ", "000300.SH")
+MAIN_INDEX_CODES = ("000001.SH", "399001.SZ", "000985.SH")
 
 
 @dataclass(frozen=True)
@@ -25,7 +25,7 @@ class SectorView:
     rank_30m_ago: Optional[int]
     limit_up_count: Optional[int]
     limit_up_30m_ago: Optional[int]
-    rel_300_pct: Optional[float]
+    rel_all_share_pct: Optional[float]
     broken_count: Optional[int] = None
     small: bool = False
 
@@ -321,36 +321,36 @@ class RuleEvaluator:
         breadth = view.breadth
         if breadth is None or breadth.up_ratio is None:
             return []
-        hs300 = view.indexes.get("000300.SH")
-        hs300_change = hs300.change_pct if hs300 is not None else None
+        all_share = view.indexes.get("000985.SH")
+        all_share_change = all_share.change_pct if all_share is not None else None
         drop = None
         if view.breadth_up_ratio_30m_ago is not None:
             # Positive = breadth deteriorated over the window.
             drop = view.breadth_up_ratio_30m_ago - breadth.up_ratio
         branch_weak = (
             breadth.up_ratio <= params["up_ratio_max"]
-            and hs300_change is not None
-            and hs300_change >= params["index_change_pct_min"]
+            and all_share_change is not None
+            and all_share_change >= params["index_change_pct_min"]
         )
         branch_drop = drop is not None and drop >= params["up_ratio_drop_min"]
         return [
             _Candidate(
                 rule_id="R2",
                 object_type="index",
-                object_code="000300.SH",
+                object_code="000985.SH",
                 object_name="市场宽度",
                 condition=bool(branch_weak or branch_drop),
                 title=f"宽度恶化/背离：上涨家数占比 {_ratio(breadth.up_ratio)}",
                 detail=(
-                    f"上涨家数占比 {_ratio(breadth.up_ratio)}，沪深300 "
-                    f"{_pct(hs300_change)}，30分钟变化 "
+                    f"上涨家数占比 {_ratio(breadth.up_ratio)}，中证全指 "
+                    f"{_pct(all_share_change)}，30分钟变化 "
                     f"{'—' if drop is None else f'{drop:+.2f}'}"
                 ),
                 metrics={
                     "up_ratio": breadth.up_ratio,
                     "up_ratio_30m_ago": view.breadth_up_ratio_30m_ago,
                     "up_ratio_drop": drop,
-                    "hs300_change_pct": hs300_change,
+                    "all_share_change_pct": all_share_change,
                 },
             )
         ]
@@ -451,8 +451,8 @@ class RuleEvaluator:
     def _r5(self, view: MarketView) -> list[_Candidate]:
         rule = self.rules["R5"]
         buffer = float(rule.params["buffer_pct"])
-        hs300 = view.indexes.get("000300.SH")
-        benchmark = hs300.change_pct if hs300 is not None else None
+        all_share = view.indexes.get("000985.SH")
+        benchmark = all_share.change_pct if all_share is not None else None
         items: list[_Candidate] = []
         for row in view.sectors:
             if benchmark is None or row.change_pct is None:
@@ -481,16 +481,16 @@ class RuleEvaluator:
                     condition=condition,
                     title=f"板块相对强弱{direction}0轴：{row.name}",
                     detail=(
-                        f"{row.name} 相对沪深300 {_pct(current)}，"
+                        f"{row.name} 相对中证全指 {_pct(current)}，"
                         f"上一采样 {_pct(previous)}，缓冲 ±{buffer:.2f} 个百分点"
                     ),
                     metrics={
-                        "rel_300_pct": current,
-                        "previous_rel_300_pct": previous,
+                        "rel_all_share_pct": current,
+                        "previous_rel_all_share_pct": previous,
                         "buffer_pct": buffer,
                         "direction": direction,
                         "sector_change_pct": row.change_pct,
-                        "hs300_change_pct": benchmark,
+                        "all_share_change_pct": benchmark,
                     },
                 )
             )
@@ -562,8 +562,8 @@ class RuleEvaluator:
             self.last_rs.clear()
             self.r5_direction.clear()
             return
-        hs300 = view.indexes.get("000300.SH")
-        benchmark = hs300.change_pct if hs300 is not None else None
+        all_share = view.indexes.get("000985.SH")
+        benchmark = all_share.change_pct if all_share is not None else None
         if benchmark is None or not view.sectors:
             self.last_rs.clear()
             self.r5_direction.clear()

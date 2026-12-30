@@ -102,7 +102,7 @@ def _is_index_code(digits: str, suffix: str) -> bool:
     """Reject exchange index families; stocks and funds must keep working."""
     if digits.startswith(INDEX_PREFIXES):
         return True
-    # 000xxx is a Shenzhen stock but a Shanghai index (000001.SH, 000300.SH).
+    # 000xxx is a Shenzhen stock but a Shanghai index (000001.SH, 000985.SH).
     if suffix == "SH" and digits.startswith("000"):
         return True
     return digits == "999999"

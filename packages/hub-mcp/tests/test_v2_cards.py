@@ -75,7 +75,7 @@ def test_propose_card_drops_forged_control_fields(
     "condition",
     [
         {"type": "regime", "values": ["strong"]},
-        {"type": "index_pct", "code": "000300.SH", "op": ">=", "value": 0.5},
+        {"type": "index_pct", "code": "000985.SH", "op": ">=", "value": 0.5},
         {"type": "sector_change", "sector_code": "BK0433", "op": ">=", "value": 1.0},
         {"type": "sector_rank", "sector_code": "BK0433", "op": "<=", "value": 5},
         {"type": "price_cross", "direction": "up", "level": 9.8},

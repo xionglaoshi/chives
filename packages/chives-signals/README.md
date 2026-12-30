@@ -327,7 +327,7 @@ chives-compass /overview /pool* /themes /sectors /flows
 - **只读已采纳/已设置的阈值**：`emergency_index_drop_pct`、`emergency_limit_down_count`；
   未采纳（含只有建议 `unset`）→ **永不触发**，不使用任何内置默认值。
 - 条件（交易日 **09:30–15:00**）：
-  1. 任一核心指数（`000001.SH`/`399001.SZ`/`399006.SZ`/`000300.SH`/`000852.SH`/`000688.SH`）
+  1. 任一核心指数（`000001.SH`/`399001.SZ`/`399006.SZ`/`000985.SH`/`000852.SH`/`000688.SH`）
      相对昨收的盘中跌幅 ≥ 阈值；
   2. chives-compass 跌停家数（`/overview.breadth.limit_down`，缺失时回落 `/pool?kind=dt.count`）≥ 阈值；
   3. 持仓股跌停（显式跌停价，或按昨收推：主板 10%、创业板/科创板 20%）或停牌

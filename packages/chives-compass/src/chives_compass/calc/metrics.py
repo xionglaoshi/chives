@@ -35,21 +35,21 @@ def pct_change(price: Optional[float], prev_close: Optional[float]) -> Optional[
     return (current / base - 1.0) * 100.0
 
 
-def rel_300_pct(sector_change_pct: Optional[float], hs300_change_pct: Optional[float]) -> Optional[float]:
+def rel_all_share_pct(sector_change_pct: Optional[float], all_share_change_pct: Optional[float]) -> Optional[float]:
     """Arithmetic excess return in percentage points (contract: ``r_b - r_300``)."""
     sector = _finite(sector_change_pct)
-    benchmark = _finite(hs300_change_pct)
+    benchmark = _finite(all_share_change_pct)
     if sector is None or benchmark is None:
         return None
     return sector - benchmark
 
 
 def relative_strength_pct(
-    sector_change_pct: Optional[float], hs300_change_pct: Optional[float]
+    sector_change_pct: Optional[float], all_share_change_pct: Optional[float]
 ) -> Optional[float]:
     """Geometric relative strength in percent; used for internal sorting only."""
     sector = _finite(sector_change_pct)
-    benchmark = _finite(hs300_change_pct)
+    benchmark = _finite(all_share_change_pct)
     if sector is None or benchmark is None:
         return None
     denominator = 1.0 + benchmark / 100.0
@@ -228,7 +228,7 @@ def regime(
     ):
         return "risk_on", [
             f"上涨家数占比 {up:.2f} ≥ {risk_on_up_ratio:.2f}",
-            "上证/深证/沪深300 均为正",
+            "上证/深证/中证全指 均为正",
         ]
     reasons = []
     if up is not None:

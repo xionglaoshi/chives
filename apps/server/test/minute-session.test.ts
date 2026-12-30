@@ -1,7 +1,7 @@
 import {describe,it,expect,vi,afterEach} from 'vitest';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {mkdtempSync,rmSync,readFileSync,writeFileSync} from 'node:fs';
+import {mkdirSync,mkdtempSync,rmSync,readFileSync,writeFileSync} from 'node:fs';
 import {morningRule} from '../src/api/intraday.js';
 import {liveSession,minuteSlot,firstBook,type MinuteSession} from '../src/strategies/minute-session.js';
 import {auditMinuteMatches} from '../src/strategies/minute-ledger.js';
@@ -95,7 +95,13 @@ describe('immediate minute paper operation',()=>{
    fresh.change('clone',new Date(),[day,tomorrow.day]);
    expect(fresh.running).toBe(true);expect(fresh.minutePending).toBe(false);
    expect(day.benchmark).toBe(410000);
-   expect(fresh.workbenchOverview(true).series.map(row=>row[2])).toEqual([4100,4100]);
+   expect(fresh.workbenchOverview(true).series.map(row=>row[2])).toEqual([null,null]);
+   const folder=join(dir,'runtime','marketdata');
+   mkdirSync(folder,{recursive:true});
+   writeFileSync(join(folder,'H00985.json'),JSON.stringify({code:'H00985',
+     provider:'https://www.csindex.com.cn/csindex-home/perf/index-perf',closes:{[a]:6600,[b]:6610}}));
+   expect(fresh.workbenchOverview(true).series.map(row=>row[2])).toEqual([6600,6610]);
+   expect(fresh.workbenchContext().days[0]?.benchmark).toBe(410000);
    fresh.change('pause',new Date());
    expect(make().running).toBe(false);
    fresh.change('resume',new Date());

@@ -171,7 +171,7 @@ class FakeClient:
         return rows
 
     def _overview(self) -> dict[str, Any]:
-        quotes = self._quotes(["000001.SH", "399001.SZ", "399006.SZ", "000300.SH", "000852.SH", "000688.SH"])
+        quotes = self._quotes(["000001.SH", "399001.SZ", "399006.SZ", "000985.SH", "000852.SH", "000688.SH"])
         breadth_text = self.get("eastmoney", "/api/qt/ulist.np/get", None).text
         up = down = flat = 0
         try:

@@ -5,7 +5,7 @@ const id=z.string().regex(/^[a-zA-Z0-9_-]{1,24}$/);
 // Public research contains derived statistics, never executable viewer content or original bars.
 export const fundStudySchema=z.strictObject({
   format:z.literal(1),primary:id,dates:z.array(z.iso.date()).min(2).max(1500),
-  benchmark:z.array(i).max(1500),symbols:z.array(z.tuple([label,label])).max(1000),
+  benchmarkCode:z.literal('H00985').optional(),benchmark:z.array(i).max(1500),symbols:z.array(z.tuple([label,label])).max(1000),
   trials:z.array(z.strictObject({id,nav:z.array(i).max(1500),
     fills:z.array(z.tuple([i,i,label,n,n.positive(),n.nonnegative(),n.int().min(-1)])).max(3000),
     pnl:z.array(z.tuple([i,n])).max(1000),locked:n.nullable()})).min(1).max(32),

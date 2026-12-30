@@ -24,7 +24,7 @@ const t = (key: keyof typeof zh, params?: Record<string, unknown>): string => {
 
 const indexes: MarketIndex[] = [
   { code: '000001.SH', name: '上证指数', price: 3120.5, prevClose: 3146.2, changePct: -0.82, amountYuan: 5.2e11, volumeRatio: 1.1, spark: [{ t: '09:30', p: 3140 }, { t: '10:00', p: 3120.5 }], sparkKind: 'daily', asOf: '2026-11-03T15:00:00+08:00', stale: false, reason: null },
-  ...['深证成指', '创业板指', '沪深300', '中证1000', '科创50'].map((name, index) => ({
+  ...['深证成指', '创业板指', '中证全指', '中证1000', '科创50'].map((name, index) => ({
     code: `39900${index}.SZ`, name, price: 10000 + index, prevClose: 10000, changePct: index / 2, amountYuan: 3e11, volumeRatio: null,
     spark: [], sparkKind: null as null, asOf: '2026-11-03T15:00:00+08:00', stale: false, reason: null,
   })),
@@ -39,7 +39,7 @@ const overview: Overview = {
 
 const sector: SectorRow = {
   code: 'BK0433', name: '农林牧渔', changePct: 2.5, amountYuan: 5e9, amountShareRatio: 0.03,
-  rel300Pct: 1.2, upCount: 30, downCount: 5, limitUpCount: 2, memberCount: 40, rank: 1, rankChange30m: 2,
+  relAllSharePct: 1.2, upCount: 30, downCount: 5, limitUpCount: 2, memberCount: 40, rank: 1, rankChange30m: 2,
   leaders: [{ code: '600000', name: '浦发银行', changePct: 6.2 }], laggards: [], ret5dPct: 1.1, ret20dPct: null,
   asOf: '2026-11-03T15:00:00+08:00', stale: false, small: false, reason: null,
 }
@@ -218,7 +218,7 @@ test('map module keeps the heat/rank switch plus the area-basis switch, defaulti
   assert.match(heat, /aria-pressed="true"[^>]*>成交额\(√\)/)
   const table = render({ sectorView: 'table' })
   assert.match(table, /chives-wb-rank/)
-  assert.match(table, /相对沪深300/)
+  assert.match(table, /相对中证全指/)
 })
 
 test('the treemap always renders a tile name even for the smallest sector', () => {

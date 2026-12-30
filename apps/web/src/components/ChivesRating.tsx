@@ -5,9 +5,9 @@ import './ChivesRating.css';
 const axes=[
  ['C','走势稳健度','Consistency','结合净值波动、大幅跳动和盈利月份。市场波动越高，对同步波动的扣分越少。'],
  ['H','业绩厚度','History','按有效结算日占近三年交易日的比例线性计分，三年满分。空仓也计入，缺报不计。'],
- ['I','超额收益力','Index Edge','与同期沪深 300 复合年化持平得 3 分。每领先 5 个百分点加 0.1 分，每落后 1 个百分点减 0.1 分。'],
+ ['I','超额收益力','Index Edge','与同期中证全指全收益 复合年化持平得 3 分。每领先 5 个百分点加 0.1 分，每落后 1 个百分点减 0.1 分。'],
  ['V','短线爆发力','Velocity','每月取最佳 5 日、20 日涨幅，分别计算第 90 百分位。两项权重 60%、40%，满分线分别为 10%、20%。'],
- ['E','逆风防守力','Endurance','只看沪深 300 下跌日。平均跌幅与指数相同得 2.5 分，不跌得 5 分，达到两倍跌幅得 0 分。'],
+ ['E','逆风防守力','Endurance','只看中证全指全收益 下跌日。平均跌幅与指数相同得 2.5 分，不跌得 5 分，达到两倍跌幅得 0 分。'],
  ['S','社区影响力','Social Reach','独立关注和克隆用户按对数增长，分别占 2 分和 3 分。排除作者、重复操作，每月按市场第 99 百分位更新基准。']
 ] as const;
 type Axis=typeof axes[number][0];
@@ -29,11 +29,11 @@ function evidence({stats:s,scores}:Rating,k:Axis){
   '正收益月份 '+s.positive+' / '+s.months+'，日波动 '+pct(s.sigma)+'，指数波动 '+pct(s.vol)+'，异常跳动 '+pct(s.jump);
  case 'H':return '有效结算 '+s.days+' 天，三年基准 '+s.target+' 个交易日';
  case 'I':return scores.I==null?'缺少相同起止日的有效净值和指数收盘价':
-  s.base+' 至 '+s.last+'，Bot 年化 '+pct(s.annual)+'，沪深 300 年化 '+pct(s.indexAnnual)+'，相差 '+number(s.edge)+' 个百分点';
+  s.base+' 至 '+s.last+'，Bot 年化 '+pct(s.annual)+'，中证全指全收益 年化 '+pct(s.indexAnnual)+'，相差 '+number(s.edge)+' 个百分点';
  case 'V':return scores.V==null?'需完整月份和连续 20 个交易日的收益记录':
   '月度峰值第 90 百分位 · 5 日 '+pct(s.p5)+'，20 日 '+pct(s.p20);
  case 'E':return scores.E==null?'尚无可比较的指数下跌日':
-  '指数下跌 '+s.downDays+' 天，Bot 日均 '+pct(s.botDown)+'，沪深 300 日均 '+pct(s.indexDown)+
+  '指数下跌 '+s.downDays+' 天，Bot 日均 '+pct(s.botDown)+'，中证全指全收益 日均 '+pct(s.indexDown)+
    (s.weightDays?'。收盘平均仓位 '+pct(s.downWeight)+'（覆盖 '+s.weightDays+'/'+s.downDays+' 天）':'。暂无对应收盘仓位');
  case 'S':return '关注 '+s.follows+' 人，克隆 '+s.clones+' 人 · 本月满分基准 '+s.limits.join(' / ')+' 人';
  }
@@ -76,6 +76,11 @@ export function ChivesRating({base,seq,followed}:{base:string;seq:number;followe
        const body:ResponseData=await res.json();
        if(controller.signal.aborted)return;
        if(!body.rating&&!body.pending)throw Error();
+       if(body.rating&&!body.rating.source?.includes('H00985')){
+         update({pending:true,rating:null});
+         if(++tries<6)timer=setTimeout(read,3000);
+         return;
+       }
        update(body);
        if(body.pending&&++tries<6)timer=setTimeout(read,3000);
      }catch{if(!controller.signal.aborted)fail(true);}
@@ -98,8 +103,8 @@ export function ChivesRating({base,seq,followed}:{base:string;seq:number;followe
            :<>上线后模拟盘 · {r.stats.days} 个结算日</>}</small>
          <h3>{r.stats.first?r.stats.first+' 至 '+r.stats.last:'等待首份结算记录'}</h3>
          {r.stats.unsettledDay&&<small>{r.stats.unsettledDay} 尚未结算，暂未计入评测。</small>}
-         {r.stats.edge!=null&&<p>同期年化收益率为 <b>{pct(r.stats.annual)}</b>，{r.stats.edge===0?'与沪深 300 持平':(r.stats.edge>0?'领先':'落后')+'沪深 300 '+number(Math.abs(r.stats.edge))+' 个百分点'}。</p>}
-         {!!r.stats.downDays&&<p>沪深 300 下跌的 {r.stats.downDays} 天里，指数日均 {pct(r.stats.indexDown)}，Bot 日均 <b>{pct(r.stats.botDown)}</b>。</p>}
+         {r.stats.edge!=null&&<p>同期年化收益率为 <b>{pct(r.stats.annual)}</b>，{r.stats.edge===0?'与中证全指全收益 持平':(r.stats.edge>0?'领先':'落后')+'中证全指全收益 '+number(Math.abs(r.stats.edge))+' 个百分点'}。</p>}
+         {!!r.stats.downDays&&<p>中证全指全收益 下跌的 {r.stats.downDays} 天里，指数日均 {pct(r.stats.indexDown)}，Bot 日均 <b>{pct(r.stats.botDown)}</b>。</p>}
          {r.stats.days>0&&r.stats.days<245&&<small>区间不足一年，短期波动会放大年化结果。</small>}
          {axes.some(([k])=>r.scores[k]==null)&&<p><small>待评维度留空，不以零分替代。点击维度查看依据。</small></p>}
          <details><summary>评分说明</summary><p>CHIVES 从走势、历史、相对收益、爆发、防守和社区认可六方面刻画 Bot。各项独立计分，人气不影响收益评分。模拟结果不代表未来表现。</p>

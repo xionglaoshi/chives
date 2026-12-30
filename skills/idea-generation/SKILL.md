@@ -40,7 +40,7 @@ metadata:
 - 行业/概念成分：`company_profile(code="600519.SH")` 取所属行业与概念板块，再用 `market_sectors(code=..., limit=100)` 取成分；`code` 取自 `market_sectors` 排行结果（`BK0433`、`new_*`、`gn_*`）。
 - 行业强度：`market_sectors(kind="industry", sort="change", limit=30)`，每行有 `change_pct`、`amount_yuan`、`member_count`、`leader`；不提供板块内涨跌家数与涨停数。
 - 概念强度：`market_sectors(kind="concept", sort="change", limit=20)`；分类口径不同时工具会带 `basis`。
-- 指数成分：`company_profile(index="沪深300", limit=500)`；其他白名单指数见包 README。
+- 指数成分：`company_profile(index="中证全指", limit=500)`；其他白名单指数见包 README。
 - 代码解析：`company_search(query)`；名称与快照用 `market_quote(codes=[...])`（`volume_shares` 股、`amount_yuan` 元）。
 
 ### 硬性排除（先剔，再筛）

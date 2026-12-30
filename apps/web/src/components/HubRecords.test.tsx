@@ -10,16 +10,16 @@ function day(day:string,nav:number,benchmark?:number):Day{
 it('keeps first-day profit and rebases both lines on prior year end',()=>{
  const app=render(<HubRecords days={[{...day('2025-12-31',1.1,4000),previousBenchmark:3750},day('2026-01-05',.99,4200)]}/>);
  expect(app.getByText('区间收益 -1.00%')).toBeTruthy();
- expect(app.getByText('沪深300 +12.00%')).toBeTruthy();
+ expect(app.getByText('中证全指全收益 +12.00%')).toBeTruthy();
  expect(app.container.querySelectorAll('polyline')).toHaveLength(2);
  fireEvent.click(app.getByText('今年以来'));
- expect(app.getByText('沪深300 +5.00%')).toBeTruthy();
+ expect(app.getByText('中证全指全收益 +5.00%')).toBeTruthy();
  expect(app.getByText('区间收益 -10.00%')).toBeTruthy();
 });
 it('renders a loss on one day, avoids fabricated benchmark and reports empty holdings',()=>{
  const app=render(<HubRecords days={[day('2026-01-09',.98)]}/>);
  expect(app.getByText('区间收益 -2.00%')).toBeTruthy();
- expect(app.getByText('沪深300 数据不全')).toBeTruthy();
+ expect(app.getByText('中证全指全收益 数据不全')).toBeTruthy();
  expect(app.getByText('当前空仓')).toBeTruthy();
 });
 it('displays settled executions and net changes in shares without displaying unfilled orders',()=>{

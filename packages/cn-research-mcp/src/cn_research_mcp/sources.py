@@ -43,6 +43,7 @@ ENDPOINTS: dict[str, Endpoint] = {
     "research_report": Endpoint("stock_research_report_em", "eastmoney", "reportapi.eastmoney.com", "digits"),
     "stock_value": Endpoint("stock_value_em", "eastmoney", "datacenter-web.eastmoney.com", "digits"),
     "industry_pe": Endpoint("stock_industry_pe_ratio_cninfo", "cninfo", "webapi.cninfo.com.cn"),
+    "all_share_indicators": Endpoint("index_value_csindex", "csindex", "oss-ch.csindex.com.cn"),
     "index_pe": Endpoint("stock_index_pe_lg", "legulegu", "legulegu.com"),
     "a_ttm_lyr": Endpoint("stock_a_ttm_lyr", "legulegu", "legulegu.com"),
     "yjyg": Endpoint("stock_yjyg_em", "eastmoney", "datacenter.eastmoney.com"),
@@ -104,6 +105,9 @@ class Sources:
 
     def industry_pe(self, date_yyyymmdd: str) -> pd.DataFrame:
         return _ak("stock_industry_pe_ratio_cninfo", symbol="证监会行业分类", date=date_yyyymmdd)
+
+    def all_share_indicators(self) -> pd.DataFrame:
+        return _ak("index_value_csindex", symbol="000985")
 
     def index_pe(self, index_name: str) -> pd.DataFrame:
         return _ak("stock_index_pe_lg", symbol=index_name)

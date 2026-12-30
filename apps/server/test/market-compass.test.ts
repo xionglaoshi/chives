@@ -56,7 +56,7 @@ it('reports a partial Compass, serves the close fallback and shares the exact be
     if(path.includes('/sectors'))return Response.json({ok:true,as_of:stamp,source:'gateway.market_sectors',
       taxonomy:'gateway_industry',fallback:true,rows:[{name:'样例行业',change_pct:1.34}]});
     return Response.json({ok:true,breadth:{up:1,down:0,flat:0,as_of:stamp},regime:{label:'risk_off'},indexes:
-      ['000001.SH','399001.SZ','000300.SH','000852.SH','399006.SZ'].map((code,index)=>({code,name:code,
+      ['000001.SH','399001.SZ','000985.SH','000852.SH','399006.SZ'].map((code,index)=>({code,name:code,
         price:10,change_pct:-index,amount_yuan:300,as_of:stamp}))});
   }) as typeof fetch;
   const compass=new MarketCompass('http://compass',gateway,archive.file,()=>closed,get);
@@ -64,7 +64,7 @@ it('reports a partial Compass, serves the close fallback and shares the exact be
     const [state,again]=await Promise.all([compass.refresh({at:closed,session:'closed',closedDay:day}),
       compass.benchmark(day,'2026-12-10',day)]);
     expect(calls).toHaveLength(1);
-    expect(calls[0]).toMatchObject({code:'000300.SH',end:day});
+    expect(calls[0]).toMatchObject({code:'H00985',end:day});
     expect(again).toEqual([{date:day,close:3995.848}]);
     expect(state.breadth).toMatchObject({up:1,down:1,flat:1});
     expect(state.sentiment?.label).toBe('neutral');
@@ -87,7 +87,7 @@ it('retains the previous trading close overnight when Compass is still starting'
   const direct=(async (_url,init)=>{
     const {tool}=JSON.parse(String(init?.body));
     if(tool==='market_bars')return Response.json({status:'ok',data:{bars:[{time:day,close:10}]}});
-    return Response.json({status:'ok',data:{quotes:['000001.SH','399001.SZ','000300.SH','000852.SH','399006.SZ']
+    return Response.json({status:'ok',data:{quotes:['000001.SH','399001.SZ','000985.SH','000852.SH','399006.SZ']
       .map(code=>({code,name:code,price:10,amount_yuan:200,change_pct:1,quote_time:stamp}))}});
   }) as typeof fetch;
   const unreachable=(async ()=>{throw Error('connection refused');}) as typeof fetch;
@@ -115,7 +115,7 @@ it('keeps the morning close over lunch and revalidates stored data at session ch
     if(path.includes('/sectors'))return Response.json({ok:true,rows:[]});
     return Response.json({ok:true,breadth:{up:100,down:140,flat:0,up_ratio:100/240,limit_down:3,
       ...(listedQuotes?{source:'gateway.market_overview.listed_quotes',as_of:day+'T12:19:30+08:00'}:{as_of:morning})},regime:{label:'neutral'},indexes:
-      ['000001.SH','399001.SZ','000300.SH','000852.SH','399006.SZ'].map(code=>({code,name:code,
+      ['000001.SH','399001.SZ','000985.SH','000852.SH','399006.SZ'].map(code=>({code,name:code,
         price:10,change_pct:-1,amount_yuan:300,as_of:morning,stale:true}))});
   }) as typeof fetch;
   const gateway={baseUrl:'http://gateway',fetchImpl:(async(_url,init)=>{
@@ -152,29 +152,47 @@ it('keeps the morning close over lunch and revalidates stored data at session ch
   }finally{archive.cleanup();}
 });
 
-it('shares CSI 300 prices across workbenches, freezes lunch and rejects the morning after reopening',async()=>{
+it('shares CSI All Share prices across workbenches, freezes lunch and rejects the morning after reopening',async()=>{
   let at=new Date(day+'T11:58:30+08:00'),requests=0;
   let quote_time=day+'T11:58:00+08:00',stale=false;
   const compass=new MarketCompass('',{baseUrl:'http://gateway',fetchImpl:async(_url,init)=>{
     requests++;
-    expect(JSON.parse(String(init?.body))).toEqual({tool:'market_quote',args:{codes:['000300.SH']}});
-    return Response.json({status:'ok',stale,data:{quotes:[{code:'000300.SH',name:'沪深300',price:4003.67,quote_time}]}});
+    expect(JSON.parse(String(init?.body))).toEqual({tool:'market_quote',args:{codes:['000985.SH']}});
+    return Response.json({status:'ok',stale,data:{quotes:[{code:'000985.SH',name:'中证全指',price:4003.67,quote_time}]}});
   }},'',()=>at);
-  const lunch=()=>compass.fundBenchmark({at,session:'lunch_break',closedDay:prior},day,day+'T11:30:12+08:00');
+  const lunch=()=>compass.intradayPriceIndex({at,session:'lunch_break',closedDay:prior},day,day+'T11:30:12+08:00');
   const results=await Promise.all(Array.from({length:20},lunch));
   expect(requests).toBe(1);
-  for(const row of results)expect(row).toMatchObject({date:day,close:4003.67,asOf:day+'T03:30:00.000Z'});
+  for(const row of results)expect(row).toMatchObject({code:'000985.SH',date:day,price:4003.67,asOf:day+'T03:30:00.000Z'});
   at=new Date(day+'T13:00:15+08:00');
-  const update=()=>compass.fundBenchmark({at,session:'trading',closedDay:prior},day,at.toISOString());
+  const update=()=>compass.intradayPriceIndex({at,session:'trading',closedDay:prior},day,at.toISOString());
   expect(await update()).toBeUndefined();
   at=new Date(day+'T13:00:30+08:00');
   quote_time=at.toISOString();
   expect(await update()).toMatchObject({date:day,asOf:quote_time});
-  expect(await compass.fundBenchmark({at,session:'trading',closedDay:prior},day,day+'T11:30:00+08:00')).toBeUndefined();
+  expect(await compass.intradayPriceIndex({at,session:'trading',closedDay:prior},day,day+'T11:30:00+08:00')).toBeUndefined();
   for(const invalid of [prior+'T15:00:00+08:00',day+'T15:00:00+08:00',day+'T13:00:30+08:00']){
     at=new Date(+at+180_000);quote_time=invalid;
     expect(await update()).toBeUndefined();
   }
   at=new Date(+at+20_000);quote_time=at.toISOString();stale=true;
   expect(await update()).toBeUndefined();
+});
+
+it('keeps trading and performance independent on identical dates in either request order',async()=>{
+  for(const tradeFirst of [false,true]){
+    const codes:string[]=[];
+    const compass=new MarketCompass('',{baseUrl:'http://gateway',fetchImpl:async(_url,init)=>{
+      const {code}=JSON.parse(String(init?.body)).args;
+      codes.push(code);
+      return Response.json({status:'ok',data:{code,bars:[{time:day,close:code==='H00985'?110:90}]}});
+    }},'',()=>closed);
+    const signal=()=>compass.strategyClose(day,day);
+    const perf=()=>compass.benchmark(day,day,day);
+    const [a,b]=tradeFirst?[signal,perf]:[perf,signal];
+    await Promise.all([a(),b()]);
+    expect(await signal()).toEqual([{date:day,close:90}]);
+    expect(await perf()).toEqual([{date:day,close:110}]);
+    expect(codes.sort()).toEqual(['000300.SH','H00985']);
+  }
 });

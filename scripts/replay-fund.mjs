@@ -60,7 +60,9 @@ const researchAsOf=researchDate===undefined?undefined:new Date(researchDate);
 if(researchAsOf&&(executor==='zhushenglang'||!/(?:Z|[+-]\d{2}:\d{2})$/i.test(researchDate)
   ||!(+researchAsOf>=Date.parse(through+'T23:59:59+08:00')&&+researchAsOf<=+now())))
   throw Error('共享策略的研究取得时点须带时区，且位于最后一个回放日结束后至当前之间');
-const benchmark=benchmarkFile?JSON.parse(readFileSync(resolve(benchmarkFile),'utf8')):{};
+const supplied=benchmarkFile?JSON.parse(readFileSync(resolve(benchmarkFile),'utf8')):undefined;
+if(benchmarkFile&&(supplied?.code!=='H00985'||!supplied.closes))throw Error('基准文件须包含 H00985 代码和 closes 日期点位表');
+const benchmark=supplied?.closes??{};
 if(!benchmarkFile){
   const compass=new MarketCompass('http://127.0.0.1:18976',
     {baseUrl:process.env.CHIVES_GATEWAY_URL??'http://127.0.0.1:18972',timeoutMs:5000},daily,now);
@@ -100,6 +102,6 @@ const report=await replayFund({repoRoot:root,
   }:{}),
   corporateActions:(date,at,codes)=>actions.assess(date,at,codes),
   benchmark:date=>Number.isFinite(benchmark[date])&&benchmark[date]>0?benchmark[date]:undefined,
-  benchmarkSource:benchmarkFile?'提供的沪深300收盘文件':'Chives 数据站 · 沪深300日线',
+  benchmarkSource:benchmarkFile?'提供的中证全指全收益 H00985收盘文件':'Chives 数据站 · 中证全指全收益 H00985日线',
 });
 process.stdout.write(JSON.stringify(report,null,2)+'\n');

@@ -33,10 +33,10 @@ def test_pct_change(price, prev, expected):
         assert result == pytest.approx(expected)
 
 
-def test_rel_300_is_arithmetic_difference():
-    assert metrics.rel_300_pct(2.5, 0.5) == pytest.approx(2.0)
-    assert metrics.rel_300_pct(None, 0.5) is None
-    assert metrics.rel_300_pct(2.5, None) is None
+def test_rel_all_share_is_arithmetic_difference():
+    assert metrics.rel_all_share_pct(2.5, 0.5) == pytest.approx(2.0)
+    assert metrics.rel_all_share_pct(None, 0.5) is None
+    assert metrics.rel_all_share_pct(2.5, None) is None
 
 
 def test_relative_strength_geometric():

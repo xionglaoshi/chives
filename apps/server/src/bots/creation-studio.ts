@@ -502,7 +502,7 @@ export class CreationStudio{
       s.artifacts.push(trial.id);
       if(!trial.minuteArchive||trial.phase!=='candidate'||trial.minuteArchive.asOf!==c.through||
          i&&trial.through!==versions[0]!.trial.through)throw Error('候选证据或区间不一致');
-      const market=segmentEvidence(trial,c.minute.benchmark(trial.daily!.map(x=>x.date)));
+      const market=segmentEvidence(trial,await c.benchmark(trial.daily!.map(x=>x.date)));
       const reference=versions[0]?.total??metrics(trial).total;
       versions.push({key:'M'+(++s.sequence),label,group,round,trial,value,market,...grade(trial,s.goals,reference,market)});
     }
@@ -531,7 +531,7 @@ export class CreationStudio{
       if(v.trial.minuteArchive&&(minute?.fingerprint!==v.trial.minuteArchive.fingerprint||trial.equity!==v.trial.equity||
          trial.drawdown!==v.trial.drawdown||trial.trades!==v.trial.trades))throw Error('独立核账与候选主路径不符，请重新比较');
       const days=trial.daily?.map(x=>x.date)??[];
-      const bm=minute?c.minute!.benchmark(days):await c.benchmark(days);
+      const bm=await c.benchmark(days);
       const market=segmentEvidence(trial,bm);
       const final={...v,value,trial,market,...grade(trial,s.goals,v.reference,market)};
       if(v.gain!==undefined)final.gain=v.gain+final.total-v.total;
@@ -551,7 +551,7 @@ export class CreationStudio{
     s.board=inspectBoard(carry,v.value.package);
     const dates=carry.historicalClose.map(d=>d.date);
     const minute=v.trial.minuteArchive;
-    const benchmark=minute?c.minute!.benchmark(dates):await c.benchmark(dates);
+    const benchmark=await c.benchmark(dates);
     signal.throwIfAborted();
     const research=makeStudy(v,s.versions,x=>x.key===v.key?carry:c.load(x.value,x.trial),benchmark);
     const pkg=v.value.package;

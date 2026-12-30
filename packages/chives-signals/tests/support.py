@@ -201,7 +201,7 @@ class FakeSources:
                 {"code": "000001.SH", "name": "上证指数", "price": 3300.0, "change_pct": 0.5, "amount_yuan": 1e11},
                 {"code": "399001.SZ", "name": "深证成指", "price": 11000.0, "change_pct": 0.7, "amount_yuan": 1e11},
                 {"code": "399006.SZ", "name": "创业板指", "price": 2200.0, "change_pct": 1.0, "amount_yuan": 5e10},
-                {"code": "000300.SH", "name": "沪深300", "price": 3900.0, "change_pct": 0.4, "amount_yuan": 8e10},
+                {"code": "000985.SH", "name": "中证全指", "price": 3900.0, "change_pct": 0.4, "amount_yuan": 8e10},
                 {"code": "000852.SH", "name": "中证1000", "price": 6100.0, "change_pct": 0.2, "amount_yuan": 3e10},
                 {"code": "000688.SH", "name": "科创50", "price": 900.0, "change_pct": -0.1, "amount_yuan": 2e10},
             ],

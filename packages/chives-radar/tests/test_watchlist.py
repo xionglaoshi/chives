@@ -333,7 +333,7 @@ def test_normalize_etf_codes(value, expected):
     assert normalize_watch_code(value) == expected
 
 
-@pytest.mark.parametrize("value", ["399975", "399975.SZ", "000300.SH", "999999"])
+@pytest.mark.parametrize("value", ["399975", "399975.SZ", "000985.SH", "999999"])
 def test_index_codes_are_unsupported_instruments(value):
     with pytest.raises(SymbolError) as excinfo:
         normalize_watch_code(value)

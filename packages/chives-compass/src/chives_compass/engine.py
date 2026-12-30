@@ -1465,8 +1465,8 @@ class Engine:
         ranks_30m = self._ranks_at(now - timedelta(minutes=30), now)
         zt_30m = self._zt_at(now - timedelta(minutes=30), now)
         zt_counts, broken_counts, _count_reasons = self._sector_limit_counts(now)
-        hs300 = indexes.get("000300.SH")
-        hs300_change = hs300.change_pct if hs300 is not None else None
+        all_share = indexes.get("000985.SH")
+        all_share_change = all_share.change_pct if all_share is not None else None
         sector_rows: list[SectorView] = []
         for quote in board_quotes:
             member_count = quote.member_count
@@ -1483,7 +1483,7 @@ class Engine:
                     limit_up_count=zt_counts.get(quote.code),
                     limit_up_30m_ago=(zt_30m or {}).get(quote.code),
                     broken_count=broken_counts.get(quote.code),
-                    rel_300_pct=metrics.rel_300_pct(quote.change_pct, hs300_change),
+                    rel_all_share_pct=metrics.rel_all_share_pct(quote.change_pct, all_share_change),
                     small=metrics.small_sector(member_count),
                 )
             )
@@ -2505,7 +2505,7 @@ class Engine:
         main_changes = [
             quotes.get("000001.SH").change_pct if quotes.get("000001.SH") else None,
             quotes.get("399001.SZ").change_pct if quotes.get("399001.SZ") else None,
-            quotes.get("000300.SH").change_pct if quotes.get("000300.SH") else None,
+            quotes.get("000985.SH").change_pct if quotes.get("000985.SH") else None,
         ]
         label, reasons = metrics.regime(
             breadth.get("up_ratio"),
@@ -2934,7 +2934,7 @@ class Engine:
             "change_pct": quote.change_pct,
             "amount_yuan": quote.amount_yuan,
             "amount_share_ratio": metrics.amount_share_ratio(quote.amount_yuan, market_amount),
-            "rel_300_pct": self._rel_300(quote.change_pct),
+            "rel_all_share_pct": self._rel_all_share(quote.change_pct),
             "up_count": up,
             "down_count": down,
             "limit_up_count": limit_up,
@@ -2964,22 +2964,22 @@ class Engine:
             reasons.append(zt_reasons.get(quote.code, "涨停池无该行业代码归属"))
         if quote.leader_code and quote.leader_change_pct is None:
             reasons.append("领涨股涨跌幅不可用")
-        if row["rel_300_pct"] is None:
-            reasons.append("沪深300涨跌幅不可用")
+        if row["rel_all_share_pct"] is None:
+            reasons.append("中证全指涨跌幅不可用")
         if row["amount_share_ratio"] is None:
             reasons.append("全市场成交额不可用")
         if reasons:
             row["reason"] = "；".join(reasons)
         return row
 
-    def _rel_300(self, change_pct: Optional[float]) -> Optional[float]:
+    def _rel_all_share(self, change_pct: Optional[float]) -> Optional[float]:
         with self._lock:
             block = self._index_block
             quotes = block.value or {}
-        hs300 = quotes.get("000300.SH")
-        if hs300 is None:
+        all_share = quotes.get("000985.SH")
+        if all_share is None:
             return None
-        return metrics.rel_300_pct(change_pct, hs300.change_pct)
+        return metrics.rel_all_share_pct(change_pct, all_share.change_pct)
 
     def sector_dict(self, code: str) -> dict[str, Any]:
         now = self.now()

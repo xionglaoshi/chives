@@ -103,7 +103,7 @@ TOOLS: list[types.Tool] = [
             "Index or whole-market valuation from legulegu: current PE (static / TTM / median), 10-year "
             "percentile computed in code, monthly series."
         ),
-        inputSchema=_schema({"index": {"type": "string", "default": "沪深300"}}, []),
+        inputSchema=_schema({"index": {"type": "string", "default": "中证全指"}}, []),
     ),
     types.Tool(
         name="cn_get_earnings_events",
@@ -255,7 +255,7 @@ TOOLS: list[types.Tool] = [
     types.Tool(
         name="cn_get_index_bars",
         description=(
-            "Daily bars for one whitelisted index (eastmoney): 上证指数/深证成指/创业板指/沪深300/中证500/中证1000/"
+            "H00985 defaults to CSI All Share total return closes only. Other indices: 上证指数/深证成指/创业板指/中证全指/中证500/中证1000/"
             "科创50/上证50. limit defaults to the latest 250 trading days (1-750). volume is in lots (1 lot = "
             "100 shares) and amount in yuan, verified against a same-day public amount; both raw and converted "
             "fields are returned. If the units cannot be verified, raw values are kept and marked unconfirmed."
@@ -264,7 +264,7 @@ TOOLS: list[types.Tool] = [
             {
                 "index": {
                     "type": "string",
-                    "default": "沪深300",
+                    "default": "H00985",
                     "description": "whitelist name or NNNNNN / NNNNNN.SH / NNNNNN.SZ",
                 },
                 "start": {"type": ["string", "null"], "description": "YYYY-MM-DD; inclusive"},
@@ -284,7 +284,7 @@ TOOLS: list[types.Tool] = [
             {
                 "index": {
                     "type": "string",
-                    "default": "沪深300",
+                    "default": "中证全指",
                     "description": "whitelist name or NNNNNN / NNNNNN.SH / NNNNNN.SZ",
                 },
                 "limit": _LIMIT(service.INDEX_CONS_DEFAULT_LIMIT, service.INDEX_CONS_MAX_LIMIT),
@@ -376,7 +376,7 @@ def dispatch(
             args.get("date"), args.get("limit", service.INDUSTRY_DEFAULT_LIMIT)
         )
     if name == "cn_get_index_valuation":
-        return target.cn_get_index_valuation(args.get("index", "沪深300"))
+        return target.cn_get_index_valuation(args.get("index", "中证全指"))
     if name == "cn_get_earnings_events":
         return target.cn_get_earnings_events(
             args["period"], args["kind"], args.get("code"), args.get("limit", service.EVENT_DEFAULT_LIMIT)
@@ -404,14 +404,14 @@ def dispatch(
         return target.cn_get_cb_quote(args["bond_codes"])
     if name == "cn_get_index_bars":
         return target.cn_get_index_bars(
-            args.get("index", "沪深300"),
+            args.get("index", "H00985"),
             args.get("start"),
             args.get("end"),
             args.get("limit", service.INDEX_BARS_DEFAULT_LIMIT),
         )
     if name == "cn_get_index_constituents":
         return target.cn_get_index_constituents(
-            args.get("index", "沪深300"), args.get("limit", service.INDEX_CONS_DEFAULT_LIMIT)
+            args.get("index", "中证全指"), args.get("limit", service.INDEX_CONS_DEFAULT_LIMIT)
         )
     if name == "cn_get_holders":
         return target.cn_get_holders(

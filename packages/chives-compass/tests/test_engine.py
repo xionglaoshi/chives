@@ -115,7 +115,7 @@ def make_feed(
         "000001.SH": -0.5,
         "399001.SZ": -0.8,
         "399006.SZ": -1.0,
-        "000300.SH": -0.2,
+        "000985.SH": -0.2,
         "000852.SH": -0.9,
         "000688.SH": -1.2,
     }
@@ -123,7 +123,7 @@ def make_feed(
         "000001.SH": 3638.03,
         "399001.SZ": 11010.68,
         "399006.SZ": 2458.70,
-        "000300.SH": 4016.92,
+        "000985.SH": 4016.92,
         "000852.SH": 6300.0,
         "000688.SH": 1200.0,
     }
@@ -131,7 +131,7 @@ def make_feed(
         "000001.SH": 5e11,
         "399001.SZ": 5e11,
         "399006.SZ": 2e11,
-        "000300.SH": 3e11,
+        "000985.SH": 3e11,
         "000852.SH": 1.5e11,
         "000688.SH": 0.8e11,
     }
@@ -139,7 +139,7 @@ def make_feed(
         "000001.SH": "上证指数",
         "399001.SZ": "深证成指",
         "399006.SZ": "创业板指",
-        "000300.SH": "沪深300",
+        "000985.SH": "中证全指",
         "000852.SH": "中证1000",
         "000688.SH": "科创50",
     }
@@ -322,12 +322,12 @@ def test_overview_breadth_and_regime(tmp_path):
     assert engine.overview_dict()["regime"]["label"] in {"risk_on", "neutral", "risk_off"}
 
 
-def test_amount_share_and_rel_300(tmp_path):
+def test_amount_share_and_rel_all_share(tmp_path):
     engine = make_engine(tmp_path)
     engine.tick(OPEN)
     row = next(item for item in engine.sectors_dict()["rows"] if item["code"] == board_code(40))
     assert row["amount_share_ratio"] == pytest.approx(1e10 / 1e12)
-    assert row["rel_300_pct"] == pytest.approx(row["change_pct"] - (-0.2))
+    assert row["rel_all_share_pct"] == pytest.approx(row["change_pct"] - (-0.2))
     assert row["rank"] == 1
 
 
@@ -455,13 +455,13 @@ def seed_baselines(store, days=2):
         store.record_daily_amount("idx:000001.SH", day, 5e11)
         store.record_daily_amount("idx:399001.SZ", day, 5e11)
         store.record_daily_amount("idx:399006.SZ", day, 2e11)
-        store.record_daily_amount("idx:000300.SH", day, 3e11)
+        store.record_daily_amount("idx:000985.SH", day, 3e11)
         store.record_daily_amount("idx:000852.SH", day, 1.5e11)
         store.record_daily_amount("idx:000688.SH", day, 0.8e11)
 
 
 def test_r1_alert_end_to_end(tmp_path):
-    feed = make_feed(index_changes={"000001.SH": -1.5, "399001.SZ": -1.6, "000300.SH": -0.2})
+    feed = make_feed(index_changes={"000001.SH": -1.5, "399001.SZ": -1.6, "000985.SH": -0.2})
     engine = make_engine(tmp_path, feed=feed)
     seed_baselines(engine.store)
     engine.tick(OPEN)

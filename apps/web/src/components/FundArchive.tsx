@@ -70,7 +70,7 @@ function Analysis({id,version}:{id:string;version:string|undefined}){
     </article>}
     {data.lab&&<FundLabView lab={data.lab} version={version} expanded/>}
     {data.pilot?.message&&<p>{data.pilot.message}</p>}
-    {r?<><p>最近十次结算中有效复盘 {r.eligible} 次。完成五日对照 {r.completed} 次，跑赢沪深300 {r.leading} 次。</p>
+    {r?<><p>最近十次结算中有效复盘 {r.eligible} 次。完成五日对照 {r.completed} 次，跑赢中证全指全收益 {r.leading} 次。</p>
       {r.entries.slice().reverse().map(x=><article className="fd-entry" key={x.date}>
         <b>{x.date} · {x.status}</b><p>{x.hypothesis} {x.signals}</p>
         <small>计划 {x.plans} 项&#x3000;未入选 {x.omitted} 项&#x3000;未成交 {x.failed} 项&#x3000;超额收益 {x.excess==null?'—':(100*x.excess).toFixed(2)+'%'}</small>

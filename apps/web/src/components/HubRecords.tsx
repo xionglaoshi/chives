@@ -47,16 +47,16 @@ function Performance({days,segment=false}:{days:Day[];segment?:boolean}){
    <button key={p} aria-pressed={p===period} onClick={()=>setPeriod(p)}>{p}</button>)}</div>
   <div className="hub-stats"><b>净值 {last.nav.toFixed(4)}</b>
     <span style={{color:'#cf3939'}}>区间收益 {percent(nav.at(-1)!)}</span>
-    <span style={{color:'#427ad5'}}>沪深300 {hs.length?percent(hs.at(-1)!):'数据不全'}</span>
+    <span style={{color:'#427ad5'}}>中证全指全收益 {hs.length?percent(hs.at(-1)!):'数据不全'}</span>
   </div>
-  {nav.length>1&&<svg viewBox="0 0 632 160" role="img" aria-label="模拟盘与沪深300区间收益对比">
+  {nav.length>1&&<svg viewBox="0 0 632 160" role="img" aria-label="模拟盘与中证全指全收益区间收益对比">
    {[high,(high+low)/2,low].map(v=><g key={v}>
     <text x="0" y={y(v)+4} fontSize="12" fill="currentColor">{percent(v)}</text>
     <path d={'M72 '+y(v)+'h548'} stroke="currentColor" opacity=".12"/></g>)}
    {hs.length>0&&line(hs,'#427ad5')}{line(nav,'#cf3939')}
   </svg>}
   {inception&&period!=='历史以来'&&period!=='今年以来'&&<p>该区间尚未满期，展示{segment?'本版启用':'成立'}以来收益。</p>}
-  <small>{first.day} 至 {last.day} · {inception?(segment?'本版净值从启用前归一至 1，沪深300从同期前收盘起算':'基金从初始净值 1 起算，沪深300从首日前一交易日收盘起算'):'按区间首个结算日归零'}</small>
+  <small>{first.day} 至 {last.day} · {inception?(segment?'本版净值从启用前归一至 1，中证全指全收益从同期前收盘起算':'基金从初始净值 1 起算，中证全指全收益从首日前一交易日收盘起算'):'按区间首个结算日归零'}</small>
  </>;
 }
 function paidTotal(rows:Day[]){

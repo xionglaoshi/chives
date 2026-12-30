@@ -43,10 +43,17 @@ it('uses one login template and enforces credentials on a non-default mount',asy
   const ok=await login(password);expect(ok.status).toBe(303);const token=ok.headers.get('set-cookie')!;expect(token).toContain('Path='+path+'/; HttpOnly; Secure; SameSite=Strict');
   const cookie=token.split(';')[0];expect(await(await fetch(url+'/',{headers:{cookie}})).text()).toContain('isolated');
   expect((await fetch(url+'/api/public-access',{headers:{cookie}})).status).toBe(404);
-  for(const asset of ['login.css','chart.js','offline-reconnect.js','csi300.json','logo.svg']){
+  for(const asset of ['login.css','chart.js','offline-reconnect.js','H00985.json','logo.svg']){
     const response=await fetch(url+'/entry/'+asset);
     expect(response.status).toBe(200);
-    expect((await response.text()).length).toBeGreaterThan(100);
+    const text=await response.text();
+    expect(text.length).toBeGreaterThan(100);
+    if(asset==='H00985.json'){
+      const snapshot=JSON.parse(text);
+      expect(snapshot.symbol).toBe('H00985');
+      expect(snapshot.points.length).toBeGreaterThan(200);
+      expect(snapshot.points.every(([day,v]:[string,number],i:number)=>day>(snapshot.points[i-1]?.[0]??'')&&v>0)).toBe(true);
+    }
   }
   for(const route of ['chivesmcp/agents','chivesmcp/connector','chivesmcp/market/status','settings/desk/zip-backup?kind=user'])
     expect((await fetch(url+'/api/'+route,{headers:{cookie}})).status).toBe(403);

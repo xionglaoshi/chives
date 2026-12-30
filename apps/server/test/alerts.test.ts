@@ -352,8 +352,8 @@ describe('AlertService', () => {
       id: 1,
       ts: holder.now.toISOString(),
       rule_id: 'R1',
-      title: '沪深300 快速下跌',
-      object: { type: 'index', code: '000300.SH', name: '沪深300' },
+      title: '中证全指 快速下跌',
+      object: { type: 'index', code: '000985.SH', name: '中证全指' },
     });
     await service.tick();
     await waitFor(

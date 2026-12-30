@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Callable
 
 BENCHMARKS = {
-    "hs300": ("000300.SH", "沪深300"),
+    "all_share_tr": ("H00985", "中证全指全收益"),
     "csi1000": ("000852.SH", "中证1000"),
 }
 GATEWAY_URL = "http://127.0.0.1:18972/v1/call"
@@ -94,7 +94,7 @@ def load_benchmarks(
     end: date,
     fetch: Callable[[str, date, date], list[tuple[date, float]]] | None = None,
 ) -> dict[str, dict[date, float]]:
-    """Return ``{key: {day: close}}`` for HS300 and CSI1000, cached on disk."""
+    """Return ``{key: {day: close}}`` for CSI All Share TR and CSI1000, cached on disk."""
     fetch = fetch or _gateway_fetch
     root = Path(cache_dir) / "benchmarks"
     root.mkdir(parents=True, exist_ok=True)

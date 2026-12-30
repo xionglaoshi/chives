@@ -43,7 +43,7 @@ A 股常用行业指标：
 
 - 主体行业/概念：`company_profile(code)` 取三级行业与概念板块。
 - 行业/概念排行与成分：`market_sectors(kind="industry"/"concept", sort, limit)`；给 `code` 取成分。`code` 只能来自排行结果（`BKxxxx`、`new_*`、`gn_*`）。
-- 指数成分：`company_profile(index="沪深300", limit=500)`；行业指数成分以板块成分为主。
+- 指数成分：`company_profile(index="中证全指", limit=500)`；行业指数成分以板块成分为主。
 - 逐一核对主业：概念板块里的“蹭概念”公司要剔除，并写明剔除理由；同行 5–10 家，太多则分层（龙头/二线/跨界）。
 - 分类口径差异看 `basis`；两套分类不混用。
 

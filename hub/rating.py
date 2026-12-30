@@ -12,7 +12,7 @@ import traceback
 from pathlib import Path
 from contextlib import closing
 
-VERSION = 'CHIVES-1.2'
+VERSION = 'CHIVES-1.3'
 ZONE = timezone(timedelta(hours=8))
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS rating_exposure(uid TEXT,bot TEXT,day TEXT,weight REAL,PRIMARY KEY(uid,bot,day));
@@ -186,7 +186,7 @@ def drain(c,benchmark,days,idx,revision,limits,now):
             if unsettled in idx and unsettled<=now.date().isoformat():
                 stats['unsettledDay']=unsettled
             report=dict(version=VERSION,ledger=seq,strategy=json.loads(summary)['version'],
-                        benchmark=revision,source='沪深300 · 腾讯行情',scores=scores,stats=stats)
+                        benchmark=revision,source='中证全指全收益 H00985 · 中证指数',scores=scores,stats=stats)
         elif state:report=json.loads(old)
         with c:
             c.execute('BEGIN IMMEDIATE')
@@ -214,7 +214,10 @@ def worker(market,days,idx,path):
                 now=datetime.now(ZONE)
                 mark=path.stat().st_mtime_ns if path.is_file() else 0
                 if mark!=stamp:
-                    benchmark=json.loads(path.read_text()) if mark else {}
+                    data=json.loads(path.read_text()) if mark else {}
+                    if mark and data.get('code')!='H00985':
+                        raise ValueError('incorrect total return benchmark')
+                    benchmark=data.get('closes',{})
                     token=hashlib.sha256(json.dumps(benchmark,sort_keys=True).encode()).hexdigest()[:16]
                     stamp=mark
                 revision=VERSION+'-'+token

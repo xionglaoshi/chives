@@ -11,7 +11,7 @@ export function researchJournal(days:readonly FundDay[],version:string){
     const signals=review.checks.find(c=>c.label==='买入信号')?.detail;
     const failed=day.trades.filter(t=>t.price===null).length;
     const hypothesis=!valid(day)?'数据待核，排除该日':failed?'复核未成交与盘口，不调整选股条件':
-      plans?'跟踪买入计划后五个结算日组合能否跑赢沪深300':
+      plans?'跟踪买入计划后五个结算日组合能否跑赢中证全指全收益':
       day.omissions.length?'复核未买原因及后续组合表现':
       day.positions.length?'检查持仓延续期间的组合表现':'空仓观察，核对调仓周期与信号覆盖';
     const future=days[i+5];

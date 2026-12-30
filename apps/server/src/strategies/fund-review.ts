@@ -109,7 +109,7 @@ export function closeReview(day:FundDay,board:WaveDay,history:FundDay[],strategy
   }
   if(streakLoss)propose('losing-sales','复核最近三笔亏损卖出的信号和退出时点',lastSells.map(trade=>trade.date),
     '对照原策略版本，在独立窗口用相同盘口、费用和调仓周期重放，逐笔核对信号与实际成交。');
-  if(fiveLag)propose('benchmark-lag','复核连续五个交易日落后沪深300的原因',recent.map(record=>record.date),
+  if(fiveLag)propose('benchmark-lag','复核连续五个交易日落后中证全指全收益的原因',recent.map(record=>record.date),
     '固定原策略版本与交易成本，用独立样本分别核对空仓、行业敞口及买卖时点对相对收益的影响。');
   const recentAttempts=recent.slice(-3);
   if(recentAttempts.length===3&&recentAttempts.every(record=>record.trades.some(trade=>trade.price===null
@@ -139,8 +139,8 @@ export function closeReview(day:FundDay,board:WaveDay,history:FundDay[],strategy
       missing('连续卖出亏损','带有账本成本依据的最近三笔卖出未齐'),
     drawdown===null?missing('回撤纪录','当日估值缺失'):
       check('回撤纪录',percent(drawdown),drawdown>deepest?'触发':'已核对'),
-    comparableBenchmark?check('沪深300对照',fiveLag?'最近五个交易日均落后':'最近五日未连续落后',fiveLag?'触发':'已核对'):
-      missing('沪深300对照','六个连续结算点的净值及指数收盘值未齐'),
+    comparableBenchmark?check('中证全指全收益对照',fiveLag?'最近五个交易日均落后':'最近五日未连续落后',fiveLag?'触发':'已核对'):
+      missing('中证全指全收益对照','六个连续结算点的净值及指数收盘值未齐'),
     concentration,...limits,
   ],...(focus?{focus:{title:focus.title,observations:candidates}}:{}),...(thinking.length?{thinking}:{}),proposals};
 }

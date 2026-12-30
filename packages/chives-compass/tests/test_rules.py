@@ -74,7 +74,7 @@ def sector(code="801010", name="农林牧渔", change=2.0, up_ratio=0.7, members
         rank_30m_ago=rank_30m,
         limit_up_count=zt,
         limit_up_30m_ago=zt_30m,
-        rel_300_pct=change - 0.5,
+        rel_all_share_pct=change - 0.5,
         small=small,
     )
 
@@ -95,8 +95,8 @@ def breadth(up_ratio=0.2):
 def view(**overrides):
     defaults = dict(
         now=NOW,
-        indexes={"000001.SH": index("000001.SH", -1.2), "000300.SH": index("000300.SH", -0.1)},
-        index_volume_ratios={"000001.SH": 2.0, "000300.SH": 1.0},
+        indexes={"000001.SH": index("000001.SH", -1.2), "000985.SH": index("000985.SH", -0.1)},
+        index_volume_ratios={"000001.SH": 2.0, "000985.SH": 1.0},
         breadth=breadth(),
         breadth_up_ratio_30m_ago=0.25,
         sectors=[sector()],
@@ -186,7 +186,7 @@ def test_r2_weak_breadth_needs_three_confirmations():
 
 def test_r2_no_trigger_when_index_falls_hard():
     ev = evaluator(only="R2")
-    indexes = {"000300.SH": index("000300.SH", -1.5)}
+    indexes = {"000985.SH": index("000985.SH", -1.5)}
     for offset in (0, 20, 40):
         assert ev.evaluate(view(now=NOW + timedelta(seconds=offset), indexes=indexes)) == []
 
@@ -265,8 +265,8 @@ def test_r4_rejects_unknown_baseline():
 # -- R5 -------------------------------------------------------------------
 def test_r5_crossing_confirms_on_next_tick():
     ev = evaluator(only="R5")
-    up = view(sectors=[sector(change=0.5)], indexes={"000300.SH": index("000300.SH", 0.0)})
-    down = view(sectors=[sector(change=-2.0)], indexes={"000300.SH": index("000300.SH", 0.0)})
+    up = view(sectors=[sector(change=0.5)], indexes={"000985.SH": index("000985.SH", 0.0)})
+    down = view(sectors=[sector(change=-2.0)], indexes={"000985.SH": index("000985.SH", 0.0)})
     assert ev.evaluate(up) == []
     drafts = ev.evaluate(down)
     assert len(drafts) == 1
@@ -275,11 +275,11 @@ def test_r5_crossing_confirms_on_next_tick():
 
 def test_r5_requires_same_direction_as_sector_move():
     ev = evaluator(only="R5")
-    first = view(sectors=[sector(change=0.5)], indexes={"000300.SH": index("000300.SH", 0.0)})
+    first = view(sectors=[sector(change=0.5)], indexes={"000985.SH": index("000985.SH", 0.0)})
     ev.evaluate(first)
     irrelevant = view(
         sectors=[sector(change=-0.1)],
-        indexes={"000300.SH": index("000300.SH", -1.0)},
+        indexes={"000985.SH": index("000985.SH", -1.0)},
     )
     for offset in (3, 6):
         assert ev.evaluate(view(now=NOW + timedelta(seconds=offset), **{key: getattr(irrelevant, key) for key in ("sectors", "indexes")})) == []
@@ -287,9 +287,9 @@ def test_r5_requires_same_direction_as_sector_move():
 
 def test_r5_buffer_band_no_crossing():
     ev = evaluator(only="R5")
-    ev.evaluate(view(sectors=[sector(change=0.1)], indexes={"000300.SH": index("000300.SH", 0.0)}))
+    ev.evaluate(view(sectors=[sector(change=0.1)], indexes={"000985.SH": index("000985.SH", 0.0)}))
     for offset in (3, 6):
-        drafts = ev.evaluate(view(now=NOW + timedelta(seconds=offset), sectors=[sector(change=0.2)], indexes={"000300.SH": index("000300.SH", 0.0)}))
+        drafts = ev.evaluate(view(now=NOW + timedelta(seconds=offset), sectors=[sector(change=0.2)], indexes={"000985.SH": index("000985.SH", 0.0)}))
         assert drafts == []
 
 

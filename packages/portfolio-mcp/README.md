@@ -124,11 +124,11 @@ portfolio_import_commit(confirm_token) ← 仅此处写盘；token 不匹配/过
 - 非交易时段/非当日行情在 `warnings` 里给 `stale_quote`，说明价格是上一时段最后值。
 - 返回带 `"private": true`。
 
-### `portfolio_risk(window_days=250, benchmark="000300.SH")`
+### `portfolio_risk(window_days=250, benchmark="H00985")`
 
 只读的历史风险计算（**只在用户要求诊断持仓时调用**），日 K 经本机数据网关 `market_bars`（`interval=1d`）取，一次一只、串行请求、间隔 ≥0.15 秒、单次最多 101 只（持仓 ≤100 + 基准），不跟随重定向、响应上限 4 MB。
 
-- `window_days`：整数 60–500，默认 250；`benchmark` 白名单：`000300.SH`、`000001.SH`、`000905.SH`、`000852.SH`、`399001.SZ`、`399006.SZ`、`000688.SH`，其他返回 `invalid_benchmark`。
+- `window_days`：整数 60–500，默认 250；`benchmark` 白名单：`H00985`、`000001.SH`、`000905.SH`、`000852.SH`、`399001.SZ`、`399006.SZ`、`000688.SH`，其他返回 `invalid_benchmark`。
 - 股票/ETF 用 `adjust=qfq`（前复权），基准指数用 `adjust=none`（与旧实现取 `day` 的口径一致）；N = `window_days+5`。
 - 权重 = 各持仓**最近收盘价 × 数量**，只计持仓、不含现金；取不到 K 线或有效 K 线 <60 根的持仓进入 `excluded`（带 `reason`），不参与任何风险数字，剩余持仓权重重新归一，并在 `warnings` 里给 `excluded_positions`。
 - 组合日收益：以基准交易日为日历，按当前权重**固定回放**；持仓在自身无 K 线的交易日按前值填充（当日收益 0）；`annualized_vol_ratio` = 日收益样本标准差 × √252，`beta` = cov(组合, 基准)/var(基准)，`max_drawdown_ratio` = 回放净值的最大峰谷回撤（正数）。

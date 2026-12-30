@@ -1,14 +1,16 @@
 # Chives 市场服务
 
-## 0.60.0 评测范围更新
+## 0.76.0 评测范围更新
 
-先备份当前脚本、交易日历和 SQLite 一致性快照。在隔离库运行下方的两组测试，核对交易日历和沪深 300 收盘日覆盖。更新 rating.py 后重启 chivesmcp，确认评分版本 CHIVES-1.2。版本参与指数修订标识，prepare 自动为所有现有 Bot 登记完整重算任务。等待 rating_jobs 清空，核对 rating_current、匿名 rating 接口和公开归档。日期只取有效结算，replayDays 包含回放截止日，后续天数为 days 减 replayDays。滚动升级先更新市场服务，再更新显示两段天数的客户端。
+把 `packages/chives-data/src/chives_data/allshare.py` 与 `hub/update_index.py`、`config/trade_calendar.json` 放在 `/opt/chivesmcp/`。收盘数据单独存入 `/var/lib/chives-index/H00985.json`。已登记的本机设备可通过带设备凭证的 `GET /v1/benchmark/H00985` 读取全量快照，启动时校验来源和交易日覆盖，仅在没有本机缓存时初始化。后续由本机数据站向中证指数核对增量。
+
+先备份当前脚本、交易日历和 SQLite 一致性快照。在隔离库运行下方的两组测试，核对交易日历和中证全指全收益收盘日覆盖。更新 rating.py 后重启 chivesmcp，确认评分版本 CHIVES-1.3。版本参与指数修订标识，prepare 自动为所有现有 Bot 登记完整重算任务。等待 rating_jobs 清空，核对 rating_current、匿名 rating 接口和公开归档。日期只取有效结算，replayDays 包含回放截止日，后续天数为 days 减 replayDays。滚动升级先更新市场服务，再更新显示两段天数的客户端。
 
 回退该次评分升级只需恢复此前脚本并重启，让旧版本自动重算。保留市场新事件和历史报告。定时更新指数的服务保持运行。
 
 ## 0.17.0 六维评测部署
 
-升级前备份服务脚本和 SQLite 一致性快照，在 hub 下运行 python3 -B -m unittest test_hub test_rating。创建无登录系统用户 chives-index，安装同名 service 和 timer 后执行 systemctl daemon-reload、systemctl enable --now chives-index.timer 和 systemctl start chives-index.service。该服务独立从腾讯行情更新沪深 300 日收盘价，周一至周五北京时间 16:10、18:10、21:10 执行。systemd 创建 /var/lib/chives-index，确认市场进程可读取其中的 000300.json，无需赋予市场进程外网权限。
+升级前备份服务脚本和 SQLite 一致性快照，在 hub 下运行 python3 -B -m unittest test_hub test_rating。创建无登录系统用户 chives-index，安装同名 service 和 timer 后执行 systemctl daemon-reload、systemctl enable --now chives-index.timer 和 systemctl start chives-index.service。该服务独立从中证指数更新中证全指全收益 日收盘价，周一至周五北京时间 16:10、18:10、21:10 执行。systemd 创建 /var/lib/chives-index，确认市场进程可读取其中的 H00985.json，无需赋予市场进程外网权限。
 
 重启 chivesmcp 后核对评测版本、结算日数、指数匹配区间和公开归档。回退时停用定时器，恢复配套脚本并重启，保留新增用户上报。仅在数据库损坏时停写并核对快照之后的增量再恢复。
 

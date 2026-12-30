@@ -114,14 +114,21 @@ async function handle(req,res){
   if(!p.startsWith('/chives/'))return finish(res,404);
   if(p==='/chives/api/public-access' || p.startsWith('/chives/api/public-access/'))return finish(res,404);
   if(!read && (req.headers.origin!==origin || req.headers['sec-fetch-site']==='cross-site'))return finish(res,403);
-  if(read && p==='/chives/entry/csi300.json'){
-    const configured = process.env.CHIVES_LOGIN_CHART;
-    if (configured) {
-      const chart = await fs.access(configured).then(() => configured, () => join(assets, 'csi300.json'));
-      return streamFile(req, res, chart);
-    }
-    const live=join(opts.home??root,'public-data/mechanical-cache/market/login-chart/csi300.json');
-    return streamFile(req,res,await fs.access(live).then(()=>live,()=>join(assets,'csi300.json')));
+  if(read && p==='/chives/entry/H00985.json'){
+    try{
+      const snapshot=JSON.parse(await fs.readFile(join(opts.home??root,'runtime/marketdata/H00985.json'),'utf8'));
+      if(snapshot.code==='H00985'&&snapshot.provider==='https://www.csindex.com.cn/csindex-home/perf/index-perf'){
+        const points=Object.entries(snapshot.closes).filter(([day,v])=>/^\d{4}-\d\d-\d\d$/.test(day)&&Number.isFinite(v)&&v>0)
+          .sort(([a],[b])=>a.localeCompare(b)).slice(-485);
+        if(points.length>1){
+          res.setHeader('Content-Type','application/json; charset=utf-8');
+          res.setHeader('Cache-Control','no-store');
+          res.end(req.method==='HEAD'?undefined:JSON.stringify({symbol:'H00985',sourceName:'中证指数',points}));
+          return;
+        }
+      }
+    }catch{/* The bundled dated sample is usable before the first refresh. */}
+    return streamFile(req,res,join(assets,'H00985.json'));
   }
   if(read && publicFiles.has(p))return streamFile(req,res,publicFiles.get(p));
   if(read && p==='/chives/provider-callback.html')return forward(req,res,p.slice('/chives'.length)+search,{staticFile:true});

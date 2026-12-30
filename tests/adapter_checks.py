@@ -19,10 +19,10 @@ checks={
  28:("sina_daily sh600519",lambda:g.sources.sina_daily('sh600519',start,end,'')),
  29:("tencent_quotes",lambda:g.sources.tencent_quotes(['sh600519','sh000001'])),
  30:("eastmoney search",lambda:c.search('600519',2)),
- 32:("index_constituents",lambda:c.index_constituents('000300')),
+ 32:("index_constituents",lambda:c.index_constituents('000985')),
  33:("profit_forecast_ths",lambda:c.profit_forecast_ths('600519','预测年报每股收益')),
  35:("baidu_valuation",lambda:c.baidu_valuation('600519','市盈率(TTM)','近一年')),
- 36:("index_valuation",lambda:c.index_valuation('沪深300')),
+ 36:("index_valuation",lambda:c.index_valuation('中证全指')),
 }
 def one(key):
     name,fn=checks[key]

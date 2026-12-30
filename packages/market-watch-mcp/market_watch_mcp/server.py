@@ -58,7 +58,7 @@ TOOLS: list[types.Tool] = [
     types.Tool(
         name="mkt_get_overview",
         description=(
-            "读 A 股大盘总览：6 个指数（上证/深证成指/创业板指/沪深300/中证1000/科创50）的价格、涨跌幅、"
+            "读 A 股大盘总览：6 个指数（上证/深证成指/创业板指/中证全指/中证1000/科创50）的价格、涨跌幅、"
             "成交额与走势，市场宽度（涨跌家数、涨停跌停炸板、封板率、最大连板），以及 regime 判断。" + UNITS
         ),
         inputSchema=_schema(),
@@ -73,7 +73,7 @@ TOOLS: list[types.Tool] = [
     types.Tool(
         name="mkt_get_sectors",
         description=(
-            "读行业板块（东财行业宇宙约 30 个，对应申万一级）按涨跌幅排序的列表，含相对沪深300超额、"
+            "读行业板块（东财行业宇宙约 30 个，对应申万一级）按涨跌幅排序的列表，含相对中证全指超额、"
             "涨跌家数、涨停数、领涨领跌股。limit 为本地截断条数。" + UNITS
         ),
         inputSchema=_schema({"limit": _int(5, 40, 30, "Rows to return, 5 to 40; default 30.")}),

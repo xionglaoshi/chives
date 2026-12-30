@@ -1,3 +1,4 @@
+import {hubDays,useAllShare} from './useAllShare';
 import {useEffect,useState} from 'react';
 import {desk} from './deskApi';
 import {windowOf,type Day} from './HubRecords';
@@ -34,6 +35,7 @@ export function compareDays(series:Day[][],period:number){
 }
 
 export function HubCompare({items,remove,clear}:{items:Selection[];remove:(id:string)=>void;clear:()=>void}){
+ const reference=useAllShare();
  const [period,setPeriod]=useState(0),[retry,setRetry]=useState(0);
  const [series,setSeries]=useState<Day[][]|null>(),[error,setError]=useState(false);
  useEffect(()=>{
@@ -44,7 +46,7 @@ export function HubCompare({items,remove,clear}:{items:Selection[];remove:(id:st
    .catch(()=>{if(current)setError(true);});
   return ()=>{current=false;};
  },[items,retry]);
- const result=series&&compareDays(series,period);
+ const result=series&&compareDays(series.map(days=>hubDays(days,reference)),period);
  return <section className="hub-compare" aria-label="同区间对比">
   <div className="hub-tabs">{items.map(r=><button key={r.bot_id} aria-label={'移除 '+label(r)} onClick={()=>remove(r.bot_id)}>{label(r)} ×</button>)}
    <button onClick={clear}>清空对比</button></div>
@@ -54,7 +56,7 @@ export function HubCompare({items,remove,clear}:{items:Selection[];remove:(id:st
     {['共同历史','近一年','近三月','近三十天','今年以来'].map((name,i)=>
      <button key={name} aria-pressed={i===period} onClick={()=>setPeriod(i)}>{name}</button>)}</div>
    {!result?<p>缺少共同起算基准或记录不连续，暂不能对比。</p>:<>
-    <p>{result.start} 至 {result.end} · {result.fromInitial?'从初始净值 1 起算，含首日盈亏，沪深300按同期前收盘计算':'按共同起点收盘净值计算'} · 沪深300 {result.benchmark==null?'数据不全':pct(result.benchmark)}</p>
+    <p>{result.start} 至 {result.end} · {result.fromInitial?'从初始净值 1 起算，含首日盈亏，中证全指全收益按同期前收盘计算':'按共同起点收盘净值计算'} · 中证全指全收益 {result.benchmark==null?'数据不全':pct(result.benchmark)}</p>
     {result.short&&<small>所选区间未满，按可核验的共同历史计算。</small>}
     <div style={{overflowX:'auto'}}><table><thead><tr><th>作品</th><th>区间收益</th><th>区间年化</th><th>最大回撤</th><th>超额收益</th></tr></thead>
      <tbody>{result.values.map((v,i)=><tr key={items[i]!.bot_id}><td>{label(items[i]!)}</td><td data-label="区间收益">{pct(v.gain)}</td>

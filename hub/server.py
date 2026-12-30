@@ -225,7 +225,8 @@ def verify_package(pkg):
            "introVideo cards ruleCases historyCases research")
     if "research" in pkg:
         study=pkg["research"]
-        fields(study,"format primary dates benchmark symbols trials checks qualified grids")
+        fields(study,"format primary dates benchmark symbols trials checks qualified grids","benchmarkCode")
+        check(study.get("benchmarkCode","H00985")=="H00985")
         check(study["format"]==1 and isinstance(study["dates"],list) and 2<=len(study["dates"])<=1500)
         check(isinstance(study["trials"],list) and 1<=len(study["trials"])<=32)
         check(len(encode(study))<=950000 and all(isinstance(t,dict) and isinstance(t.get("nav"),list)
@@ -629,6 +630,18 @@ class Market:
         with closing(self.open()) as c:
             c.execute("BEGIN")
             cursor=c.execute("SELECT coalesce(max(seq),0) FROM sqlite_sequence WHERE name='events'").fetchone()[0]
+            if path=="/v1/benchmark/H00985":
+                fields(query,"viewer")
+                viewer=query["viewer"]
+                check(fits(UID,viewer) and auth.startswith("Bearer ") and fits(KEY,auth[7:]),"unauthorized",401)
+                device=c.execute("SELECT device FROM identities WHERE uid=?",(viewer,)).fetchone()
+                check(device and hmac.compare_digest(device[0],digest(auth[7:])),"unauthorized",401)
+                try:
+                    snapshot=json.loads(Path("/var/lib/chives-index/H00985.json").read_bytes())
+                except (OSError,ValueError):
+                    raise Invalid(503,"pending")
+                check(snapshot.get("code")=="H00985" and isinstance(snapshot.get("closes"),dict),"pending",503)
+                return snapshot
             if path=="/v2/market/creator-updates":
                 fields(query,"author")
                 author=query["author"]
@@ -1352,5 +1365,5 @@ if __name__=="__main__":
     with Server(args.port,args.db) as httpd:
         print("ChivesMCP Hub",VERSION,httpd.server_address,flush=True)
         threading.Thread(target=rating.worker,daemon=True,args=(httpd.market,SESSIONS,SESSION_INDEX,
-            Path("/var/lib/chives-index/000300.json"))).start()
+            Path("/var/lib/chives-index/H00985.json"))).start()
         httpd.serve_forever()

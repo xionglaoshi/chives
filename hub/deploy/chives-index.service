@@ -1,5 +1,5 @@
 [Unit]
-Description=Chives CSI 300 daily closes
+Description=Chives H00985 total return daily closes
 After=network-online.target
 
 [Service]

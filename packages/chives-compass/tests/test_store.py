@@ -40,7 +40,7 @@ def test_list_alerts_since_and_limit(tmp_path):
             ts=NOW + timedelta(seconds=index),
             rule_id="R2",
             object_type="index",
-            object_code="000300.SH",
+            object_code="000985.SH",
             object_name="市场宽度",
             severity="L2",
             title=f"t{index}",

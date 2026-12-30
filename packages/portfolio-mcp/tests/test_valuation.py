@@ -333,7 +333,7 @@ def test_redirect_is_not_followed(monkeypatch) -> None:
 
 
 def test_gateway_url_configuration() -> None:
-    assert resolve_gateway_url({}) == "http://127.0.0.1:8868"
+    assert resolve_gateway_url({}) == "http://127.0.0.1:18972"
     assert (
         resolve_gateway_url({"PORTFOLIO_GATEWAY_URL": "http://127.0.0.1:9999/"})
         == "http://127.0.0.1:9999"

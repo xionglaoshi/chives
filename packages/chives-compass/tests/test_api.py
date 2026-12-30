@@ -55,7 +55,7 @@ def test_overview_contract(api):
     payload = get_json(base, "/overview")
     assert payload["ok"] is True
     assert [row["code"] for row in payload["indexes"]] == [
-        "000001.SH", "399001.SZ", "399006.SZ", "000300.SH", "000852.SH", "000688.SH"
+        "000001.SH", "399001.SZ", "399006.SZ", "000985.SH", "000852.SH", "000688.SH"
     ]
     row = payload["indexes"][0]
     for key in ("code", "name", "price", "prev_close", "change_pct", "amount_yuan", "spark",
@@ -79,7 +79,7 @@ def test_sectors_contract(api):
     assert payload["sort"] == "change_pct"
     assert len(payload["rows"]) == 31
     row = payload["rows"][0]
-    for key in ("code", "name", "change_pct", "amount_yuan", "amount_share_ratio", "rel_300_pct",
+    for key in ("code", "name", "change_pct", "amount_yuan", "amount_share_ratio", "rel_all_share_pct",
                 "up_count", "down_count", "limit_up_count", "member_count", "rank",
                 "rank_change_30m", "rank_30m_ago", "leaders", "laggards", "as_of", "fetched_at",
                 "source", "stale"):

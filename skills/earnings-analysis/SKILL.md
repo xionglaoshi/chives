@@ -100,7 +100,7 @@ metadata:
 
 - `company_consensus(code, limit)` 给最新卖方评级与目标价明细，按日期倒序；引用时写机构、日期、目标价；同一家机构前后变化才叫“上调/下调”，不同机构之间的差异不叫变化。
 - `company_reports(code, limit)` 只有标题、机构、评级与预测，**不读正文**；需要正文观点时写“研报正文取不到”。
-- 股价反应：用 `market_bars(code, start, end, interval="1d")` 取公告前后 N 个交易日，和 `market_bars(code="000300.SH", start, end, interval="1d")` 同窗口对照，计算超额收益并写明复权口径与共同基准日；`market_fund_flow(scope="stock", code, days)` 看主力净流入，`market_trading_activity(kind="dragon_tiger", date, code)` 看是否上榜及席位净买，`market_trading_activity(kind="margin", code, days)` 的融券余额只作风险信息，不据此推断“空头打压”。
+- 股价反应：用 `market_bars(code, start, end, interval="1d")` 取公告前后 N 个交易日，和 `market_bars(code="H00985", start, end, interval="1d")` 同窗口对照，计算超额收益并写明复权口径与共同基准日；`market_fund_flow(scope="stock", code, days)` 看主力净流入，`market_trading_activity(kind="dragon_tiger", date, code)` 看是否上榜及席位净买，`market_trading_activity(kind="margin", code, days)` 的融券余额只作风险信息，不据此推断“空头打压”。
 
 **完成判据**：评级与目标价都有机构、日期与数据时间；股价反应有基准、窗口、复权口径；没有任何“因分位低所以买入”的推理。
 

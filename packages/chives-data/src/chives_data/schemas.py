@@ -24,7 +24,7 @@ TOOLS: list[dict[str, Any]] = [
                     "items": {"type": "string"},
                     "minItems": 1,
                     "maxItems": 20,
-                    "description": "代码列表，例如 600519、sh600519、600519.SH、000300.SH",
+                    "description": "代码列表，例如 600519、sh600519、600519.SH、H00985（全收益日收盘）、000985.SH（中证全指分时）",
                 }
             },
             "required": ["codes"],
@@ -41,7 +41,7 @@ TOOLS: list[dict[str, Any]] = [
         "inputSchema": {
             "type": "object",
             "properties": {
-                "code": {"type": "string", "description": "例如 600519、000300.SH"},
+                "code": {"type": "string", "description": "例如 600519、H00985（全收益日收盘）、000985.SH（中证全指分时）"},
                 "interval": {
                     "type": "string",
                     "enum": ["1m", "5m", "15m", "30m", "60m", "1d", "1w", "1M"],
@@ -147,7 +147,7 @@ TOOLS: list[dict[str, Any]] = [
         "name": "market_sectors",
         "description": (
             "读取行业/概念板块：kind 取 industry/concept，sort 取 change/amount，limit 默认 20；"
-            "排行含板块内上涨/下跌家数、涨停家数、相对沪深300涨跌幅（百分点）、30分钟排名变化"
+            "排行含板块内上涨/下跌家数、涨停家数、相对中证全指涨跌幅（百分点）、30分钟排名变化"
             "与成交额占比（百分数）；不同分类口径取不到的字段逐项写入 missing，口径差异写在 basis。"
             "给 code 时返回单个板块详情。行业排行没有代码时，传 industry:行业名称 查询最多五只领涨股及成交额。"
         ),

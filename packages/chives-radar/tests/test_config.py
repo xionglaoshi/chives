@@ -169,7 +169,7 @@ def test_etf_codes_are_normalized(value, expected):
     assert normalize_code(value) == expected
 
 
-@pytest.mark.parametrize("value", ["399975", "399975.SZ", "000300.SH", "999999"])
+@pytest.mark.parametrize("value", ["399975", "399975.SZ", "000985.SH", "999999"])
 def test_index_codes_are_rejected_in_config(value):
     with pytest.raises(ConfigError):
         normalize_code(value)
@@ -266,7 +266,7 @@ def test_symbols_not_in_watchlist_warns_but_does_not_fail(caplog):
         ["601099", "601099"],
         ["ABC123"],
         ["399975"],
-        ["000300.SH"],
+        ["000985.SH"],
         [None],
         [True],
         ["600000.XX"],

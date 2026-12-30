@@ -99,7 +99,7 @@ export interface SectorRow {
   changePct: number | null
   amountYuan: number | null
   amountShareRatio: number | null
-  rel300Pct: number | null
+  relAllSharePct: number | null
   upCount: number | null
   downCount: number | null
   limitUpCount: number | null
@@ -494,7 +494,7 @@ export function normalizeSectorRow(value: unknown): SectorRow {
     changePct: num(row.change_pct),
     amountYuan: num(row.amount_yuan),
     amountShareRatio: num(row.amount_share_ratio),
-    rel300Pct: num(row.rel_300_pct),
+    relAllSharePct: num(row.rel_all_share_pct),
     upCount: int(row.up_count),
     downCount: int(row.down_count),
     limitUpCount: int(row.limit_up_count),

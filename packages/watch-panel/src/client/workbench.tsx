@@ -591,7 +591,7 @@ function MapBlock(props: {
                 <th className="chives-num">#</th>
                 <th>{t('name')}</th>
                 <th className="chives-num">{t('change')}</th>
-                <th className="chives-num">{t('rel300')}</th>
+                <th className="chives-num">{t('relAllShare')}</th>
                 <th className="chives-num">{t('amountShare')}</th>
                 <th className="chives-num">{t('limitUpCount')}</th>
                 <th>{t('leaders')}</th>
@@ -603,7 +603,7 @@ function MapBlock(props: {
                   <td className="chives-num">{row.rank ?? DASH}</td>
                   <td>{row.name}{row.small ? <span className="chives-tag is-small">{t('smallSample')}</span> : null}</td>
                   <td className={`chives-num ${changeClass(row.changePct)}`}>{formatMove(row.changePct)}</td>
-                  <td className={`chives-num ${changeClass(row.rel300Pct)}`}>{formatMove(row.rel300Pct)}</td>
+                  <td className={`chives-num ${changeClass(row.relAllSharePct)}`}>{formatMove(row.relAllSharePct)}</td>
                   <td className="chives-num">{row.amountShareRatio == null ? DASH : `${(row.amountShareRatio * 100).toFixed(1)}%`}</td>
                   <td className="chives-num">{row.limitUpCount ?? DASH}</td>
                   <td>{row.leaders[0] ? <>{row.leaders[0].name} <span className={changeClass(row.leaders[0].changePct)}>{formatMove(row.leaders[0].changePct)}</span></> : DASH}</td>

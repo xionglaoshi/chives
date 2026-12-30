@@ -72,7 +72,7 @@ def write_report(result: dict[str, Any], run_dir: Path) -> None:
         labels,
         [
             ("策略净值", equity_curve),
-            ("沪深300", _benchmark_series(equity_rows, "hs300")),
+            ("中证全指全收益", _benchmark_series(equity_rows, "all_share_tr")),
             ("中证1000", _benchmark_series(equity_rows, "csi1000")),
         ],
         f"资金曲线：{summary['scheme_label']}（2020-01-01 起，起点=1）",
@@ -177,19 +177,19 @@ def write_report(result: dict[str, Any], run_dir: Path) -> None:
     lines.append("")
     lines.append(
         _table(
-            ["指标", "策略", "沪深300", "中证1000"],
+            ["指标", "策略", "中证全指全收益", "中证1000"],
             [
                 ["总收益", _pct(port["total_return_pct"]),
-                 _pct((summary["benchmarks"].get("hs300") or {}).get("total_return_pct")),
+                 _pct((summary["benchmarks"].get("all_share_tr") or {}).get("total_return_pct")),
                  _pct((summary["benchmarks"].get("csi1000") or {}).get("total_return_pct"))],
                 ["年化收益", _pct(port["annualized_return_pct"]),
-                 _pct((summary["benchmarks"].get("hs300") or {}).get("annualized_return_pct")),
+                 _pct((summary["benchmarks"].get("all_share_tr") or {}).get("annualized_return_pct")),
                  _pct((summary["benchmarks"].get("csi1000") or {}).get("annualized_return_pct"))],
                 ["最大回撤", _pct(port["max_drawdown_pct"]),
-                 _pct((summary["benchmarks"].get("hs300") or {}).get("max_drawdown_pct")),
+                 _pct((summary["benchmarks"].get("all_share_tr") or {}).get("max_drawdown_pct")),
                  _pct((summary["benchmarks"].get("csi1000") or {}).get("max_drawdown_pct"))],
                 ["夏普", _num(port["sharpe"]),
-                 _num((summary["benchmarks"].get("hs300") or {}).get("sharpe")),
+                 _num((summary["benchmarks"].get("all_share_tr") or {}).get("sharpe")),
                  _num((summary["benchmarks"].get("csi1000") or {}).get("sharpe"))],
                 ["卡玛", _num(port["calmar"]), "—", "—"],
                 ["年化双边换手", _num(port["turnover_annualized"]), "—", "—"],
@@ -227,7 +227,7 @@ def write_report(result: dict[str, Any], run_dir: Path) -> None:
     lines.append("")
     lines.append("## 5. 分组（逐笔等额 10 万元）")
     for key, title in (
-        ("by_environment", "按市场环境（沪深300 收盘相对 MA20）"),
+        ("by_environment", "按市场环境（中证全指全收益 收盘相对 MA20）"),
         ("by_board", "按板块"),
         ("by_first_score", "按首板池总分档位（仅 p1/p2）"),
         ("by_base_score", "按入场时主升浪涨幅基础分"),

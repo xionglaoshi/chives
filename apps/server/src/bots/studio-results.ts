@@ -70,7 +70,7 @@ export function makeStudy(primary:Version,others:Version[],load:(v:Version)=>Car
   const dates=load(primary).historicalClose.map(d=>d.date);
   const first=closes.get(dates[0]!);
   const benchmark=dates.map(date=>first&&closes.get(date)?Math.round(1e6*closes.get(date)!/first):0);
-  const s:FundStudy={format:1,primary:primary.key,dates,benchmark,symbols:[],trials:[],checks:[],qualified:[],grids:[]};
+  const s:FundStudy={format:1,primary:primary.key,dates,benchmarkCode:'H00985',benchmark,symbols:[],trials:[],checks:[],qualified:[],grids:[]};
   const index=new Map<string,number>(),ix=new Map(dates.map((x,i)=>[x,i]));
   const symbol=(code:string,name:string)=>{
     if(!index.has(code)){index.set(code,s.symbols.length);s.symbols.push([code,name||code]);}

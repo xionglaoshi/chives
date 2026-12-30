@@ -1,3 +1,4 @@
+import {hubDays,useAllShare} from './useAllShare';
 import {MarkdownDocument} from './MarkdownDocument';
 import {HubCompare} from './HubCompare';
 import {HubProfile} from './HubProfile';
@@ -25,7 +26,7 @@ const rules:Record<string,string>={
  limits:'按近5个交易日买入后、清仓前触及涨停的股票数量从多到少排名，同一只股票只计一次',
  defense:'符合收益和持仓条件的 Bot，按近90个交易日的最大回撤从小到大排名',
  income:'按近一年实际到账的现金分红总额从高到低排名',
- alpha:'按近一年相对沪深300的超额收益率从高到低排名',
+ alpha:'按近一年相对中证全指全收益的超额收益率从高到低排名',
  steady:'按过去12个完整月份中实现盈利的月数从多到少排名',
  clones:'按成功克隆的用户人数从多到少排名，每位用户只计一次',
  newcomer:'核验记录不足三个月且近5个交易日盈利的 Bot，按这5个交易日的收益率从高到低排名',
@@ -64,6 +65,7 @@ function readSaved<T>(key:string):T[]{
  try{const rows=JSON.parse(localStorage.getItem(key)??'[]');return Array.isArray(rows)?rows:[];}catch{return [];}
 }
 export function HubMarket({initial,onEnter,groups:baseGroups}:{initial:List;onEnter:(id:string)=>void;groups:readonly {label:string;strategies:Set<string>|null}[]}){
+ const benchmarkRef=useAllShare();
  const [advanced,setAdvanced]=useState(false);
  const [deviceRevision,setDeviceRevision]=useState(0);
  const [manage,setManage]=useState(false);
@@ -184,7 +186,7 @@ export function HubMarket({initial,onEnter,groups:baseGroups}:{initial:List;onEn
   {detail&&<>
    <HubUpgrade key={'upgrade-'+focus.offerId} offerId={focus.offerId}/>
    {focus.metrics?.officialLedger===1&&<p>账户连续业绩包含发行前的模拟交易。已核对账本与历史行情，未独立验证当时的策略信号。</p>}
-   <HubRecords key={focus.offerId} days={detail.days} release={detail.release}/>
+   <HubRecords key={focus.offerId} days={hubDays(detail.days,benchmarkRef)} release={detail.release}/>
    <h3>同版克隆用户 · 近 20 个交易日</h3>
    {detail.cohort?<p>{detail.cohort.start} 至 {detail.cohort.end} · {detail.cohort.samples} 人 · 平均收益 {(detail.cohort.average*100).toFixed(2)}%</p>:
     <p>暂无足够的完整核验样本</p>}

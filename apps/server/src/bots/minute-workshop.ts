@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {minuteExecution,overnightExample,minuteScope,type IntradayRule} from '../api/intraday.js';
 import type {ExecutionPolicy} from '../api/execution.js';
-import {minuteCoverage,minuteRoot,csi300} from '../strategies/minute-tape.js';
+import {minuteCoverage,minuteRoot} from '../strategies/minute-tape.js';
 import {clock} from '../strategies/minute-engine.js';
 import {runMinuteStudy,verifyStudy} from '../strategies/minute-replay.js';
 import type {Ready} from './studio-results.js';
@@ -72,9 +72,5 @@ export function minuteService(root:string,calendar:readonly string[],through:str
     verifyStudy(trial!,dates,binding);
     return trial!;
   }
-  function benchmark(dates:string[]){
-    const series=csi300(dir);
-    return new Map(dates.map(day=>[day,series.get(day)!.close]));
-  }
-  return {coverage,run,benchmark};
+  return {coverage,run};
 }

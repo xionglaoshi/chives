@@ -129,12 +129,15 @@ def test_index_all_a_uses_ttm_lyr():
     assert "index_close" not in cur and "index_close" not in out["data"]["series"][-1]
 
 
-def test_index_default_is_hs300_via_dispatch():
+def test_index_default_is_all_share_via_dispatch():
     from cn_research_mcp import server
 
-    svc, fake = make_service(index_pe=I300)
-    server.dispatch("cn_get_index_valuation", {}, svc)
-    assert fake.calls == [("index_pe", ("沪深300",))]
+    import pandas as pd
+    svc, fake = make_service(all_share_indicators=pd.DataFrame([{
+        "指数代码": 985, "指数中文简称": "中证全指", "日期": "2026-11-02", "市盈率1": 16.8}]))
+    out=server.dispatch("cn_get_index_valuation", {}, svc)
+    assert fake.calls == [("all_share_indicators", ())]
+    assert out["data"]["current"]["市盈率1"]==16.8
 
 
 @pytest.mark.parametrize("bad", ["纳斯达克", "", None, 300, "沪深300 "])

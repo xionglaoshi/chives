@@ -26,7 +26,7 @@ function marketDto(overrides: Partial<MarketDashboardDto> = {}): MarketDashboard
         spark: []
       },
       { code: '399006.SZ', name: '创业板指', price: 2295.2, changePct: -1.07, amountYuan: null, spark: [] },
-      { code: '000300.SH', name: '沪深300', price: 3972.64, changePct: -0.18, amountYuan: null, spark: [] },
+      { code: '000985.SH', name: '中证全指', price: 3972.64, changePct: -0.18, amountYuan: null, spark: [] },
       { code: '000688.SH', name: '科创50', price: 1221.24, changePct: 0.42, amountYuan: null, spark: [] }
     ],
     amountYuan: 1441455258937,

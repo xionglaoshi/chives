@@ -50,6 +50,7 @@ EARNINGS_KINDS = ("forecast", "express", "report", "schedule")
 
 VALUATION_INDEX_NAMES = (
     "上证50",
+    "中证全指",
     "沪深300",
     "中证500",
     "中证1000",
@@ -64,6 +65,8 @@ VALUATION_INDEX_NAMES = (
 )
 VALUATION_INDEX_CODES = {
     "000016": "上证50",
+    "000985": "中证全指",
+    "H00985": "中证全指",
     "000300": "沪深300",
     "000905": "中证500",
     "000852": "中证1000",
@@ -465,9 +468,9 @@ class CompanyTools:
 
     def _valuation_index(self, value: Any) -> str:
         if value is None:
-            return "沪深300"
+            return "中证全指"
         if not isinstance(value, str) or not value.strip():
-            raise CompanyError("index 必须是指数名称或代码，例如 沪深300、000300.SH")
+            raise CompanyError("index 必须是指数名称或代码，例如 中证全指、000985.SH")
         raw = value.strip().upper()
         if value.strip() in VALUATION_INDEX_NAMES:
             return value.strip()
@@ -484,6 +487,11 @@ class CompanyTools:
     def _index_valuation(self, name: str) -> dict[str, Any]:
         try:
             rows = self.sources.index_valuation(name)
+            if name == "中证全指" and rows and "指数代码" in rows[0]:
+                from .allshare import valuation
+                data = valuation(rows)
+                return envelope("partial", data=data, as_of=data["current"]["date"],
+                                missing_items=[missing("percentile", "指数公司提供近期两组估值，未提供十年分位")])
             self._event("company_valuation", "legulegu.com", ok=True)
         except Exception as exc:
             self._event("company_valuation", "legulegu.com", ok=False, error=type(exc).__name__)
@@ -1036,8 +1044,10 @@ class CompanyTools:
 
     def _index_arg(self, value: Any) -> tuple[str, str, str]:
         if not isinstance(value, str) or not value.strip():
-            raise CompanyError("index 必须是指数名称或代码，例如 沪深300、000300.SH")
+            raise CompanyError("index 必须是指数名称或代码，例如 中证全指、000985.SH")
         raw = value.strip()
+        if raw.upper() in {"H00985", "H00985.CSI", "000985"}:
+            raw = "000985.SH"
         by_name = {spec["name"]: canonical for canonical, spec in INDEX_UNIVERSE.items()}
         if raw in by_name:
             canonical = by_name[raw]

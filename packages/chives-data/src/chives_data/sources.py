@@ -374,6 +374,8 @@ def parse_tencent_minutes(payload: Any, symbol: str) -> tuple[date | None, list[
         if price is None or cumulative_volume is None or cumulative_amount is None:
             continue
         moment = datetime.strptime(raw_time, "%H%M").replace(tzinfo=_CN_TZ)
+        if day:
+            moment = moment.replace(year=day.year, month=day.month, day=day.day)
         open_ = previous_price if previous_price is not None else price
         rows.append(
             {

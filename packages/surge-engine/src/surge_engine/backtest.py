@@ -987,7 +987,7 @@ def _environment_map(closes: dict[date, float]) -> dict[date, str]:
             continue
         window = [closes[item] for item in days[index - 19 : index + 1]]
         ma20 = sum(window) / len(window)
-        out[day] = "沪深300 收盘在 MA20 上方" if closes[day] > ma20 else "沪深300 收盘在 MA20 下方"
+        out[day] = "中证全指全收益 收盘在 MA20 上方" if closes[day] > ma20 else "中证全指全收益 收盘在 MA20 下方"
     return out
 
 
@@ -1071,7 +1071,7 @@ def run_backtest(
 
         executed = [row for row in per_trade if row.get("return_pct") not in ("", None)]
         first_score_rows = [row for row in executed if scheme in {"p1", "p2"}]
-        environments = _environment_map(benchmark_closes.get("hs300", {}))
+        environments = _environment_map(benchmark_closes.get("all_share_tr", {}))
         board_cache: dict[str, str] = {}
 
         def board_of(row: dict[str, Any]) -> str:
@@ -1087,8 +1087,8 @@ def run_backtest(
                 executed,
                 lambda row: environments.get(date.fromisoformat(str(row["signal_date"])), "未知"),
                 [
-                    "沪深300 收盘在 MA20 上方",
-                    "沪深300 收盘在 MA20 下方",
+                    "中证全指全收益 收盘在 MA20 上方",
+                    "中证全指全收益 收盘在 MA20 下方",
                     "未知",
                 ],
             ),
@@ -1149,7 +1149,7 @@ def run_backtest(
             "per_trade": per_trade_stats,
             "portfolio": portfolio_stats,
             "benchmarks": {
-                "hs300": _benchmark_metrics(portfolio["equity_rows"], "hs300"),
+                "all_share_tr": _benchmark_metrics(portfolio["equity_rows"], "all_share_tr"),
                 "csi1000": _benchmark_metrics(portfolio["equity_rows"], "csi1000"),
             },
             "by_year": yearly_returns(portfolio["equity_rows"]),

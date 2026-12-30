@@ -285,7 +285,7 @@ describe('watch plans', () => {
     const ctx = await setup({ engine });
     const invalid = [
       { code: '430047.BJ' },
-      { code: '000300.SH' },
+      { code: '000985.SH' },
       { code: '399001.SZ' },
       { when: [{ type: 'price_cross', direction: 'down', level: -1 }] },
       { when: [{ type: 'pct_change', direction: 'up', threshold_pct: 0 }] },

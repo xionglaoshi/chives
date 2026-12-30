@@ -8,25 +8,24 @@ import {jsonResponse} from './testUtils';
 
 afterEach(()=>{cleanup();vi.unstubAllGlobals();});
 
-it('uses calendar periods for market NAV and reads sparse data with the keyboard',()=>{
-  const curve=[
-    {date:'2024-12-31',equity:90},{date:'2025-01-01',equity:null},
-    {date:'2025-02-28',equity:105},{date:'2025-08-31',equity:110}
-  ];
-  const {container}=render(<MarketCurve curve={curve} initial={100}/>);
-  const plot=screen.getByRole('img',{name:'基金净值曲线'});
-  expect(plot.querySelectorAll('circle')).toHaveLength(1);
-  const text=()=>container.querySelector('.market-readout span')?.textContent;
+it('uses the shared calendar periods, total-return data and keyboard controls on a public curve',async()=>{
+  const curve=[{date:'2024-12-31',equity:90},{date:'2025-02-28',equity:105},{date:'2025-08-31',equity:110}];
+  vi.stubGlobal('fetch',vi.fn(async()=>jsonResponse({code:'H00985',dates:curve.map(q=>q.date),closes:[5000,5500,6000]})));
+  const {container}=render(<MarketCurve name="测试" curve={curve} initial={100}/>);
+  const plot=screen.getByRole('group',{name:/左右键切换日期/});
+  expect(await screen.findByText('中证全指全收益')).toBeTruthy();
+  expect(screen.getByText('+20.00%')).toBeTruthy();
+  expect(container.querySelectorAll('.fd-plot svg path[fill="none"]')).toHaveLength(2);
   fireEvent.keyDown(plot,{key:'Home'});
-  expect(text()).toContain('0.9000');
+  expect(screen.getByRole('status').textContent).toContain('0.9000');
   fireEvent.keyDown(plot,{key:'ArrowRight'});
-  expect(text()).toContain('1.0500');
+  expect(screen.getByRole('status').textContent).toContain('1.0500');
   fireEvent.click(screen.getByText('近半年'));
-  expect(text()).toContain('1.1000');
+  expect(screen.getByText('+9.09%')).toBeTruthy();
   fireEvent.keyDown(plot,{key:'Home'});
-  expect(text()).toContain('2025-02-28');
+  expect(screen.getByRole('status').textContent).toContain('2025-02-28');
   fireEvent.keyDown(plot,{key:'Escape'});
-  expect(text()).toContain('2025-08-31');
+  expect(screen.queryByRole('status')).toBeNull();
 });
 it('does not invent a curve without a principal or a usable quote',()=>{
   const {rerender}=render(<MarketCurve initial={0} curve={[{date:'2026-01-01',equity:100}]}/>);

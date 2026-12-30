@@ -418,7 +418,7 @@ def test_loopback_accepted(url):
 
 
 def test_default_url():
-    assert resolve_engine_base({}) == "http://127.0.0.1:8866"
+    assert resolve_engine_base({}) == "http://127.0.0.1:18976"
 
 
 @pytest.mark.parametrize("url", [

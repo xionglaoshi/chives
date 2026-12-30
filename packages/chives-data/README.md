@@ -86,7 +86,9 @@ HTTP 接口：
 
 ### `market_quote`
 
-`codes`：1–20 个股票/ETF/指数，接受裸 6 位、`sh600000`、`600000.SH`、`000300.SH`。
+`codes`：1–20 个股票/ETF/指数，接受裸 6 位、`sh600000`、`600000.SH`、`000985.SH`、`H00985`。
+
+大盘业绩对照使用 `H00985`，`market_bars` 请求 `1d`、`none`。仅返回已核验的中证指数收盘点位，开高低和成交量留空。`market_quote` 返回收盘日期，`intraday_reference` 单列中证全指价格指数 `000985.SH` 的实际行情时间。分时查询用 `000985.SH`，裸代码 `000985` 指深市个股。
 每只返回 `price`、`prev_close`、`change_pct`、`open`、`high`、`low`、`volume_shares`、
 `amount_yuan`、`turnover_pct`、`volume_ratio`、`pe_ttm`、`pb_mrq`、`limit_up`、`limit_down`、
 `quote_time`。源链：腾讯快照 → 新浪 A 股行情行；新浪没有的字段逐项进 `missing`。
@@ -171,7 +173,7 @@ HTTP 接口：
 .venv/bin/python tools/smoke.py
 ```
 
-默认请求 `600519`、`000300.SH`、`000528` 与外盘 `a50,fx`，打印外壳与 `/health` 摘要。
+默认请求 `600519`、`H00985`、`000528` 与外盘 `a50,fx`，打印外壳与 `/health` 摘要。
 脚本不在测试里运行；请遵守限频，不访问东财 `push2`。
 
 ## 已知边界
@@ -223,7 +225,7 @@ HTTP 接口：
 
 - 行业排行走同花顺行业汇总（`q.10jqka.com.cn`，`stock_board_industry_summary_ths`），提供
   涨跌幅、成交额、上涨/下跌家数、净流入与领涨股。该口径**只有名称、没有板块代码**，因此
-  `code`、`limit_up_count`、`rel_300_pct`、`rank_change_30m`、`member_count` 逐项进
+  `code`、`limit_up_count`、`rel_all_share_pct`、`rank_change_30m`、`member_count` 逐项进
   `missing`，并在 `basis` 说明分类不可与旧口径对齐。
 - 概念排行走新浪板块页（`kind=concept`），代码形如 `new_*`/`gn_*`，`basis` 说明分类口径。
 - 行业领涨股：传 `kind=industry`、`code=industry:行业名称`，返回最多五只领涨股及成交额。旧调用使用的 `ths:行业名称` 继续接受。
@@ -350,7 +352,7 @@ HTTP 接口：
 - `industry`：`date` 可选（默认回看最近 5 天），`limit` 默认 40、最多 200。返回行业代码/名称、
   层级、公司数、总市值与净利润（元）、静态市盈率加权/中位数/算术平均。该口径只有静态市盈率，
   `basis` 说明。
-- `index`：`index` 为名称或代码，默认 `沪深300`。支持 上证50、沪深300、中证500、中证1000、
+- `index`：`index` 为名称或代码，默认 `中证全指`，指数公司近期估值保留两套原始口径，缺少十年分位时返回部分结果。其余支持 上证50、沪深300、中证500、中证1000、
   创业板50、上证380、上证180、深证红利、深证100、上证红利、中证100、中证800。返回当前值、
   10 年窗口分位与月度序列。
 - `market`：全 A 估值，返回中位数与等权两套 PE（TTM/静态）、10 年分位与月度序列；`basis`

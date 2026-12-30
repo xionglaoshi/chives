@@ -15,7 +15,7 @@ import time
 from datetime import date, datetime, timedelta
 from typing import Any, Callable
 
-from . import config
+from . import config, allshare
 from .cache import TieredCache
 from .codes import Code, InvalidCode, is_overseas_symbol, normalize_code, normalize_overseas_symbol
 from .company_service import CompanyError, CompanyTools
@@ -357,7 +357,7 @@ class GatewayService:
     def _market_quote(self, args: dict[str, Any]) -> dict[str, Any]:
         raw = args.get("codes")
         if not isinstance(raw, list) or isinstance(raw, (str, bytes)):
-            raise ToolError('codes 必须是 1 到 20 个代码的列表，例如 ["600519", "000300.SH"]')
+            raise ToolError('codes 必须是 1 到 20 个代码的列表，例如 ["600519", "H00985"]')
         if not raw or len(raw) > config.MAX_CODES:
             raise ToolError("codes 必须包含 1 到 20 个代码")
         codes: list[Code] = []
@@ -396,7 +396,52 @@ class GatewayService:
             )
         return payload
 
+    def _allshare_quotes(self, codes: list[Code]) -> dict[str, Any]:
+        # H00985 has a published closing level. Its companion price index is
+        # separate, never spliced into the total-return series.
+        now = self.now().astimezone(config.CN_TZ)
+        prices, delayed = allshare.snapshot(now, self.governor)
+        others = [c for c in codes if c.canonical != allshare.CODE]
+        query = list(others)
+        if not any(c.canonical == allshare.PRICE for c in query):
+            query.append(normalize_code(allshare.PRICE))
+        try:
+            extra = self._quote_compute(query)["data"]["quotes"]
+        except ToolError:
+            extra = []
+        wanted = {c.canonical for c in others}
+        rows = {r["code"]: r for r in extra}
+        gaps = [missing("quote", "行情待更新", item=c) for c in wanted - rows.keys()]
+        ref = rows.get(allshare.PRICE)
+        if prices:
+            dates = sorted(prices)
+            day = dates[-1]
+            price = prices[day]
+            prev = prices[dates[-2]] if len(dates) > 1 else None
+            item = dict(code=allshare.CODE, name=allshare.NAME, price=price, prev_close=prev,
+                        change_pct=round((price / prev - 1) * 100, 4) if prev else None,
+                        open=None, high=None, low=None, volume_shares=None, amount_yuan=None,
+                        quote_time=day + "T15:00:00+08:00", price_kind="official_close",
+                        stale=delayed)
+            if ref and ref.get("quote_time"):
+                stamp = datetime.fromisoformat(ref["quote_time"]).astimezone(config.CN_TZ)
+                if day <= stamp.date().isoformat() and stamp <= now:
+                    item["intraday_reference"] = {**ref, "price_kind": "price_index"}
+            rows[allshare.CODE] = item
+            if delayed:
+                gaps.append(missing("close", "最新全收益收盘待核，已显示上次核验值", item=allshare.CODE))
+        else:
+            gaps.append(missing("quote", "中证全指全收益收盘待发布", item=allshare.CODE))
+        items = [rows[c.canonical] for c in codes if c.canonical in rows]
+        if not items:
+            raise ToolError("中证全指全收益收盘待发布")
+        return envelope("partial" if gaps else "ok", data={"quotes": items}, stale=delayed,
+                        as_of=max((r.get("quote_time") or "" for r in items)) or now_iso(now),
+                        missing_items=gaps, basis_items=[basis("H00985", "全收益为已发布收盘点位，盘中另列中证全指价格指数及其时间")])
+
     def _quote_compute(self, codes: list[Code]) -> dict[str, Any]:
+        if any(code.canonical == allshare.CODE for code in codes):
+            return self._allshare_quotes(codes)
         found: dict[str, tuple[str, dict[str, Any]]] = {}
         switched = False
         try:
@@ -612,6 +657,22 @@ class GatewayService:
     def _bars_compute(
         self, code: Code, interval: str, start: date, end: date, adjust: str, limit: int
     ) -> dict[str, Any]:
+        if code.canonical == allshare.CODE:
+            if interval != "1d" or adjust != "none":
+                raise ToolError("中证全指全收益仅提供未复权日收盘，分时请用 000985.SH")
+            prices, delayed = allshare.snapshot(self.now(), self.governor)
+            days = sorted(d for d in prices if start.isoformat() <= d <= end.isoformat())[-limit:]
+            if not days:
+                raise ToolError("所选区间没有已核验的中证全指全收益收盘数据")
+            bars = [dict(time=d, close=prices[d], open=None, high=None, low=None,
+                         amount_yuan=None, volume_shares=None, turnover_pct=None) for d in days]
+            data = dict(code=allshare.CODE, interval=interval, adjust=adjust, count=len(bars), bars=bars,
+                        name=allshare.NAME, price_kind="official_close")
+            if self.include_bar_reference:
+                data.update(bar_source="中证指数", source_url=allshare.URL)
+            stale = delayed and days[-1] < end.isoformat()
+            return envelope("partial" if stale else "ok", data=data, as_of=days[-1], stale=stale,
+                            basis_items=[basis("close", "全收益指数每日收盘点位，未发布的开高低留空")])
         if interval in MINUTE_INTERVALS:
             return self._minute_compute(code, interval, start, end, limit)
         return self._daily_compute(code, interval, start, end, adjust, limit)
@@ -632,7 +693,8 @@ class GatewayService:
         # One id per upstream computation, including any callers sharing its result.
         query_id = secrets.token_hex(6)
         outcomes = []
-        for switched, host in enumerate(("finance.sina.com.cn", "web.ifzq.gtimg.cn")):
+        providers = list(enumerate(("finance.sina.com.cn", "web.ifzq.gtimg.cn")))
+        for switched, host in (providers[1:] if code.canonical == allshare.PRICE else providers):
             try:
                 if switched:
                     raw = self.sources.tencent_daily(code.symbol, start, end, adjust, fetch_limit)
@@ -766,6 +828,18 @@ class GatewayService:
     def _minute_compute(
         self, code: Code, interval: str, start: date, end: date, limit: int
     ) -> dict[str, Any]:
+        if code.canonical == allshare.PRICE and interval == "1m":
+            day, raw = self.sources.tencent_minutes(code.symbol)
+            if not day or not start <= day <= end:
+                raise ToolError("中证全指分钟日期不符")
+            bars = self._filter_minutes([r for r in raw if r["ts"] <= self.now()], day, day)
+            bars = [b for b in bars if "09:30" < b["time"][11:16] <= "11:30" or
+                    "13:00" < b["time"][11:16] <= "15:00"][-limit:]
+            if not bars:
+                raise ToolError("中证全指盘中行情待更新")
+            return envelope("ok", data=dict(code=code.canonical, interval=interval, adjust="none",
+                            count=len(bars), bars=bars, bar_time_basis="end", bar_source="腾讯分时点位"),
+                            as_of=bars[-1]["time"], basis_items=[basis("close", "分钟末点位，开高低按相邻点估算，仅收盘点位用于比较")])
         period = str(MINUTE_INTERVALS[interval])
         rows: list[dict[str, Any]] = []
         missing_items: list[dict[str, Any]] = []
@@ -866,17 +940,28 @@ class GatewayService:
         if args.get("date") is None:
             raise ToolError("缺少 date；请给交易日 YYYY-MM-DD，例如 2026-11-17")
         day = self._parse_date(args.get("date"), "date")
+        if code.canonical == allshare.CODE:
+            raise ToolError("全收益仅发布日收盘，分时请用 000985.SH")
         key = f"market_intraday|{code.canonical}|{day}"
         return self._cached(
             key, config.INTRADAY_TTL, config.INTRADAY_FALLBACK, lambda: self._intraday_compute(code, day)
         )
 
     def _intraday_compute(self, code: Code, day: date) -> dict[str, Any]:
+        all_share = code.canonical == allshare.PRICE
+        host = "web.ifzq.gtimg.cn" if all_share else "quotes.sina.cn"
         try:
-            raw = self.sources.sina_minutes(code.symbol, "1")
-            self._event("market_intraday", "quotes.sina.cn", ok=True)
+            if all_share:
+                session, raw = self.sources.tencent_minutes(code.symbol)
+                now = self.now()
+                raw = [r for r in raw if session == day and r["ts"] <= now and
+                       ("09:30" < r["ts"].strftime("%H:%M") <= "11:30" or
+                        "13:00" < r["ts"].strftime("%H:%M") <= "15:00")]
+            else:
+                raw = self.sources.sina_minutes(code.symbol, "1")
+            self._event("market_intraday", host, ok=True)
         except Exception as exc:
-            self._event("market_intraday", "quotes.sina.cn", ok=False, error=type(exc).__name__)
+            self._event("market_intraday", host, ok=False, error=type(exc).__name__)
             raise ToolError("分钟数据暂时不可用，稍后再试") from None
         bars = [row for row in (raw or []) if isinstance(row.get("ts"), datetime) and row["ts"].date() == day]
         bars.sort(key=lambda row: row["ts"])
@@ -928,6 +1013,12 @@ class GatewayService:
             "first_30min_volume_share_pct": first_share,
             "volume_share_from_high_bar_pct": from_high_share,
         }
+        if all_share:
+            data.update(complete=len(set(times)) == 240 and times[-1] == "15:00",
+                        price_kind="price_index", bar_source="腾讯分时点位",
+                        vwap=None, close_vs_vwap_pct=None)
+            return envelope("ok", data=data, as_of=bars[-1]["ts"].isoformat(timespec="seconds"),
+                            basis_items=[basis("close", "中证全指价格指数，按分时采样点计算极值，非逐笔最高最低点")])
         return envelope("ok", data=data, as_of=bars[-1]["ts"].isoformat(timespec="seconds"))
 
     # ------------------------------------------------------------------ global

@@ -12,10 +12,10 @@ def test_defaults(tmp_path: Path) -> None:
     (tmp_path / "c.yaml").write_text("runtime:\n  db_path: hub.db\n  out_dir: .\n", encoding="utf-8")
     config = load_config(tmp_path / "c.yaml")
     assert config.api_host == "127.0.0.1"
-    assert config.api_port == 8867
+    assert config.api_port == 18977
     assert config.db_path == (tmp_path / "hub.db").resolve()
-    assert config.cn_watch_base == "http://127.0.0.1:8865"
-    assert config.market_watch_base == "http://127.0.0.1:8866"
+    assert config.cn_watch_base == "http://127.0.0.1:18975"
+    assert config.market_watch_base == "http://127.0.0.1:18976"
     assert config.max_active_plans == 30
     assert config.max_plan_days == 30
     assert config.max_body_bytes == 65536

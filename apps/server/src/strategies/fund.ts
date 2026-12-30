@@ -1,3 +1,4 @@
+import {allShare,comparison,MARKET_CODE} from './all-share.js';
 import {replayGap} from './fund-continuity.js';
 import {dayActivity,dayNotes,hasDailyReview,stockAssessment,workbenchDates} from './workbench-activity.js';
 import {auditMinuteMatches} from './minute-ledger.js';
@@ -938,15 +939,19 @@ export class WaveFund {
     next.note=next.trashedAt?'已停止，位于本机回收站':next.status==='running'?'已恢复，等待新信号':next.status==='paused'?'已暂停交易':'已归档';
     this.save(next,this.publishSignals?[this.signal(next,'fund.lifecycle',String(next.revision),next.changed,{action,status:next.status})]:[]);
   }
+  private comparable(days:readonly FundDay[]){
+    const prices=allShare(this.root);
+    return days.map(d=>comparison(prices,withValuation(d,this.state?.valuations)));
+  }
   performanceEvidence(){
     this.checkLedger();
     if(!this.state)return null;
     return fundPerformanceEvidence({accountId:this.state.id,initial,scope:this.scope,
-      days:this.state.days.map(day=>withValuation(day,this.state?.valuations))});
+      days:this.comparable(this.state.days)});
   }
   research(){
     this.checkLedger();
-    return researchJournal((this.state?.days??[]).map(d=>withValuation(d,this.state?.valuations)),this.version);
+    return researchJournal(this.comparable(this.state?.days??[]),this.version);
   }
   dispatchGuard(allowed:()=>boolean=()=>true){
     const revision=this.state?.revision;
@@ -1093,8 +1098,8 @@ export class WaveFund {
   workbenchOverview(full=false,calendar:readonly string[]=[]){
     this.checkLedger();
     const s=this.state;
-    const days=(s?.days??[]).map(d=>withValuation(d,s?.valuations));
-    if(s?.live&&s.live.date>(days.at(-1)?.date??''))days.push(s.live);
+    const days=this.comparable(s?.days??[]);
+    if(s?.live&&s.live.date>(days.at(-1)?.date??''))days.push(comparison(allShare(this.root),s.live));
     const last=days.at(-1);
     const opening=s?.opening?.revision===s?.revision&&!s?.live?s?.opening:undefined;
     const through=s?.replayThrough;
@@ -1117,8 +1122,7 @@ export class WaveFund {
         }
       }
       activeCount+=d.trades.length;
-      // The signed minute ledger uses hundredths of a point, like pack-csi300.py.
-      const points=d.benchmark==null?null:d.minuteMatch?d.benchmark/100:d.benchmark;
+      const points=d.benchmark??null;
       return [d.date,value,points,weight,d.positions.length,i+(gap&&d.date>gap.to?gap.count:0)] as const;
     });
     const indices=new Set<number>();
@@ -1147,7 +1151,7 @@ export class WaveFund {
     const pending=opening?.orders??last?.pending??[];
     const previous=days.at(-2),monthBase=days.findLast(d=>d.date<=cutoff),yearBase=days.findLast(d=>d.date.slice(0,4)<(last?.date.slice(0,4)??''));
     const spansGap=(base:FundDay|undefined)=>!!gap?.resume&&(!base||base.date<gap.resume);
-    return {initial,...(gap?{gap}:{}),...(partial?{partial}:{}),...(s?.minutePending?{minutePending:true}:{}),status:s?.status??'new',version:s?.version,days:days.length,through:s?.replayThrough,
+    return {initial,benchmarkCode:MARKET_CODE,...(gap?{gap}:{}),...(partial?{partial}:{}),...(s?.minutePending?{minutePending:true}:{}),status:s?.status??'new',version:s?.version,days:days.length,through:s?.replayThrough,
       ...summarizePerformance(last,days),note:s?.note,drawdown:days.length&&days.every(d=>d.equity!=null)?dd:null,
       daily:spansGap(previous)?null:ratio(previous?previous.equity:initial),month:spansGap(monthBase)?null:ratio(monthBase?monthBase.equity:initial),ytd:spansGap(yearBase)?null:ratio(yearBase?yearBase.equity:initial),
       trades:activeCount,lastHeld:days[previousHolding]?.date,many,peakDate,since:previousHolding>=0?days[previousHolding+1]?.date:undefined,
@@ -1727,7 +1731,9 @@ export class WaveFund {
         }
         if(this.config?.mechanical?.version==='v17'&&this.config.mechanical.metrics.w17_gate)
           settleSurprise(day,valuedHistory,calendar,board,eligible);
-        day.closeReview=closeReview(day,board,valuedHistory,this.executor,this.version,reviewFocus,{...reviewInputs,execution:this.config?.execution,thinkingEnabled:running});
+        // Trading keeps the strategy’s original series. Only research and attribution use the public benchmark.
+        const prices=allShare(this.root);
+        day.closeReview=closeReview(comparison(prices,day),board,valuedHistory.map(d=>comparison(prices,d)),this.executor,this.version,reviewFocus,{...reviewInputs,execution:this.config?.execution,thinkingEnabled:running});
         s.note=failure||(!running?'已暂停交易':day.gaps.length?'估值待核':
           missingStrategyData?'市场覆盖不足 · 已复核持仓':missingComponents||'已完成 '+d+' 结算');
         s.days.push(day);this.save(structuredClone(s),this.publishSignals

@@ -18,7 +18,7 @@ const chronological=(value:unknown,at:Date)=>{
   return text&&/T.*(?:Z|[+-]\d\d:\d\d)$/.test(text)&&Date.parse(text)<=+at?new Date(text).toISOString():null;
 };
 const minDate=(timestamps:string[])=>timestamps.sort()[0]??null;
-const mainIndexes=['000001.SH','399001.SZ','000300.SH'];
+const mainIndexes=['000001.SH','399001.SZ','000985.SH'];
 const marketIndexes=[...mainIndexes,'000852.SH','399006.SZ','000688.SH'];
 const livePrices=new Set<MarketSession>(['trading','auction']);
 const status=(source:string,state:CompassInputStatus['state'],asOf:string|null,reason?:string|null):CompassInputStatus=>
@@ -64,17 +64,26 @@ export class MarketCompass {
     return {};
   }
 
-  async benchmark(start:string,end:string,closedDay:string|undefined) {
+  benchmark(start:string,end:string,closedDay:string|undefined) {
+    return this.indexCloses('H00985',start,end,closedDay);
+  }
+
+  // Existing daily trading models were created with this series, independently of performance.
+  strategyClose(day:string,closedDay:string|undefined) {
+    return this.indexCloses('000300.SH',day,day,closedDay);
+  }
+
+  private async indexCloses(code:'H00985'|'000300.SH',start:string,end:string,closedDay:string|undefined) {
     if(!closedDay||!isDay(start)||!isDay(end)||!isDay(closedDay)||start>end||start>closedDay)return [];
     const through=end<closedDay?end:closedDay;
-    const key=start+'/'+through;
+    const key=code+'/'+start+'/'+through;
     const cached=this.benchmarks.get(key)??new CoalescedTtlCache<Close[]>(()=>+this.now());
     this.benchmarks.set(key,cached);
     if(this.benchmarks.size>24)this.benchmarks.delete(this.benchmarks.keys().next().value!);
     try{
       return await cached.get(15*60_000,async()=>{
-        const quote=await callGateway<{bars:unknown[]}>(this.gateway,'market_bars',{
-          code:'000300.SH',interval:'1d',start,end:through,adjust:'none',limit:366,
+        const quote=await callGateway<{code?:string;bars:unknown[]}>(this.gateway,'market_bars',{
+          code,interval:'1d',start,end:through,adjust:'none',limit:366,
         });
         const selected=new Map<string,number>();
         const conflicts=new Set<string>();
@@ -84,15 +93,15 @@ export class MarketCompass {
           if(selected.has(date)&&selected.get(date)!==value)conflicts.add(date);
           selected.set(date,value);
         }
-        if(quote.stale||!selected.size)throw Error('沪深300日线待核');
+        if(quote.stale||quote.data?.code&&quote.data.code!==code||!selected.size)throw Error(code+' 日线待核');
         return [...selected].filter(([date])=>!conflicts.has(date)).sort(([a],[b])=>a.localeCompare(b))
           .map(([date,close])=>({date,close}));
       });
     }catch{return [];}
   }
 
-  /** Pair an unsettled valuation with a quote from the same trading session only. */
-  async fundBenchmark(context:Context,date:string,generated:string) {
+  /** A separate intraday price reference. Never splice it into total return closes. */
+  async intradayPriceIndex(context:Context,date:string,generated:string) {
     const {at,session}=context;
     if(date!==shanghaiDayKey(at)||!chronological(generated,at)||
       shanghaiDayKey(new Date(generated))!==date||!['trading','lunch_break','closed'].includes(session))return;
@@ -104,16 +113,16 @@ export class MarketCompass {
       (+at<resume||ms>=resume)&&marketTime(+at)-marketTime(ms)<=120_000;
     if(!current(Date.parse(generated)))return;
     const usable=(row:Index|undefined)=>row&&!row.stale&&current(Date.parse(row.asOf));
-    let index=this.snapshot(context)?.indexes.find(row=>row.code==='000300.SH');
+    let index=this.snapshot(context)?.indexes.find(row=>row.code==='000985.SH');
     if(!usable(index)){
       index=await this.fundQuote.get(10_000,async()=>{
-        const reply=await callGateway<{quotes:unknown[]}>(this.gateway,'market_quote',{codes:['000300.SH']});
+        const reply=await callGateway<{quotes:unknown[]}>(this.gateway,'market_quote',{codes:['000985.SH']});
         if(reply.stale)return;
-        const matches=this.readIndexes(reply.data?.quotes,this.now()).filter(row=>row.code==='000300.SH');
+        const matches=this.readIndexes(reply.data?.quotes,this.now()).filter(row=>row.code==='000985.SH');
         return matches.length===1?matches[0]:undefined;
       }).catch(()=>undefined);
     }
-    if(index&&usable(index))return {date,close:index.price,observedAt:index.asOf,
+    if(index&&usable(index))return {code:'000985.SH',date,price:index.price,observedAt:index.asOf,
       asOf:new Date(marketTime(Date.parse(index.asOf))).toISOString()};
   }
 
@@ -206,7 +215,7 @@ export class MarketCompass {
     const spread=(index:Index|undefined)=>index?.change_pct!=null&&usable(index.asOf,index.stale)&&benchmarkIndex?.change_pct!=null
       &&usable(benchmarkIndex.asOf,benchmarkIndex.stale)?+(index.change_pct-benchmarkIndex.change_pct).toFixed(4):null;
     const style={smallMinusLarge:spread(small),growthMinusLarge:spread(growth)};
-    const styleState=status('中证1000、创业板指相对沪深300',Object.values(style).every(value=>value!==null)?direct?'fallback':'ready':
+    const styleState=status('中证1000、创业板指相对中证全指',Object.values(style).every(value=>value!==null)?direct?'fallback':'ready':
       indexState.state==='stale'?'stale':'missing',minDate([small,growth,benchmarkIndex].flatMap(index=>index?[index.asOf]:[])));
 
     const regime=record(overview.regime);
@@ -225,7 +234,7 @@ export class MarketCompass {
     const sectorAsOf=chronological(sector.as_of,at);
     const taxonomy=string(sector.taxonomy);
     const marketSectors=sectorRows.filter(row=>string(row.name)&&number(row.change_pct)!==null)
-      .map(row=>({name:string(row.name)!,changePct:number(row.change_pct)!,relativeTo300:number(row.rel_300_pct)}));
+      .map(row=>({name:string(row.name)!,changePct:number(row.change_pct)!,relativeToAllShare:number(row.rel_all_share_pct)}));
     const industrySource=string(sector.source)??'罗盘行业排名';
     const industryState=sourceStatus(industrySource,sectorAsOf,marketSectors.length>0,
       sectorRows.every(row=>row.stale===true),sourceReason('industry'));
@@ -233,7 +242,7 @@ export class MarketCompass {
       industryState.state='fallback';industryState.reason=industryFallback;
     }
     const benchmark=benchmarks[0]??null;
-    const benchmarkState=status('数据站沪深300日线',benchmark?'ready':'missing',benchmark?.date??null);
+    const benchmarkState=status('数据站中证全指全收益日线',benchmark?'ready':'missing',benchmark?.date??null);
     const inputs:CompassStatus['inputs']={indexes:indexState,breadth:breadthState,sentiment:sentimentState,
       activity:activityState,style:styleState,industry:industryState,benchmark:benchmarkState};
     return {status:{session,checkedAt:at.toISOString(),day,inputs},indexes:indexes.filter(useIndex),breadth,amountYuan,style,sentiment,

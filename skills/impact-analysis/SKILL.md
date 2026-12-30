@@ -65,7 +65,7 @@ metadata:
 **从披露找名字，不从名气找**：
 
 - 板块/概念成分：`market_sectors(kind="industry"/"concept", sort, limit)`，给 `code` 取成分（`code` 取自排行结果）。概念成分会变，写抓取日。
-- 指数成分：`company_profile(index="沪深300"/"中证500"/...)`。
+- 指数成分：`company_profile(index="中证全指"/"中证500"/...)`。
 - 公司业务：`company_profile(code, by="product"/"region"/"industry")` 看收入结构；`company_announcements` 读年报/公告的分部、地区、成本、套保、债务到期、风险提示。
 - 财务落点：`company_financials(code, statement="income"/"balance"/"cashflow")` 取对应科目与历史敏感性。
 - 价格反应：`market_bars(code, start, end, adjust="qfq")`，统一基准日。

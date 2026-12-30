@@ -99,6 +99,8 @@ class AkShareCompanyAdapter:
         )
 
     def index_valuation(self, name: str) -> list[dict[str, Any]]:
+        if name == "中证全指":
+            return self._call(CSINDEX, "index_value_csindex", symbol="000985")
         return self._call(LEGU, "stock_index_pe_lg", symbol=name)
 
     def all_a_valuation(self) -> list[dict[str, Any]]:

@@ -290,9 +290,9 @@ TOOLS: list[types.Tool] = [
                 },
                 "benchmark": {
                     "type": "string",
-                    "default": "000300.SH",
+                    "default": "H00985",
                     "description": (
-                        "基准指数代码，白名单：000300.SH, 000001.SH, 000905.SH, 000852.SH, "
+                        "基准指数代码，白名单：H00985, 000001.SH, 000905.SH, 000852.SH, "
                         "399001.SZ, 399006.SZ, 000688.SH"
                     ),
                 },

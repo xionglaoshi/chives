@@ -14,7 +14,7 @@ function fixture(research?:unknown,ratingStats={},history={}){
    if(url.includes('site-quotes'))return jsonResponse({quotes:[{code:'600519.SH',price:123.45,prev_close:120,quote_time:'2026-12-24T15:00:00+08:00'}]});
    if(url.includes('site-page'))return jsonResponse({cursor:1,bots:[summary],next:null});
    if(url.includes('site-info'))return jsonResponse(summary);
-   if(url.includes('site-rating'))return jsonResponse({rating:{version:'CHIVES-1',ledger:1,generated:'2026-12-24T16:00:00+08:00',
+   if(url.includes('site-rating'))return jsonResponse({rating:{version:'CHIVES-1.3',source:'中证全指全收益 H00985 · 中证指数',ledger:1,generated:'2026-12-24T16:00:00+08:00',
      scores:{C:4.2,H:3.3,I:3.4,V:3.6,E:3.8,S:0},stats:{days:490,target:735,months:24,matched:489,
      first:'2024-12-24',last:'2026-12-24',positive:18,annual:30,indexAnnual:10,edge:20,p5:8,p20:12,downDays:200,
      botDown:-.5,indexDown:-1,follows:0,clones:0,limits:[100,20],...ratingStats}}});

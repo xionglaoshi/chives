@@ -13,7 +13,7 @@ const SIDEBAR_INDEXES: ReadonlyArray<{ code: string; fallbackName: string }> = [
   { code: '000001.SH', fallbackName: '上证指数' },
   { code: '399001.SZ', fallbackName: '深证成指' },
   { code: '399006.SZ', fallbackName: '创业板指' },
-  { code: '000300.SH', fallbackName: '沪深300' },
+  { code: '000985.SH', fallbackName: '中证全指' },
   { code: '000688.SH', fallbackName: '科创50' },
 ];
 

@@ -32,7 +32,7 @@ description: "个股分析总框架（A 股）：把大盘环境、板块位置�
 |---|---|---|
 | 大盘 | `market_overview()` | 指数、涨跌家数、涨停/跌停/炸板、最大连板、全市场成交额；口径差异看 `basis`，直连缺的字段看 `missing` |
 | 板块归属 | `company_profile(code, by="product")` | 行业三级路径与概念板块；概念说明是原文，`untrusted_text:true` |
-| 板块排名 | `market_sectors(kind="industry"/"concept", sort="change"/"amount", limit)` | 板块涨跌幅、上涨/下跌家数、涨停家数、`rel_300_pct`、`amount_share_pct`；分类口径差异看 `basis` |
+| 板块排名 | `market_sectors(kind="industry"/"concept", sort="change"/"amount", limit)` | 板块涨跌幅、上涨/下跌家数、涨停家数、`rel_all_share_pct`、`amount_share_pct`；分类口径差异看 `basis` |
 | 板块成分 | `market_sectors(code="BKxxxx"/"new_*"/"gn_*", limit)` | `code` 取自排行结果；取不到成分就写“成分取不到”，不用记忆补名单 |
 | 基本面 | `company_financials(code, statement="indicators"/"income", periods=8)` | 金额元、比例百分数；区分归母与扣非；单季用相邻累计期相减，并写明是计算值 |
 | 业绩事件 | `company_earnings(kind="forecast"/"express"/"report"/"schedule", code, period)` | 预告区间是原文；预约披露日给首次预约、变更与实际披露日 |

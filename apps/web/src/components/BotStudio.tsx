@@ -15,7 +15,7 @@ type Day={date:string;equity:number|null;selected?:string[];fills?:string[];hold
 type Version={key:string;group:number;round:number;label:string;from:string;through:string;years:number;
   total:number;annual:number;dd:number;target:number|null;reference:number;score:number;days:number;trades:number;
   minuteArchive?:{paths:number;median:number;buys:number;draws:number;assumed:number};
-  market?:{up:number;down:number;flat:number;missing:number;weakPct:number|null};
+  market?:{benchmarkCode?:string;up:number;down:number;flat:number;missing:number;weakPct:number|null};
   stress?:{segments:number[];withoutBestPct:number;doubledCostPct:number;empty:number};
   outcome?:{trades:number;losses:number;earlyExits:number;pullbackPct:number};gaps:string[];warning:boolean;gain?:number;overall?:number;base?:string;exclusions?:number;execution:object};
 type Session={report?:ReportInfo;parentReport?:string;hasBrief?:boolean;id:string;revision:number;model:string;mode:string;status:string;busy:boolean;stage:number;stages:number[];
@@ -121,7 +121,7 @@ function VersionCard({v,s,choose,disabled}:{v:Version;s:Session;choose:()=>void;
    {v.stress&&<details><summary>不同市场与风险压力</summary>
      <p>等长三段收益&#x3000;{v.stress.segments.map(pct).join(' / ')||'样本不足'} · 空仓 {v.stress.empty} 日</p>
      <p>剔除贡献最大的单票后 {pct(v.stress.withoutBestPct)} · 费用翻倍后 {pct(v.stress.doubledCostPct)}。两项均按原成交估算。</p>
-     {v.market&&<p>按沪深300每20个交易日涨跌超过3%分段，涨 {v.market.up}、跌 {v.market.down}、震荡 {v.market.flat}、缺数据 {v.market.missing} 段。下跌段策略累计收益 {v.market.weakPct===null?'暂无数据':pct(v.market.weakPct)}。</p>}
+     {v.market&&<p>按{v.market.benchmarkCode==='H00985'?'中证全指全收益':'原试验基准'}每20个交易日涨跌超过3%分段，涨 {v.market.up}、跌 {v.market.down}、震荡 {v.market.flat}、缺数据 {v.market.missing} 段。下跌段策略累计收益 {v.market.weakPct===null?'暂无数据':pct(v.market.weakPct)}。</p>}
    </details>}
    {v.gain!==undefined&&<p>较 {v.base} {v.gain>=0?'+':''}{v.gain.toFixed(2)} 个百分点，较首版 {v.overall!.toFixed(2)} 个百分点。</p>}
    {v.warning&&<p className="cs-note">提升不足 5 个百分点，建议停止微调或换个思路。</p>}

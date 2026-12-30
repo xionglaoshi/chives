@@ -16,7 +16,7 @@ afterEach(()=>{
 it('reads the existing review and expands strategy-specific evidence and test-only proposals',async()=>{
   const review:FundReview={
     date:'2026-12-10',strategy:'sector',version:'sector-v1',snapshot:'digest',
-    checks:[{label:'沪深300对照',state:'待核',detail:'基准不足'}],
+    checks:[{label:'中证全指全收益对照',state:'待核',detail:'基准不足'}],
     focus:{title:'行业相对强度及内部广度',observations:[
       {code:'600000.SH',name:'浦发银行',events:['观察'],metrics:{'行业内部广度':0.52},source:'申万行业数据'},
     ]},
@@ -247,8 +247,8 @@ it('includes the live valuation once in every period, with the same endpoint as 
   expect(screen.getByText('当日涨跌').textContent).toContain('-0.84%');
   for(const button of group.getAllByRole('button')){
     fireEvent.click(button);
-    expect(screen.getByText('区间收益 1.05% · 沪深300 0.20%')).toBeTruthy();
-    expect(screen.getByText('沪深300 · 11:30')).toBeTruthy();
+    expect(screen.getByText('区间收益 1.05% · 中证全指全收益 0.20%')).toBeTruthy();
+    expect(screen.getByText('中证全指全收益 · 11:30')).toBeTruthy();
     expect(document.querySelectorAll('.fund-performance circle')).toHaveLength(2);
     expect(document.querySelector('.fund-performance path:last-of-type')?.getAttribute('d')?.match(/L/g)).toHaveLength(2);
   }
@@ -258,7 +258,7 @@ it('uses the prior year close including first-session losses, with no duplicate 
   const dates=['2025-12-30','2025-12-31','2026-01-02'];
   await performance(dates.map((date,i)=>({date,equity:[1000000,1100000,990000][i]!})),
     dates.map((date,i)=>({date,close:[4000,4200,4410][i]!})));
-  expect(screen.getByText('区间收益 -1.00% · 沪深300 10.25%')).toBeTruthy();
+  expect(screen.getByText('区间收益 -1.00% · 中证全指全收益 10.25%')).toBeTruthy();
   expect(screen.getByText('今年累计收益').textContent).toContain('-10.00%');
   expect(document.querySelector('.fund-period-caption')?.textContent).toBe('2025-12-302026-01-02');
 });
@@ -273,26 +273,26 @@ it.each([
     dates.map((date,i)=>({date,close:[3900,4200,4000,4410][i]!})));
   fireEvent.click(group.getByText('近半年'));
   expect(document.querySelector('.fund-period-caption')?.textContent).toBe(start+end);
-  expect(screen.getByText('区间收益 -10.00% · 沪深300 5.00%')).toBeTruthy();
+  expect(screen.getByText('区间收益 -10.00% · 中证全指全收益 5.00%')).toBeTruthy();
 });
 
 it('tracks the closest plotted day at scaled widths, handles gaps and dismisses the tooltip',async()=>{
   const dates=['2026-05-29','2026-06-29','2026-07-01','2026-12-29'];
   const group=await performance(dates.map((date,i)=>({date,equity:[1000000,1100000,1210000,990000][i]!})),
     [{date:dates[0]!,close:3900},{date:dates[1]!,close:4200},{date:dates[3]!,close:4410}]);
-  const plot=screen.getByRole('img',{name:'假摔王与沪深300区间累计收益'});
+  const plot=screen.getByRole('img',{name:'假摔王与中证全指全收益区间累计收益'});
   vi.spyOn(plot,'getBoundingClientRect').mockReturnValue(new DOMRect(100,100,640,300));
   fireEvent.pointerMove(plot,{clientX:101});
-  expect(screen.getByRole('tooltip').textContent).toBe('2026-05-29假摔王0.00%沪深3000.00%');
+  expect(screen.getByRole('tooltip').textContent).toBe('2026-05-29假摔王0.00%中证全指全收益0.00%');
   fireEvent.click(group.getByText('近半年'));
   expect(screen.queryByRole('tooltip')).toBeNull();
   const half=screen.getByRole('img',{name:/区间累计收益/});
   vi.spyOn(half,'getBoundingClientRect').mockReturnValue(new DOMRect(100,100,640,300));
   fireEvent.pointerMove(half,{clientX:421});
-  expect(screen.getByRole('tooltip').textContent).toBe('2026-07-01假摔王10.00%沪深300—');
+  expect(screen.getByRole('tooltip').textContent).toBe('2026-07-01假摔王10.00%中证全指全收益—');
   expect(half.querySelectorAll('g circle')).toHaveLength(1);
   fireEvent.pointerMove(half,{clientX:739});
-  expect(screen.getByRole('tooltip').textContent).toBe('2026-12-29假摔王-10.00%沪深3005.00%');
+  expect(screen.getByRole('tooltip').textContent).toBe('2026-12-29假摔王-10.00%中证全指全收益5.00%');
   fireEvent.pointerLeave(half);
   expect(screen.queryByRole('tooltip')).toBeNull();
   fireEvent.keyDown(half,{key:'Home'});
@@ -305,12 +305,12 @@ it('tracks the closest plotted day at scaled widths, handles gaps and dismisses 
 it('shows the first live point against capital and previous close',async()=>{
   const date='2026-01-02',asOf=date+'T03:00:00Z';
   await performance([{date,equity:990000,asOf}],[{date:'2025-12-31',close:4000},{date,close:4040,asOf}],'2025-12-31');
-  expect(screen.getByText('区间收益 -1.00% · 沪深300 1.00%')).toBeTruthy();
+  expect(screen.getByText('区间收益 -1.00% · 中证全指全收益 1.00%')).toBeTruthy();
   expect(document.querySelectorAll('.fund-performance circle')).toHaveLength(2);
   const plot=screen.getByRole('img',{name:/区间累计收益/});
   vi.spyOn(plot,'getBoundingClientRect').mockReturnValue(new DOMRect(100,100,320,150));
   fireEvent.pointerMove(plot,{clientX:120});
-  expect(screen.getByRole('tooltip').textContent).toBe('2026-01-02假摔王-1.00%沪深3001.00%');
+  expect(screen.getByRole('tooltip').textContent).toBe('2026-01-02假摔王-1.00%中证全指全收益1.00%');
   expect(plot.querySelector('g line')?.getAttribute('x1')).toBe('312');
 });
 
@@ -318,14 +318,14 @@ it('does not replace missing closes or index prices with capital or the previous
   const group=await performance([{date:'2025-12-31',equity:null},{date:'2026-01-02',equity:990000}],
     [{date:'2025-12-31',close:4000}]);
   expect(screen.getByText('当日涨跌').textContent).toContain('—');
-  expect(screen.getByText('区间收益 -1.00% · 沪深300 —')).toBeTruthy();
+  expect(screen.getByText('区间收益 -1.00% · 中证全指全收益 —')).toBeTruthy();
   expect(screen.getByText('今年累计收益').textContent).toContain('—');
   fireEvent.click(group.getByText('近半年'));
   const plot=screen.getByRole('img',{name:/区间累计收益/});
   fireEvent.keyDown(plot,{key:'Home'});
   expect(screen.getByRole('tooltip').textContent).toContain('假摔王—');
   fireEvent.keyDown(plot,{key:'End'});
-  expect(screen.getByRole('tooltip').textContent).toContain('沪深300—');
+  expect(screen.getByRole('tooltip').textContent).toContain('中证全指全收益—');
 });
 
 it('keeps candidate wins out of the current version and distinguishes a measured zero',async()=>{

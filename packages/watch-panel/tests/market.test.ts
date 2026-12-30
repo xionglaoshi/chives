@@ -182,14 +182,14 @@ test('normalizeSectors marks small industries and keeps leaders', () => {
     as_of: '2026-11-03T14:57:31+08:00',
     rows: [{
       code: 'BK0433', name: '\u519c\u6797\u7267\u6e14', change_pct: 2.1, amount_yuan: 5e9,
-      amount_share_ratio: 0.03, rel_300_pct: 1.5, up_count: 30, down_count: 5, limit_up_count: 2,
+      amount_share_ratio: 0.03, rel_all_share_pct: 1.5, up_count: 30, down_count: 5, limit_up_count: 2,
       member_count: 40, rank: 3, rank_change_30m: 2, leaders: [{ code: '000001', name: 'x', change_pct: 9 }],
       laggards: [], as_of: '2026-11-03T14:57:00+08:00', stale: true,
     }, { code: 'BK0434', name: '\u91c7\u6398', change_pct: 8, member_count: 4 }],
   })
   assert.equal(payload.ok, true)
   assert.equal(payload.rows.length, 2)
-  assert.equal(payload.rows[0]!.rel300Pct, 1.5)
+  assert.equal(payload.rows[0]!.relAllSharePct, 1.5)
   assert.equal(payload.rows[0]!.leaders[0]!.name, 'x')
   assert.equal(payload.rows[0]!.small, false)
   assert.equal(payload.rows[1]!.small, true)

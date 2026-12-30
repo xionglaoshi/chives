@@ -1218,8 +1218,6 @@ def _session_returns(con, root: Path, daily: dict, local: list[dict]) -> list[di
 def _benchmark_returns(con, root: Path, session: str):
     """Require consecutive verified closes ending on the stock session."""
     path = root / "benchmark-closes.parquet"
-    if not path.is_file():
-        return []
     import duckdb
     try:
         days = _trade_calendar()
@@ -1231,10 +1229,10 @@ def _benchmark_returns(con, root: Path, session: str):
             return []
         rows = con.execute(
             "SELECT symbol,date,close FROM read_parquet(?) WHERE date BETWEEN ? AND ? "
-            "ORDER BY symbol,date", [str(path), window[0], session]).fetchall()
+            "ORDER BY symbol,date", [str(path), window[0], session]).fetchall() if path.is_file() else []
         prices = {}
         for symbol, day, close in rows:
-            if symbol not in ("sh000001", "sh000300", "sh000905", "sz399001", "sz399006",
+            if symbol not in ("sh000001", "H00985", "sh000905", "sz399001", "sz399006",
                               "sh000016", "sh000852", "sh000688", "sz399303", "sh932000"):
                 continue
             series = prices.setdefault(symbol, {})
@@ -1243,6 +1241,15 @@ def _benchmark_returns(con, root: Path, session: str):
                 series[day] = None
             else:
                 series[day] = close
+        # Only the verified daily cache supplies the broad market; older parquet
+        # exports contain a different benchmark and must never be relabelled.
+        try:
+            from chives_data import allshare
+            levels = allshare.read(allshare.paths()[0])
+            if levels:
+                prices[allshare.CODE] = {d: levels.get(d) for d in window}
+        except (ImportError, OSError, ValueError):
+            pass
         result = []
         for symbol, series in prices.items():
             if not series.get(session):

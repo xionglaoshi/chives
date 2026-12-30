@@ -258,7 +258,7 @@ export function WaveReview({ day, go }: { day: string; go: (d: string) => void }
       </p>
       {excess.length > 0 && (
         <p>
-          相对沪深300的5日平均超额 {pct(excess.reduce((a, b) => a + b, 0) / excess.length)}（{excess.length}
+          相对中证全指全收益的5日平均超额 {pct(excess.reduce((a, b) => a + b, 0) / excess.length)}（{excess.length}
           条）。
         </p>
       )}

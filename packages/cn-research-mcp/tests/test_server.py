@@ -137,7 +137,7 @@ def test_dispatch_routes_all_tools_with_fakes():
         "cn_get_research_reports": {"code": "600519"},
         "cn_get_valuation": {"code": "600519"},
         "cn_get_industry_valuation": {"date": "2026-11-13"},
-        "cn_get_index_valuation": {},
+        "cn_get_index_valuation": {"index": "沪深300"},
         "cn_get_earnings_events": {"period": "2026-09-30", "kind": "forecast"},
         "cn_get_disclosure_schedule": {"period": "2026-09-30"},
         "cn_get_stock_news": {"code": "600519"},
@@ -163,7 +163,7 @@ def test_stdio_lists_exactly_nineteen_tools_and_rejects_bad_args():
     root = Path(__file__).resolve().parents[1]
 
     async def run():
-        params = StdioServerParameters(command=sys.executable, args=["-m", "cn_research_mcp"], cwd=str(root))
+        params = StdioServerParameters(command=sys.executable, args=["-m", "cn_research_mcp"], cwd=str(root), env={"PYTHONPATH":str(root/"src")})
         async with stdio_client(params) as (read, write):
             async with ClientSession(read, write) as session:
                 await session.initialize()

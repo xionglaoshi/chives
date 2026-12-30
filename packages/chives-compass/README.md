@@ -92,7 +92,7 @@ PYTHONPATH=src .venv/bin/python -m chives_compass --config config.example.yaml -
 | `GET /breadth/series?date=` | 盘中每分钟涨跌家数与涨停/跌停序列（v1.4），最近 10 个交易日，重启空窗 `gaps:true` |
 | `GET /themes?kind=concept&limit=5..30&sort=change\|amount` | 网关概念板块榜（新浪口径，`taxonomy:"gateway_concept"`），排除“昨日…”衍生概念 |
 | `GET /summary` | 确定性市场摘要（v1.2）：3–5 条 headline，`generated_by:"engine"` |
-| `GET /sectors?level=sw1`（或 `industry`） | 网关行业排行（同花顺/新浪口径，`taxonomy:"gateway_industry"`、`fallback:true`）；名称稳定、外部板块代码可能为 null，`limit_up_count`/`rank_change_30m`/`leaders` 的缺失项为 null；`rel_300_pct` 可由网关行情计算 |
+| `GET /sectors?level=sw1`（或 `industry`） | 网关行业排行（同花顺/新浪口径，`taxonomy:"gateway_industry"`、`fallback:true`）；名称稳定、外部板块代码可能为 null，`limit_up_count`/`rank_change_30m`/`leaders` 的缺失项为 null；`rel_all_share_pct` 可由网关行情计算 |
 | `GET /sectors/{code}` | 仅当网关行带代码时可用；`trend`/`history` 已弃用，返回空数组与 `reason` |
 | `GET /sectors/{code}/members` | 已弃用：网关行业口径没有成分；返回空 `rows` + `reason` |
 | `GET /alerts?since_id=N&limit=50` | 告警流（id 升序），`next_id` 供轮询；`status` 初始 `new` |
@@ -144,7 +144,7 @@ PYTHONPATH=src .venv/bin/python -m chives_compass --config config.example.yaml -
 | 指标 | 公式 / 口径 |
 |---|---|
 | `change_pct` | 网关 `market_quote` / `market_sectors` 返回的百分数；缺失为 `null` |
-| `rel_300_pct` | `板块 change_pct − 沪深300 change_pct`（百分点，算术超额；仅本地计算，不再与原口径可比） |
+| `rel_all_share_pct` | `板块 change_pct − 中证全指 change_pct`（百分点，算术超额；仅本地计算，不再与原口径可比） |
 | `amount_share_ratio` | `板块成交额 / 全市场成交额`；分母 = 上证指数 + 深证成指成交额（不含北交所） |
 | `up_ratio` | `上涨家数 / (上涨家数 + 下跌家数)`，平盘/停牌不计入分母 |
 | `seal_ratio` | `ZT / (ZT + ZB)`（小数，不是百分数）；`market_limit_pool` 直连缺失时由本地用 `zt/zb` 计数计算 |
@@ -156,7 +156,7 @@ PYTHONPATH=src .venv/bin/python -m chives_compass --config config.example.yaml -
 | `volume_ratio` | `成交额 / (过去最多 5 个完整交易日的日均成交额 × f(t))`，`f(t)=已交易分钟/240`（跳过午休，开盘至少按 1 分钟计）；过去不足 5 日用现有天数，0 日则为 `null` |
 | `rank` | 网关行业行内按 `change_pct` 降序，1 = 最强；并列按名称稳定排序 |
 | `rank_change_30m` | `30 分钟前排名 − 当前排名`；**正数 = 排名上升**；不足 30 分钟为 `null` |
-| `regime` | `risk_off`：R1 或 R2 当前处于触发窗口；`risk_on`：`up_ratio ≥ 0.6` 且上证/深证/沪深300 全部为正；其余 `neutral`，`reasons` 给中文理由 |
+| `regime` | `risk_off`：R1 或 R2 当前处于触发窗口；`risk_on`：`up_ratio ≥ 0.6` 且上证/深证/中证全指 全部为正；其余 `neutral`，`reasons` 给中文理由 |
 
 `spark`（指数迷你线）：`open`/`lunch` 用当日 3 秒轮询价格按“保留首尾的均匀降采样”压到 ≤120 点
 （`spark_kind:"intraday"`）；`pre_open`/`closed`/`holiday` 回退为**最近 30 个交易日收盘**
@@ -220,10 +220,10 @@ R1/R2 照常评估；R3–R6 依赖板块代码、成分与涨停归属，网关
 | ID | 触发 | 确认 | 冷却 | 级别 |
 |---|---|---|---|---|
 | R1 指数放量下跌 | `change_pct ≤ -1.0%` 且 `volume_ratio ≥ 1.5`；无基线不触发 | 2 次 | 60 min | L2 |
-| R2 宽度恶化/背离 | (`up_ratio ≤ 0.30` 且沪深300 `≥ -0.3%`) 或 30 分钟内 `up_ratio` 下降 ≥0.15 | 3 次 | 60 min | L2 |
+| R2 宽度恶化/背离 | (`up_ratio ≤ 0.30` 且中证全指 `≥ -0.3%`) 或 30 分钟内 `up_ratio` 下降 ≥0.15 | 3 次 | 60 min | L2 |
 | R3 板块排名跃升 | 排名 ≤5、30 分钟前 ≥15（提升 ≥10）、涨幅 ≥1.5%、`up_ratio ≥ 0.6`、成分 ≥10、成交额 ≥5 亿 | 2 次 | 30 min | L2 |
 | R4 板块涨停骤增 | 30 分钟涨停家数 +≥3、当前 ≥5、`up_ratio ≥ 0.5`、成分 ≥10、成交额 ≥5 亿 | 2 次 | 30 min | L2 |
-| R5 相对强弱穿越 | `rel_300_pct` 上/下穿 0，±0.3 个百分点缓冲，且行业自身涨跌同向 | 2 次 | 60 min | L1 |
+| R5 相对强弱穿越 | `rel_all_share_pct` 上/下穿 0，±0.3 个百分点缓冲，且行业自身涨跌同向 | 2 次 | 60 min | L1 |
 | R6 个股-板块背离 | 自选股相对行业 30 分钟超额 ≤ -3%，个股 `volume_ratio ≥ 2`；仅 `config/watch.yaml` 的 `watchlist`；ST/新股/B 股/涨跌停跳过；映射不到不触发 | 2 次 | 30 min | L2 |
 
 - **确认**：连续 N 次轮询条件成立。条件中断即清零。
@@ -291,7 +291,7 @@ cd packages/chives-compass && .venv/bin/python -m pytest -q
 4. **涨停历史**：同花顺直连单次最多 200 行，且没有成交额/行业；`/pool/history` 的晋级率在历史日
    缺失时为 `null`，不插值。
 5. **北向**：交易所自 2024-08-19 起停止实时披露，`/flows/northbound` 恒不可用。
-6. **`rank_change_30m` 与 `rel_300_pct`**：本地计算，重启后前 30 分钟为 `null`；不再与原东财口径
+6. **`rank_change_30m` 与 `rel_all_share_pct`**：本地计算，重启后前 30 分钟为 `null`；不再与原东财口径
    逐项可比。
 7. **`volume_ratio`**：用“日均成交额 × 已交易分钟占比”的粗口径，不是 5 日同刻基线；首日无基线为
    `null`。

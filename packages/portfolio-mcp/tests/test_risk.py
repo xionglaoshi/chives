@@ -21,8 +21,8 @@ from portfolio_mcp.store import PortfolioState
 from helpers import FakeKlineServer, kline_rows
 
 TODAY = date(2026, 11, 3)
-BENCHMARK = "000300.SH"
-BENCHMARK_SYMBOL = "sh000300"
+BENCHMARK = "H00985"
+BENCHMARK_SYMBOL = "H00985"
 
 
 def _days(count: int) -> list[str]:
@@ -149,7 +149,7 @@ def test_invalid_benchmark_rejected(store, monkeypatch, value) -> None:
 def test_all_benchmarks_in_whitelist_accepted(store, monkeypatch) -> None:
     days = _days(70)
     data = {
-        "sh000300": {"day": kline_rows(days, _closes(4000.0, _pattern([0.001, -0.002], 69)))},
+        "H00985": {"day": kline_rows(days, _closes(4000.0, _pattern([0.001, -0.002], 69)))},
         "sh000001": {"day": kline_rows(days, _closes(3000.0, _pattern([0.002, -0.001], 69)))},
         "sh000905": {"day": kline_rows(days, _closes(5000.0, _pattern([0.003, -0.002], 69)))},
         "sh000852": {"day": kline_rows(days, _closes(6000.0, _pattern([0.001, 0.002], 69)))},
@@ -164,7 +164,7 @@ def test_all_benchmarks_in_whitelist_accepted(store, monkeypatch) -> None:
     try:
         service = _service(store)
         for benchmark in (
-            "000300.SH",
+            "H00985",
             "000001.SH",
             "000905.SH",
             "000852.SH",
@@ -699,7 +699,7 @@ def test_100_positions_use_exactly_101_serial_requests(store, monkeypatch) -> No
         assert payload["status"] == "ready"
         assert len(payload["data"]["positions"]) == 100
         assert len(server.calls) == 101
-        assert server.params[0]["code"] == "sh000300"
+        assert server.params[0]["code"] == "H00985"
         assert all(param["code"].startswith("sh60") for param in server.params[1:])
     finally:
         server.close()

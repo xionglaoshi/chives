@@ -89,14 +89,14 @@ EPS（基本）       16.82元    —               16.64元       +0.18元
 1. `company_valuation(scope="stock", code, years=3)`：`current.pe_ttm`、`current.pb_mrq`、`current.total_mv_yuan`、`percentile.pe_ttm_pctile`、`percentile.pb_mrq_pctile`、`percentile.samples`、`percentile.window_years`。
 2. 分位定义是“窗口内 ≤ 当前值的样本占比”。非正 PE 不计入；样本不足 60 个时返回 `null` 并在 `percentile.reasons` 给原因，照写。
 3. 行业对照 `company_valuation(scope="industry", date=None, limit=40)`：只有静态 PE（加权/中位数/算术平均），与个股 TTM 不是同一口径，写入表头。
-4. 指数对照 `company_valuation(scope="index", index="沪深300")`：10 年窗口，分位是本地计算。
+4. 指数对照 `company_valuation(scope="index", index="中证全指")`：10 年窗口，分位是本地计算。
 5. 估值结论只能写“处于自身窗口的什么位置、相对行业是什么状态”，**不能写“低估所以买入”**。
 
 ## 第 8 步：公告后的评级、目标价与市场反应
 
 - `company_consensus(code, limit=20)`：按日期倒序返回评级与目标价明细，字段含机构、评级、目标价（元）。同一机构本期与上期比较才写“上调/下调”；跨机构只写分布。
 - `company_reports(code, limit=20)`：只有标题、机构、评级、日期与年度预测，**不读正文**；需要正文观点时写“研报正文取不到”。
-- 股价反应：`market_bars(code="600519.SH", start, end, interval="1d")`。先看 `adjust` 复权口径；`volume_shares` 是股、`amount_yuan` 是元。基准用 `market_bars(code="000300.SH", start, end, interval="1d")`，取所有标的共同的首个交易日为基准日，超额收益 = 个股区间收益 − 基准区间收益。
+- 股价反应：`market_bars(code="600519.SH", start, end, interval="1d")`。先看 `adjust` 复权口径；`volume_shares` 是股、`amount_yuan` 是元。基准用 `market_bars(code="H00985", start, end, interval="1d")`，取所有标的共同的首个交易日为基准日，超额收益 = 个股区间收益 − 基准区间收益。
 - 资金：`market_fund_flow(scope="stock", code, days=20)` 的 `main_net_yuan` 是元、口径不同时看 `basis`；`market_trading_activity(kind="dragon_tiger", date, code)` 取上榜原因、净买与席位；`market_trading_activity(kind="margin", code, days=30)` 是 T+1 数据，融券余额只作风险信息。
 - 公告日当天的涨跌受涨跌停限制影响时，写“受涨跌幅限制，价格未充分反映”，不用次日走势倒推当天信息。
 

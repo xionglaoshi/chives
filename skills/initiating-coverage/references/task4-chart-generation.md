@@ -452,7 +452,7 @@ def create_valuation_football_field() -> None:
 #### 投资摘要（1 张）
 ```python
 # chart_01：股价表现（12–24 个月）
-# - 折线图：股价走势 vs 沪深 300 或所属行业指数
+# - 折线图：股价走势 vs 中证全指全收益（H00985） 或所属行业指数
 # - 数据来自 data/<主题>/prices.csv（由 market_bars 落盘，前复权）
 # - 用于报告第 1 页
 ```

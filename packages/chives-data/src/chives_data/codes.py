@@ -12,6 +12,7 @@ INDEX_UNIVERSE: dict[str, dict[str, str]] = {
     "000001.SH": {"name": "上证指数", "symbol": "sh000001"},
     "399001.SZ": {"name": "深证成指", "symbol": "sz399001"},
     "399006.SZ": {"name": "创业板指", "symbol": "sz399006"},
+    "000985.SH": {"name": "中证全指", "symbol": "sh000985"},
     "000300.SH": {"name": "沪深300", "symbol": "sh000300"},
     "000905.SH": {"name": "中证500", "symbol": "sh000905"},
     "000852.SH": {"name": "中证1000", "symbol": "sh000852"},
@@ -30,7 +31,7 @@ _BARE_INDEX = {
     "399006": "399006.SZ",
     "899050": "899050.BJ",
 }
-_SH_INDEX_DIGITS = {"000001", "000300", "000905", "000852", "000688", "000016"}
+_SH_INDEX_DIGITS = {"000985", "000001", "000300", "000905", "000852", "000688", "000016"}
 _SZ_INDEX_DIGITS = {"399001", "399006"}
 _BJ_PREFIXES = ("92", "43", "83", "87", "88")
 _BJ_INDEX_DIGITS = {"899050"}
@@ -80,6 +81,8 @@ def normalize_code(value: object) -> Code:
     if not isinstance(value, str):
         raise InvalidCode("代码必须是 6 位数字字符串，例如 600519、sh600519 或 600519.SH")
     text = value.strip().upper()
+    if text in {"H00985", "H00985.CSI", "H00985.SH", "CSIH00985"}:
+        return Code("H00985", "CSI", "H00985", True)
     match = _MAIN_RE.match(text)
     if match is None:
         raise InvalidCode(f"无法识别的代码 {value!r}；请用 6 位数字、sh600000 或 600000.SH 形式")

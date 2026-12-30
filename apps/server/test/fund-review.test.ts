@@ -67,7 +67,7 @@ it('links strategy evidence and its snapshot and only proposes independent resea
   expect(review.snapshot).toBe('board-sha');
   expect(review.focus?.observations[0]).toMatchObject({code,source,metrics:{'申万一级行业':'银行','行业内部广度':.6}});
   expect(review.checks.filter(check=>check.state==='触发').map(check=>check.label)).toEqual([
-    '连续卖出亏损','回撤纪录','沪深300对照','行业集中度',
+    '连续卖出亏损','回撤纪录','中证全指全收益对照','行业集中度',
   ]);
   expect(review.proposals.map(proposal=>proposal.status)).toEqual(['待独立回测','待独立回测']);
   expect({day,previous,board}).toEqual(snapshot);
@@ -84,7 +84,7 @@ it('keeps missing scans, dated benchmarks, industry and legacy costs unverified'
   const review=closeReview(day,{...board,generated:'',coverage:{valid:0,expected:100,status:'missing'},stocks:[]},
     [],'dividend','v1',spec.find(item=>item.id==='dividend')?.reviewFocus);
   expect(review.checks.filter(check=>check.state==='待核').map(check=>check.label)).toEqual([
-    '数据覆盖','策略快照','观察名单','买入信号','策略条件','持仓条件','机械退出','连续卖出亏损','沪深300对照','行业集中度',
+    '数据覆盖','策略快照','观察名单','买入信号','策略条件','持仓条件','机械退出','连续卖出亏损','中证全指全收益对照','行业集中度',
   ]);
   expect(review.proposals).toEqual([]);
 });

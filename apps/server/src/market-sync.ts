@@ -859,6 +859,16 @@ export class MarketSync{
     }
   }
 
+  async allShareHistory(){
+    if(this.closed||(this.identity.endpoint??defaultHub)!==this.endpoint)throw Error('identity');
+    const response=await fetch(this.endpoint+'/v1/benchmark/H00985?viewer='+this.identity.uid,{
+      headers:{...validationHeaders(this.endpoint),Authorization:'Bearer '+this.identity.device},
+      redirect:'error',signal:AbortSignal.any([this.ctrl.signal,AbortSignal.timeout(6000)]),
+    });
+    if(!response.ok)throw Error('市场全收益收盘数据待更新');
+    return response.json();
+  }
+
   async read(upstreamPath:string,refresh=false,compactMode:boolean|2=false):Promise<unknown>{
     const compact=Boolean(compactMode);
     let path=upstreamPath;

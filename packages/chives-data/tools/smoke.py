@@ -106,9 +106,9 @@ def main() -> int:
     daemon = GatewayDaemon(port=parsed.port).start()
     port = daemon.port
     cases = [
-        ("market_quote", {"codes": ["600519", "000300.SH", "000528"]}),
+        ("market_quote", {"codes": ["600519", "000985.SH", "000528"]}),
         ("market_bars", {"code": "600519", "interval": "1d", "limit": 20}),
-        ("market_bars", {"code": "000300.SH", "interval": "1d", "limit": 20}),
+        ("market_bars", {"code": "H00985", "interval": "1d", "limit": 20}),
         ("market_intraday", {"code": "600519", "date": _last_weekday()}),
         ("market_global", {"groups": ["a50", "fx"]}),
         ("market_overview", {}),
@@ -124,7 +124,7 @@ def main() -> int:
         ("company_financials", {"code": "600519", "statement": "income", "periods": 2}),
         ("company_valuation", {"scope": "stock", "code": "600519", "years": 3}),
         ("company_valuation", {"scope": "industry", "limit": 5}),
-        ("company_valuation", {"scope": "index", "index": "000300.SH"}),
+        ("company_valuation", {"scope": "index", "index": "000985.SH"}),
         ("company_valuation", {"scope": "market"}),
         ("company_consensus", {"code": "600519", "limit": 3}),
         ("company_reports", {"code": "600519", "limit": 3}),
@@ -138,7 +138,7 @@ def main() -> int:
                              "start": date.today().isoformat(),
                              "end": (date.today() + timedelta(days=30)).isoformat()}),
         ("company_profile", {"code": "002553"}),
-        ("company_profile", {"index": "000300.SH", "limit": 5}),
+        ("company_profile", {"index": "000985.SH", "limit": 5}),
         ("news", {"kind": "stock", "code": "000528", "limit": 5}),
         ("news", {"kind": "irm", "code": "000528", "limit": 5}),
         ("news", {"kind": "flash", "limit": 10}),
@@ -180,7 +180,7 @@ def _sector_extras(port: int) -> None:
     for row in data.get("rows") or []:
         print(json.dumps({key: row.get(key) for key in (
             "name", "change_pct", "up_count", "down_count", "limit_up_count",
-            "rel_300_pct", "rank_change_30m", "amount_share_pct",
+            "rel_all_share_pct", "rank_change_30m", "amount_share_pct",
         )}, ensure_ascii=False))
     print("missing:", [item.get("field") for item in payload.get("missing") or []])
 

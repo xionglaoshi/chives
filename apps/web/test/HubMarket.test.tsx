@@ -113,8 +113,9 @@ it('同日成立支持首日，拒绝错位和中间缺日，指数冲突仅隐�
  expect(compareDays([[a,c],[a,{...c,benchmark:110}]],0)?.benchmark).toBeNull();
 });
 it('榜单不重复显示同一作品，按相同区间重算',async()=>{
- vi.stubGlobal('fetch',vi.fn(async(url:string)=>Response.json(url.includes('?id=')?
- {days:[{...close('2026-01-05',1),previousBenchmark:100},close('2026-01-06',1.05,102)]}:list)));
+ vi.stubGlobal('fetch',vi.fn(async(url:string)=>Response.json(url.endsWith('/market-benchmark')?
+ {code:'H00985',dates:['2025-12-31','2026-01-05','2026-01-06'],closes:[100,101,102]}:url.includes('?id=')?
+ {days:[{...close('2026-01-05',1),previousBenchmark:100},close('2026-01-06',1.05,95)]}:list)));
  render(<HubMarket initial={list} groups={groups} onEnter={()=>{}}/>);
  const buttons=await screen.findAllByText('对比');
  fireEvent.click(buttons[0]!);

@@ -57,7 +57,7 @@ _CARD_CONDITION_SCHEMA: dict[str, Any] = {
     "description": (
         "作战卡条件（Cond）。type 白名单：regime、index_pct、sector_change、"
         "sector_rank、price_cross、price_in_range、pct_change、open_pct、volume_ratio。"
-        "指数只接受 000001.SH/399001.SZ/399006.SZ/000300.SH/000852.SH/000688.SH；"
+        "指数只接受 000001.SH/399001.SZ/399006.SZ/000985.SH/000852.SH/000688.SH；"
         "板块代码形如 BK0433；volume_ratio 取不到时按 unknown 处理（不算满足）。"
     ),
     "properties": {

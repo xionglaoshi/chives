@@ -924,7 +924,7 @@ function PortalDetail({detail,code,followed,toggle}:{detail:Detail;code:string;f
  {code.split('/').at(-1)!==r.version&&<p>正在查看分享的历史策略，业绩与持仓为最新公开记录。</p>}
  <div className="portal-performance">
  <dl>{Object.entries({'资产总额':price(r.equity),'基金净值':grade(r,'nav'),'持仓市值':price(r.metrics?.marketValue??null),'现金余额':price(r.cash),'平均年化收益率':grade(r,'annual'),'今年累计收益':grade(r,'ytd'),'当日涨跌':grade(r,'daily'),'历史最大回撤':grade(r,'drawdown')}).map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
- <MarketCurve curve={detail.state.curve} initial={r.initial}/></div>
+ <MarketCurve key={base+r.version} name={r.name} curve={detail.state.curve} initial={r.initial}/></div>
  <nav className="portal-tabs">{detailTabs.map(([id,label])=>
    (id!=='study'||detail.package.research)&&<button key={id} aria-pressed={tab===id} onClick={()=>{choose(id);go(0);}}>{label}</button>
  )}</nav>

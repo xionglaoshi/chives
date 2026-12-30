@@ -80,8 +80,7 @@ SEGMENT_BY = {"product": "按产品分类", "region": "按地区分类", "indust
 INDEX_VOLUME_LOT_SIZE = 100
 
 # Daily index bars: Eastmoney's kline volume is in lots (1 lot = 100 shares) and amount is in yuan.
-# Verified on 2026-11-16 against market-watch /overview's amount_yuan for 000300.SH (see README);
-# set to False if a future re-check fails, which keeps the raw values and marks them "unconfirmed".
+# Keep raw values unconfirmed until a same-session check covers the current universe.
 INDEX_UNITS_CONFIRMED = False
 INDEX_UNITS_EVIDENCE = "runtime comparison with a same-day public amount is pending"
 
@@ -90,6 +89,7 @@ INDEX_UNIVERSE: dict[str, dict[str, str]] = {
     "000001.SH": {"name": "上证指数", "symbol": "sh000001", "digits": "000001"},
     "399001.SZ": {"name": "深证成指", "symbol": "sz399001", "digits": "399001"},
     "399006.SZ": {"name": "创业板指", "symbol": "sz399006", "digits": "399006"},
+    "000985.SH": {"name": "中证全指", "symbol": "sh000985", "digits": "000985"},
     "000300.SH": {"name": "沪深300", "symbol": "sh000300", "digits": "000300"},
     "000905.SH": {"name": "中证500", "symbol": "sh000905", "digits": "000905"},
     "000852.SH": {"name": "中证1000", "symbol": "sh000852", "digits": "000852"},
@@ -749,10 +749,15 @@ class ResearchService:
         return self._run(source, body)
 
     # ------------------------------------------------------------------ 6. index valuation
-    def cn_get_index_valuation(self, index: Any = "沪深300") -> dict[str, Any]:
+    def cn_get_index_valuation(self, index: Any = "中证全指") -> dict[str, Any]:
         source = SOURCE_LABELS["index"]
 
         def body() -> dict[str, Any]:
+            if index in ("中证全指", "000985.SH", "H00985"):
+                from chives_data.allshare import valuation
+                table = self._load("all_share_indicators", ttl=BIG_TTL, timeout=DEFAULT_TIMEOUT)
+                data = valuation(table.to_dict("records"))
+                return envelope(source="csindex", status="ready" if data["series"] else "empty", data=data)
             if not isinstance(index, str) or index not in self.index_names:
                 raise ArgumentError(f"index must be one of: {', '.join(self.index_names)}")
             if index == "全A":
@@ -1391,12 +1396,13 @@ class ResearchService:
 
     # ------------------------------------------------------------------ 16. index bars
     def cn_get_index_bars(
-        self, index: Any = "沪深300", start: Any = None, end: Any = None, limit: Any = INDEX_BARS_DEFAULT_LIMIT
+        self, index: Any = "H00985", start: Any = None, end: Any = None, limit: Any = INDEX_BARS_DEFAULT_LIMIT
     ) -> dict[str, Any]:
         source = SOURCE_LABELS["index_bars"]
 
         def body() -> dict[str, Any]:
-            canonical, spec = _index_arg(index)
+            total = index in ("H00985", "H00985.CSI", "中证全指全收益")
+            canonical, spec = _index_arg("000985.SH" if total else index)
             count = _int_arg("limit", limit, 1, INDEX_BARS_MAX_LIMIT)
             start_day = _date_arg("start", start) if start is not None else None
             end_day = _date_arg("end", end) if end is not None else None
@@ -1406,6 +1412,15 @@ class ResearchService:
                 end_day = self._today()
             if start_day is None:
                 start_day = end_day - timedelta(days=count * 2 + 30)
+            if total:
+                from chives_data import allshare
+                prices, delayed = allshare.snapshot(datetime.now(allshare.ZONE))
+                bars = [dict(date=d, close=prices[d], open=None, high=None, low=None, amount=None, volume=None)
+                        for d in sorted(prices) if start_day.isoformat() <= d <= end_day.isoformat()][-count:]
+                return envelope(source="csindex", status="ready" if bars else "empty",
+                                data=dict(index=allshare.CODE, index_name=allshare.NAME, bars=bars, count=len(bars), stale=delayed,
+                                          requested_start=start_day.isoformat(), requested_end=end_day.isoformat(),
+                                          start=bars[0]["date"] if bars else None, end=bars[-1]["date"] if bars else None))
             table = self._load(
                 "index_bars",
                 (spec["symbol"], _yyyymmdd(start_day.isoformat()), _yyyymmdd(end_day.isoformat())),
@@ -1486,7 +1501,7 @@ class ResearchService:
 
     # ------------------------------------------------------------------ 17. index constituents
     def cn_get_index_constituents(
-        self, index: Any = "沪深300", limit: Any = INDEX_CONS_DEFAULT_LIMIT
+        self, index: Any = "中证全指", limit: Any = INDEX_CONS_DEFAULT_LIMIT
     ) -> dict[str, Any]:
         source = SOURCE_LABELS["index_constituents"]
 

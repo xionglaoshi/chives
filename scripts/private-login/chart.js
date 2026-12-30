@@ -4,10 +4,10 @@ const chartScript = document.currentScript.src;
   const value = document.querySelector('#value');
   const date = document.querySelector('#quotedate');
   async function fetchSnapshot() {
-    const response = await fetch(new URL('csi300.json', chartScript), {cache: 'no-store'});
+    const response = await fetch(new URL('H00985.json', chartScript), {cache: 'no-store'});
     if (!response.ok) throw Error('index unavailable');
     const snapshot = await response.json();
-    if (snapshot.symbol !== '000300' || !Array.isArray(snapshot.points) || snapshot.points.length < 2) throw Error('invalid index');
+    if (snapshot.symbol !== 'H00985' || !Array.isArray(snapshot.points) || snapshot.points.length < 2) throw Error('invalid index');
     return snapshot;
   }
   let points, prices, last, low, high;
@@ -18,7 +18,7 @@ const chartScript = document.currentScript.src;
     low = Math.floor(Math.min(...prices) / 100) * 100;
     high = Math.ceil(Math.max(...prices) / 100) * 100;
     document.querySelector('#chart-range').textContent = points[0][0] + ' — ' + points[last][0];
-    document.querySelector('#chart-source').textContent = '日收盘 · ' + (snapshot.sourceName ?? '新浪财经');
+    document.querySelector('#chart-source').textContent = '日收盘 · ' + (snapshot.sourceName ?? '中证指数');
   }
   setSeries(await fetchSnapshot());
   const format = new Intl.NumberFormat('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});

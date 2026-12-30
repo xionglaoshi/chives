@@ -41,6 +41,7 @@ ALLOWED_FUNCTIONS: frozenset[str] = frozenset(
         "bond_cb_realtime_sina",
         "index_zh_daily_em",
         "index_stock_cons_csindex",
+        "index_value_csindex",
         "stock_gdfx_free_top_10_em",
         "stock_fund_stock_holder",
         "stock_zygc_em",

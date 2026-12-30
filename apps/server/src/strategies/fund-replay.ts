@@ -502,7 +502,7 @@ export async function replayFund(input:ReplayInput) {
         emptyRatio:complete?empty/days.length:null,turnover:complete?turnover:null,
       },
       exclusions,observations,checks,...(earnings?{earningsChecks}:{}),curve:report.curve,trades:report.trades,corporateActions:report.corporateActions,
-      benchmark:{code:'000300.SH',source:input.benchmarkSource??null,valid:benchmarkCurve.length,
+      benchmark:{code:'H00985',source:input.benchmarkSource??null,valid:benchmarkCurve.length,
         expected:days.length,curve:benchmarkCurve},
     };
   }finally{

@@ -318,7 +318,7 @@ export function FundView({bot,enter,select,workbench=false,roster}:{
           <FundOmissions key={path+"/omissions"} path={path} last={last??null} select={select}/>
           {workbench&&fund.research&&<details><summary>策略研究</summary>
             <p>最近十次结算中有效复盘 {fund.research.eligible} 次 · {fund.research.eligible<5?'积累样本中':!fund.research.activity?'等待经营记录':'已达到自动复核样本门槛'}</p>
-            <p>五日组合对照 {fund.research.completed} 次，跑赢沪深300 {fund.research.leading} 次。区间可能重叠。</p>
+            <p>五日组合对照 {fund.research.completed} 次，跑赢中证全指全收益 {fund.research.leading} 次。区间可能重叠。</p>
             {fund.pilot&&<p>{fund.pilot.message}</p>}
             {simulation&&<details><summary>组合回测估算 · {fund.study?.start} 至 {fund.study?.through}</summary>
               <p>按信号排序，最多十只，次日开盘价估算。{fund.study?.coverage ? <>整手买入，按模拟盘费率另加单边滑点 0.05%，压力滑点 0.2%。复权等值持有，涨跌停为估算。历史风险身份未确认 {percent(fund.study.coverage.unknown/fund.study.coverage.bars)}，历史盘口不完整，开盘价为估算，不可用于升级。</> : '旧版估算，每边成本 0.1%，压力情形 0.2%，未核历史风险及涨跌停。'}</p>
@@ -418,7 +418,7 @@ function PerformancePlot({botName,values,yAt,children}:{
     setCursor(Math.max(0,Math.min(last,index)));
   }
   return <div className="fund-plot">
-    <svg viewBox="0 0 320 150" role="img" aria-label={botName+'与沪深300区间累计收益'} tabIndex={0}
+    <svg viewBox="0 0 320 150" role="img" aria-label={botName+'与中证全指全收益区间累计收益'} tabIndex={0}
       onPointerMove={inspect} onPointerDown={inspect} onPointerLeave={()=>setCursor(null)}
       onPointerCancel={()=>setCursor(null)} onBlur={()=>setCursor(null)}
       onFocus={event=>{if(event.currentTarget.matches(':focus-visible'))setCursor(i=>i??last);}}
@@ -444,7 +444,7 @@ function PerformancePlot({botName,values,yAt,children}:{
     {point&&<div role="tooltip" className="fund-plot__tip" style={x<plotWidth/2?{right:'1%'}:{left:'1%'}}>
       <strong>{point.date}</strong>
       <div><span>{botName}</span><b>{percent(point.portfolio)}</b></div>
-      <div><span>沪深300</span><b>{percent(point.reference)}</b></div>
+      <div><span>中证全指全收益</span><b>{percent(point.reference)}</b></div>
     </div>}
   </div>;
 }
@@ -516,7 +516,7 @@ function FundPerformance({fund,botName,select,defaultPeriod='历史以来'}:{
       {!end ? <p>等待首笔估值。</p> : <>
         <div className="fund-legend">
           <span>{botName}{fund.liveAsOf?' · '+shanghaiClock.format(new Date(fund.liveAsOf)):''}{equity===null?' · 待核':''}</span>
-          <span>沪深300{end.reference===null?' · 暂无同期行情':latestIndex?.asOf?' · '+shanghaiClock.format(new Date(latestIndex.asOf)):''}</span>
+          <span>中证全指全收益{end.reference===null?' · 暂无同期行情':latestIndex?.asOf?' · '+shanghaiClock.format(new Date(latestIndex.asOf)):''}</span>
         </div>
         <PerformancePlot key={period} botName={botName} values={values} yAt={yAt}>
           <path d="M8 12V138H312" fill="none" stroke="var(--color-line)"/>
@@ -534,7 +534,7 @@ function FundPerformance({fund,botName,select,defaultPeriod='历史以来'}:{
           {end.portfolio!==null&&<circle cx="312" cy={yAt(end.portfolio)} r="2.5" fill="var(--fund-portfolio-color)"/>}
         </PerformancePlot>
         <div className="fund-period-caption"><span>{values.length>1?slice[0]?.date:'首日'}</span><span>{end.date}</span></div>
-        <p>区间收益 {percent(end.portfolio)} · 沪深300 {percent(end.reference)}</p>
+        <p>区间收益 {percent(end.portfolio)} · 中证全指全收益 {percent(end.reference)}</p>
       </>}
       {transitions.length>0&&<p className="fund-period-caption">交易规则切换 · {transitions.map(entry=>entry.effectiveDay).join('、')}</p>}
     </section>

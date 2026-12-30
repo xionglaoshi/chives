@@ -1,5 +1,6 @@
 import {Component,useMemo,useRef,useState,type ReactNode} from 'react';
 import type {FundStudy,StudyReview} from '@chives/server/protocol';
+import {useAllShare} from './useAllShare';
 import {desk} from './deskApi';
 import './FundResearch.css';
 
@@ -37,6 +38,10 @@ const points=(v:number[],dd:boolean)=>{
   return v.map(x=>{peak=Math.max(x,peak);return x/(dd?peak:v[0]!)-1;});
 };
 function Study({study:s,reviews=[]}:{study:FundStudy;reviews?:StudyReview[]|undefined}){
+  const reference=useAllShare();
+  // Old public packages may have normalized an entirely different index.
+  const benchmark=reference?s.dates.map(d=>reference.prices.get(d)??0):
+    s.benchmarkCode==='H00985'?s.benchmark:s.dates.map(()=>0);
   const [id,pick]=useState(s.primary);
   const [dd,toggle]=useState(false);
   const end=s.dates.length-1;
@@ -48,7 +53,7 @@ function Study({study:s,reviews=[]}:{study:FundStudy;reviews?:StudyReview[]|unde
   const cagr=(t:Trial)=>(t.nav[end]!/t.nav[0]!)**(1/years)-1;
   const loss=(t:Trial)=>-Math.min(...points(t.nav,true));
   const lines=[{label:id,data:selected.nav,color:'#058777'},...(compare&&compare!==selected?[{label:compare.id,data:compare.nav,color:'#cc8033'}]:[]),
-    ...(s.benchmark.every(n=>n>0)?[{label:'沪深300',data:s.benchmark,color:'#8792b5'}]:[])].map(x=>({...x,v:points(x.data,dd)}));
+    ...(benchmark.every(n=>n>0)?[{label:'中证全指全收益',data:benchmark,color:'#8792b5'}]:[])].map(x=>({...x,v:points(x.data,dd)}));
   const all=lines.flatMap(x=>x.v),hi=Math.max(0,...all),lo=Math.min(0,...all);
   const y=(n:number)=>14+(hi-n)/Math.max(hi-lo,.001)*164,x=(i:number)=>58+i/end*688;
   const tabs=['方案比较','逐笔成交','个股损益','复测与压力','入围信号',...s.grids.map(g=>g.stage+'参数'),'迭代记录'];
@@ -104,7 +109,7 @@ function Study({study:s,reviews=[]}:{study:FundStudy;reviews?:StudyReview[]|unde
     <div className="fs-kpis">{[['复合年化',pct(cagr(selected))],['最大回撤',pct(loss(selected))],['期末资产 / 万元',(selected.nav[end]!/10000).toFixed(2)],['成交笔数',selected.fills.length]].map(([a,b])=><div key={a}><small>{a}</small><b>{b}</b></div>)}</div>
     <div className="fs-controls">{['累计收益','回撤'].map((l,i)=><button type="button" key={l} aria-pressed={dd===!!i} onClick={()=>toggle(!!i)}>{l}</button>)}
       <strong>{s.dates[day]}</strong>{lines.map(l=><span key={l.label}><i style={{background:l.color}}/>{l.label} {pct(l.v[day]!)}</span>)}</div>
-    <svg viewBox="0 0 760 194" role="img" aria-label={id+'与沪深300的'+(dd?'回撤':'累计收益')+'比较'}
+    <svg viewBox="0 0 760 194" role="img" aria-label={id+'与中证全指全收益的'+(dd?'回撤':'累计收益')+'比较'}
       onPointerMove={e=>{const box=e.currentTarget.getBoundingClientRect();move(Math.max(0,Math.min(end,Math.round(((e.clientX-box.left)/box.width*760-58)*end/688))));}}>
       {[0,1,2,3,4].map(i=>{const v=hi-(hi-lo)*i/4;return <g key={i}><path d={'M58 '+y(v)+'H746'} stroke="currentColor" opacity=".12"/>
         <text x="49" y={y(v)+4} fontSize="11" textAnchor="end" fill="currentColor">{(v*100).toFixed(1)}%</text></g>;})}
@@ -118,7 +123,7 @@ function Study({study:s,reviews=[]}:{study:FundStudy;reviews?:StudyReview[]|unde
       <summary>{s.dates[day]} · 当日资产 {yuan(selected.nav[day]!)} 元 · {trades.length?trades.length+' 笔成交':'无成交'}</summary>
       {trades.map(([,i,r,q,p],k)=><div key={k}>{symbol(i)}&#x3000;{q>0?'买入':'卖出'} {yuan(Math.abs(q))} 股 × {yuan(p)} 元&#x3000;{r}</div>)}
     </details>
-    <p>绿点买入，橙点卖出。初始 100 万元 · {s.trials.length} 套逐日方案 · {s.checks.length} 项复测 · {yuan(count)} 组参数。采用 {s.primary}，样本内筛选有过拟合风险。{s.benchmark.some(n=>!n)?'基准行情不全，已隐藏沪深300。':''}历史模拟与后续账户的成交环境可能不同。</p>
+    <p>绿点买入，橙点卖出。初始 100 万元 · {s.trials.length} 套逐日方案 · {s.checks.length} 项复测 · {yuan(count)} 组参数。采用 {s.primary}，样本内筛选有过拟合风险。{benchmark.some(n=>!n)?'基准行情不全，已隐藏中证全指全收益。':''}历史模拟与后续账户的成交环境可能不同。</p>
     <div className="fs-controls">{tabs.map((l,i)=><button type="button" key={l} aria-pressed={tab===i} onClick={()=>changeTab(i)}>{l}</button>)}</div>
     {tab===0&&<p>点击方案可切换上方曲线。固定入场年化使用相同的初始买入标的、时点和数量，用于比较退出效果。</p>}
     {tab===tabs.length-1&&<p>{reviews.length?'这是创建后的模拟经营记录。历史对照用于筛选，独立验证通过后才可换版。市场保留最近 260 条摘要。':'尚无创建后的复盘记录。每周复盘会在这里留下结论，提出修改后可对照原版和候选版。'}</p>}

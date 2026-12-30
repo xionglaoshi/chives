@@ -23,7 +23,7 @@ from cn_research_mcp.infra import (
 
 def test_whitelist_has_no_spot_or_push2():
     assert not any("_spot_em" in n or "push2" in n for n in ALLOWED_FUNCTIONS)
-    assert len(ALLOWED_FUNCTIONS) == 25
+    assert len(ALLOWED_FUNCTIONS) == 26
 
 
 def test_real_sources_file_passes_audit():

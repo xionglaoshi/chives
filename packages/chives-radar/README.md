@@ -145,7 +145,7 @@ market_watch_url: http://127.0.0.1:8766   # 可选；只允许回环 http(s)，�
 
 `5xxxxx`（沪市基金，如 `512880`）与 `159xxx`（深市基金）可以作为自选股，配置文件与运行时 `POST /watchlist/add` 都接受；名称取网关行情返回的名称。行情解析、涨跌停字段、`pct_change`、`vwap_deviation`、`volume_surge`、`limit_proximity` 与个股使用同一套逻辑。
 
-**不支持指数代码**（如 `399975`、`399975.SZ`、`000300.SH`）：配置校验直接失败；运行时添加返回 `unsupported_instrument`，不会崩溃。可转债、北交所等其他品种也不在支持范围内。
+**不支持指数代码**（如 `399975`、`399975.SZ`、`000985.SH`）：配置校验直接失败；运行时添加返回 `unsupported_instrument`，不会崩溃。可转债、北交所等其他品种也不在支持范围内。
 
 配置**严格校验**。以下任一情况都以退出码 2 退出并在 stderr 给出明确错误：未知规则类型、缺字段、阈值不是正数、规则 id 重复、`watchlist` 超过 80（空列表合法：只盯计划自动加入的代码）、代码格式错误、指数代码、`symbols` 为空/重复/非列表/含非法代码、`api.host` 不是 `127.0.0.1`/`localhost`、`active_windows` 格式错误或起点不早于终点、退避列表为空、`max_lag_seconds` 不是正数（`0`、负数、字符串、布尔、`null` 都算）、`calendar.source` 未知、`source: file` 缺少 `file`、交易日历文件缺失/不是 JSON 数组/含非法日期/为空、`limits.max_watchlist` 不是 1~80 的正整数、`limits.max_rules` 不是正整数、`watchlist` 数量超过 `limits.max_watchlist`、`rules` 数量超过 `limits.max_rules` 等。
 

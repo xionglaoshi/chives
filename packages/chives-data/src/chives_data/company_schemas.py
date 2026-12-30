@@ -51,8 +51,8 @@ COMPANY_TOOLS: list[dict[str, Any]] = [
         "name": "company_valuation",
         "description": (
             "读取估值。scope=stock 时给 code，返回个股 PE/PB/PS 历史与分位（分位由代码计算）；"
-            "scope=industry 时返回行业静态估值；scope=index 时给 index（名称或代码，如 沪深300、"
-            "000300.SH）；scope=market 时返回全 A 估值。分位为窗口内不大于当前值的样本占比（0–100）。"
+            "scope=industry 时返回行业静态估值；scope=index 时给 index（名称或代码，如 中证全指、"
+            "000985.SH）；scope=market 时返回全 A 估值。分位为窗口内不大于当前值的样本占比（0–100）。"
         ),
         "inputSchema": {
             "type": "object",
@@ -169,7 +169,7 @@ COMPANY_TOOLS: list[dict[str, Any]] = [
             "type": "object",
             "properties": {
                 "code": {"type": ["string", "null"]},
-                "index": {"type": ["string", "null"], "description": "例如 沪深300、000300.SH"},
+                "index": {"type": ["string", "null"], "description": "例如 中证全指、000985.SH"},
                 "by": {"type": "string", "enum": ["product", "region", "industry"], "default": "product"},
                 "period": {"type": ["string", "null"], "description": "YYYY-03-31/06-30/09-30/12-31"},
                 "limit": {"type": "integer", "minimum": 1, "maximum": 1000, "default": 500},

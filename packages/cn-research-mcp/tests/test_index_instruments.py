@@ -51,7 +51,7 @@ def test_index_whitelist_rejects_unknown(value):
 # ---------------------------------------------------------------- index bars
 def test_index_bars_default_values_and_order():
     svc, _ = _svc()
-    out = svc.cn_get_index_bars()
+    out = svc.cn_get_index_bars(index="000985.SH")
     assert out["status"] == "ready" and out["source"] == "eastmoney"
     data = out["data"]
     assert data["count"] == len(BARS)
@@ -62,7 +62,7 @@ def test_index_bars_default_values_and_order():
 
 def test_index_bars_limit_keeps_last_rows():
     svc, _ = _svc()
-    out = svc.cn_get_index_bars(limit=5)
+    out = svc.cn_get_index_bars(index="000985.SH", limit=5)
     bars = out["data"]["bars"]
     assert len(bars) == 5
     assert bars[-1]["date"] == BARS["date"].iloc[-1]
@@ -73,7 +73,7 @@ def test_index_bars_start_end_filter_inclusive():
     svc, _ = _svc()
     start = BARS["date"].iloc[10]
     end = BARS["date"].iloc[20]
-    out = svc.cn_get_index_bars(start=start, end=end)
+    out = svc.cn_get_index_bars(index="000985.SH", start=start, end=end)
     dates = [bar["date"] for bar in out["data"]["bars"]]
     assert dates[0] == start and dates[-1] == end
     assert len(dates) == 11
@@ -81,7 +81,7 @@ def test_index_bars_start_end_filter_inclusive():
 
 def test_index_bars_units_confirmed_by_default():
     svc, _ = _svc()
-    out = svc.cn_get_index_bars(limit=2)
+    out = svc.cn_get_index_bars(index="000985.SH", limit=2)
     units = out["data"]["units"]
     assert units["volume"]["confirmed"] is True and units["amount"]["confirmed"] is True
     for bar in out["data"]["bars"]:
@@ -92,7 +92,7 @@ def test_index_bars_units_confirmed_by_default():
 
 def test_index_bars_units_unconfirmed_keeps_raw_values():
     svc, _ = _svc(index_units_confirmed=False)
-    out = svc.cn_get_index_bars(limit=2)
+    out = svc.cn_get_index_bars(index="000985.SH", limit=2)
     units = out["data"]["units"]
     assert units["volume"]["confirmed"] is False
     assert units["volume"]["upstream"] == "unconfirmed" and units["amount"]["upstream"] == "unconfirmed"
@@ -104,63 +104,63 @@ def test_index_bars_units_unconfirmed_keeps_raw_values():
 
 def test_index_bars_cache_one_call_for_same_window():
     svc, fake = _svc()
-    svc.cn_get_index_bars(limit=10)
-    svc.cn_get_index_bars(limit=10)
+    svc.cn_get_index_bars(index="000985.SH", limit=10)
+    svc.cn_get_index_bars(index="000985.SH", limit=10)
     assert fake.count("index_bars") == 1
 
 
 def test_index_bars_different_windows_hit_upstream_again():
     svc, fake = _svc()
-    svc.cn_get_index_bars(limit=10)
-    svc.cn_get_index_bars(limit=20)
+    svc.cn_get_index_bars(index="000985.SH", limit=10)
+    svc.cn_get_index_bars(index="000985.SH", limit=20)
     assert fake.count("index_bars") == 2
 
 
 @pytest.mark.parametrize("limit", [0, 751, -1, 1.5, "5", True])
 def test_index_bars_bad_limit(limit):
     svc, fake = _svc()
-    out = svc.cn_get_index_bars(limit=limit)
+    out = svc.cn_get_index_bars(index="000985.SH", limit=limit)
     assert out["error"]["code"] == "invalid_argument" and fake.calls == []
 
 
 @pytest.mark.parametrize("start,end", [("2026-13-01", None), ("2026/01/01", None), ("2026-01-01", "2025-01-01")])
 def test_index_bars_bad_dates(start, end):
     svc, fake = _svc()
-    out = svc.cn_get_index_bars(start=start, end=end)
+    out = svc.cn_get_index_bars(index="000985.SH", start=start, end=end)
     assert out["error"]["code"] == "invalid_argument" and fake.calls == []
 
 
 def test_index_bars_empty_table():
     svc, _ = _svc(index_bars=BARS.iloc[0:0])
-    out = svc.cn_get_index_bars()
+    out = svc.cn_get_index_bars(index="000985.SH")
     assert out["status"] == "empty" and out["data"]["bars"] == []
 
 
 def test_index_bars_upstream_error():
     svc, _ = _svc(index_bars=ValueError("bad"))
-    assert svc.cn_get_index_bars()["error"]["code"] == "upstream_error"
+    assert svc.cn_get_index_bars(index="000985.SH")["error"]["code"] == "upstream_error"
 
 
 def test_index_bars_rate_limited():
     svc, _ = _svc(index_bars=RuntimeError("429"))
-    assert svc.cn_get_index_bars()["error"]["code"] == "rate_limited"
+    assert svc.cn_get_index_bars(index="000985.SH")["error"]["code"] == "rate_limited"
 
 
 def test_index_bars_timeout(monkeypatch):
     monkeypatch.setattr(service_module, "DEFAULT_TIMEOUT", 0.1)
     svc, _ = _svc(index_bars=lambda *args: time.sleep(1))
-    assert svc.cn_get_index_bars()["error"]["code"] == "upstream_timeout"
+    assert svc.cn_get_index_bars(index="000985.SH")["error"]["code"] == "upstream_timeout"
 
 
 def test_index_bars_missing_columns():
     svc, _ = _svc(index_bars=BARS.drop(columns=["amount"]))
-    assert svc.cn_get_index_bars()["error"]["code"] == "upstream_error"
+    assert svc.cn_get_index_bars(index="000985.SH")["error"]["code"] == "upstream_error"
 
 
 # ---------------------------------------------------------------- constituents
 def test_index_constituents_success():
     svc, _ = _svc()
-    out = svc.cn_get_index_constituents()
+    out = svc.cn_get_index_constituents(index="000300.SH")
     assert out["status"] == "ready" and out["source"] == "csindex"
     data = out["data"]
     assert data["index"] == "000300.SH" and data["as_of"] == "2026-11-11"
@@ -182,7 +182,7 @@ def test_index_constituents_beijing_row_kept_and_marked():
     table.loc[0, "成分券名称"] = "艾融软件"
     table.loc[0, "交易所"] = "北京证券交易所"
     svc, _ = _svc(index_constituents=table)
-    out = svc.cn_get_index_constituents()
+    out = svc.cn_get_index_constituents(index="000300.SH")
     row = out["data"]["rows"][0]
     assert row["code"] == "830799.BJ" and row["market"] == "bj"
 
@@ -216,7 +216,7 @@ def test_index_constituents_bad_index():
 
 def test_index_constituents_empty_table():
     svc, _ = _svc(index_constituents=CONS.iloc[0:0])
-    out = svc.cn_get_index_constituents()
+    out = svc.cn_get_index_constituents(index="000300.SH")
     assert out["status"] == "empty" and out["data"]["rows"] == []
 
 
@@ -234,3 +234,12 @@ def test_index_constituents_timeout(monkeypatch):
 def test_index_constituents_missing_columns():
     svc, _ = _svc(index_constituents=CONS.drop(columns=["交易所"]))
     assert svc.cn_get_index_constituents()["error"]["code"] == "upstream_error"
+
+def test_all_share_total_return_default(monkeypatch):
+    from chives_data import allshare
+    monkeypatch.setattr(allshare, "snapshot", lambda now: ({"2026-11-02": 6444.82},False))
+    svc, _ = _svc()
+    response=svc.cn_get_index_bars(end="2026-11-02")
+    assert response["status"]=="ready"
+    assert response["data"]["index"]=="H00985"
+    assert response["data"]["bars"][0]["close"]==6444.82

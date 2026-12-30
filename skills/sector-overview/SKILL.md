@@ -65,7 +65,7 @@ metadata:
 ## 第 4 步：格局与份额
 
 - 行业排行与成分：`market_sectors(kind="industry"/"concept", sort="change"/"amount", limit)`；给 `code` 取详情与成分。`code` 取自排行结果。
-- 指数口径：`company_profile(index="沪深300"/"中证500"/...)` 取成分；行业指数成分仍以板块成分为主。
+- 指数口径：`company_profile(index="中证全指"/"中证500"/...)` 取成分；行业指数成分仍以板块成分为主。
 - 5–10 家核心公司逐一写：做什么、规模、份额、优势、弱点、最近变化；数据用 `company_financials`、`company_profile`、公告。
 - 份额来源：公司公告/协会 > 第三方研究；没有就写 `not disclosed`，不用“约”编。
 - 集中度：CR3/CR5，附计算口径；并购与产能变化对格局的影响。

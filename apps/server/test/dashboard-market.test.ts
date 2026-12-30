@@ -21,7 +21,7 @@ const OVERVIEW = {
       { code: '000001.SH', name: '上证指数', price: 3580.1, change_pct: -0.62, amount_yuan: 681622296204 },
       { code: '399001.SZ', name: '深证成指', price: 10647.7, change_pct: -0.4, amount_yuan: 759832962733 },
       { code: '399006.SZ', name: '创业板指', price: 2295.2, change_pct: -1.07, amount_yuan: 362237150547 },
-      { code: '000300.SH', name: '沪深300', price: 3972.64, change_pct: -0.18, amount_yuan: 403051162644 },
+      { code: '000985.SH', name: '中证全指', price: 3972.64, change_pct: -0.18, amount_yuan: 403051162644 },
       { code: '000688.SH', name: '科创50', price: 1221.24, change_pct: 0.62, amount_yuan: 95664155764 },
     ],
     breadth: { up_count: 1236, down_count: 3930, up_ratio_pct: 23.93 },
@@ -104,7 +104,7 @@ describe('loadMarket', () => {
       '000001.SH',
       '399001.SZ',
       '399006.SZ',
-      '000300.SH',
+      '000985.SH',
       '000688.SH',
     ]);
     expect(dto.indexes[0]).toEqual({

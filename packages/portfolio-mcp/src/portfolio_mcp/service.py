@@ -46,9 +46,9 @@ CONFIRM_TTL_SECONDS = 600
 MAX_PENDING_TOKENS = 64
 CN_TZ = timezone(timedelta(hours=8))  # A-share market time; no DST, no tzdata dependency
 
-DEFAULT_BENCHMARK = "000300.SH"
+DEFAULT_BENCHMARK = "H00985"
 BENCHMARKS: tuple[str, ...] = (
-    "000300.SH",
+    "H00985",
     "000001.SH",
     "000905.SH",
     "000852.SH",
@@ -964,6 +964,8 @@ class PortfolioService:
 
     @staticmethod
     def _benchmark_symbol(benchmark: str) -> str:
+        if benchmark == "H00985":
+            return benchmark
         digits, exchange = benchmark.split(".", 1)
         return f"{exchange.lower()}{digits}"
 

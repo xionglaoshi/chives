@@ -30,7 +30,7 @@ INDEX_CODES = [
     "000001.SH",
     "399001.SZ",
     "399006.SZ",
-    "000300.SH",
+    "000985.SH",
     "000905.SH",
     "000852.SH",
     "000688.SH",
@@ -503,7 +503,7 @@ class MarketTools:
                     "up_count": _int_or_none(row.get("上涨家数")),
                     "down_count": _int_or_none(row.get("下跌家数")),
                     "limit_up_count": None,
-                    "rel_300_pct": None,
+                    "rel_all_share_pct": None,
                     "rank_change_30m": None,
                     "amount_share_pct": None,
                     "net_inflow_yuan": None if flow is None else flow * 100_000_000.0,
@@ -527,7 +527,7 @@ class MarketTools:
         missing_items = [
             missing("code", "该口径只提供行业名称，没有板块代码"),
             missing("limit_up_count", "该口径没有板块内涨停家数"),
-            missing("rel_300_pct", "该口径没有相对沪深300的涨跌幅"),
+            missing("rel_all_share_pct", "该口径没有相对中证全指的涨跌幅"),
             missing("rank_change_30m", "该口径没有30分钟排名变化"),
             missing("member_count", "该口径没有板块成分数量"),
         ]

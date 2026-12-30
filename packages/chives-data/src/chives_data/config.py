@@ -71,6 +71,7 @@ HOST_POLICIES: dict[str, HostPolicy] = {
     "www.cninfo.com.cn": HostPolicy("www.cninfo.com.cn", "cninfo", 20, 1, 1.0, 20.0),
     "static.cninfo.com.cn": HostPolicy("static.cninfo.com.cn", "cninfo", 20, 1, 1.0, 25.0),
     "webapi.cninfo.com.cn": HostPolicy("webapi.cninfo.com.cn", "cninfo", 20, 1, 1.0, 20.0),
+    "www.csindex.com.cn": HostPolicy("www.csindex.com.cn", "csindex", 20, 1, 1.0, 12.0),
     "oss-ch.csindex.com.cn": HostPolicy(
         "oss-ch.csindex.com.cn", "csindex", 20, 1, 1.0, 20.0
     ),

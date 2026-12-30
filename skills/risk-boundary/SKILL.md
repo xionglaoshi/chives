@@ -19,7 +19,7 @@ description: "仓位与风险边界建议：读持仓、组合风险与用户画
 
 1. `profile_get()`：风险偏好、持有周期、硬约束、可承受亏损。画像与本次对话冲突时，以本次对话为准。
 2. `portfolio_get()` / `portfolio_valuation()`：持仓结构、总资产、现金、单票权重。只在用户主动问持仓/风险时读。
-3. `portfolio_risk(window_days=250, benchmark="000300.SH")`：年化波动率、Beta、最大回撤、`top1_weight_ratio`、`top5_weight_ratio`、`hhi`、`effective_n`；被排除的持仓逐条说明。
+3. `portfolio_risk(window_days=250, benchmark="H00985")`：年化波动率、Beta、最大回撤、`top1_weight_ratio`、`top5_weight_ratio`、`hhi`、`effective_n`；被排除的持仓逐条说明。
 4. 最近复盘/记忆（若有）：环境判断、纪律状态；没有就写“无”。
 
 **口径**：`portfolio_risk` 的比例字段是小数，写结论前换算成百分数并注明；它用前复权日收盘价，不含融资负债与分红现金流；停牌按前值填充。
