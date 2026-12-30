@@ -45,3 +45,25 @@ it('surfaces a held stock with a fresh exit signal before the next sell order, w
   expect(s.counts.sell).toBe(2);
   expect(s.rows.map(r=>r.category)).toEqual(['待卖出','退出信号']);
 });
+
+it('shows all touched stocks independently of the morning snapshot and keeps trading filters separate',async()=>{
+  const {touchObservation}=await import('../src/strategies/limit-observation.js');
+  const days=['2026-12-25',date];
+  const first={code:'600001.SH',name:'甲',dates:days,limit:11,close:10.4,sealed:false,main:true};
+  const extra={...first,code:'300002.SZ',name:'乙',dates:[date],main:false};
+  const watch=touchObservation({missing:[],stocks:[extra,first]},days,undefined);
+  const ledger={...report,last:{...report.last!,positions:[],pending:[],evidence:[]},trades:[]};
+  const get=(q:string)=>workbenchRows(ledger,()=>undefined,new URLSearchParams(q),watch);
+  expect(get('group=plans&brief=1')).toMatchObject({complete:false,researchReady:true,counts:{research:2,plans:0,qualified:0},rows:[]});
+  const list=get('group=research');
+  expect(list.rows.map(r=>r.code)).toEqual([first.code,extra.code]);
+  expect(list.rows[0]?.reason).toContain('盘中触板后回落');
+  expect(get('group=research&filter=范围外&q=乙').total).toBe(1);
+  expect(get('group=research&filter=主板观察').total).toBe(1);
+  const rolled=workbenchRows(report,source,new URLSearchParams('group=research'),watch);
+  expect(rolled.rows.map(r=>r.code)).toEqual([first.code,extra.code]);
+  expect(rolled.counts.plans).toBe(3);
+  const partial=touchObservation({missing:[days[0]!],stocks:[extra]},days,undefined);
+  expect(workbenchRows(ledger,()=>undefined,new URLSearchParams('group=research'),partial))
+    .toMatchObject({researchReady:false,counts:{research:1},total:1});
+});

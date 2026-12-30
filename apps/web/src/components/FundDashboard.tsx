@@ -51,7 +51,7 @@ export function Overlay({title,close,children,actions,wide=false}:{title:string;
     return ()=>{el.close?.();};
   },[]);
   return createPortal(<dialog ref={dialog} aria-label={title} className={'fd fd-dialog'+(wide?' fd-wide':'')}
-    onCancel={e=>{e.preventDefault();close();}} onClick={e=>{if(e.target===e.currentTarget)close();}}>
+    onCancel={e=>{e.preventDefault();e.stopPropagation();close();}} onClick={e=>{if(e.target===e.currentTarget)close();}}>
     <div className="fd-window" onClick={e=>e.stopPropagation()}>
       <header className="fd-bar"><h2>{title}</h2>{actions}<button className="fd-close" aria-label={'关闭'+title} onClick={close}>×</button></header>
       <div className="fd-body">{children}</div>
@@ -217,7 +217,7 @@ const groups={research:'正在调研',plans:'计划买入',sell:'等待卖出',e
 export type Group=keyof typeof groups;
 const filters={research:[],plans:['等待买点','已达买点','待执行'],sell:[],exits:['盈利','亏损'],trades:['买入','卖出','未成交']};
 type Counts=Record<Group|'ordered'|'qualified',number>;
-type Selection={date?:string;gate?:string;complete:boolean;total:number;rows:Item[];counts:Counts};
+type Selection={date?:string;gate?:string;complete:boolean;researchReady?:boolean;researchInfo?:string;touch?:boolean;total:number;rows:Item[];counts:Counts};
 export type Brief={id:string;date:string;live:boolean;positions:number;counts:Counts;complete:boolean};
 export function FundWelcome({id,name,brief,draft,ask}:{id:string;name:string;brief:Brief|undefined;draft:string;ask:(text:string)=>void}){
   const today=brief?.id===id?brief:undefined;
@@ -258,7 +258,7 @@ function Deal({trade:t}:{trade:Trade&{realizedPnl?:number}}){
 }
 function Entry({row:r,group,close,select,id}:{row:Item;group:Group;close:()=>void;select?:Quote|undefined;id:string}){
   const m=r.evidence?.mechanicalMetrics;
-  const data:[string,Maybe][]=[['股价',r.price],['量比',r.volumeRatio],['五日高点',m?.high5??r.evidence?.recentHigh5],
+  const data:[string,Maybe][]=[[m?.limitPrice?'触板日收盘':'股价',r.price],['涨停价',m?.limitPrice],['量比',r.volumeRatio],['五日高点',m?.high5??r.evidence?.recentHigh5],
     ['财务评分',r.evidence?.fscore],['上期评分',r.evidence?.previousFscore],['市净率',m?.pb],['盈利意外',r.evidence?.sue],
     ['预算（元）',r.budget],['已实现盈亏（元）',r.profit]];
   return <Overlay title={r.name+' · '+r.category} close={close}>
@@ -282,31 +282,34 @@ export function Ledger({id,group,brief=false,tick=0,initialSearch='',update,sele
   const params=new URLSearchParams({group,brief:brief?'1':'0',page:String(page),q,filter});
   const {data,waiting}=useDeskView<Selection>(funds(id,'selection&'+params),tick);
   useEffect(()=>{if(data)update?.(data);},[data,update]);
+  const touch=group==='research'&&data?.touch;
+  const options=touch?['主板观察','范围外']:filters[group];
   const exit=group==='exits',trade=group==='trades',orders=group==='sell',pages=Math.ceil((data?.total??0)/20);
   return <>
     {!brief&&!!(data?.total||query||filter||q)&&<div className="fd-filter">
       <input type="search" placeholder="股票名称或代码" aria-label="筛选股票" value={query} onChange={e=>search(e.target.value)}/>
-      {!!filters[group].length&&<Tabs sub label="过滤记录" options={['全部',...filters[group]]} value={filter||'全部'}
+      {!!options.length&&<Tabs sub label="过滤记录" options={['全部',...options]} value={filter||'全部'}
         onChange={tag=>{choose(tag==='全部'?'':tag);go(0);}}/>}
       {data&&<small>共 {data.total} {trade?'笔':'只'}</small>}
     </div>}
     {!data?waiting:<>
-      {!!data.rows.length&&<p className="fd-fine">{data.gate&&['research','plans'].includes(group)?data.gate+'，暂停新开仓。等待买点的股票仍在跟踪。':
+      {(!!data.rows.length||group==='research'&&data.researchReady===false)&&<p className="fd-fine">{group==='research'&&data.researchInfo?data.researchInfo:
+        data.gate&&['research','plans'].includes(group)?data.gate+'，暂停新开仓。等待买点的股票仍在跟踪。':
         !data.complete&&['research','plans'].includes(group)?'当日完整选股快照暂缺，仅显示账本可核实的记录。':reasons[group]}</p>}
       {data.rows.length?<div className="fd-scroll"><table className="fd-table">
-        <thead><tr><th>股票</th><th>{exit?'最后卖出':trade?'日期 / 方向':'阶段'}</th>
-          <th>{exit?'累计盈亏':trade?'成交价 / 股数':orders?'卖出依据':'股价 / 量比'}</th>
-          <th>{exit?'卖出次数':trade?'执行结果':group==='research'?'观察日':'信号日'}</th><th aria-label="查看"/></tr></thead>
+        <thead><tr><th>股票</th><th>{exit?'最后卖出':trade?'日期 / 方向':touch?'范围':'阶段'}</th>
+          <th>{exit?'累计盈亏':trade?'成交价 / 股数':orders?'卖出依据':touch?'触板日收盘':'股价 / 量比'}</th>
+          <th>{exit?'卖出次数':trade?'执行结果':touch?'最近触板':group==='research'?'观察日':'信号日'}</th><th aria-label="查看"/></tr></thead>
         <tbody>{data.rows.map((r,i)=><tr key={i}>
           <td><StockQuoteLink name={r.name} code={r.code}/></td>
           <td>{trade||exit?r.date:<em>{r.category}</em>}{trade&&<small>{r.side}</small>}</td>
           <td>{exit?<span className={tone(r.profit)}>{amount(r.profit)}<small>{r.profit!=null&&r.basis?pct(r.profit/r.basis):r.category}</small></span>
             :trade?<>{r.price==null?'—':amount(r.price,4)}<small>{r.shares} 股</small></>
-            :orders?r.signal:r.budget!=null?'预算 '+amount(r.budget):<>{amount(r.price)} / {amount(r.volumeRatio)}</>}</td>
+            :orders?r.signal:r.budget!=null?'预算 '+amount(r.budget):touch?amount(r.price):<>{amount(r.price)} / {amount(r.volumeRatio)}</>}</td>
           <td>{exit?r.times+' 笔':trade?<>{r.status}{r.realizedPnl!=null&&<small className={tone(r.realizedPnl)}>{amount(r.realizedPnl)} 元</small>}</>:r.signal??r.date??data.date}</td>
           <td><button className="fd-link" onClick={()=>detail(r)}>{trade||exit?'明细':'依据'} ›</button></td>
         </tr>)}</tbody>
-      </table></div>:<p className="fd-empty">{filter||q?'没有匹配的记录':!data.complete&&group==='research'?'暂无调研记录':emptyGroup[group]}</p>}
+      </table></div>:<p className="fd-empty">{filter||q?'没有匹配的记录':!(data.researchReady??data.complete)&&group==='research'?'暂无调研记录':emptyGroup[group]}</p>}
       {pages>1&&!brief&&<div className="fd-pager"><button className="fd-btn" disabled={!page} onClick={()=>go(page-1)}>上一页</button>
         {page+1} / {pages}<button className="fd-btn" disabled={page+1>=pages} onClick={()=>go(page+1)}>下一页</button></div>}
     </>}
@@ -317,13 +320,13 @@ function SelectionCard({id,tick,select,pulse,report}:{id:string;tick:number;sele
   const [group,choose]=useState<Group>('plans'),[latest,update]=useState<Selection>(),[more,show]=useState(false);
   const counts=latest?.counts;
   useEffect(()=>{
-    if(pulse?.last&&latest&&report)report({id,date:pulse.last.date,live:!!pulse.liveAsOf,positions:pulse.last.positions.length,counts:latest.counts,complete:latest.complete});
+    if(pulse?.last&&latest&&report)report({id,date:pulse.last.date,live:!!pulse.liveAsOf,positions:pulse.last.positions.length,counts:latest.counts,complete:latest.researchReady??latest.complete});
   },[id,pulse,latest,report]);
   return <section className="fd-card">
     <header className="fd-row"><h3>策略选股</h3>
       <button className="fd-link" onClick={()=>show(true)}>查看全部 ›</button></header>
     <nav className="fd-tabs fd-groups" aria-label="按策略阶段查看股票">
-      {(Object.keys(groups) as Group[]).map(key=><button key={key} aria-pressed={group===key} onClick={()=>choose(key)}>{groups[key]} <em>{latest&&!latest.complete&&key==='research'?'待核':counts?.[key]??'·'}</em></button>)}
+      {(Object.keys(groups) as Group[]).map(key=><button key={key} aria-pressed={group===key} onClick={()=>choose(key)}>{groups[key]} <em>{latest&&key==='research'&&!(latest.researchReady??latest.complete)?(latest.counts.research?latest.counts.research+'+':'待核'):counts?.[key]??'·'}</em></button>)}
     </nav>
     <Ledger key={group} id={id} group={group} brief update={update} tick={tick} select={select}/>
     {more&&<Overlay title={groups[group]} close={()=>show(false)}>
@@ -423,7 +426,7 @@ export function FundDashboard({bot,select,diagnostics,report,enter,roster}:Dashb
       {day&&<section className="fd-card"><Holdings day={day} pulse={data} inspect={inspect} select={select}/></section>}
       {date&&<History id={bot.id} pulse={data} start={date} close={()=>inspect('')}/>}
     </TrendScope>}
-    <SelectionCard id={bot.id} tick={tick} select={select} pulse={data} report={report}/>
+    <SelectionCard key={bot.id} id={bot.id} tick={tick} select={select} pulse={data} report={report}/>
     <section className="fd-card">
       <h3>更多信息</h3><Tabs label="更多信息" value={tab} options={extra} onChange={switchTab}/>
       {tab==='次日计划'&&(day?.pending.length?<>{day.next&&<p>{day.next} 开盘</p>}{day.pending.map((o,i)=>

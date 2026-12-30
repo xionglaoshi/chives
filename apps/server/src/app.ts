@@ -1,3 +1,4 @@
+import {limitObservation} from './strategies/limit-observation.js';
 import {localStudy,annualSnapshot,followPrices} from './strategies/fund-local-study.js';
 import {marketScreenReader,workbenchRows} from './strategies/market-selection.js';
 import {searchInputs,scanIdentity} from './strategies/creation-inputs.js';
@@ -4636,8 +4637,12 @@ export function createApp(options: CreateAppOptions): ChivesApp {
               const live=rule&&account.annualObservation();
               const frame=rule&&end&&(live?annualSnapshot(live.date,live.stocks):localStudy(config.dataDir,account.usageIdentity(),end)?.watch);
               // The overview needs only codes. Read prices on demand in the research tab.
-              const observation=rule&&end&&frame&&frame.date<=end&&Date.parse(end)-Date.parse(frame.date)<=45*86400000?
-                {codes:frame.stocks.filter(x=>x.score>=min).map(x=>x.code),read:()=>followPrices(waves.daily,frame,end,rule,min)}:undefined;
+              const at=now();
+              const observation=spec.intraday?.version==='morning-v1'?
+                await limitObservation(config.repoRoot,waves.daily,desk.closedDates(at,spec.intraday.limitDays),at,spec.execution):
+                rule&&end&&frame&&frame.date<=end&&Date.parse(end)-Date.parse(frame.date)<=45*86400000?
+                  {codes:frame.stocks.filter(x=>x.score>=min).map(x=>x.code),read:()=>followPrices(waves.daily,frame,end,rule,min),
+                    info:'财务与估值按 '+frame.date+' 筛选，价格按 '+end+' 复核。进入观察名单不代表已下单。'}:undefined;
               sendJson(response,200,workbenchRows(report,archiveReader(account,spec),url.searchParams,observation));return;
             }
             const active=account.usageIdentity();

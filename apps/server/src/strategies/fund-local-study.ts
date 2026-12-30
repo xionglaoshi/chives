@@ -41,7 +41,7 @@ export function annualSnapshot(date:string,stocks:WaveStock[]):Watch{
   if(cached?.date===date)return cached;
   const snapshot={date,stocks:stocks.flatMap(x=>{
     const e=x.evidence,m=e?.mechanicalMetrics;
-    if(!m?.turn||!e?.fscore||!e.pbSectorPct||!m.pb||!x.events.includes('观察'))return [];
+    if(!m?.turn||!e?.fscore||!e.pbSectorPct||!m.pb||!x.events.some(v=>v==='观察'||v==='可买入'))return [];
     return [{code:x.code,name:x.name,score:e.fscore,pct:e.pbSectorPct,pb:m.pb}];
   })};
   frames.set(stocks,snapshot);
@@ -80,5 +80,12 @@ export function followPrices(daily:string,frame:Watch|undefined,end:string,polic
       a.evidence!.pbSectorPct!-b.evidence!.pbSectorPct!||a.code.localeCompare(b.code));
     if(rows.every(row=>row.price!=null))followCache.set(frame,{key,rows});
     return rows;
-  }catch{return [];}finally{db?.close();}
+  }catch{
+    // The verified annual list is still valid if the daily price store is being replaced.
+    return frame.stocks.filter(x=>x.score>=min).map(({name,code,score,pct,pb})=>({
+      code,name,date:frame.date,category:pct>policy.pbPct/100?'等待估值':'价格待核',price:null,
+      reason:frame.date+' 年报复核 '+score+' 分，暂缺最新价格，仅跟踪。',
+      evidence:{fscore:score,pbSectorPct:pct,mechanicalMetrics:{pb,reviewOnly:1}},
+    }));
+  }finally{db?.close();}
 }

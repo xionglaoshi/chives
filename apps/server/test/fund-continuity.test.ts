@@ -94,3 +94,13 @@ it('records only fresh breakouts blocked by market defense, preserving exits',()
   expect(workbenchRows(report,()=>({date:until,stocks:publicScreen(board.stocks)}),new URLSearchParams()).gate).toBe('市场防御、长期偏冷');
   expect(day.review.join('')).toContain('市场防御、长期偏冷，暂停新开仓。今日首次突破 1 只');
 });
+
+it('keeps the financial watch when the price store is unavailable or the trading snapshot is partial',()=>{
+  const frame=annualSnapshot(cal[0]!,[{...stock,events:['可买入']}]);
+  const rule={pbPct:25,discountPct:15,momentumPct:0} as Parameters<typeof followPrices>[3];
+  const rows=followPrices(join(tmpdir(),randomUUID()),frame,until,rule,8);
+  expect(rows).toEqual([expect.objectContaining({code:stock.code,category:'价格待核',price:null})]);
+  const report={last:{date:until,positions:[],pending:[],evidence:[]},trades:[]} as unknown as ReturnType<WaveFund['workbenchSelection']>;
+  expect(workbenchRows(report,()=>undefined,new URLSearchParams('group=research'),{codes:[stock.code],read:()=>rows}))
+    .toMatchObject({complete:false,researchReady:true,total:1,counts:{research:1,plans:0,ordered:0}});
+});

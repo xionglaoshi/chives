@@ -69,8 +69,9 @@ export function publicSelection(report:Report,source?:ScreenSource){
   return {research:entries.map(({code,name})=>({code,name})),plans,entries,exits,complete};
 }
 
-export function workbenchRows(report:Report,reader:ScreenSource,query:URLSearchParams,
-  observation?:{codes:string[];read:()=>FollowUp[]}){
+// Current research can have a different source and time window than the settled order book.
+export type Observation={codes:string[];read:()=>FollowUp[];touch?:boolean;ready?:boolean;info?:string};
+export function workbenchRows(report:Report,reader:ScreenSource,query:URLSearchParams,observation?:Observation){
   const group=query.get('group')??'plans';
   const search=(query.get('q')??'').trim().slice(0,48).toUpperCase();
   const filter=query.get('filter')??'';
@@ -98,7 +99,9 @@ export function workbenchRows(report:Report,reader:ScreenSource,query:URLSearchP
   }
   const exits=[...reduced.values()].filter(r=>r.closed).map(r=>({...r,profit:r.profit===null?null:Math.round(r.profit*100)/100}));
   const qualified=(view?.plans??[]).filter(r=>r.category==='已达买点').length;
-  const counts={research:new Set([...entries.keys(),...(observation?.codes??[])]).size,plans:plans.size+buys.length,sell:sells.size+signals.length,
+  // The prior morning's pool can contain names that have just rolled out at the close.
+  const research=observation?.touch?observation.codes.length:new Set([...entries.keys(),...(observation?.codes??[])]).size;
+  const counts={research,plans:plans.size+buys.length,sell:sells.size+signals.length,
     exits:exits.length,trades:report.trades.length,qualified,ordered:buys.length};
   type Item={code:string;name:string;category:string;date?:string;reason?:string|undefined};
   const candidate=(code:string,category:string):Item=>{
@@ -106,7 +109,8 @@ export function workbenchRows(report:Report,reader:ScreenSource,query:URLSearchP
     return {name,code,category,...{price:s.price,change:s.change,volumeRatio:s.volumeRatio,evidence:s.evidence,checks:s.entryChecks,events:s.events,reason:s.reason}};
   };
   let rows:Item[]=[];
-  if(group==='research'){
+  if(group==='research'&&observation?.touch)rows=observation.read();
+  else if(group==='research'){
     const tracked=new Map(observation?.read().map(row=>[row.code,row]));
     rows=(view?.research??[]).map(({code})=>{
       const item=tracked.get(code);
@@ -126,5 +130,6 @@ export function workbenchRows(report:Report,reader:ScreenSource,query:URLSearchP
     filter==='未成交'&&'price' in r&&r.price===null));
   const gate=view?.complete&&entries.size?surpriseGate(entries.values().next().value?.detail.evidence?.mechanicalMetrics):'';
   return {date:day?.date,complete:view?.complete??false,...(gate?{gate}:{}),counts,total:filtered.length,
+    ...(observation?{researchReady:observation.ready??true,researchInfo:observation.info,touch:observation.touch}:{}),
     rows:filtered.slice(page*limit,(page+1)*limit)};
 }

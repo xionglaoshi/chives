@@ -172,3 +172,36 @@ it('keeps a quiet point on the curve without inserting it into the date menu',as
   fireEvent.click(within(panel).getByRole('button',{name:/上一条/}));
   expect((await within(panel).findByRole('option')).textContent).toBe('2026-12-25');
 });
+
+it('displays a verified research count while the morning execution snapshot is incomplete',async()=>{
+  const facts={complete:false,researchReady:true,touch:true,researchInfo:'最近五个交易日，含盘中打开涨停的股票。',
+    counts:{research:2,plans:0,sell:0,exits:0,trades:0,ordered:0,qualified:0}};
+  vi.stubGlobal('fetch',async(input:string)=>{
+    const url=new URL(input,'http://localhost');
+    if(url.searchParams.get('view')==='pulse')return jsonResponse(pulse);
+    const research=url.searchParams.get('group')==='research';
+    return jsonResponse({...facts,rows:research?[{code:'600001.SH',name:'样本甲',category:'主板观察',price:10,date}]:[],total:research?2:0});
+  });
+  render(<FundDashboard bot={bot} select={undefined} diagnostics={null}/>);
+  expect(await screen.findByText('暂无计划买入股票')).toBeTruthy();
+  fireEvent.click(await screen.findByRole('button',{name:/正在调研\s*2/}));
+  expect(await screen.findByText('样本甲')).toBeTruthy();
+  expect(screen.getByText('最近触板')).toBeTruthy();
+  expect(screen.getByText(facts.researchInfo)).toBeTruthy();
+  expect(screen.queryByText('待核')).toBeNull();
+  expect(screen.queryByText(/完整选股快照暂缺/)).toBeNull();
+});
+
+it('keeps the archive and its research tab open when Escape closes the nested stock detail',async()=>{
+  dialog();mock();
+  render(<ArchiveButton bot={bot} onDetails={()=>{}}/>);
+  fireEvent.click(screen.getByRole('button',{name:'Bot档案'}));
+  const tabs=await screen.findByRole('navigation',{name:'档案分区'});
+  fireEvent.click(within(tabs).getByRole('button',{name:'正在调研'}));
+  fireEvent.click(await screen.findByRole('button',{name:/依据/}));
+  const detail=screen.getByRole('dialog',{name:/样本股/});
+  fireEvent(detail,new Event('cancel',{cancelable:true}));
+  expect(screen.queryByRole('dialog',{name:/样本股/})).toBeNull();
+  expect(screen.getByRole('dialog',{name:'Bot档案'})).toBeTruthy();
+  expect(within(tabs).getByRole('button',{name:'正在调研'}).getAttribute('aria-pressed')).toBe('true');
+});
