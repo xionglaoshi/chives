@@ -1,3 +1,4 @@
+import {planText,selectionPlan} from '../strategies/selection-plan.js';
 import {gapNotice,replayGap,requireCurrentWindow} from '../strategies/fund-continuity.js';
 import {bindPublication,evidenceFor,verifyPublication,writePublication,type PublicationReceipt} from './strategy-publication.js';
 import {morningRule,minuteExecution} from '../api/intraday.js';
@@ -7,7 +8,7 @@ import {PublicMaterials,StrategyReports,type ReportInfo} from '../ideas/strategy
 import {creationPolicy} from './creation-policy.js';
 import {CreationInputs,searchInputs} from '../strategies/creation-inputs.js';
 import {variant,signalProbe,neighbours,prefixCheck,segmentEvidence} from './creation-research.js';
-import {randomUUID} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {existsSync,mkdirSync,readFileSync,renameSync,rmSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {z} from 'zod';
@@ -29,7 +30,7 @@ type Session={archivePlans?:Morning[];intake?:'material'|'validate';brief?:strin
   stage:number;status:string;busy?:boolean;minutes?:number;problem?:string;source?:Source;
   versions:Version[];research:{round:number;label:string;value:Ready;trial:TrialSummary}[];
   baseline?:string;reference?:number;best?:number;selected?:string;accepted?:string;ended?:boolean;
-  marketConfirmed?:boolean;publication?:PublicationReceipt;delivery?:Ready;board?:ReturnType<typeof inspectBoard>;committing?:boolean;
+  marketConfirmed?:boolean;workbenchDigest?:string;publication?:PublicationReceipt;delivery?:Ready;board?:ReturnType<typeof inspectBoard>;committing?:boolean;
   stageHistory:number[];artifacts:string[];sequence:number};
 type Options=Callbacks&{minute?:ReturnType<typeof minuteService>;previewTest?:Callbacks['preview'];policy?:ReturnType<typeof creationPolicy>;files?:(paths:{path:string}[])=>Promise<string>;owner:string;used:Profile[];load:(value:Ready,t:TrialSummary,delivery?:boolean,studyEnd?:string)=>Carry;
   studyWindow?:(signal:AbortSignal)=>Promise<{from:string;through:string;days:number}>;
@@ -59,7 +60,7 @@ function stage(s:Session,n:number,status:string){
   if(s.stageHistory.at(-1)!==n)s.stageHistory.push(n);
 }
 function invalidate(s:Session){
-  delete s.accepted;delete s.delivery;delete s.publication;delete s.board;delete s.final;delete s.draft.trialResult;
+  delete s.accepted;delete s.delivery;delete s.workbenchDigest;delete s.publication;delete s.board;delete s.final;delete s.draft.trialResult;
 }
 function profile(d:Draft,s:Session,c:Options){
   const auto=d.advice?.suggestion??d.profile;
@@ -88,6 +89,13 @@ function summary(v:Version){
     warning:smallGain(v),phase:t.phase,expected:t.expected,stress:t.stress,market:v.market,from:t.from,through:t.through,days:t.days,trades:t.trades,years:t.years,
     minuteArchive:t.minuteArchive,exclusions:t.excludedCount,outcome:t.outcome,execution:v.value.package.strategy.execution};
 }
+function workbenchDigest(pkg:FundPackage){
+  return createHash('sha256').update(planText(pkg.strategy)).digest('hex');
+}
+function workbenchPreview(pkg:FundPackage){
+  const {schema,kind,rule,cadence,update,research,plans,sell,evidence}=selectionPlan(pkg.strategy);
+  return {schema,kind,rule,cadence,update,research,plans,sell,evidence};
+}
 function state(s:Session,c:Options){
   const rule=s.draft.ready?.package.strategy.intraday;
   const detect=!!rule||!s.draft.ready&&minuteInterest([s.brief,s.goals.blocked,...s.draft.messages.slice(-3).map(m=>m.text)].join(' '));
@@ -104,7 +112,7 @@ function state(s:Session,c:Options){
     versions:s.versions.map(summary),reference:s.reference,best:s.best,selected:s.selected,accepted:s.accepted,ended:s.ended,
     board:s.board,marketConfirmed:s.marketConfirmed,committing:s.committing,research:s.research.map(r=>({round:r.round,label:r.label,study:r.trial.study,allowed:r.trial.allowed,
       total:r.trial.allowed?metrics(r.trial).total:null,reason:r.trial.reason})),
-    ...(s.delivery&&chosen?{publishedGuide:s.delivery.package.guide,authorization:{digest:digest(s.delivery.package),receipt:chosen.trial.receipt,
+    ...(s.delivery&&chosen&&s.workbenchDigest===workbenchDigest(s.delivery.package)?{workbench:workbenchPreview(s.delivery.package),publishedGuide:s.delivery.package.guide,authorization:{digest:digest(s.delivery.package),receipt:chosen.trial.receipt,
       study:s.delivery.package.research?.trials.length}}:{})};
 }
 const parse=(raw:string|null)=>JSON.parse((raw??'').slice(raw?.indexOf('{'),(raw?.lastIndexOf('}')??-1)+1));
@@ -504,7 +512,7 @@ export class CreationStudio{
     const d=s.draft;
     if(v.group!==s.group||!s.ended||v.target===null||s.goals.blocked)throw Error('请先完成可比较的历史模拟及目标确认。');
     if((v.trial.minuteArchive?.asOf??v.trial.through)!==c.through)throw Error('请重新模拟至最近收盘日。');
-    delete s.delivery;delete s.publication;delete s.board;s.selected=v.key;s.baseline=v.key;
+    delete s.delivery;delete s.workbenchDigest;delete s.publication;delete s.board;s.selected=v.key;s.baseline=v.key;
     if(!s.final||s.final.key!==v.key){
       const value={requestId:randomUUID(),package:rename(v.value.package,d.profile)};
       if((await c.preview(value)).id!==value.package.id)throw Error('请重新核对 Bot 资料。');
@@ -564,6 +572,7 @@ export class CreationStudio{
     signal.throwIfAborted();
     d.trialResult=v.trial;
     d.profile.introduction=copy.introduction;
+    s.workbenchDigest=workbenchDigest(value.package);
     s.publication=proof;s.delivery=value;
     const gap=replayGap(c.calendar??[],v.trial.through,c.through);
     if(gap)say(s,gapNotice(gap)+' 有完整行情后需先重新模拟。现在创建将从当前时段开始，不追补过往委托。');
@@ -720,6 +729,7 @@ export class CreationStudio{
             requireCurrentWindow(v.trial.through,window.ready?window.through:'',c.through);
           }
           const carry=c.load(v.value,v.trial,true);
+          if(s.workbenchDigest!==workbenchDigest(s.delivery.package))throw Error('工作台规则已变化，请重新选择定稿。');
           verifyPublication(s.delivery.package,v.trial.receipt,s.policy.digest,s.publication);
           if(s.delivery.package.introduction!==d.profile.introduction)throw Error('简介已改变，请重新选择定稿。');
           stage(s,5,'Bot正在创建及验收测试中');s.committing=true;this.save(s);

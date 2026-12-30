@@ -560,6 +560,7 @@ export function appliedFundRule(directory:string,accountId:string,receipt:string
 
 export class WaveFund {
   onCommitted? : ()=>void;
+  onWorkbenchChanged?:()=>void;
   onResearch?:()=>void;
   private researching?:{phase:'opening'|'close';stocks:{code:string;name:string}[]};
   get currentResearch(){return this.researching;}
@@ -675,6 +676,7 @@ export class WaveFund {
     }finally{rmSync(tmp,{force:true});}
     this.state=s;
     delete this.researching;
+    this.onWorkbenchChanged?.();
     // Snapshot this committed ledger before another synchronous write replaces it.
     if(notify==='now')this.onCommitted?.();
   }
@@ -835,7 +837,10 @@ export class WaveFund {
       throw Error('实时分钟成交、交易日期或资金核对失败');
     const next={...s,revision:s.revision+1,changed:new Date().toISOString(),note};
     const signals=this.publishSignals?this.executionSignals(next,day,s.live?.trades.length??0):[];
-    if(live)next.live=day;
+    if(live){
+      next.live=day;
+      if('readings' in result&&result.readings)this.observedMinute={day,readings:result.readings};
+    }
     else{
       delete next.live;
       day.minuteSelection=frame;
@@ -1163,10 +1168,27 @@ export class WaveFund {
     const since=this.state?.ruleTransitions?.at(-1)?.effectiveDay??'';
     const frame=this.state?.days.findLast(d=>d.date>=since&&d.selectionWatch!==undefined);
     if(frame?.selectionWatch)return {date:frame.date,stocks:frame.selectionWatch};
+    // New clones can start between two month ends. Reuse their own verified replay.
+    const through=this.state?.replayThrough;
+    if(!through||through<since)return;
+    const archive=this.menuHistory();
+    const date=archive?.dates.find(d=>d<=through&&d>=since&&Date.parse(through)-Date.parse(d)<=45*86400000&&archive.hasSignals(d)&&
+      archive.read(d)?.stocks.some(x=>x.evidence?.mechanicalMetrics?.turn===1));
+    if(date&&archive){
+      const board=archive.read(date);
+      if(board?.coverage.status==='complete'&&!isResearchBoard(board))return {date,stocks:board.stocks};
+    }
   }
+  workbenchContext(){
+    this.checkLedger();
+    const s=this.state;
+    const days=s?.days??[];
+    return {days:s?.valuations?days.map(d=>withValuation(d,s.valuations)):days,live:s?.live,prior:s?.minuteEnd,transitions:s?.ruleTransitions,minute:s?.live&&this.observedMinute?.day===s.live?this.observedMinute.readings:undefined};
+  }
+  private observedMinute?:{day:FundDay;readings:import('./morning.js').MorningReadings};
   workbenchSelection(){
     this.checkLedger();
-    const s=this.state,closed=s?.days.at(-1),active=s?.live??closed;
+    const s=this.state,closed=s?.days.at(-1),active=s?.live??(closed&&withValuation(closed,s?.valuations));
     const pending=s?.opening&&s.opening.revision===s.revision&&!s.live?s.opening.orders:active?.pending??[];
     const days=s?.days??[];
     return {id:s?.id,version:s?.version,...(s?.replayThrough?{replayThrough:s.replayThrough}:{}),

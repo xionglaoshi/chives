@@ -547,6 +547,8 @@ export function App(): ReactElement {
         reload();
       } else if (event.type === 'bot.updated') {
         applyBotUpdate(event.bot);
+      } else if (event.type === 'fund.workbench') {
+        window.dispatchEvent(new CustomEvent('chives:fund-changed',{detail:event.botId}));
       } else if (event.type === 'fund.net-values') {
         setBots(current => current.map(bot => {
           const fundNetAssetValue = event.values[bot.id];
@@ -1108,6 +1110,7 @@ export function App(): ReactElement {
               >
                 {dragActive ? <div className="conversation__drop">松开以上传文件</div> : null}
                 {selectedBot && <BotInfoPanel key={selectedBot.id} bot={selectedBot} onUpdate={applyBotUpdate}
+                  onQuoteFund={reference=>openConversationTarget({botId:selectedBot.id,reference})}
                   onOpenDeliverable={openDeliverable}
                   onOpenWorkspaceMap={openWorkspaceMap} memoryRevision={memoryRevision} />}
                 <div className="conversation__body">

@@ -1,3 +1,4 @@
+import {planText} from '../strategies/selection-plan.js';
 import {creationPolicy} from './creation-policy.js';
 import {requireReplay} from '../strategies/creation-history.js';
 import {saveSelectionHistory,type SelectionFrame} from '../strategies/selection-history.js';
@@ -126,6 +127,7 @@ export function readInstalledFund(installationRoot: string, id: string) {
     '```json\n'+JSON.stringify(parameters,null,2)+'\n```','## 策略说明',activePackage.guide].join('\n\n'):activePackage.guide;
   if(!identity.legacy)publishStrategyFile(paths.root,'introduction.md',activePackage.introduction);
   publishStrategyFile(paths.strategy,'strategy.json',rules);
+  publishStrategyFile(paths.strategy,'workbench.json',planText(strategy));
   publishStrategyFile(paths.strategy,'strategy.md',methodGuide+guide);
   return {identity,strategy,manifest,persona:activePackage.persona,introduction:activePackage.introduction,
     duties:activePackage.duties,review:activePackage.review,introVideo:activePackage.introVideo,
@@ -451,6 +453,9 @@ function commitFundInstall(prepared:ReturnType<typeof prepareFundInstall>,contex
     write('strategy/strategy.md',context.publication?.guide??pkg.guide);
     if(pkg.introVideo)prepareFundIntroVideo(staging,pkg.introVideo);
     write('strategy/strategy.json',JSON.stringify(strategy,null,2)+'\n');
+    write('strategy/workbench.json',planText(strategy));
+    if(readFileSync(join(staging,'strategy','workbench.json'),'utf8')!==planText(strategy))
+      throw Error('工作台调研、买卖信号或依据模板回读不一致');
     const scenarios=pkg.ruleCases??pkg.historyCases;
     if(scenarios&&cases){
       mkdirSync(join(staging,'strategy','tests'),{mode:0o700});

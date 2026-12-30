@@ -33,6 +33,7 @@
 .fd .fd-empty {text-align:center;padding:14px 0 4px}
 .fd .fd-up {color:var(--rise)}
 .fd .fd-down {color:var(--color-price-down)}
+.fd em.fd-limited {background:var(--soft);color:var(--muted)}
 .fd em {display:inline-block;font-size:12px;font-weight:520;font-style:normal;vertical-align:middle;color:var(--sea);background:var(--tint);border-radius:6px;padding:2px 7px;white-space:nowrap}
 .fd .fd-row,.fd .fd-bar,.fd .fd-filter,.fd-legend,.fd-legend>div,.fd-pager,.fd-profile {display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .fd .fd-identity {margin:0 2px 14px}
@@ -232,4 +233,55 @@
   .fd .fd-groups {gap:10px;justify-content:space-between}
   .fd .fd-groups button {display:grid;gap:3px;justify-items:center}
   .fd .fd-groups button:last-child {margin-left:0}
+}
+
+/* Evidence stays attached to one stock and one observation, even in a narrow workbench. */
+.fd-proof {overflow-wrap:anywhere}
+.fd-proof-title,.fd-proof footer,.fd-proof-summary {display:flex;align-items:center;gap:16px}
+.fd-proof-title,.fd-proof footer {justify-content:space-between;font-size:13px;color:var(--muted);flex-wrap:wrap}
+.fd-proof-summary {background:var(--tint);border-radius:14px;margin:18px 0 22px;padding:16px}
+.fd-proof-summary>div:first-child {text-align:center;flex:none;color:var(--sea);min-width:96px}
+.fd-proof-summary strong {font-size:28px;line-height:1.3;display:block}
+.fd-proof-summary strong small {font-size:16px;color:inherit}
+.fd-proof-summary span {font-size:12px}
+.fd .fd-proof h3 {font-size:15px;margin:22px 0 6px}
+.fd .fd-proof p {margin:4px 0 0;line-height:1.7}
+.fd-proof-section {margin-top:22px}
+.fd-check {display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) 56px;gap:14px;align-items:center;padding:14px 0;border-top:1px solid var(--rule);font-size:13px}
+.fd-check :is(dt,p) {color:var(--muted)}
+.fd-check :is(dl,dd) {margin:0}
+.fd-check dl>div {display:grid;grid-template-columns:2.5em 1fr;gap:4px;padding:2px 0}
+.fd-check>span {padding:4px 6px;background:var(--soft);border-radius:7px;font-size:12px;text-align:center}
+.fd-check>span[data-result=yes] {color:var(--sea);background:var(--tint)}
+.fd-check>span[data-result=unknown] {color:var(--muted);background:none;border:1px dashed var(--rule)}
+.fd-proof footer {position:sticky;bottom:-32px;margin-top:12px;border-top:1px solid var(--rule);padding:14px 0;background:var(--surface)}
+.fd-proof footer span {flex:1 1 120px}
+.fd-proof footer .fd-black {flex:none}
+.fd-positions td:not(:first-child) small {color:inherit;opacity:.82}
+@container dashboard (max-width:540px) {
+  .fd-check {grid-template-columns:minmax(0,1fr) 56px;gap:6px 12px}
+  .fd-check dl {grid-column:1/-1}
+  .fd-check>span {grid-column:2;grid-row:1;align-self:start}
+  .fd-proof-summary {padding:12px;gap:12px;align-items:flex-start}
+  .fd-proof-summary>div:first-child {min-width:76px}
+  .fd-proof-title,.fd-proof footer {gap:8px}
+  .fd-proof footer .fd-black {padding:9px 12px}
+  .fd .fd-positions thead {position:absolute;clip-path:inset(50%);height:1px;width:1px;overflow:hidden}
+  .fd .fd-positions tbody tr {display:grid;grid-template-columns:1fr auto auto;gap:8px 12px;align-items:center;padding:12px 0;border-top:1px solid var(--rule)}
+  .fd .fd-positions tbody td {display:block;border:none;padding:0;text-align:left}
+  .fd .fd-positions td:first-child {grid-row:1;grid-column:1/3}
+  .fd .fd-positions td:nth-child(5) {grid-row:1;grid-column:3;text-align:right}
+  .fd .fd-positions td:nth-child(4) {text-align:right}
+  .fd-positions td::before {color:var(--muted);display:block;font-size:11px;margin-bottom:3px}
+  .fd-positions td:nth-child(2)::before {content:'持股数 / 仓位'}
+  .fd-positions td:nth-child(3)::before {content:'现价 / 成本价'}
+  .fd-positions td:nth-child(4)::before {content:'总浮盈亏 / 收益率'}
+}
+@container dashboard (max-width:345px) {
+  .fd-proof-summary {display:block}
+  .fd-proof-summary>div:first-child {display:flex;gap:10px;align-items:center;margin-bottom:8px}
+  .fd .fd-positions tbody tr {grid-template-columns:1fr auto}
+  .fd .fd-positions td:first-child {grid-column:1}
+  .fd .fd-positions td:nth-child(5) {grid-column:2}
+  .fd .fd-positions td:nth-child(4) {grid-column:1/-1;text-align:left}
 }

@@ -1,6 +1,7 @@
 import {afterEach,expect,it,vi} from 'vitest';
 import {act,cleanup,fireEvent,render,screen,within} from '@testing-library/react';
 import {jsonResponse,makeBot} from './testUtils';
+import {FundSignals} from '../src/components/FundSignals';
 import {FundDashboard,Ledger} from '../src/components/FundDashboard';
 import {ArchiveButton} from '../src/components/FundArchive';
 
@@ -187,7 +188,7 @@ it('displays a verified research count while the morning execution snapshot is i
   fireEvent.click(await screen.findByRole('button',{name:/正在调研\s*2/}));
   expect(await screen.findByText('样本甲')).toBeTruthy();
   expect(screen.getByText('最近触板')).toBeTruthy();
-  expect(screen.getByText(facts.researchInfo)).toBeTruthy();
+  expect(screen.queryByText(facts.researchInfo)).toBeNull();
   expect(screen.queryByText('待核')).toBeNull();
   expect(screen.queryByText(/完整选股快照暂缺/)).toBeNull();
 });
@@ -204,4 +205,71 @@ it('keeps the archive and its research tab open when Escape closes the nested st
   expect(screen.queryByRole('dialog',{name:/样本股/})).toBeNull();
   expect(screen.getByRole('dialog',{name:'Bot档案'})).toBeTruthy();
   expect(within(tabs).getByRole('button',{name:'正在调研'}).getAttribute('aria-pressed')).toBe('true');
+});
+
+it('refreshes the current Bot on a committed event and quotes the updated evidence without sending',async()=>{
+  dialog();
+  let reads=0;
+  const select=vi.fn();
+  vi.stubGlobal('fetch',async(input:string)=>{
+    const url=new URL(input,'http://localhost');
+    if(url.searchParams.get('view')==='pulse')return jsonResponse(pulse);
+    const hits=++reads;
+    const proof={hits,total:5,asOf:date,version:'1',source:'策略快照',reason:'观察范围内出现突破',
+      order:'尚未下单',next:'等量比确认',checks:[{stage:'买入',label:'收盘价',actual:'12.3 元',target:'> 11 元',why:'确认动量',passed:true}]};
+    return jsonResponse({complete:true,counts:{research:1,plans:1,sell:0,exits:0,trades:0,ordered:0,qualified:0},
+      total:1,rows:[{code:'600001.SH',name:'样本乙',category:'等待买点',price:12.3,proof}]});
+  });
+  render(<FundDashboard bot={bot} select={select} diagnostics={null}/>);
+  expect(await screen.findByText('1 / 5')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:/依据/}));
+  expect(screen.getByText('确认动量')).toBeTruthy();
+  vi.useFakeTimers();
+  try{
+    const commit=(id:string)=>window.dispatchEvent(new CustomEvent('chives:fund-changed',{detail:id}));
+    commit('another_fund');
+    await act(()=>vi.advanceTimersByTimeAsync(200));
+    expect(reads).toBe(1);
+    commit(bot.id);commit(bot.id);
+    await act(()=>vi.advanceTimersByTimeAsync(200));
+    expect(reads).toBe(2);
+    expect(screen.getByText('2 / 5')).toBeTruthy();
+  }finally{vi.useRealTimers();}
+  expect(select).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button',{name:'在会话里引用'}));
+  expect(select).toHaveBeenCalledOnce();
+  expect(select.mock.calls[0]![0]).toContain('确认动量');
+  expect(select.mock.calls[0]![0]).toContain('版本 1');
+  expect(select.mock.calls[0]![0]).toMatch(/样本乙 600001.SH.*计划买入[\s\S]*收盘价 12.3 元.*> 11 元[\s\S]*等量比确认[\s\S]*尚未下单/);
+});
+
+it('keeps shares, cost, floating P&L and missing quotes distinct, reads a holding only on request',async()=>{
+  dialog();
+  const holdings:string[]=[];
+  vi.stubGlobal('fetch',async(input:string)=>{
+    const u=new URL(input,'http://localhost');
+    const pos={code:'600001.SH',name:'持股甲',shares:100,cost:900,close:10,bought:date,trend:'跟踪'};
+    if(u.searchParams.get('view')==='pulse')return jsonResponse({...pulse,last:{...day,positions:[pos,
+      {...pos,name:'持股乙',code:'600002.SH',close:0,shares:100.375}]}});
+    if(u.searchParams.get('group')==='holding')holdings.push(u.searchParams.get('q')!);
+    return jsonResponse({complete:true,counts:{research:0,plans:0,sell:0,exits:0,trades:0},rows:[],total:0});
+  });
+  render(<FundDashboard bot={bot} select={vi.fn()} diagnostics={null}/>);
+  const row=(await screen.findByText('持股甲')).closest('tr')!;
+  for(const text of ['100 股','10.00','9.0000','+100.00 元','+11.11%'])expect(row.textContent).toContain(text);
+  expect(screen.getByText('持股乙').closest('tr')!.textContent).not.toContain('-900');
+  expect(screen.getByText('持股乙').closest('tr')!.textContent).toContain('100.375 股');
+  expect(holdings).toEqual([]);
+  fireEvent.click(within(row).getByRole('button',{name:/依据/}));
+  expect(await screen.findByText('该股票已不在当前持仓中。')).toBeTruthy();
+  expect(holdings).toEqual(['600001.SH']);
+});
+
+it('distinguishes unavailable minute readings from a measured zero',()=>{
+  const stock={name:'观察样本',code:'600001.SH',category:'主板观察'};
+  const proof={hits:0,total:1,asOf:date,source:'交易日历',reason:'触及涨停',next:'等下一时段',order:'尚未下单',version:'1',
+    checks:[{stage:'买入' as const,label:'量比',actual:'待核',target:'> 1',why:'早盘观测',passed:null}]};
+  render(<FundSignals stock={stock} proof={proof} group="正在调研" stale={false} onQuote={undefined}/>);
+  expect(screen.getByText('买入信号待观测')).toBeTruthy();
+  expect(screen.queryByText('买入信号满足')).toBeNull();
 });

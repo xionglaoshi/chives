@@ -720,8 +720,9 @@ def technical_rows(key):
     metrics=declared.get(key,("",{}))[1]
     items=[technical_stock(key,i,code,*rankings[key],metrics) for i,code in enumerate(codes)]
     for i,item in enumerate(items):
-        if "可买入" in item["events"] or item["code"] in opening_case_symbols:
+        if item["events"] or item["code"] in opening_case_symbols:
             item["entryChecks"]=pool.entry_evidence(i,number)+technical[key].entry_evidence(i,number)
+            item["exitChecks"]=technical[key].exit_evidence(i,number)
     if declared.get(key,("",{}))[0]=="v17" and "w17_gate" in metrics:
         from fund_surprise import screen
         try:
@@ -757,14 +758,14 @@ def evaluate(key,code,evaluator,*inputs):
         variant_decisions[(variant,code)]=(assessed[entry_index],assessed[3] if key=="value" else None)
         detailed=code in opening_case_symbols or (code in diagnosis_symbols and
                   (diagnosis_key==variant or variant in component_financial))
-        if detailed or (not diagnosis_key and assessed[entry_index]):
+        if detailed or (not diagnosis_key and (assessed[entry_index] or assessed[0])):
             trace=financial_traces[(variant,code)]=Conditions()
             evaluator(*inputs,trace=trace,**parameters)
     if code in opening_case_symbols or (diagnosis_key==key and code in diagnosis_symbols):
         trace=financial_traces[(key,code)]=Conditions()
         return evaluator(*inputs,trace=trace)
     result=evaluator(*inputs)
-    if not diagnosis_key and result[entry_index]:
+    if not diagnosis_key and (result[entry_index] or result[0]):
         trace=financial_traces[(key,code)]=Conditions()
         return evaluator(*inputs,trace=trace)
     return result
@@ -816,18 +817,19 @@ def assess_imported_variants(executor,code,row,watch,score):
             continue
         trace.state("买入","导入快照达到日期和买入要求",bool(buy))
         variant_decisions[(variant,code)]=(buy,None)
-        if (not diagnosis_key and buy) or (diagnosis_key==variant or variant in component_financial) and code in diagnosis_symbols:
+        if (not diagnosis_key and (watch or buy)) or (diagnosis_key==variant or variant in component_financial) and code in diagnosis_symbols:
             financial_traces[(variant,code)]=trace
 
 
 def attach_financial_entry_checks(key, rows):
     for row in rows:
         code=row["code"]
-        if "可买入" not in row["events"] and code not in opening_case_symbols:
+        if not row["events"] and code not in opening_case_symbols:
             continue
         trace=financial_traces.get((key,code))
         if trace is not None:
             row["entryChecks"]=pool.entry_evidence(idx[code],number)+trace.entry_evidence(0,number)
+            row["exitChecks"]=trace.exit_evidence(0,number)
 
 # 财务与行业快照按可用日及数据来源验收。缺字段时保持待补。
 file=args.fundamentals / (day+".json")
@@ -894,7 +896,7 @@ for key in sorted(financial_keys & registered_executors):
                 external.update(fscore=score,netAssets=row["book"],pbSectorPct=row["pbSectorPct"],
                                 fscoreChecks={k:row[k] for k in ("positiveRoa","positiveCfo","roaImproved","cfoExceedsProfit",
                                     "leverageReduced","liquidityImproved","noEquityIssuance","marginImproved","turnoverImproved")})
-            if (diagnosis_key==key and code in diagnosis_symbols) or (not diagnosis_key and buy):
+            if (diagnosis_key==key and code in diagnosis_symbols) or (not diagnosis_key and (watch or buy or sell)):
                 trace=financial_traces[(key,code)]=Conditions()
                 trace.state("观察","导入快照达到观察要求",watch)
                 trace.state("买入","导入快照达到日期和买入要求",buy)
@@ -1301,7 +1303,7 @@ for variant,spec in native_variants.items():
     result[variant],metadata[variant]=screen(day,cutoff,monthly,prior_month_end,statements,universe,
         codes,eligible,industries if industry_rows is not None else {},c,stock,spec["turnaround"],spec["nativeParameters"]["minimumScore"])
     for row in result[variant]:
-        if "可买入" in row["events"] or row["code"] in diagnosis_symbols|opening_case_symbols:
+        if row["events"] or row["code"] in diagnosis_symbols|opening_case_symbols:
             evidence=row["evidence"]
             metrics=evidence["mechanicalMetrics"]
             trace=financial_traces[variant,row["code"]]=Conditions()

@@ -1,3 +1,4 @@
+import {projectSelection,type SignalSource} from './selection-signals.js';
 import {surpriseGate} from './surprise.js';
 import type {FollowUp} from './fund-local-study.js';
 import {createHash} from 'node:crypto';
@@ -71,14 +72,19 @@ export function publicSelection(report:Report,source?:ScreenSource){
 
 // Current research can have a different source and time window than the settled order book.
 export type Observation={codes:string[];read:()=>FollowUp[];touch?:boolean;ready?:boolean;info?:string};
-export function workbenchRows(report:Report,reader:ScreenSource,query:URLSearchParams,observation?:Observation){
+export function workbenchRows(report:Report,reader:ScreenSource,query:URLSearchParams,observation?:Observation,context?:SignalSource){
   const group=query.get('group')??'plans';
   const search=(query.get('q')??'').trim().slice(0,48).toUpperCase();
   const filter=query.get('filter')??'';
   const page=Math.max(0,Math.min(100000,Math.trunc(Number(query.get('page'))||0)));
   const limit=query.get('brief')==='1'?4:20;
   const day=report.last;
-  const view=publicSelection(report,reader);
+  let board:WaveDay|undefined;
+  const view=publicSelection(report,source=>{
+    const screen=reader(source);
+    if(screen?.date===source.last?.date)board=screen?.board;
+    return screen;
+  });
   const current=day?.positions??[],pending=day?.pending??[];
   const buys=pending.filter(p=>p.side==='买入');
   const sells=new Map(pending.filter(p=>p.side==='卖出').map(p=>[p.code,{...p,category:'待卖出'}]));
@@ -109,7 +115,16 @@ export function workbenchRows(report:Report,reader:ScreenSource,query:URLSearchP
     return {name,code,category,...{price:s.price,change:s.change,volumeRatio:s.volumeRatio,evidence:s.evidence,checks:s.entryChecks,events:s.events,reason:s.reason}};
   };
   let rows:Item[]=[];
-  if(group==='research'&&observation?.touch)rows=observation.read();
+  const selection=context?projectSelection(context,view?.entries??[],board?.stocks??day?.evidence??[],
+    observation?.read()??[],pending,current):undefined;
+  if(selection){
+    counts.research=selection.research.length;
+    counts.plans=selection.plans.length;
+    counts.qualified=selection.plans.filter(s=>s.category==='已达买点').length;
+    counts.sell=selection.sell.length;
+  }
+  if(selection&&(group==='research'||group==='plans'||group==='sell'||group==='holding'))rows=selection[group];
+  else if(group==='research'&&observation?.touch)rows=observation.read();
   else if(group==='research'){
     const tracked=new Map(observation?.read().map(row=>[row.code,row]));
     rows=(view?.research??[]).map(({code})=>{

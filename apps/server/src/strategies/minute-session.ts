@@ -168,7 +168,8 @@ export async function liveSession(s:MinuteSession){
     if(depth.has(k)||m>at||m<571||!verifiedBook(tick))throw Error('分钟盘口序号或内容异常');
     depth.set(k,tick);
   }
-  const {account:end,equity,events}=minuteDay(tape,rule,limits,opening,at,depth);
+  const decision=minuteDay(tape,rule,limits,opening,at,depth);
+  const {account:end,equity,events}=decision;
   if(saved&&!isDeepStrictEqual(events.slice(0,saved.events.length),saved.events))throw Error('已记录的交易决定发生变化');
   const decisions=saved?.decisions??[];
   if(scan&&at>=rule.start&&!missing&&pool.filter(c=>snapshot[c]).length>=pool.length*.95)decisions.push(at);
@@ -178,9 +179,20 @@ export async function liveSession(s:MinuteSession){
   const checkpoint:RecordOfDay={date,through:at,anchor,stream,events,decisions,note,sentAt:Date.now(),
     requested:neededQuotes(events,at),books:saved?.books??[]};
   if(!current())return;
-  const {day,frame:selection}=settleMinute(tape,depth,rule,limits,minuteNames(repo),last,events,end,equity,Math.round(benchmark*100),{at,complete});
+  const {day,frame:selection,readings}=settleMinute(tape,depth,rule,limits,minuteNames(repo),last,events,end,equity,Math.round(benchmark*100),{at,complete});
   if(!current())return;
   mkdirSync(dir,{recursive:true,mode:0o700});
   save(file,checkpoint);
-  return {day,frame:selection,end,note,live:at<900};
+  if(readings&&'heldReading' in decision&&decision.heldReading)readings.held=decision.heldReading;
+  if(readings&&scan&&at>=rule.start){
+    // Reuse the quotes obtained by the prefilter. Quotes can explain an emerging
+    // signal but must never stand in for a completed bar or authorize a trade.
+    for(const code of pool){
+      const q=snapshot[code],ref=refs[code];
+      if(!q||!ref||readings.stocks.has(code)||!ref.hit||ref.hit>rule.limitDays||q.prev<=0||q.price<=0)continue;
+      readings.stocks.set(code,{quote:1,price:q.price,gain:100*(q.price/q.prev-1),
+        gap:100*(q.open/q.prev-1),cap:q.price*ref.total/1e8,up:q.up});
+    }
+  }
+  return {day,frame:selection,end,note,live:at<900,readings};
 }

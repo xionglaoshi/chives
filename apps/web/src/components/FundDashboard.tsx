@@ -1,6 +1,7 @@
 import {createContext,useCallback,useContext,useEffect,useId,useLayoutEffect,useRef,useState,type CSSProperties,type ReactNode} from 'react';
 import {createPortal} from 'react-dom';
-import type {BotSummary,WaveStock} from '@chives/server/protocol';
+import {FundSignals} from './FundSignals';
+import type {BotSummary,WaveStock,FundSignalProof} from '@chives/server/protocol';
 import {formatStrategyComparison} from './strategyChecks';
 import {desk} from './deskApi';
 import {displayPeriod,periods,startOfPeriod} from './fundPeriods';
@@ -180,9 +181,37 @@ export function Curve({bot,data,inspect}:{bot:BotSummary;data:Pulse;inspect:(dat
   </>;
 }
 
-export function Holdings({day,pulse,inspect,select}:{day:Day;pulse?:Pulse;inspect?:(date:string)=>void;select?:Quote|undefined}){
+export function useFundUpdates(id:string){
+  const [tick,refresh]=useState(0);
+  useEffect(()=>{
+    let pending:number|undefined;
+    const update=()=>{
+      if(document.hidden||pending!=null)return;
+      pending=window.setTimeout(()=>{pending=undefined;refresh(v=>v+1);},120);
+    };
+    const committed=(e:Event)=>{if((e as CustomEvent<string>).detail===id)update();};
+    const timer=window.setInterval(update,60000);
+    window.addEventListener('chives:fund-changed',committed);
+    document.addEventListener('visibilitychange',update);
+    window.addEventListener('online',update);
+    return ()=>{
+      window.clearInterval(timer);
+      window.clearTimeout(pending);
+      window.removeEventListener('chives:fund-changed',committed);
+      document.removeEventListener('visibilitychange',update);
+      window.removeEventListener('online',update);
+    };
+  },[id]);
+  return {tick,refresh};
+}
+
+export function Holdings({day,pulse,inspect,select,id,tick=0}:{day:Day;id?:string;tick?:number;pulse?:Pulse;inspect?:(date:string)=>void;select?:Quote|undefined}){
   const {positions,equity:estate}=day;
-  const value=positions.some(p=>p.close==null)?null:positions.reduce((s,p)=>s+p.shares*p.close!,0);
+  const [code,open]=useState('');
+  const detail=useDeskView<Selection>(code&&id?funds(id,'selection&group=holding&q='+encodeURIComponent(code)):'',tick);
+  const selected=detail.data?.rows.find(r=>r.code===code);
+  const priced=(p:Position)=>p.close!=null&&p.close>0&&!day.gaps.some(reason=>reason.includes(p.code.slice(0,6)));
+  const value=positions.some(p=>!priced(p))?null:positions.reduce((s,p)=>s+p.shares*p.close!,0);
   const weight=estate&&value!==null?value/estate*100:null;
   return <>
     <header className="fd-row"><h3>{pulse?'当前持仓':'当日持仓'} <em>{positions.length?positions.length+' 只':'空仓'}</em></h3>
@@ -193,29 +222,32 @@ export function Holdings({day,pulse,inspect,select}:{day:Day;pulse?:Pulse;inspec
     </div>
     {pulse?.last?.receivable?<p className="fd-muted">另有应收分红 {amount(pulse.last.receivable)} 元</p>:null}
     {!!day.gaps.length&&<p role="status">待补估值&#x3000;{day.gaps.join('、')}</p>}
-    {positions.length>0&&<div className="fd-scroll"><table className="fd-table">
-      <thead><tr><th>股票</th><th>仓位 / 股数</th><th>现价 / 成本</th><th>浮动盈亏</th><th>持仓状态</th></tr></thead>
+    {positions.length>0&&<div className="fd-scroll"><table className="fd-table fd-positions">
+      <thead><tr><th>股票</th><th>持股数 / 仓位</th><th>现价 / 成本价</th><th>总浮盈亏 / 收益率</th>{id&&<th aria-label="持仓依据"/>}</tr></thead>
       <tbody>{positions.map(p=>{
-        const total=p.close==null?null:p.shares*p.close;
-        const profit=rate(total,p.cost);
+        const total=priced(p)?p.shares*p.close!:null;
+        const profit=rate(total,p.cost),gain=total==null?null:total-p.cost;
         return <tr key={p.code}>
-          <td><StockQuoteLink code={p.code} name={p.name}/>{select&&<button className="fd-link" onClick={()=>select(p.name+' '+p.code+' 的持仓依据')}>问 Bot</button>}</td>
-          <td>{total!=null&&estate?amount(total/estate*100,1)+'%':'—'}<small>{amount(p.shares,0)} 股</small></td>
-          <td>{amount(p.close)}<small>{amount(p.shares?p.cost/p.shares:null)}</small></td>
-          <td className={tone(profit)}>{pct(profit)}<small>{amount(total==null?null:total-p.cost)} 元</small></td>
-          <td>{p.trend}{p.bought&&<small>{p.bought}</small>}{p.lockedDistributions?.map(d=><small key={d.action.id}>{d.shares} 股待上市 · {d.action.listingDate}</small>)}</td>
+          <td><StockQuoteLink code={p.code} name={p.name}/>{p.bought&&<small>{p.bought} 买入</small>}
+            {p.lockedDistributions?.map(d=><small key={d.action.id}>{d.shares} 股待上市 · {d.action.listingDate}</small>)}</td>
+          <td title={p.shares+' 股'}>{p.shares.toLocaleString('zh-CN',{maximumFractionDigits:4})} 股<small>{total!=null&&estate?amount(total/estate*100,1)+'%':'—'}</small></td>
+          <td>{amount(priced(p)?p.close:null)}<small>{amount(p.shares?p.cost/p.shares:null,4)}</small></td>
+          <td className={tone(gain)}>{gain!=null&&gain>0?'+':''}{amount(gain)} 元<small>{pct(profit)}</small></td>
+          {id&&<td><button className="fd-link" title={p.trend} onClick={()=>open(p.code)}>依据 ›</button></td>}
         </tr>;
       })}</tbody>
     </table></div>}
+    {code&&id&&(selected?<Entry id={id} row={selected} group="holding" close={()=>open('')} select={select}/>:
+      <Overlay title="持仓依据" close={()=>open('')}>{detail.data?'该股票已不在当前持仓中。':detail.waiting}</Overlay>)}
   </>;
 }
 
-type Item={code:string;name:string;category:string;date?:string;reason?:string;price?:number|null;change?:number|null;volumeRatio?:number|null;
+type Item={proof?:FundSignalProof;code:string;name:string;category:string;date?:string;reason?:string;price?:number|null;change?:number|null;volumeRatio?:number|null;
   events?:string[];checks?:WaveStock['entryChecks'];evidence?:WaveStock['evidence'];basis?:number;profit?:number|null;times?:number;
   realizedPnl?:number;budget?:number;status?:string;shares?:number;signal?:string;side?:string};
 const groups={research:'正在调研',plans:'计划买入',sell:'等待卖出',exits:'已卖出',trades:'调仓记录'};
 export type Group=keyof typeof groups;
-const filters={research:[],plans:['等待买点','已达买点','待执行'],sell:[],exits:['盈利','亏损'],trades:['买入','卖出','未成交']};
+const filters={research:[],plans:['等待买点','已达买点','买入受限','待执行'],sell:['出现信号','退出信号','待卖出'],exits:['盈利','亏损'],trades:['买入','卖出','未成交']};
 type Counts=Record<Group|'ordered'|'qualified',number>;
 type Selection={date?:string;gate?:string;complete:boolean;researchReady?:boolean;researchInfo?:string;touch?:boolean;total:number;rows:Item[];counts:Counts};
 export type Brief={id:string;date:string;live:boolean;positions:number;counts:Counts;complete:boolean};
@@ -234,7 +266,7 @@ export function FundWelcome({id,name,brief,draft,ask}:{id:string;name:string;bri
       {today&&n?<><p>{today.positions?'当前持有 '+today.positions+' 只股票。':'当前空仓。'}
         {n.sell?'有 '+n.sell+' 只股票等待卖出或减仓。':''}</p>
         <p>{today.complete&&n.research>0?'正在调研 '+n.research+' 只股票。':''}
-          {n.plans?'计划买入 '+n.plans+' 只股票。':'暂无计划买入股票。'}
+          {n.plans?'有 '+n.plans+' 只股票出现买入信号或委托。':'暂无计划买入股票。'}
           {n.ordered?'其中 '+n.ordered+' 笔买单待执行。':''}</p></>:<p>可以问我选股理由、调仓时机和收益变化。</p>}
       {questions.map(text=><button key={text} onClick={()=>ask(draft?draft.trimEnd()+'\n'+text:text)} title="放入输入框，确认后发送">{text} <span>↗</span></button>)}
       <small>数据来自本机模拟账本 · 不连接真实券商</small>
@@ -256,7 +288,12 @@ function Deal({trade:t}:{trade:Trade&{realizedPnl?:number}}){
     <Decision value={t.matching?.draw??t.draw}/>
   </article>;
 }
-function Entry({row:r,group,close,select,id}:{row:Item;group:Group;close:()=>void;select?:Quote|undefined;id:string}){
+function Entry({row:r,group,close,select,id,stale=false}:{row:Item;group:Group|'holding';stale?:boolean;close:()=>void;select?:Quote|undefined;id:string}){
+  const title=group==='holding'?'当前持仓':groups[group];
+  if(r.proof)return <Overlay title={r.name+' · '+r.category} close={close}>
+    <FundSignals stock={r} proof={r.proof} group={title} stale={stale}
+      onQuote={select?value=>{close();select(value);}:undefined}/>
+  </Overlay>;
   const m=r.evidence?.mechanicalMetrics;
   const data:[string,Maybe][]=[[m?.limitPrice?'触板日收盘':'股价',r.price],['涨停价',m?.limitPrice],['量比',r.volumeRatio],['五日高点',m?.high5??r.evidence?.recentHigh5],
     ['财务评分',r.evidence?.fscore],['上期评分',r.evidence?.previousFscore],['市净率',m?.pb],['盈利意外',r.evidence?.sue],
@@ -264,14 +301,14 @@ function Entry({row:r,group,close,select,id}:{row:Item;group:Group;close:()=>voi
   return <Overlay title={r.name+' · '+r.category} close={close}>
     <StockQuoteLink name={r.name} code={r.code}/>
     {group==='trades'?<Deal trade={r as Trade&Item}/>:<>
-      <p>{r.reason||r.events?.join('、')||reasons[group]}</p>
+      <p>{r.reason||r.events?.join('、')||(group==='holding'?'当前持仓':reasons[group])}</p>
       <div className="fd-figures">{data.filter(([,v])=>v!=null).map(([label,v])=><div key={label}>{label}<b>{amount(v)}</b></div>)}</div>
       {r.checks?.map((check,i)=><div className="fd-entry" key={i}>
         <b>{check.label} · {check.passed==null?'待核':check.passed?'通过':'未通过'}</b>
         <p>{formatStrategyComparison(check)}</p></div>)}
       {group==='exits'&&<Ledger id={id} group="trades" initialSearch={r.code}/>}
     </>}
-    {select&&<button className="fd-black" onClick={()=>{close();select(r.name+' '+r.code+' · '+groups[group]+' · '+(r.date??'')+' '+(r.reason??r.category));}}>在会话里引用</button>}
+    {select&&<button className="fd-black" onClick={()=>{close();select(r.name+' '+r.code+' · '+title+' · '+(r.date??'')+' '+(r.reason??r.category));}}>在会话里引用</button>}
   </Overlay>;
 }
 export function Ledger({id,group,brief=false,tick=0,initialSearch='',update,select}:{id:string;group:Group;brief?:boolean;tick?:number;initialSearch?:string;
@@ -284,7 +321,9 @@ export function Ledger({id,group,brief=false,tick=0,initialSearch='',update,sele
   useEffect(()=>{if(data)update?.(data);},[data,update]);
   const touch=group==='research'&&data?.touch;
   const options=touch?['主板观察','范围外']:filters[group];
-  const exit=group==='exits',trade=group==='trades',orders=group==='sell',pages=Math.ceil((data?.total??0)/20);
+  const exit=group==='exits',trade=group==='trades',orders=group==='sell',plans=group==='plans',pages=Math.ceil((data?.total??0)/20);
+  const current=row?.proof?data?.rows.find(x=>x.code===row.code):row;
+  useEffect(()=>{if(data&&!brief&&page>0&&page>=pages)go(Math.max(0,pages-1));},[brief,page,pages,data]);
   return <>
     {!brief&&!!(data?.total||query||filter||q)&&<div className="fd-filter">
       <input type="search" placeholder="股票名称或代码" aria-label="筛选股票" value={query} onChange={e=>search(e.target.value)}/>
@@ -293,19 +332,17 @@ export function Ledger({id,group,brief=false,tick=0,initialSearch='',update,sele
       {data&&<small>共 {data.total} {trade?'笔':'只'}</small>}
     </div>}
     {!data?waiting:<>
-      {(!!data.rows.length||group==='research'&&data.researchReady===false)&&<p className="fd-fine">{group==='research'&&data.researchInfo?data.researchInfo:
-        data.gate&&['research','plans'].includes(group)?data.gate+'，暂停新开仓。等待买点的股票仍在跟踪。':
-        !data.complete&&['research','plans'].includes(group)?'当日完整选股快照暂缺，仅显示账本可核实的记录。':reasons[group]}</p>}
       {data.rows.length?<div className="fd-scroll"><table className="fd-table">
         <thead><tr><th>股票</th><th>{exit?'最后卖出':trade?'日期 / 方向':touch?'范围':'阶段'}</th>
-          <th>{exit?'累计盈亏':trade?'成交价 / 股数':orders?'卖出依据':touch?'触板日收盘':'股价 / 量比'}</th>
-          <th>{exit?'卖出次数':trade?'执行结果':touch?'最近触板':group==='research'?'观察日':'信号日'}</th><th aria-label="查看"/></tr></thead>
+          <th>{exit?'累计盈亏':trade?'成交价 / 股数':orders?'卖出信号':plans?'买入信号':touch?'触板日收盘':'参考股价'}</th>
+          <th>{exit?'卖出次数':trade?'执行结果':touch?'最近触板':group==='research'?'观察日':'信号时点'}</th><th aria-label="查看"/></tr></thead>
         <tbody>{data.rows.map((r,i)=><tr key={i}>
           <td><StockQuoteLink name={r.name} code={r.code}/></td>
-          <td>{trade||exit?r.date:<em>{r.category}</em>}{trade&&<small>{r.side}</small>}</td>
+          <td>{trade||exit?r.date:<em className={['买入受限','范围外','仅跟踪'].includes(r.category)?'fd-limited':undefined}>{r.category}</em>}{trade&&<small>{r.side}</small>}</td>
           <td>{exit?<span className={tone(r.profit)}>{amount(r.profit)}<small>{r.profit!=null&&r.basis?pct(r.profit/r.basis):r.category}</small></span>
             :trade?<>{r.price==null?'—':amount(r.price,4)}<small>{r.shares} 股</small></>
-            :orders?r.signal:r.budget!=null?'预算 '+amount(r.budget):touch?amount(r.price):<>{amount(r.price)} / {amount(r.volumeRatio)}</>}</td>
+            :(plans||orders)&&r.proof?<><b>{r.proof.total?r.proof.hits+' / '+r.proof.total:'已委托'}</b>
+              <small>{r.budget!=null?'预算 '+amount(r.budget):orders&&r.shares?amount(r.shares,0)+' 股':amount(r.price)+' 元'}</small></>:amount(r.price)}</td>
           <td>{exit?r.times+' 笔':trade?<>{r.status}{r.realizedPnl!=null&&<small className={tone(r.realizedPnl)}>{amount(r.realizedPnl)} 元</small>}</>:r.signal??r.date??data.date}</td>
           <td><button className="fd-link" onClick={()=>detail(r)}>{trade||exit?'明细':'依据'} ›</button></td>
         </tr>)}</tbody>
@@ -313,7 +350,7 @@ export function Ledger({id,group,brief=false,tick=0,initialSearch='',update,sele
       {pages>1&&!brief&&<div className="fd-pager"><button className="fd-btn" disabled={!page} onClick={()=>go(page-1)}>上一页</button>
         {page+1} / {pages}<button className="fd-btn" disabled={page+1>=pages} onClick={()=>go(page+1)}>下一页</button></div>}
     </>}
-    {row&&<Entry id={id} row={row} group={group} close={()=>detail(undefined)} select={select}/>}
+    {row&&<Entry id={id} row={current??row} stale={!current} group={group} close={()=>detail(undefined)} select={select}/>}
   </>;
 }
 function SelectionCard({id,tick,select,pulse,report}:{id:string;tick:number;select:Quote|undefined;pulse:Pulse|undefined;report:((v:Brief)=>void)|undefined}){
@@ -330,7 +367,7 @@ function SelectionCard({id,tick,select,pulse,report}:{id:string;tick:number;sele
     </nav>
     <Ledger key={group} id={id} group={group} brief update={update} tick={tick} select={select}/>
     {more&&<Overlay title={groups[group]} close={()=>show(false)}>
-      <Ledger id={id} group={group} select={select?(label)=>{show(false);select(label);}:undefined}/>
+      <Ledger id={id} group={group} tick={tick} select={select?(label)=>{show(false);select(label);}:undefined}/>
     </Overlay>}
   </section>;
 }
@@ -404,13 +441,7 @@ function Operations({bot,data,enter,roster,refresh}:Pick<DashboardProps,'bot'|'r
   </div>;
 }
 export function FundDashboard({bot,select,diagnostics,report,enter,roster}:DashboardProps){
-  const [tick,refresh]=useState(0);
-  useEffect(()=>{
-    const update=()=>{if(!document.hidden)refresh(v=>v+1);};
-    const timer=setInterval(update,60000);
-    document.addEventListener('visibilitychange',update);
-    return ()=>{clearInterval(timer);document.removeEventListener('visibilitychange',update);};
-  },[]);
+  const {tick,refresh}=useFundUpdates(bot.id);
   const {data,waiting}=useDeskView<Pulse>(funds(bot.id,'pulse'),tick);
   const [date,inspect]=useState(''),[tab,switchTab]=useState<typeof extra[number]>(extra[0]);
   const day=data?.last;
@@ -423,10 +454,10 @@ export function FundDashboard({bot,select,diagnostics,report,enter,roster}:Dashb
       {data.minuteIssue&&<p className="fd-muted" role="status">{data.minuteIssue}，系统将重试，缺少依据时不成交。</p>}
       {data.status!=='running'&&data.note&&<p className="fd-muted">{data.minutePending?'点击恢复运行即可开始分钟模拟。':data.note}</p>}
       <section className="fd-card fd-main" aria-label="业绩曲线"><Figures data={data}/><Curve bot={bot} data={data} inspect={inspect}/></section>
-      {day&&<section className="fd-card"><Holdings day={day} pulse={data} inspect={inspect} select={select}/></section>}
+      {day&&<section className="fd-card"><Holdings id={bot.id} tick={tick} day={day} pulse={data} inspect={inspect} select={select}/></section>}
       {date&&<History id={bot.id} pulse={data} start={date} close={()=>inspect('')}/>}
     </TrendScope>}
-    <SelectionCard key={bot.id} id={bot.id} tick={tick} select={select} pulse={data} report={report}/>
+    <SelectionCard key={'selection/'+bot.id} id={bot.id} tick={tick} select={select} pulse={data} report={report}/>
     <section className="fd-card">
       <h3>更多信息</h3><Tabs label="更多信息" value={tab} options={extra} onChange={switchTab}/>
       {tab==='次日计划'&&(day?.pending.length?<>{day.next&&<p>{day.next} 开盘</p>}{day.pending.map((o,i)=>

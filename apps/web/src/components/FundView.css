@@ -180,3 +180,5 @@
 .fund-lab-body { padding: 12px 14px; margin-top: 8px; border-radius: 10px; background: color-mix(in srgb, #33886c 5%, var(--color-bg)); }
 .fund-lab-body p { color: var(--color-text-secondary); margin: 5px 0 10px; }
 .fund-lab-body details p { padding: 8px 0; border-bottom: 1px solid color-mix(in srgb, currentColor 15%, transparent); }
+.fund-reference span {min-width:0;white-space:pre-line;overflow-wrap:anywhere;max-height:min(23vh,180px);overflow:auto}
+.fund-reference button {flex:none;align-self:flex-start}

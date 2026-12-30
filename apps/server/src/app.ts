@@ -1,3 +1,4 @@
+import {planText} from './strategies/selection-plan.js';
 import {limitObservation} from './strategies/limit-observation.js';
 import {localStudy,annualSnapshot,followPrices} from './strategies/fund-local-study.js';
 import {marketScreenReader,workbenchRows} from './strategies/market-selection.js';
@@ -924,6 +925,13 @@ export function createApp(options: CreateAppOptions): ChivesApp {
   const operating=FundOperations.fromInstances(localFunds,legacyManagers,config.repoRoot,config.dataDir,accountIdentity);
   const catalog=operating.catalog;
   const accounts=operating.accounts;
+  // A fill can leave NAV unchanged. Notify the local display separately from market sync.
+  function watchAccount(id:string,account:WaveFund){
+    account.onWorkbenchChanged=()=>queueMicrotask(()=>{
+      if(accounts.get(id)===account)bus.publish({type:'fund.workbench',botId:id});
+    });
+  }
+  accounts.forEach((account,id)=>watchAccount(id,account));
   type StudyReview=import('./api/protocol.js').StudyReview;
   const studyHistory=(instance:string)=>store.settings.get<StudyReview[]>('fund.study.progress/'+instance)??[];
   function recordStudy(instance:string,date:string,start:string,end:string,stage:string,result:string,
@@ -1459,6 +1467,8 @@ export function createApp(options: CreateAppOptions): ChivesApp {
   type Publication=Pick<FundPackage,'guide'|'introduction'>;
   const reviews=new Map<string,{trial:import('./strategies/creation-history.js').TrialSummary;copy?:Publication;proof?:PublicationReceipt}>();
   function readBackCopy(fund:ReturnType<typeof readInstalledFund>,expected:Publication){
+    if(readFileSync(joinPath(fund.paths.strategy,'workbench.json'),'utf8')!==planText(fund.strategy))
+      throw Error('工作台的调研、买卖信号与定稿规则不一致。');
     const active=fund.revisions.active();
     if(active.introduction!==expected.introduction||active.guide!==expected.guide||
        !readBotGuide(fund).endsWith(expected.guide)||fund.introduction!==expected.introduction||
@@ -1542,6 +1552,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
       installedStrategies.push(fund.strategy);
       catalog.push(fund.strategy);
       accounts.set(id,account);
+      watchAccount(id,account);
       localFunds.set(id,fund);
     }else if(repair){
       const disk=readInstalledFund(fundRoot,id);
@@ -4634,16 +4645,18 @@ export function createApp(options: CreateAppOptions): ChivesApp {
               const report=url.searchParams.get('group')==='trades'?account.report(desk.directory):account.workbenchSelection();
               const end=report.last?.date,rule=spec.turnaround;
               const min=spec.nativeParameters?.minimumScore??0;
+              const context={...account.workbenchContext(),spec,calendar:desk.dates,daily:waves.daily,now:now(),
+                running:account.running,version:report.version,
+                earnings:end&&spec.mechanical?.metrics.w17_gate?localStudy(config.dataDir,account.usageIdentity(),end)?.earnings:undefined};
               const live=rule&&account.annualObservation();
               const frame=rule&&end&&(live?annualSnapshot(live.date,live.stocks):localStudy(config.dataDir,account.usageIdentity(),end)?.watch);
-              // The overview needs only codes. Read prices on demand in the research tab.
-              const at=now();
+              const at=context.now;
               const observation=spec.intraday?.version==='morning-v1'?
                 await limitObservation(config.repoRoot,waves.daily,desk.closedDates(at,spec.intraday.limitDays),at,spec.execution):
                 rule&&end&&frame&&frame.date<=end&&Date.parse(end)-Date.parse(frame.date)<=45*86400000?
                   {codes:frame.stocks.filter(x=>x.score>=min).map(x=>x.code),read:()=>followPrices(waves.daily,frame,end,rule,min),
                     info:'财务与估值按 '+frame.date+' 筛选，价格按 '+end+' 复核。进入观察名单不代表已下单。'}:undefined;
-              sendJson(response,200,workbenchRows(report,archiveReader(account,spec),url.searchParams,observation));return;
+              sendJson(response,200,workbenchRows(report,archiveReader(account,spec),url.searchParams,observation,context));return;
             }
             const active=account.usageIdentity();
             const note=localStudy(config.dataDir,active,localTime(now()).slice(0,10));

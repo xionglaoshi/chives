@@ -21,7 +21,10 @@ function bars(t:Tape,s:MinuteStock,until:number){
   return out;
 }
 type Candidate={time:number;s:MinuteStock;excess:number;weight:number;details:Record<string,number>};
-export function morningSignals(t:Tape,r:MorningRule,p:ExecutionPolicy,until:number){
+export type MorningReadings={date:string;minute:number;hot?:number;stocks:Map<string,Record<string,number>>;
+  held?:{code:string;price:number;gain:number;open:number;mean:number;trimmed:boolean;initial:number}};
+// Optional, ephemeral observations for the local workbench. Not written to trading receipts.
+export function morningSignals(t:Tape,r:MorningRule,p:ExecutionPolicy,until:number,readings?:MorningReadings){
   const f=t.morning;
   if(!f||f.date!==t.date||t.benchmark!=='csi300')throw Error('无同日早盘因子或同步基准');
   const market=new Map(t.market.filter(([m,,n])=>m<=until&&n>0).map(([m,x])=>[m,x]));
@@ -35,16 +38,19 @@ export function morningSignals(t:Tape,r:MorningRule,p:ExecutionPolicy,until:numb
     den++;higher+=Number(open.open>s.prev);
   }
   const hot=den?higher/den:0;
+  if(readings&&den)readings.hot=100*hot;
   for(const s of t.stocks){
     if(!s.eligible||!s.hit||s.hit>r.limitDays||p.allowCodes&&!p.allowCodes.includes(s.code)||p.excludeCodes?.includes(s.code))continue;
     eligible++;
-    if(!den||100*hot<r.openingBreadth){skip('昨日封板股高开不足');continue;}
+    const broad=!!den&&100*hot>=r.openingBreadth;
+    const track=readings&&readings.minute>=r.start&&readings.minute<=r.last;
+    if(!broad){skip('昨日封板股高开不足');if(!track)continue;}
     const code=s.code.slice(0,6),history=f.stocks[code];
     if(!history?.[0]||!s.count){skip('缺参考或行情');continue;}
     const rows=bars(t,s,Math.min(until,r.last)),auction=rows[0];
     if(!auction?.open||auction.t!==570){skip('缺开盘价');continue;}
     const gap=Number((100*(auction.open/s.prev-1)).toFixed(9));
-    if(gap>r.gapMax){skip('开盘涨幅');continue;}
+    if(gap>r.gapMax){skip('开盘涨幅');if(!track)continue;}
     let high=0,highAt=0,bad=0,V=0,A=0,expected=570;
     const prices:number[]=[],volumes:number[]=[],amounts:number[]=[];
     for(const b of rows){
@@ -58,7 +64,13 @@ export function morningSignals(t:Tape,r:MorningRule,p:ExecutionPolicy,until:numb
       const vwap=A/V;
       if(m&&b.price<vwap-1e-7)bad=b.t;
       if(b.high>high){high=b.high;highAt=b.t;}
-      if(b.t<r.start||highAt>=b.t||b.price>=high||bad>=highAt||b.price>=s.up)continue;
+      if(track&&b.t===readings.minute&&(!t.observed||t.observed[s.code]?.includes(b.t))){
+        const index=market.get(b.t);
+        readings.stocks.set(s.code,{price:b.price,cap:b.price*s.total/1e8,gap,gain:100*(b.price/s.prev-1),
+          ...(index!=null?{index}:{}),volume:100*V/history[0],ratio:V*240/(m*s.adv),pull:100*(1-b.price/high),
+          support:Number(highAt<b.t&&b.price<high&&bad<highAt),dev:100*(b.price/vwap-1),vwap,up:s.up});
+      }
+      if(!broad||gap>r.gapMax||b.t<r.start||highAt>=b.t||b.price>=high||bad>=highAt||b.price>=s.up)continue;
       if(t.observed&&!t.observed[s.code]?.includes(b.t))continue;
       const gain=(b.price/s.prev-1)*100,cap=b.price*s.total/1e8,idx=market.get(b.t),vol=V/history[0],ratio=V*240/(m*s.adv);
       const pull=(1-b.price/high)*100,dev=(b.price/vwap-1)*100;
@@ -76,6 +88,8 @@ export function morningSignals(t:Tape,r:MorningRule,p:ExecutionPolicy,until:numb
         osc,(gain-gap)/m,log(turn),idx,hot,c(0),c(1),c(2),c(3),c(4),log(c(5)),log(c(6)),
         h(1),log(h(2)),h(3),h(4),h(5),h(6),h(7),h(8),h(9),log(h(10)),log(h(11)),(h(12)+1)/(h(11)+2),h(13)/5];
       const seal=score(f.model?.seal2,values),pv=score(f.model?.seal1,values);
+      const current=readings?.minute===b.t?readings.stocks.get(s.code):undefined;
+      if(current)current.seal=seal;
       if(seal<r.minScore){skip('封板评分不足');continue;}
       const weight=(shrink>r.burst?r.burstPct:pv<r.pvFloor?r.weakPct:p.maxSinglePct)/100;
       signals.push({time:b.t,s,excess:gain-idx,weight,
@@ -91,6 +105,7 @@ export function morningDay(t:Tape,r:MorningRule,p:ExecutionPolicy,prior:MinuteAc
   const account=structuredClone(prior),events:MinuteEvent[]=[],held=Object.values(account.positions);
   if(held.length>1||t.date<=prior.last)throw Error('持仓或时钟无效');
   let release=570,dividend=0;
+  let heldReading:MorningReadings['held'];
   const h=held[0];
   if(h){
     if(h.date>=t.date||!h.entryPrice||h.sealed==null)throw Error('缺原始买入证据');
@@ -124,8 +139,9 @@ export function morningDay(t:Tape,r:MorningRule,p:ExecutionPolicy,prior:MinuteAc
       }
       if(!h.shares){delete account.positions[code];release=b.t;break;}
       h.mark=b.price;vol+=b.volume;amount+=average(b)*b.volume;
-      if(pending===h.shares)continue;
       const ret=100*(Math.round(b.price*100)/Math.round(h.entryPrice*100)-1);
+      if(b.t===until&&until<900)heldReading={code,price:b.price,gain:ret,open:opening,mean:amount/vol,trimmed,initial:qty};
+      if(pending===h.shares)continue;
       if(h.delayed||ret<=-r.hardLoss||(b.t>=571&&ret<=-r.softLoss&&b.price<opening&&b.price<amount/vol))
         sell(b.t,h.shares,h.delayed?'补卖余量':'弱势退出');
       else if(b.t>=due)sell(b.t,h.shares,h.sealed?'封板到期':'未封到期');
@@ -165,5 +181,5 @@ export function morningDay(t:Tape,r:MorningRule,p:ExecutionPolicy,prior:MinuteAc
   }
   const equity=money(account.cash+Object.values(account.positions).reduce((n,p)=>n+p.shares*p.mark,0));
   if(account.cash<0||!Number.isFinite(equity))throw Error('早盘账户无法核算');
-  return {account,events,counts:pool.counts,eligible:pool.eligible,equity};
+  return {account,events,counts:pool.counts,eligible:pool.eligible,equity,...(heldReading?{heldReading}:{})};
 }

@@ -1,0 +1,91 @@
+import {describe,expect,it} from 'vitest';
+import type {WaveStock} from '../src/api/protocol.js';
+import type {FundStrategy} from '../src/strategies/catalog.js';
+import type {FundDay,Position} from '../src/strategies/fund.js';
+import {projectSelection,type SignalSource} from '../src/strategies/selection-signals.js';
+import {planText} from '../src/strategies/selection-plan.js';
+import {publicScreen} from '../src/strategies/market-selection.js';
+
+const date='2026-01-09',day={date,gaps:[],trades:[],omissions:[],positions:[],evidence:[],equity:10000} as unknown as FundDay;
+const code='600001.SH',name='测试样本';
+const spec={id:'clone',title:'测试规则',cadence:'daily',reviewFocus:{metrics:{px:'价格'}},
+  mechanical:{version:'v1',metrics:{px:{kind:'close'}},observe:[{left:'px',op:'gt',right:0}],
+    buy:[2,3,4,5,6].map(right=>({left:'px',op:'gt',right})),sell:[2,1].map(right=>({left:'px',op:'lte',right}))}} as unknown as FundStrategy;
+const base:SignalSource={spec,days:[day],calendar:[date,'2026-01-12'],now:new Date('2026-01-12T09:40:00+08:00'),
+  live:undefined,prior:undefined,minute:undefined,transitions:undefined,version:'v1',daily:'',running:true};
+const stock=(px:number|null):WaveStock=>({name,code,round:1,price:px,change:null,volumeRatio:null,gap:null,
+  events:['观察'],evidence:{mechanicalMetrics:{px}}});
+const position={name,code,bought:date,close:2,cost:250,shares:100,trend:'持有',factor:1} as Position;
+
+describe('workbench signals, independently of order authorization',()=>{
+  it('compiles the same templates for clones, changing the digest with the rule',()=>{
+    const value=JSON.parse(planText(spec));
+    expect(value.plans.match).toBe('any');
+    expect(value.plans.signals).toHaveLength(5);
+    expect(value.sell.signals).toHaveLength(2);
+    expect(planText({...spec,id:'other'})).toBe(planText(spec));
+    const changed=structuredClone(spec);
+    changed.mechanical!.buy[0]!.right=12;
+    expect(JSON.parse(planText(changed)).rule).not.toBe(value.rule);
+    changed.mechanical!.buy=[];
+    expect(()=>planText(changed)).toThrow('工作台');
+  });
+  it('tracks one of five, never mistakes observation, incomplete evidence or an account gate for a purchase',()=>{
+    for(const [px,n] of [[null,0],[2,0],[2.5,1],[7,5]] as const){
+      const s=stock(px);
+      const out=projectSelection({...base,running:false},publicScreen([s,s]),[s],[],[],[]);
+      expect(out.research).toHaveLength(1);
+      expect(out.research[0]?.proof).toMatchObject({hits:n,total:5,order:'尚未下单'});
+      expect(out.plans).toHaveLength(n>0?1:0);
+      if(n)expect(out.plans[0]?.proof.next).toContain('模拟账户');
+      if(px===null)expect(out.research[0]!.proof.checks[1]?.passed).toBeNull();
+    }
+  });
+  it('includes partial exits only while held, combines an order once, and removes closed positions',()=>{
+    const o={name,code,side:'卖出',signal:date,reason:'仓位调整'} as const;
+    const ctx={...base,days:[{...day,positions:[position]}]};
+    const read=(px:number,held:boolean,order:boolean)=>{
+      const s=stock(px);
+      return projectSelection(ctx,publicScreen([s]),[s],[],order?[o]:[],held?[position]:[]);
+    };
+    expect(read(3,true,false).sell).toHaveLength(0);
+    expect(read(2,true,false).sell[0]?.proof).toMatchObject({hits:1,total:2,order:'尚未下单'});
+    expect(read(1,true,true).sell).toHaveLength(1);
+    expect(read(1,true,true).sell[0]?.proof.order).toContain('仓位调整');
+    expect(read(2,false,true).sell).toHaveLength(0);
+    expect(read(7,true,false).plans).toHaveLength(0);
+    expect(read(7,true,false).holding).toHaveLength(1);
+  });
+  it('daily touch evidence cannot masquerade as a timely minute, and excluded boards remain research only',()=>{
+    const minute={date:'2026-01-12',minute:580,stocks:new Map([[code,{price:10.9,gain:9,quote:1}]])};
+    const ctx={...base,live:{...day,date:minute.date},minute,
+      spec:{...spec,intraday:{version:'morning-v1',limitDays:5,start:576,last:599,gainAbove:8}} as FundStrategy};
+    const watch={code,name,date,category:'主板观察',price:10,reason:'触板',evidence:{mechanicalMetrics:{touchCount:1,limitPrice:11}}};
+    const read=(source:SignalSource,category='主板观察')=>projectSelection(source,[],[],[{...watch,category}],[],[]);
+    expect(read(ctx).plans[0]).toMatchObject({price:10.9,proof:{hits:1,total:7}});
+    expect(read({...ctx,now:new Date('2026-01-12T10:01:00+08:00')}).plans).toHaveLength(0);
+    expect(read({...ctx,live:undefined}).plans).toHaveLength(0);
+    expect(read(ctx,'范围外').plans).toHaveLength(0);
+    expect(read(ctx,'范围外').research).toHaveLength(1);
+  });
+  it('keeps weak-price annual observations independent from actual entry signals',()=>{
+    const ctx={...base,spec:{...spec,turnaround:{pbPct:25,discountPct:15,momentumPct:0},nativeParameters:{minimumScore:8}} as FundStrategy};
+    const read=(sinceScreen:number,dd252:number)=>projectSelection(ctx,[],[],[{code,name,date,category:'等待估值',price:10,reason:'',
+      evidence:{fscore:8,pbSectorPct:.4,mechanicalMetrics:{dd252,sinceScreen,turn:1,return60:.1,reviewOnly:1}}}],[],[]);
+    expect(read(.02,.04).research).toHaveLength(0);
+    expect(read(-.02,.04).research).toHaveLength(1);
+    expect(read(-.02,.04).plans).toHaveLength(0);
+    expect(read(-.02,.2).plans[0]).toMatchObject({category:'买入受限',proof:{hits:1,total:3}});
+  });
+  it('separates trading restrictions from valid price signals in an earnings watch',()=>{
+    const ctx={...base,spec:{...spec,mechanical:{...spec.mechanical!,version:'v17',metrics:{w17_gate:{kind:'close'}}}} as FundStrategy};
+    const s=stock(10);
+    s.evidence={adjusted:10,target:16,mechanicalMetrics:{growth:.6,room:.6,event_day:20260108,w17_ready:1,regime:1,cold:1,
+      event_age:1,avg:9,prev:11,previous5:12,relative10:-.1}};
+    const out=projectSelection(ctx,publicScreen([s]),[s],[],[],[]);
+    expect(out.plans[0]?.proof).toMatchObject({hits:1,total:4,order:'尚未下单'});
+    expect(out.plans[0]?.proof.next).toContain('市场环境');
+    s.evidence.adjusted=17;
+    expect(projectSelection(ctx,publicScreen([s]),[s],[],[],[]).research).toHaveLength(0);
+  });
+});

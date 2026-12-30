@@ -71,7 +71,7 @@ def screen(root,days,frame,items,admitted,live=False):
                 vals[c].append((k,pe,cap,cap/pe,spot))
     for row,allowed in zip(items,admitted,strict=True):
         c=row['code'];e=row['evidence'];mm=e['mechanicalMetrics'];h=vals[c]
-        row['events']=[];row.pop('entryChecks',None)
+        row['events']=[];row.pop('entryChecks',None);row.pop('exitChecks',None)
         mm.update(regime=regime,cold=int(cold),w17_ready=1)
         if c not in x:continue
         px=x[c];mm['ma60']=float(z[c].iloc[-1]) if np.isfinite(z[c].iloc[-1]) else None
@@ -90,6 +90,15 @@ def screen(root,days,frame,items,admitted,live=False):
             if not (yy>=.5 and hy>=.1 and room>=.5 and base<=1.02*px[days[i-20]]):continue
             e.update(target=float(base*(1+min(1.5,room))),knownAt=max(ds),score=float(min(1,room)+.8*min(.8,yy)+min(.4,profit/p0-1)+.1*min(.5,hy)))
             mm.update(growth=float(yy),room=float(room),event_day=int(days[i].replace('-','')))
+            # Observations are not orders. Keep operands even without a complete breakout.
+            mm.update(event_base=float(base),event_age=int(t-i),initial20=float(base/px[days[i-20]]-1),
+                      profit=float(profit),prior_profit=float(np.median(old)),half_profit=float(np.median(half)),
+                      half_growth=float(hy),current20=float(a.at[d,c]),prior_close=float(px[days[-2]]),
+                      previous5=float(max(px[days[n]] for n in range(t-5,t))),
+                      relative10=float(px[d]/px[days[t-10]]-b[d]/b[days[t-10]]))
+            for key in ('initial20','current20','prior_close','previous5','relative10'):
+                if not np.isfinite(mm[key]):
+                    mm[key]=None
             row['events']=['观察']
             if not allowed:
                 row['events']=[]
@@ -102,7 +111,9 @@ def screen(root,days,frame,items,admitted,live=False):
                     and price/px[days[n-10]]>=b[dsig]/b[days[n-10]]):
                     trigger=n
                     break
+            mm["trigger_age"]=-1 if trigger is None else int(t-trigger)
             if trigger is None:break
+            mm["trigger_paused"]=int(paused.get(days[trigger],False))
             if trigger==t and paused[d]:
                 mm["blockedBreakout"]=1
             retry=0<t-trigger<=10 and paused.get(days[trigger],False)

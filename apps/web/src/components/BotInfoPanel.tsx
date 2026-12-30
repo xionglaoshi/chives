@@ -23,6 +23,7 @@ const pages = [
 
 type Props = Pick<BotProfileProps,'bot'|'onOpenDeliverable'|'onOpenWorkspaceMap'|'memoryRevision'> & {
   onUpdate:(bot:BotSummary)=>void;
+  onQuoteFund?:(text:string)=>void;
   onDismissDetails?:()=>void;
   marketTasks?:ReactNode;
   strategy?:Pick<Strategy,'id'|'title'>;
@@ -59,7 +60,7 @@ function ProfileDescription({name,text}:{name:string;text:string}){
   </div>;
 }
 
-export function BotInfoPanel({bot,onDismissDetails,onUpdate,onOpenDeliverable,onOpenWorkspaceMap,memoryRevision,marketTasks,strategy}:Props) {
+export function BotInfoPanel({bot,onQuoteFund,onDismissDetails,onUpdate,onOpenDeliverable,onOpenWorkspaceMap,memoryRevision,marketTasks,strategy}:Props) {
   const management=useRef<HTMLDialogElement>(null);
   const managementScroll=useRef<HTMLDivElement>(null);
   const video=useRef<HTMLDialogElement>(null);
@@ -113,7 +114,7 @@ export function BotInfoPanel({bot,onDismissDetails,onUpdate,onOpenDeliverable,on
     <div className="bot-info__identity">
       <BotDetailsAvatar name={bot.name} portrait={bot.portraitId} onOpen={openDetails}/>
       {bot.id==='advisor'?<button type="button" className="bot-info__guide" onClick={()=>{location.hash='/settings?tab=strategies&create=fund';}}>创建Bot</button>
-        :manageFund?<ArchiveButton key={bot.id} bot={bot} onDetails={openDetails}/>
+        :manageFund?<ArchiveButton key={bot.id} bot={bot} select={onQuoteFund} onDetails={openDetails}/>
         :<>
           <button className="bot-info__video" type="button" aria-haspopup="dialog" onClick={()=>{setVideoError(false);video.current?.showModal();}}>
             <span aria-hidden="true">▶</span> Bot简介

@@ -1,7 +1,7 @@
 import {publicationReply,profileText} from './fixtures/publication.js';
 import {expect,it,vi} from 'vitest';
 import {randomUUID} from 'node:crypto';
-import {mkdtempSync,rmSync,writeFileSync,existsSync} from 'node:fs';
+import {mkdtempSync,rmSync,readFileSync,writeFileSync,existsSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {CreationStudio} from '../src/bots/creation-studio.js';
@@ -122,11 +122,31 @@ it('injects the three active standards and tests signal, execution and local alt
    expect(calls.some(row=>row[5])).toBe(false);
    const chosen=await f.step('select',{key:d.recommended});
    expect(chosen.verified.key).toBe(d.recommended);
+   expect(chosen.workbench).toMatchObject({schema:1,research:{watch:expect.any(String)},
+     plans:{match:'any'},sell:{match:'any'},evidence:expect.arrayContaining(['会话引用','当前值'])});
    expect(calls.filter(row=>row[5])).toHaveLength(1);
    expect(calls.at(-1)![0].requestId).not.toBe(calls[0]![0].requestId);
    const invalid=await f.step('select',{key:'P1'});
    expect(invalid.authorization.receipt).not.toBe(chosen.authorization.receipt);
    await f.step('confirm',chosen.authorization);
+   expect(f.install).not.toHaveBeenCalled();
+ }finally{f.clear();}
+});
+it('blocks confirmation from any client if its accepted workbench has been invalidated',async()=>{
+ const f=fixture(500);
+ try{
+   await f.design();
+   await f.step('select',{key:'P2'});
+   const accepted=await f.step('accept',{key:'P2'});
+   expect(accepted.workbench?.plans.match).toBe('any');
+   const file=join(f.dir,'creation-sessions',accepted.id+'.json');
+   const stored=JSON.parse(readFileSync(file,'utf8'));
+   expect(stored.workbenchDigest).toHaveLength(64);
+   delete stored.workbenchDigest;
+   writeFileSync(file,JSON.stringify(stored));
+   const result=await new CreationStudio(f.dir).handle({action:'confirm',id:accepted.id,
+     revision:accepted.revision,...accepted.authorization},f.c);
+   expect(result).toMatchObject({problem:expect.stringContaining('工作台规则')});
    expect(f.install).not.toHaveBeenCalled();
  }finally{f.clear();}
 });

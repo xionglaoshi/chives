@@ -1,3 +1,4 @@
+import {planText} from '../src/strategies/selection-plan.js';
 import {existingFund} from './fixtures/existing-fund.js';
 import {caseFixture,packageFixture} from './hub-fixture.js';
 import { randomUUID } from 'node:crypto';
@@ -29,7 +30,7 @@ vi.mock('../src/strategies/creation-history.js',async importOriginal=>{
   }};
 });
 const fetch:typeof globalThis.fetch=async(url,options)=>{
- if(options?.method!=='POST'||!/[\/](fund-market|fund-bot-install)(\?|$)/.test(String(url)))return globalThis.fetch(url,options);
+ if(options?.method!=='POST'||!/\/(fund-market|fund-bot-install)(\?|$)/.test(String(url)))return globalThis.fetch(url,options);
  const headers=new Headers(options.headers);
  headers.set('X-Chives-Simulate','3');
  const draft=await globalThis.fetch(url,{...options,headers});
@@ -55,6 +56,11 @@ import { replayInstallHistoryCases, verifyFundHistoryCases, type FundHistoryCase
 import type { StrategyDiagnosis, WaveDay } from '../src/api/protocol.js';
 import { fixtureBook } from './fund-fixtures.js';
 
+function withoutField<T extends object,K extends keyof T>(value:T,key:K):Omit<T,K>{
+  const result={...value};
+  Reflect.deleteProperty(result,key);
+  return result;
+}
 function retainedCaseFixture(sessions:string[]):FundRuleCases {
   const base:FundRuleCases['scenarios'][number]['base']=[10,10,10,100];
   const qualifying:typeof base=[12,12,12,200];
@@ -105,6 +111,12 @@ it('initializes same-source clones separately and reopens each account on disk',
     for (const identity of [first,second]) {
       const paths=fundBotPaths(root,identity.id);
       expect(readInstalledFund(root,identity.id).revisions.active()).toEqual(pkg);
+      const workbench=join(paths.strategy,'workbench.json');
+      const original=readFileSync(workbench,'utf8');
+      expect(JSON.parse(original)).toMatchObject({schema:1,plans:{match:'any'},sell:{match:'any'}});
+      writeFileSync(workbench,'{}');
+      readInstalledFund(root,identity.id);
+      expect(readFileSync(workbench,'utf8')).toBe(original);
       const inventory=JSON.parse(readFileSync(join(paths.root,'manifest.json'),'utf8'));
       expect(inventory).toMatchObject({instanceId:identity.instanceId,packageDigest:identity.packageDigest,
         cards:['cards/profile.json','cards/performance.json','cards/board.json']});
@@ -160,7 +172,7 @@ it('rejects unsafe packages and mismatched verified releases before allocating a
     for (const validate of [previewFundPackage,existingFund]) {
       expect(()=>validate({...request,package:{...pkg,guide:'甲'.repeat(159)+'\n## Example'}},context))
         .toThrow('至少需要 160 个汉字');
-      const {ruleCases:ignored,...withoutCases}=pkg;
+      const withoutCases=withoutField(pkg,'ruleCases');
       expect(()=>validate({...request,package:withoutCases},context)).toThrow('可运行策略案例');
       expect(()=>validate({...request,package:{...pkg,ruleCases:caseFixture(9)}},context)).toThrow('策略案例结果不符：入场');
     }
@@ -176,7 +188,7 @@ it('rejects unsafe packages and mismatched verified releases before allocating a
 it('binds historical case evidence to the exact creation package before allocating a fund',async()=>{
   const root=mkdtempSync(join(tmpdir(),'chives-install-history-'));
   try {
-    const {ruleCases:ignored,...pkg}=packageFixture();
+    const pkg=withoutField(packageFixture(),'ruleCases');
     const date='2026-12-09';
     const historyCases:FundHistoryCases={format:1,scenarios:[
       {kind:'entry',date,code:'000001.SZ'},
@@ -226,7 +238,7 @@ it('binds historical case evidence to the exact creation package before allocati
 });
 
 it('requires a qualifying entry and the held lot before passing a holding-dependent exit case',async()=>{
-  const {mechanical:ignored,...metadata}=packageFixture().strategy;
+  const metadata=withoutField(packageFixture().strategy,'mechanical');
   const strategy={...metadata,executor:'gap' as const};
   const signal='2026-12-09',day='2026-12-10';
   const cases:FundHistoryCases={format:1,scenarios:[
@@ -255,7 +267,7 @@ it('requires a qualifying entry and the held lot before passing a holding-depend
 });
 
 it('reconstructs a wave holding from the original fill even when its signal has no generic evidence field',async()=>{
-  const {mechanical:ignored,...metadata}=packageFixture().strategy;
+  const metadata=withoutField(packageFixture().strategy,'mechanical');
   const strategy={...metadata,executor:'zhushenglang' as const};
   const signal='2026-12-09',date='2026-12-10',code='000001.SZ';
   const cases:FundHistoryCases={format:1,scenarios:[
@@ -358,8 +370,8 @@ it('materializes the declared video and serves only validated local bytes with r
 it('validates native thresholds against the declared executor and pins the ledger to the chosen values',()=>{
   const root=mkdtempSync(join(tmpdir(),'chives-native-fund-'));
   try {
-    const {ruleCases:_cases,...pkg}=packageFixture();
-    const {mechanical:_,...metadata}=pkg.strategy;
+    const pkg=withoutField(packageFixture(),'ruleCases');
+    const metadata=withoutField(pkg.strategy,'mechanical');
     const strategy={...metadata,executor:'turtle',nativeParameters:{watchFraction:.97}};
     const context={installationRoot:root,ownerId:null,reservedNames:[],reservedIds:[],now:new Date()};
     for(const nativeParameters of [{watchFraction:.5},{volumeRatio:3},{watchFraction:.97,foreign:1}]){
@@ -445,6 +457,7 @@ it.each([false,true])('approves only covered rule comparisons and reconciles act
     const reopened=readInstalledFund(root,identity.id);
     expect(reopened.activeDigest).toBe(revision.digest);
     expect(JSON.parse(readFileSync(join(reopened.paths.strategy,'strategy.json'),'utf8'))).toEqual(reopened.strategy);
+    expect(readFileSync(join(reopened.paths.strategy,'workbench.json'),'utf8')).toBe(planText(reopened.strategy));
     expect(readFileSync(join(reopened.paths.strategy,'strategy.md'),'utf8')).toContain('当前生效的交易规则');
     expect(reopened.revisions.scheduled()).toBeUndefined();
     expect(reopened.revisions.history()).toEqual([expect.objectContaining({receipt:accepted.receipt,effectiveDay:calendar[2]})]);
@@ -756,7 +769,7 @@ it('each official strategy installs into a new identity with its original execut
   const {repoRoot}=await import('./support.js');
   const root=mkdtempSync(join(tmpdir(),'chives-20-executors-'));
   try{
-    const {ruleCases:_cases,...template}=packageFixture();
+    const template=withoutField(packageFixture(),'ruleCases');
     const specs=fundCatalog(repoRoot);
     expect(specs).toHaveLength(20);
     const context={installationRoot:root,ownerId:'xiongxiang',reservedIds:specs.map(spec=>spec.botId),
@@ -1128,7 +1141,7 @@ it('moves installed instances into recovery when user data is reset, while keepi
 it.each(['conversation','settlement-review'] as const)('evolves custom rules after covered profitable validation for %s',async kind=>{
   const {hypothesis,rulesOnly,evolutionVerdict}=await import('../src/strategies/fund-evolution.js');
   const pkg=packageFixture(),mechanical=pkg.strategy.mechanical!;
-  const {mechanical:unused,...strategy}=pkg.strategy;
+  const strategy=withoutField(pkg.strategy,'mechanical');
   const composite=fundPackageSchema.parse({...pkg,strategy:{...strategy,composite:{version:'v1',components:[
     {id:'fast',label:'日线突破',weight:60,cadence:'daily',rule:mechanical},
     {id:'slow',label:'周线确认',weight:40,cadence:'weekly',rule:mechanical}],

@@ -28,6 +28,8 @@ type Session={report?:ReportInfo;parentReport?:string;hasBrief?:boolean;id:strin
   proposal?:{digest:string;package:{guide:string;strategy:{title:string;rules:string};cards:{layout:{id:string;label:string}[]}}};
   policy?:{digest:string;sources:{name:string;sha256:string}[]};recommended?:string;verified?:Version;
   versions:Version[];selected?:string;accepted?:string;ended?:boolean;created?:string;committing?:boolean;marketConfirmed?:boolean;
+  workbench?:{schema:number;research:{watch:string};plans:{scope:string;signals:string[];match:string};
+    sell:{scope:string;signals:string[];match:string};evidence:string[];update:string};
   board?:{id:string;label:string;count:number;examples:string[]}[];
   publishedGuide?:string;authorization?:{digest:string;receipt:string;study:number};research:{round:number;label:string;total:number|null;reason:string;study?:{label:string;signals:number;priced:number;meanPct:number|null;winPct:number|null}[]}[]};
 type Data={questions:Record<string,string>;portraits:{id:string;name:string}[]};
@@ -163,7 +165,8 @@ export function BotStudio({data}:{data:Data}){
  const profile={...form,id:canonical(form.id.trim()),name:form.name.trim()};
  const changed=!!s?.manual&&(['name','id','portrait'] as const).some(k=>profile[k]!==s.manual[k]);
  const minute=s?.capability;
- const approved=!!s?.authorization&&!changed&&!s.problem&&!busy&&!delivery;
+ const checked=s?.workbench?.schema===1&&s.workbench.plans.match==='any'&&s.workbench.sell.match==='any'&&!!s.board;
+ const approved=!!s?.authorization&&checked&&!changed&&!s.problem&&!busy&&!delivery;
  const reason=validate?testReason:approved?(picked?.minuteArchive?'将公开策略、研究摘要和模拟历史。创建后立即开始分钟模拟。':'将公开策略、研究摘要及模拟历史'):minute?.compiled&&!picked?.minuteArchive?'研究看板不能直接建账。早盘方案须重新核验盘口和完整账本。':busy?'总顾问正在处理，请稍候':changed?'保存资料并核对定稿':s?.problem||
    (!s?.proposal?'请与总顾问补齐策略规则，完成历史模拟':!s.ended?'请先完成历史模拟':picked?.gaps.length&&s.accepted!==picked.key?'请先明确接受未达标项':'请在对话中选用已测试的版本并核对工作台');
  function apply(next:Session,restoreForm=false){
@@ -264,7 +267,7 @@ export function BotStudio({data}:{data:Data}){
    ['完成三年逐日验证',delivered],['交付研究看板',delivered]]:[
    ['了解需求',!!s&&!pending.length],['生成可执行策略',!!s?.proposal],
    ['逐日模拟与对比',!!s?.ended],['选定交付版本',!!picked&&!!s?.ended],
-   ['核验策略选股面板',!!s?.board],['确认资料与公开范围',!!s?.authorization&&!changed],
+   ['核验策略选股面板',checked],['确认资料与公开范围',!!s?.authorization&&!changed],
    ['创建账户与每周复盘',!!s?.created&&!s.problem]];
  const current=plan.findIndex(([,done])=>!done);
  if(s?.created&&!s.problem&&!s.committing)return <section className="bm bm-workshop cs-complete">
@@ -366,6 +369,12 @@ export function BotStudio({data}:{data:Data}){
       {s?.ended&&picked&&picked.gaps.length>0&&s.accepted!==picked.key&&!delivery&&<button disabled={busy} onClick={()=>void send('accept',{key:picked.key})}>接受 {picked.key} 的未达标项</button>}
       {s?.authorization&&<section className="cs-report"><b>交付预览 · {s.profile.name} · {s.selected}</b>
         <p>{s.profile.introduction}</p>
+        {s.workbench&&<details><summary>预览工作台选股与依据</summary>
+          <p><b>正在调研</b> {s.workbench.research.watch}</p>
+          <p><b>计划买入</b> {s.workbench.plans.scope}信号包括{s.workbench.plans.signals.join('、')}。</p>
+          <p><b>等待卖出</b> {s.workbench.sell.scope}信号包括{s.workbench.sell.signals.join('、')}。</p>
+          <p><b>个股依据</b> {s.workbench.evidence.join('、')}。</p>
+          <p><b>更新方式</b> {s.workbench.update}</p></details>}
         {s.publishedGuide&&<details><summary>预览将公开的策略详解与图表</summary><MarkdownDocument>{s.publishedGuide}</MarkdownDocument></details>}
         <small>{s.profile.id} · 研究看板 {s.authorization.study} 套逐日结果</small>
         <div className="cs-board">{s.board?.map(b=><span key={b.id} title={b.examples.join('、')}>{b.label}<b>{b.count}</b></span>)}</div>

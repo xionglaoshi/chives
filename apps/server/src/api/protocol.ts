@@ -1034,6 +1034,7 @@ export type ServerEvent =
   | UsageEvent
   | BotStatusEvent
   | (EventBase & {type:'roster.changed'})
+  | (EventBase & {type:'fund.workbench'})
   | (EventBase & {type:'fund.net-values';values:Record<string,number|null>;annualizedReturns?:Record<string,number|null>})
   | BotUpdatedEvent
   | ApprovalRequestedEvent
@@ -1137,11 +1138,12 @@ export interface WaveStock {
   events:string[]; price:number|null; change:number|null; gap:number|null; volumeRatio:number|null;
   category?:string; reason?:string; since?:string; streak?:number;
   waveEntryAllowed?:boolean;
+  exitChecks?: WaveStock['entryChecks'];
   entryChecks?: {
-    stage: '股票池'|'观察'|'买入'; label: string; operator?: 'gt'|'gte'|'lt'|'lte'|'eq';
+    stage: '股票池'|'观察'|'买入'|'退出'; label: string; operator?: 'gt'|'gte'|'lt'|'lte'|'eq';
     passed: boolean | null; actual: number | null; threshold: number | null;
   }[];
-  evidence?: {score?:number|null; adjusted?:number|null; factor?:number|null; anchor?:number|null; target?:number|null; atr?:number|null; signalHigh?:number|null; recentHigh5?:number|null; knownAt?:string; source?:string; sector?:string; sectorPct?:number; stockPct?:number; breadth?:number; industryCount?:number; cashYield?:number|null; dividendYears?:number; dividendPerShare12m?:number|null; cashFlowCoverage?:number; fcfYield?:number; conversion?:number|null; cashflowPeriod?:string; roeMean?:number; debtPct?:number; pePct?:number; cashConversion?:number|null; fscore?:number|null; previousFscore?:number|null; fscoreChecks?:Record<string,boolean|null>; netAssets?:number|null; pbSectorPct?:number; scope?:string;
+  evidence?: {score?:number|null; adjusted?:number|null; factor?:number|null; anchor?:number|null; target?:number|null; atr?:number|null; signalHigh?:number|null; recentHigh5?:number|null; knownAt?:string; source?:string; sector?:string; sectorPct?:number; stockPct?:number; breadth?:number; industryCount?:number; cashYield?:number|null; dividendYears?:number; dividendPerShare12m?:number|null; cashFlowCoverage?:number; fcfYield?:number; conversion?:number|null; cashflowPeriod?:string; roeMean?:number; debtPct?:number; pePct?:number; cashConversion?:number|null; fscore?:number|null; previousFscore?:number|null; priorRoa?:number|null;roa?:number|null;cfoTtm?:number|null;profitTtm?:number|null; fscoreChecks?:Record<string,boolean|null>; netAssets?:number|null; pbSectorPct?:number; scope?:string;
     sue?:number|null; quarterEps?:number; lastYearQuarterEps?:number; reportPeriod?:string; filingDay?:string;
     publishedAt?:string; firstKnownAt?:string; newFiling?:boolean; industryKnownAt?:string; announcementId?:string; announcementRank?:number; announcementSample?:number;
     revision?:string; membershipResearchOnly?:boolean; membershipSourceUpdateThrough?:string;
@@ -1251,3 +1253,12 @@ export type {FundStudy} from '../bots/fund-study.js';
 
 export type StudyReview={date:string;start:string;end:string;stage:string;result:string;
   base:number|null;candidate:number|null;baseLoss:number|null;candidateLoss:number|null;sales:number|null};
+
+export type FundSignalCheck={
+  stage:'调研'|'买入'|'卖出'|'限制';
+  label:string;actual:string;target:string;passed:boolean|null;why:string;
+};
+export type FundSignalProof={
+  asOf:string;source:string;reason:string;next:string;checks:FundSignalCheck[];
+  hits:number;total:number;order:string;version:string;
+};

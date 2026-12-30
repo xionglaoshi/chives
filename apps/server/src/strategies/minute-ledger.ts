@@ -7,7 +7,7 @@ import {clock,rowAt,type MinuteAccount,type MinuteEvent} from './minute-engine.j
 import {lot,matchOpening,type Tick} from './fund-execution.js';
 import {paperPath} from './liquidity-dice.js';
 import {sha,type Tape} from './minute-tape.js';
-import {morningSignals} from './morning.js';
+import {morningSignals,type MorningReadings} from './morning.js';
 import {selectionFrame} from './selection-history.js';
 
 const money=(n:number)=>Math.round(n*100)/100;
@@ -42,7 +42,8 @@ export function settleMinute(t:Tape,books:ReadonlyMap<string,Tick>,rule:MorningR
   const {date}=t;
   if(t.estimated||!t.morning||!t.benchmarkSha||(!live||live.at===900)&&end.last!==date||prior&&prior.date>=date)throw Error('分钟证据或时钟不完整 '+date);
   const name=(code:string)=>nameOf(code,date)||code;
-  const signalSet=morningSignals(t,rule,limits,900);
+  const readings:MorningReadings|undefined=live&&live.at<900?{date,minute:live.at,stocks:new Map()}:undefined;
+  const signalSet=morningSignals(t,rule,limits,live?.at??900,readings);
   const picks=new Map<string,WaveStock>();
   for(const {s,time,details:v} of signalSet.signals){
     if(picks.has(s.code))continue;
@@ -143,5 +144,5 @@ export function settleMinute(t:Tape,books:ReadonlyMap<string,Tick>,rule:MorningR
     previous:prior?hash(prior):'',snapshot:hash(board),gaps:[]};
   const market=t.sha,model=t.morning.sha,index=t.benchmarkSha;
   day.minuteMatch={inputs,events,market,model,index,hash:hash([inputs,events,market,model,index]),output:output(day)};
-  return {day,frame:selectionFrame(board)};
+  return {day,frame:selectionFrame(board),readings};
 }

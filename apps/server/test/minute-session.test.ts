@@ -62,6 +62,9 @@ describe('immediate minute paper operation',()=>{
    const {args,run,initial,dir}=setup();
    const signal=await run(576);
    expect(signal?.day.pending[0]?.side).toBe('买入');
+   expect(signal?.readings?.stocks.get(code)).toMatchObject({price:10.8,support:1});
+   expect(signal?.readings?.minute).toBe(576);
+   expect(signal?.day).not.toHaveProperty('readings');
    expect(signal?.day.trades).toHaveLength(0);
    await run(576,6);
    const buy=await run(577);
@@ -75,6 +78,8 @@ describe('immediate minute paper operation',()=>{
    args.last=today.day;args.opening=today.end;args.date=b;
    const exit=await run(571);
    expect(exit?.day.pending[0]?.side).toBe('卖出');
+   expect(exit?.readings?.held?.code).toBe(code);
+   expect(exit?.readings?.held?.mean).toBeGreaterThan(0);
    await run(571,6);
    const sale=(await run(572))!;
    expect(sale.day.positions).toHaveLength(0);

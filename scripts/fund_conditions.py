@@ -64,6 +64,11 @@ class Conditions:
             for known, result, left, right in self._rows
         ]
 
+    def exit_evidence(self, index, number):
+        return [dict(criterion, passed=passed, actual=actual, threshold=threshold)
+                for criterion, (passed, actual, threshold) in zip(self.criteria, self.row(index, number))
+                if criterion["stage"] == "退出"]
+
     def entry_evidence(self, index, number):
         return [dict(criterion, passed=passed, actual=actual, threshold=threshold)
                 for criterion, (passed, actual, threshold) in zip(self.criteria, self.row(index, number))

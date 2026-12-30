@@ -2,7 +2,7 @@ import {useEffect,useState} from 'react';
 import type {BotSummary,FundStudy,StudyReview} from '@chives/server/protocol';
 import {appPath} from '../appPath';
 import {BotDetailsAvatar} from './BotPortraitPicker';
-import {Curve,DayPicker,Figures,funds,History,Holdings,Ledger,Overlay,type Pulse,Tabs,TrendScope,useDeskView,useTrend} from './FundDashboard';
+import {Curve,DayPicker,Figures,funds,History,Holdings,Ledger,Overlay,type Pulse,Tabs,TrendScope,useDeskView,useFundUpdates,useTrend} from './FundDashboard';
 import {FundResearch} from './FundResearch';
 import {FundLabView} from './FundLabView';
 import type {Fund} from './FundView';
@@ -106,11 +106,11 @@ function Research({id,pulse}:{id:string;pulse:Pulse}){
     {tab==='每日复盘'&&<Reviews id={id}/>}
   </>;
 }
-type ArchiveProps={bot:BotSummary;onDetails:()=>void};
-export function ArchiveButton({bot,onDetails}:ArchiveProps){
+type ArchiveProps={select?:((text:string)=>void)|undefined;bot:BotSummary;onDetails:()=>void};
+export function ArchiveButton({bot,onDetails,select}:ArchiveProps){
   const [open,show]=useState(false);
   return <><button className="bot-info__guide" type="button" aria-haspopup="dialog" onClick={()=>show(true)}>Bot档案</button>
-    {open&&<LocalArchive bot={bot} onDetails={onDetails} close={()=>show(false)}/>}</>;
+    {open&&<LocalArchive bot={bot} select={select} onDetails={onDetails} close={()=>show(false)}/>}</>;
 }
 // Settings cards read nothing until upload. Only a pending request needs further status checks.
 export function useArchiveSync(id:string,open=false){
@@ -146,12 +146,14 @@ export function useArchiveSync(id:string,open=false){
     sync?.problem||sent.sync.problem||'已排队，等待服务器确认');
   return {archive,info,sync,pending,feedback,problem,busy,upload};
 }
-export function LocalArchive({bot,close,onDetails}:ArchiveProps&{close:()=>void}){
+export function LocalArchive({bot,close,onDetails,select}:ArchiveProps&{close:()=>void}){
   const {id}=bot;
   const [tab,choose]=useState<typeof tabs[number]>(tabs[0]);
   const [date,inspect]=useState('');
   const {archive,info,sync,pending,feedback,busy,upload}=useArchiveSync(id,true);
-  const {data:pulse,waiting}=useDeskView<Pulse>(funds(id,'pulse'));
+  const {tick}=useFundUpdates(id);
+  const quote=select?(text:string)=>{close();select(text);}:undefined;
+  const {data:pulse,waiting}=useDeskView<Pulse>(funds(id,'pulse'),tick);
   const base=sync?sync.uid+'/'+id:'';
   return <Overlay title="Bot档案" close={close} wide actions={<button className="fd-black" disabled={busy||!info?.uploadable}
     title={info?.uploadable?'立即更新市场公开档案，不上传私人会话':'仅限本人未归档的公开 Bot'} onClick={()=>void upload()}>{busy?'正在上传…':'档案上传'}</button>}>
@@ -173,10 +175,10 @@ export function LocalArchive({bot,close,onDetails}:ArchiveProps&{close:()=>void}
     </section>
     <Tabs label="档案分区" value={tab} options={tabs} onChange={choose}/>
     <section className="fd-section" key={tab}>
-      {tab==='当前持仓'&&pulse&&(pulse.last?<Holdings day={pulse.last} pulse={pulse} inspect={inspect}/>:<p>尚无持仓记录。</p>)}
-      {tab==='计划买入'&&<Ledger id={id} group="plans"/>}
-      {tab==='正在调研'&&<Ledger id={id} group="research"/>}
-      {tab==='交易历史'&&<Ledger id={id} group="trades"/>}
+      {tab==='当前持仓'&&pulse&&(pulse.last?<Holdings id={id} tick={tick} select={quote} day={pulse.last} pulse={pulse} inspect={inspect}/>:<p>尚无持仓记录。</p>)}
+      {tab==='计划买入'&&<Ledger id={id} tick={tick} select={quote} group="plans"/>}
+      {tab==='正在调研'&&<Ledger id={id} tick={tick} select={quote} group="research"/>}
+      {tab==='交易历史'&&<Ledger id={id} tick={tick} select={quote} group="trades"/>}
       {tab==='策略详解'&&<Guide id={id}/>}
       {tab==='研究看板'&&pulse&&<Research id={id} pulse={pulse}/>}
       {tab==='版本迭代'&&<Versions id={id}/>}

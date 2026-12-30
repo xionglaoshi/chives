@@ -34,7 +34,9 @@ it('only authorizes the explicitly accepted version and locks while delivering',
  vi.stubGlobal('fetch',vi.fn(async(_url,init)=>{
    const request=JSON.parse(init.body);sent.push(request);
    return jsonResponse({...base,selected:request.action==='read'?undefined:'P1',verified:request.action==='read'?undefined:version,revision:sent.length,
-     ...(request.action==='accept'?{authorization:auth,accepted:'P1',board:[],
+     ...(request.action==='accept'?{authorization:auth,accepted:'P1',board:[],workbench:{schema:1,research:{watch:'观察经营改善的企业。'},
+       plans:{match:'any',scope:'出现任一入场条件。',signals:['放量']},sell:{match:'any',scope:'持有时检查。',signals:['止损']},
+       evidence:['来源和时点','判断'],update:'每日更新。'},
        profile:{...blank,introduction:'我调研盈利改善的企业。'},publishedGuide:'## 买入时机与策略\n\n等待量价确认。'}:{}),
      ...(request.action==='confirm'?{stage:5,busy:true,committing:true}:{})});
  }));
@@ -47,6 +49,8 @@ it('only authorizes the explicitly accepted version and locks while delivering',
  fireEvent.click(accept);
  await waitFor(()=>expect((screen.getByText('同意创建') as HTMLButtonElement).disabled).toBe(false));
  expect(screen.getByText('我调研盈利改善的企业。')).toBeTruthy();
+ fireEvent.click(screen.getByText('预览工作台选股与依据'));
+ expect(screen.getByText(/出现任一入场条件。信号包括放量/)).toBeTruthy();
  fireEvent.click(screen.getByText('预览将公开的策略详解与图表'));
  expect(screen.getByText('等待量价确认。')).toBeTruthy();
  fireEvent.click(screen.getByText('同意创建'));

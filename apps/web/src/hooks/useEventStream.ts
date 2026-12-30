@@ -18,6 +18,7 @@ export const SERVER_EVENT_TYPES = [
   'bot.status',
   'bot.updated',
   'fund.net-values',
+  'fund.workbench',
   'roster.changed',
   'delegation.updated',
   'deliverable.created',
