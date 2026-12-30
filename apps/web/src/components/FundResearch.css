@@ -8,10 +8,9 @@
 .fund-study button:disabled{opacity:.5;cursor:default}
 .fund-study select{margin-left:auto;background:var(--color-card)}
 .fs-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px}
-.fs-kpis>div{padding:12px 16px;border:1px solid var(--color-line);border-radius:10px;background:rgba(116,141,158,.05)}
+.fund-study .fs-kpis>div{padding:12px 16px;border:1px solid var(--ui-rule);border-radius:12px;background:var(--ui-soft);color:var(--color-text-strong)}
 .fs-kpis b{display:block;font-size:clamp(20px,3cqw,28px);letter-spacing:-.04em}
-.fs-kpis>div:first-child{background:#08685e;color:white}
-.fund-study .fs-kpis small{font-size:12px;color:inherit;opacity:.85}
+.fund-study .fs-kpis small{font-size:12px;color:inherit}
 .fund-study>svg{width:100%;display:block;max-height:none;height:auto}
 .fund-study .fs-range{flex-wrap:nowrap;font-size:12px}
 .fs-range input[type=range]{width:auto;min-width:0;flex:1;accent-color:#087b6d;padding:0}
@@ -23,6 +22,6 @@
 .fund-study th{background:rgba(116,141,158,.08)}
 .fund-study td:first-child,.fund-study th:first-child{text-align:left}
 .fund-study td button{padding:2px 8px}
-@container(max-width:540px){.fs-kpis{grid-template-columns:repeat(2,1fr)}.fs-kpis>div{padding:7px 10px}}
+@container(max-width:540px){.fs-kpis{grid-template-columns:repeat(2,1fr)}.fund-study .fs-kpis>div{padding:7px 10px}}
 .fund-study .fs-events{font-size:13px;margin:6px 0;padding:8px 12px;background:rgba(8,135,120,.06);border-radius:7px}
 .fund-study .fs-events summary{cursor:pointer;font-weight:600}

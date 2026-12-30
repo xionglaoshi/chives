@@ -83,7 +83,6 @@
 .market-board.wave .wave-row { border-color:var(--ui-rule); padding-block:12px; }
 .market-board.wave :is(.wave-tools,.wave-meta) { margin-block:12px; }
 .market-board.wave .wave-diagnosis { padding:var(--ui-inset); background:var(--color-card); border:1px solid var(--color-line); border-radius:var(--ui-radius); }
-.fund-study .fs-kpis>div { background:var(--ui-soft); border-color:var(--ui-rule); border-radius:12px; }
 .fund-study .fs-controls button[aria-pressed=true],.fund-study .fs-events { background:var(--ui-tint); color:var(--ui-accent); border-color:transparent; }
 .fund-study .fs-table th { background:var(--ui-soft); font-size:12px; color:var(--color-text-secondary); }
 .fund-study .fs-range { padding:10px 0; }
@@ -118,7 +117,6 @@
   .market-board.strategy-board .strategy-board__table { padding:6px; }
   .market-board.strategy-board .strategy-board__table table { table-layout:auto; min-width:545px; }
 }
-.app .fund-study .fs-kpis > div:first-child { color:var(--ui-accent); background:var(--ui-tint); }
 @media (max-width:365px) {
   .investment-watchlist .holdings .holdings-totals { grid-template-columns:minmax(0,1fr); gap:10px; padding:12px; }
   .investment-watchlist .holdings-totals > div:not(.holdings-actions) { display:flex; align-items:baseline; justify-content:space-between; flex-wrap:wrap; gap:4px; }

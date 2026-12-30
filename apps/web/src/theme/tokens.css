@@ -34,6 +34,7 @@
 
   /* Text */
   --color-text: #eff3f2;
+  --color-text-strong: var(--color-text);
   --color-text-secondary: #c0cbc8;
   --color-text-muted: #9caca8;
   --color-white: #ffffff;
@@ -172,6 +173,7 @@
   --color-overlay: rgba(24, 24, 27, 0.24);
 
   --color-text: #191f1d;
+  --color-text-strong: #000;
   --color-text-secondary: #4d5854;
   --color-text-muted: #64706c;
   --color-white: #ffffff;
