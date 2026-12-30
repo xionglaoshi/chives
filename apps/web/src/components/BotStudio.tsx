@@ -165,7 +165,7 @@ export function BotStudio({data}:{data:Data}){
  const profile={...form,id:canonical(form.id.trim()),name:form.name.trim()};
  const changed=!!s?.manual&&(['name','id','portrait'] as const).some(k=>profile[k]!==s.manual[k]);
  const minute=s?.capability;
- const panelReady=s?.workbench?.schema===1&&s.workbench.plans.match==='any'&&s.workbench.sell.match==='any'&&!!s.board;
+ const panelReady=s?.workbench?.schema===1&&['any','all'].includes(s.workbench.plans.match)&&s.workbench.sell.match==='any'&&!!s.board;
  const checked=panelReady&&!!s?.publishedGuide?.trim()&&!!s.duties?.trim()&&!!s.persona?.trim()&&!!s.profile?.introduction?.trim();
  const approved=!!s?.authorization&&checked&&!changed&&!s.problem&&!busy&&!delivery;
  const reason=validate?testReason:approved?(picked?.minuteArchive?'将公开策略、研究摘要和模拟历史。创建后立即开始分钟模拟。':'将公开策略、研究摘要及模拟历史'):minute?.compiled&&!picked?.minuteArchive?'研究看板不能直接建账。早盘方案须重新核验盘口和完整账本。':busy?'总顾问正在处理，请稍候':changed?'保存资料并核对定稿':s?.problem||

@@ -287,7 +287,7 @@ export function projectSelection(ctx:SignalSource,entries:Candidate[],board:Wave
       if(ban){possible=false;grid.test('限制','股票池',ban,'符合策略范围',false,'此项限制交易资格。');}
       if(blocked.includes('*')&&!isMorning)grid.test('限制','调仓日','非调仓日或日历待核','策略允许的交易日',false,'日线信号继续跟踪，到下个调仓日复核。');
       if(blocked.includes(code))grid.test('限制','卖后冷却','冷却中','冷却结束',false,'近期卖出后暂不重复买入。');
-      if(confirmed&&!grid.rows.some(x=>x.stage==='买入'&&x.passed))grid.test('买入','策略买点','已确认','完整信号',true,s?.reason||'原始筛选结果已记录可买入事件。');
+      if(plan.plans.match==='any'&&confirmed&&!grid.rows.some(x=>x.stage==='买入'&&x.passed))grid.test('买入','策略买点','已确认','完整信号',true,s?.reason||'原始筛选结果已记录可买入事件。');
       if(!grid.rows.some(x=>x.stage==='调研'))grid.test('调研','策略观察',s?.events.join('、')||'委托记录','纳入观察',true,reason);
       if(!grid.rows.some(x=>x.stage==='买入'))for(const label of plan.plans.signals)
         grid.test('买入',label,'未留存','策略确认',null,'原始记录缺少逐项值，保留可查事件，等待策略再次计算。');
@@ -322,7 +322,11 @@ export function projectSelection(ctx:SignalSource,entries:Candidate[],board:Wave
           detail.next=(why[state]??state+'。')+(state==='仅观察'?'':'交易日 '+clock(rule.start)+' 至 '+clock(rule.last)+' 核验。');
         }
       }
-      const inPlan=!!o||possible&&(confirmed||detail.hits>0);
+      // A confirmed event or an order cannot substitute for a missing price check.
+      const all=plan.plans.match==='all';
+      const inPlan=all?(possible||!!o)&&detail.total===plan.plans.signals.length&&detail.hits===detail.total:
+        !!o||possible&&(confirmed||detail.hits>0);
+      if(all)detail.reason+=plan.plans.scope;
       const limited=grid.rows.some(c=>c.stage==='限制'&&c.passed===false);
       const status=o?'待执行':limited?'买入受限':confirmed?'已达买点':'等待买点';
       const row={code,name,date:w?.date??date,category:w||category==='仅跟踪'?category:inPlan?status:category,

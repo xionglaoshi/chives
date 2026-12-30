@@ -113,7 +113,33 @@ describe('workbench signals, independently of order authorization',()=>{
     expect(read(.02,.04).research).toHaveLength(0);
     expect(read(-.02,.04).research).toHaveLength(1);
     expect(read(-.02,.04).plans).toHaveLength(0);
-    expect(read(-.02,.2).plans[0]).toMatchObject({category:'买入受限',proof:{hits:1,total:3}});
+    expect(read(-.02,.2).research[0]?.proof).toMatchObject({hits:1,total:3});
+    expect(read(-.02,.2).plans).toHaveLength(0);
+  });
+  it('requires all turnaround checks, keeps old filings restricted and exports the same list',()=>{
+    const ctx={...base,spec:{...spec,turnaround:{pbPct:25,discountPct:15,momentumPct:0},nativeParameters:{minimumScore:8}} as FundStrategy};
+    const plan=JSON.parse(planText(ctx.spec));
+    expect(plan.plans.match).toBe('all');
+    expect(plan.sell.match).toBe('any');
+    const rows=[0,1,2,3,4,5,6,7,8].map(i=>({code:String(600001+i)+'.SH',name,date,category:'观察',price:10,reason:'',
+      evidence:{fscore:8,...(i===8?{}:{pbSectorPct:(i&1) ? .25 : .26}),mechanicalMetrics:{
+        dd252:(i&2)||i===8 ? .15 : .14,return60:(i&4)||i===8 ? 0 : .01,sinceScreen:0,turn:1,reviewOnly:1}}}));
+    const report={id:'clone',version:'v1',last:{date,snapshot:undefined,positions:[],pending:[],evidence:[]},trades:[]};
+    const observation={codes:rows.map(r=>r.code),read:()=>rows};
+    const full=projectSelection(ctx,[],[],rows,[],[]);
+    expect(full.research.map(r=>r.proof.hits)).toEqual([0,1,1,2,1,2,2,3,2]);
+    expect(full.plans).toHaveLength(1);
+    expect(full.plans[0]).toMatchObject({code:rows[7]!.code,category:'买入受限',proof:{hits:3,total:3,order:'尚未下单'}});
+    expect(full.plans[0]?.proof.next).toContain('新财报资格');
+    const desk=workbenchRows(report,()=>undefined,new URLSearchParams({group:'plans'}),observation,ctx);
+    const market=marketLists(report,()=>undefined,observation,ctx);
+    expect(desk.counts).toMatchObject({research:9,plans:1,ordered:0});
+    expect(market.plans).toMatchObject([{code:rows[7]!.code,category:'买入受限',hits:3,total:3}]);
+    const source=rows[7]!;
+    const fresh={...stock(10),evidence:{...source.evidence,knownAt:date,mechanicalMetrics:{...source.evidence.mechanicalMetrics,reviewOnly:0}}};
+    const read=(s:WaveStock)=>projectSelection(ctx,[{code,name,detail:s,qualified:true}],[s],[],[],[]);
+    expect(read(fresh).plans[0]?.category).toBe('已达买点');
+    expect(read({...fresh,evidence:{...fresh.evidence,pbSectorPct:.4}}).plans).toHaveLength(0);
   });
   it('separates trading restrictions from valid price signals in an earnings watch',()=>{
     const ctx={...base,spec:{...spec,mechanical:{...spec.mechanical!,version:'v17',metrics:{w17_gate:{kind:'close'}}}} as FundStrategy};
