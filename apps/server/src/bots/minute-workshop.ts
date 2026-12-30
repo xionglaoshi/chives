@@ -59,6 +59,7 @@ export function minuteService(root:string,calendar:readonly string[],through:str
     return {...data,example:rulesText(overnightExample,sampleAllocation),
       checks:[['主板、涨停、量比、换手与总市值','可计算'],['同步强弱、分时均价、新高后回踩','可计算'],
         ['隔夜可售、冲高回撤、续持及延迟退出','可计算'],[benchmark==='csi300'?'沪深300及个股分钟行情':'主板等权及个股分钟行情',data.ready?'已覆盖':'待补数据'],
+        ...(data.tail?[[data.through+' 后尚有 '+data.tail+' 个交易日未回放','成交额估算 '+data.estimated+' 日，缺分钟线 '+data.unavailable+' 日']]:[]),
         ['收盘竞价、逐笔封单和排队成交','缺盘口证据'],['分钟成交及续持判断','仅研究']]};
   }
   async function run(value:Ready,years:number,signal:AbortSignal,progress:(n:number,total:number)=>void){

@@ -1,3 +1,4 @@
+import {gapNotice,replayGap} from './fund-continuity.js';
 import {DatabaseSync} from 'node:sqlite';
 import {mkdirSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
@@ -86,7 +87,7 @@ export async function runMinuteArchive(input:{repo:string;root:string;binding:st
   const base:Omit<TrialSummary,'receipt'>&{receipt?:string}={...replay};
   delete base.minute;delete base.receipt;
   const summary={...base,phase,policy,minuteArchive:describe(replay,asOf),stress:riskStudy(history),
-    reason:'已逐分钟核验，正式创建后自动开始模拟。历史截至 '+range.through+'，未补造后续净值。'};
+    reason:'已逐分钟核验，正式创建后自动开始模拟。历史截至 '+range.through+'。'+gapNotice(replayGap(calendar,range.through,asOf))};
   const data={binding,spec,dates,summary,replay,history,selections};
   check(data,asOf);
   signal.throwIfAborted();

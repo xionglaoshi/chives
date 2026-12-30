@@ -58,12 +58,13 @@ def screen(day,cutoff,monthly,prior,root,universe,codes,eligible,industries,c,st
         fair=median(x[0] for x in items)
         for pb,code,j in items:
             rank=ranks[pb]
-            if rank>max(.30,policy["pbPct"]/100):continue
+            expensive=rank>policy["pbPct"]/100
             required=[tables[current][0].get(code) for tables in [income,balance,financing]]
             if not all(required):continue
             available=max(max(str(row.get('NOTICE_DATE') or '')[:10],
                               str(row.get('UPDATE_DATE') or '')[:10]) for row in required)
-            if not available or available>=day or (prior and prior[:4]==day[:4] and available<prior):continue
+            if not available or available>=day:continue
+            repeat=bool(prior and prior[:4]==day[:4] and available<prior)
             checks,metrics=score_items(income,balance,financing,current,code)
             if None in checks.values() or (metrics['netAssets'] or 0)<=0:continue
             score=sum(checks.values())
@@ -73,16 +74,26 @@ def screen(day,cutoff,monthly,prior,root,universe,codes,eligible,industries,c,st
             draw=1-c[j,-1]/np.nanmax(c[j,-252:])
             change=c[j,-1]/c[j,-61]-1
             if not math.isfinite(change):continue
-            buy=decide(score,prevscore,metrics,checks,rank,draw,change,policy,minimum)
+            improved=financial_checks(score,prevscore,metrics,checks,policy,minimum)
+            # Keep strong firms visible outside the cheap cohort. Re-pricing an old filing
+            # must not create another entry, even if it now passes every price check.
+            if (repeat or rank>max(.30,policy["pbPct"]/100)) and not improved:continue
+            meets=decide(score,prevscore,metrics,checks,rank,draw,change,policy,minimum)
+            buy=not repeat and meets
             delta=score-prevscore if prevscore is not None else -10
             evidence=dict(**metrics,sector=sector,pb=pb,pbSectorPct=rank,fscore=score,
                           previousFscore=prevscore,fscoreChecks=checks,reportPeriod=current,
                           knownAt=available,source="上年年报、当日市净率与申万一级行业",
-                          mechanicalMetrics=dict(annualYear=year,turn=int(financial_checks(score,prevscore,metrics,checks,policy,minimum)),
+                          mechanicalMetrics=dict(annualYear=year,turn=int(improved),pb=pb,
                               reference=float(c[j,-1]*fair/pb),
                               below60=int(c[j,-1]<np.nanmean(c[j,-60:])),pbMedian=fair,dd252=float(draw),return60=float(change),delta=delta))
-            selected.append(stock(code,j,True,buy,False,delta,np.nan,np.nan,universe.iloc[j].adj_factor,evidence))
-    selected.sort(key=lambda s:(-s['evidence']['score'],s['evidence']['pbSectorPct'],s['code']))
+            item=stock(code,j,True,buy,False,delta,np.nan,np.nan,universe.iloc[j].adj_factor,evidence)
+            if improved and (repeat or expensive):
+                evidence["mechanicalMetrics"].update(reviewOnly=1,priceReady=int(meets))
+                item.update(waveEntryAllowed=False,reason="财务改善，市净率仍高于行业筛选线" if expensive else
+                            "旧年报价格条件已满足，仅观察" if meets else "旧年报跟踪，等待价格条件")
+            selected.append(item)
+    selected.sort(key=lambda s:(s['evidence']['mechanicalMetrics'].get('reviewOnly',0),-s['evidence']['score'],s['evidence']['pbSectorPct'],s['code']))
     missing=sum(not data[0] for tables in filings.values() for data in tables.values())
     return selected,dict(valid=0 if missing else valid,expected=max(expected,1),
                          **({"reason":f"经营翻转缺少 {missing} 份年报数据"} if missing else {}))

@@ -77,7 +77,10 @@ export function minuteCoverage(dir:string,calendar:readonly string[],through:str
   const csi=benchmark==='csi300'?csi300(dir):undefined;
   const missing=dates.filter(d=>!suitable(d)||csi&&!csi.has(d));
   if(csi&&dates.some(d=>!csi.has(d)))issue='沪深300同步分钟数据不足，不能用日线或等权涨幅代替。';
-  return {from:range?.from??'',through:end??'',days:dates.length,available:dates.length-missing.length,
+  const tail=end?calendar.filter(d=>d>end&&d<=through):[];
+  const estimated=tail.filter(d=>index.get(d)?.estimated).length;
+  const unavailable=tail.filter(d=>!index.has(d)).length;
+  return {tail:tail.length,estimated,unavailable,from:range?.from??'',through:end??'',days:dates.length,available:dates.length-missing.length,
     ready:dates.length>1&&!missing.length,missing:missing.length,firstGap:missing[0]??'',latest:through,
     issue,scope:minuteScope};
 }

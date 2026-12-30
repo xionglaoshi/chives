@@ -12,6 +12,7 @@ type Point=[string,number|null,number|null,number|null,number,number];
 type Position=NonNullable<Fund['last']>['positions'][number]&{bought?:string};
 type Day={date:string;equity:number|null;cash:number;gaps:string[];positions:Position[];review:string[]};
 export type Pulse=Pick<Fund,'status'|'initial'|'days'|'drawdown'|'note'|'version'|'fundNetAssetValue'|'fundAnnualizedReturn'|'liveAsOf'>&{
+  gap?:{from:string;to:string;count:number;resume?:string};partial?:string;
   minutePending?:boolean;minuteIssue?:string;series:Point[];daily:number|null;month:number|null;ytd:number|null;trades:number;through?:string;
   lastHeld?:string;many?:string;peakDate?:string;since?:string;absent:number;changes:string[];
   last:Day&{pending:NonNullable<Fund['last']>['pending'];next?:string;receivable:number}|null;
@@ -100,9 +101,12 @@ export function Curve({bot,data,inspect}:{bot:BotSummary;data:Pulse;inspect:(dat
   if(!end)return <p className="fd-muted">首次估值后显示业绩曲线。</p>;
   const start=startOfPeriod(end[0],range);
   const baseIndex=range==='历史以来'?0:Math.max(0,all.findLastIndex(r=>r[0]<=start));
-  const days=all.slice(baseIndex);
+  const gap=data.gap&&(!data.gap.resume||start<data.gap.resume)?data.gap:undefined;
+  const inGap=!!gap?.resume&&start>=gap.from;
+  const days=all.slice(inGap&&gap?.resume?Math.max(0,all.findIndex(r=>r[0]===gap.resume)):baseIndex);
   const first=days[0]!,distance=end[5]-first[5];
-  const benchmark=first[2],principal=range==='历史以来'||first[0]>start?data.initial:first[1];
+  const insufficient=inGap&&days.length<2;
+  const benchmark=first[2],principal=inGap?first[1]:range==='历史以来'||first[0]>start?data.initial:first[1];
   const points=days.map(r=>({row:r,f:rate(r[1],principal),b:rate(r[2],benchmark),x:distance?(r[5]-first[5])/distance:1}));
   const values=points.flatMap(p=>[p.f??0,p.b??0]);
   const top=Math.max(...values,0),bottom=Math.min(...values,0);
@@ -112,23 +116,25 @@ export function Curve({bot,data,inspect}:{bot:BotSummary;data:Pulse;inspect:(dat
   const low=Math.floor(bottom/step),high=Math.max(low+1,Math.ceil(top/step));
   const y=(v:number)=>7+86*(high-v/step)/(high-low);
   const coord=(i:number)=>points[i]!.x*800;
-  const line=(key:'b'|'f')=>points.map((p,i)=>p[key]==null?'':(points[i-1]?.[key]==null?'M':'L')+coord(i)+','+y(p[key])).join('');
+  const line=(key:'b'|'f')=>points.map((p,i)=>p[key]==null?'':(points[i-1]?.[key]==null||p.row[0]===gap?.resume?'M':'L')+coord(i)+','+y(p[key])).join('');
   const endPoint=points.at(-1)!;
   const nearest=(x:number)=>points.reduce((p,v)=>Math.abs(x-v.x)<Math.abs(x-p.x)?v:p);
   const fraction=(event:{currentTarget:HTMLDivElement;clientX:number})=>{
     const box=event.currentTarget.getBoundingClientRect();
     return box.width?Math.min(1,Math.max(0,(event.clientX-box.left)/box.width)):1;
   };
-  const hovered=cursor===undefined?undefined:nearest(cursor);
+  const restart=gap?.resume?points.findIndex(p=>p.row[0]===gap.resume):-1;
+  const missing=(x:number)=>restart>0&&x>points[restart-1]!.x+.5/distance&&x<points[restart]!.x-.5/distance;
+  const hovered=cursor===undefined||missing(cursor)?undefined:nearest(cursor);
   const current=hovered??endPoint;
   const target=()=>inspect(current.row[0]);
   return <>
     <div className="fd-legend">
-      <div><span><i/>{bot.name} <b className={tone(current.f)}>{pct(current.f)}</b></span>
-      <span><i/>{benchmark?'沪深300':'沪深300 · 缺基准'} <b>{pct(current.b)}</b></span></div>
+      <div><span><i/>{bot.name} <b className={tone(current.f)}>{insufficient?'—':pct(current.f)}</b></span>
+      <span><i/>{benchmark?'沪深300':'沪深300 · 缺基准'} <b>{insufficient?'—':pct(current.b)}</b></span></div>
       <Tabs sub label="业绩区间" value={range} options={periods} onChange={v=>{move(undefined);change(v);}}/>
     </div>
-    {range!=='历史以来'&&!full?waiting:
+    {range!=='历史以来'&&!full?waiting:insufficient?<p className="fd-muted">本区间有效记录不足，无法计算区间收益。</p>:
     <div className="fd-plot" tabIndex={0} role="button" aria-label="移动查看收益，左右键切换日期，回车回看当日"
       onPointerEnter={request} onFocus={request}
       onPointerMove={e=>move(fraction(e))}
@@ -144,13 +150,13 @@ export function Curve({bot,data,inspect}:{bot:BotSummary;data:Pulse;inspect:(dat
       }} onClick={e=>{
         // A tap may leave the plot before click, clearing the hover cursor.
         if(e.detail===0)target();
-        else inspect(nearest(fraction(e)).row[0]);
+        else if(!missing(fraction(e)))inspect(nearest(fraction(e)).row[0]);
       }}>
       {Array.from({length:high-low+1},(_,i)=>i+low).map(n=><span key={n} style={{top:y(n*step)+'%'}} className={'fd-grid'+(n===0?' fd-zero':'')}>
         <small>{Number((100*n*step).toFixed(step<.01?2:1))}%</small></span>)}
       <svg viewBox="0 0 800 100" preserveAspectRatio="none" role="img" aria-label={bot.name+'与沪深300区间累计收益'}>
         <defs><linearGradient id={fill} x1="0" x2="0" y1="0" y2="1"><stop stopColor="var(--rise)" stopOpacity=".13"/><stop offset="1" stopColor="var(--rise)" stopOpacity=".004"/></linearGradient></defs>
-        {points.every(p=>p.f!=null)&&<path fill={`url(#${fill})`} d={line('f')+'L800,100 L0,100 Z'}/>}
+        {restart<1&&points.every(p=>p.f!=null)&&<path fill={`url(#${fill})`} d={line('f')+'L800,100 L0,100 Z'}/>}
         {(['b','f'] as const).map(k=><path key={k} d={line(k)} fill="none" vectorEffect="non-scaling-stroke"
           stroke={k==='f'?'var(--rise)':'var(--ref)'} strokeWidth={k==='f'?2.2:1.6} strokeLinecap="round" strokeLinejoin="round"/>)}
       </svg>
@@ -164,11 +170,13 @@ export function Curve({bot,data,inspect}:{bot:BotSummary;data:Pulse;inspect:(dat
         return p&&date>=first[0]?<i key={date} title={date+' 策略生效'} className="fd-transition" style={{left:p.x*100+'%'}}/>:null;
       })}
       <div className="fd-ribbon" aria-label="每日持仓比例">{days.map((r,i)=><i key={r[0]} style={{flexGrow:(days[i+1]?.[5]??r[5]+1)-r[5],
-        opacity:(r[3]??0)/100}}/>)}</div>
+        opacity:i===restart-1?0:(r[3]??0)/100}}/>)}</div>
     </div>}
-    <div className="fd-axis"><span>{first[0]}</span>{days.length>5&&<span>{points.reduce((near,p)=>Math.abs(p.x-.5)<Math.abs(near.x-.5)?p:near).row[0]}</span>}<span>{end[0]}</span></div>
+    {!insufficient&&<div className="fd-axis"><span>{first[0]}</span>{days.length>5&&!missing(.5)&&<span>{nearest(.5).row[0]}</span>}<span>{end[0]}</span></div>}
+    {gap&&<p className="fd-fine" role="note">{gap.from}{gap.to!==gap.from?' 至 '+gap.to:''} · {gap.count} 个交易日无记录，不能判定为空仓。{inGap&&days.length>1?'收益从首个有记录的日期计算。':''}</p>}
+    {insufficient?<button className="fd-link" onClick={target}>查看 {end[0]} 记录 ↗</button>:
     <footer className="fd-row fd-fine"><span>仓位 <i className="fd-scale"/> 0–100%</span>
-      <button className="fd-link" onClick={target}>点击曲线回看当日 ↗</button></footer>
+      <button className="fd-link" onClick={target}>点击曲线回看当日 ↗</button></footer>}
   </>;
 }
 
@@ -209,7 +217,7 @@ const groups={research:'正在调研',plans:'计划买入',sell:'等待卖出',e
 export type Group=keyof typeof groups;
 const filters={research:[],plans:['等待买点','已达买点','待执行'],sell:[],exits:['盈利','亏损'],trades:['买入','卖出','未成交']};
 type Counts=Record<Group|'ordered'|'qualified',number>;
-type Selection={date?:string;complete:boolean;total:number;rows:Item[];counts:Counts};
+type Selection={date?:string;gate?:string;complete:boolean;total:number;rows:Item[];counts:Counts};
 export type Brief={id:string;date:string;live:boolean;positions:number;counts:Counts;complete:boolean};
 export function FundWelcome({id,name,brief,draft,ask}:{id:string;name:string;brief:Brief|undefined;draft:string;ask:(text:string)=>void}){
   const today=brief?.id===id?brief:undefined;
@@ -283,18 +291,19 @@ export function Ledger({id,group,brief=false,tick=0,initialSearch='',update,sele
       {data&&<small>共 {data.total} {trade?'笔':'只'}</small>}
     </div>}
     {!data?waiting:<>
-      {!!data.rows.length&&<p className="fd-fine">{!data.complete&&['research','plans'].includes(group)?'当日完整选股快照暂缺，仅显示账本可核实的记录。':reasons[group]}</p>}
+      {!!data.rows.length&&<p className="fd-fine">{data.gate&&['research','plans'].includes(group)?data.gate+'，暂停新开仓。等待买点的股票仍在跟踪。':
+        !data.complete&&['research','plans'].includes(group)?'当日完整选股快照暂缺，仅显示账本可核实的记录。':reasons[group]}</p>}
       {data.rows.length?<div className="fd-scroll"><table className="fd-table">
         <thead><tr><th>股票</th><th>{exit?'最后卖出':trade?'日期 / 方向':'阶段'}</th>
           <th>{exit?'累计盈亏':trade?'成交价 / 股数':orders?'卖出依据':'股价 / 量比'}</th>
-          <th>{exit?'卖出次数':trade?'执行结果':'信号日'}</th><th aria-label="查看"/></tr></thead>
+          <th>{exit?'卖出次数':trade?'执行结果':group==='research'?'观察日':'信号日'}</th><th aria-label="查看"/></tr></thead>
         <tbody>{data.rows.map((r,i)=><tr key={i}>
           <td><StockQuoteLink name={r.name} code={r.code}/></td>
           <td>{trade||exit?r.date:<em>{r.category}</em>}{trade&&<small>{r.side}</small>}</td>
           <td>{exit?<span className={tone(r.profit)}>{amount(r.profit)}<small>{r.profit!=null&&r.basis?pct(r.profit/r.basis):r.category}</small></span>
             :trade?<>{r.price==null?'—':amount(r.price,4)}<small>{r.shares} 股</small></>
             :orders?r.signal:r.budget!=null?'预算 '+amount(r.budget):<>{amount(r.price)} / {amount(r.volumeRatio)}</>}</td>
-          <td>{exit?r.times+' 笔':trade?<>{r.status}{r.realizedPnl!=null&&<small className={tone(r.realizedPnl)}>{amount(r.realizedPnl)} 元</small>}</>:r.signal??data.date}</td>
+          <td>{exit?r.times+' 笔':trade?<>{r.status}{r.realizedPnl!=null&&<small className={tone(r.realizedPnl)}>{amount(r.realizedPnl)} 元</small>}</>:r.signal??r.date??data.date}</td>
           <td><button className="fd-link" onClick={()=>detail(r)}>{trade||exit?'明细':'依据'} ›</button></td>
         </tr>)}</tbody>
       </table></div>:<p className="fd-empty">{filter||q?'没有匹配的记录':!data.complete&&group==='research'?'暂无调研记录':emptyGroup[group]}</p>}
@@ -420,7 +429,7 @@ export function FundDashboard({bot,select,diagnostics,report,enter,roster}:Dashb
       {tab==='次日计划'&&(day?.pending.length?<>{day.next&&<p>{day.next} 开盘</p>}{day.pending.map((o,i)=>
         <article className="fd-entry" key={i}><b>{o.side} · {o.name} {o.code}</b>{select&&<button className="fd-link" aria-label={'引用'+o.name+'计划'} onClick={()=>select(o.name+' '+o.code+' · '+o.reason)}>&#x3000;引用计划</button>}<FundOrderExplanation order={o}/></article>)}</>
         :<p className="fd-muted">暂无待执行委托。</p>)}
-      {tab==='运行信息'&&data&&<p className="fd-muted">{data.note}&#x3000;{data.days} 个估值日&#x3000;今年累计收益 {pct(data.ytd)}&#x3000;调仓 {data.trades} 笔&#x3000;策略变更 {data.changes.length} 次</p>}
+      {tab==='运行信息'&&data&&<p className="fd-muted">{data.partial&&data.partial+' 仅覆盖部分交易时段。'}{data.note}&#x3000;{data.days} 个估值日&#x3000;今年累计收益 {pct(data.ytd)}&#x3000;调仓 {data.trades} 笔&#x3000;策略变更 {data.changes.length} 次</p>}
       {tab==='权益分派'&&<Distributions id={bot.id}/>}
       {tab==='历史选股与诊断'&&<div className="fund-strategy-detail">{diagnostics}</div>}
     </section>

@@ -1,3 +1,4 @@
+import {gapNotice,replayGap,requireCurrentWindow} from '../strategies/fund-continuity.js';
 import {bindPublication,evidenceFor,verifyPublication,writePublication,type PublicationReceipt} from './strategy-publication.js';
 import {morningRule,minuteExecution} from '../api/intraday.js';
 import {matchesOvernight,minuteInterest,researchDraft,sampleAllocation,type minuteService} from './minute-workshop.js';
@@ -37,7 +38,7 @@ type Options=Callbacks&{minute?:ReturnType<typeof minuteService>;previewTest?:Ca
   sync?:(id:string)=>Promise<boolean>;
   rehearse?:(value:Ready,carry:Carry,source:Draft['source'])=>Promise<void>;
   record?:(id:string,rows:import('../api/protocol.js').StudyReview[])=>void;
-  discard:(id:string)=>void;through:string;
+  discard:(id:string)=>void;through:string;calendar?:readonly string[];
   run:(v:Ready,y:number,s:AbortSignal,research:boolean,progress:(n:number,total:number)=>void,delivery?:boolean,studyEnd?:string)=>Promise<TrialSummary>};
 const request=z.object({action:z.enum(['morningDraft','minuteDraft','start','read','cancel','chat','preview','simulate','select','accept','confirm','detail','probe','reports','report','fork','end']),
   id:z.uuid().optional(),revision:z.number().int().optional(),mode:z.enum(['new','adapt','material','validate']).optional(),
@@ -564,6 +565,8 @@ export class CreationStudio{
     d.trialResult=v.trial;
     d.profile.introduction=copy.introduction;
     s.publication=proof;s.delivery=value;
+    const gap=replayGap(c.calendar??[],v.trial.through,c.through);
+    if(gap)say(s,gapNotice(gap)+' 有完整行情后需先重新模拟。现在创建将从当前时段开始，不追补过往委托。');
     say(s,'已选 '+v.key+' · '+pkg.strategy.title+'。'+(v.gaps.length?'你已接受 '+v.gaps.join('，')+'。':'')+
       (minute?'历史结算至 '+v.trial.through+'，'+minute.draws+' 次盘口判定，假设成交 '+minute.assumed+' 次。'+minute.paths+
         ' 条路径净值中位数 '+minute.median.toFixed(4)+'。创建后立即启用分钟模拟及每周复盘，错过的时段不补单。':
@@ -712,6 +715,10 @@ export class CreationStudio{
           const v=s.final;
           if(!s.delivery||!s.board||!v||v.key!==s.selected||v.group!==s.group||!s.ended||v.gaps.length&&s.accepted!==v.key||v.trial.receipt!==input.receipt||
             digest(s.delivery.package)!==input.digest)throw Error('请先选择可用版本并确认当前定稿。');
+          if(v.trial.minuteArchive&&!s.committing&&!d.created&&c.minute){
+            const window=c.minute.coverage(v.trial.years,'csi300');
+            requireCurrentWindow(v.trial.through,window.ready?window.through:'',c.through);
+          }
           const carry=c.load(v.value,v.trial,true);
           verifyPublication(s.delivery.package,v.trial.receipt,s.policy.digest,s.publication);
           if(s.delivery.package.introduction!==d.profile.introduction)throw Error('简介已改变，请重新选择定稿。');

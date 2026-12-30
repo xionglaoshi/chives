@@ -1,3 +1,4 @@
+import {localStudy,annualSnapshot,followPrices} from './strategies/fund-local-study.js';
 import {marketScreenReader,workbenchRows} from './strategies/market-selection.js';
 import {searchInputs,scanIdentity} from './strategies/creation-inputs.js';
 import type {Phase} from './strategies/creation-audit.js';
@@ -4065,7 +4066,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
                 }
                 return texts.join('\n\n');
               },
-              minute:minuteService(config.repoRoot,desk.dates,through),owner:market.uid,through,discard:id=>discardWorkshopReservation(fundRoot,id),
+              calendar:desk.dates,minute:minuteService(config.repoRoot,desk.dates,through),owner:market.uid,through,discard:id=>discardWorkshopReservation(fundRoot,id),
               used:registry.list().map(b=>({id:b.id,name:displayFor(b.id)?.name??b.name,introduction:'',
                 portrait:store.settings.get<string>('bot.portrait/'+b.id)??b.portrait_id??''})),
               ask:(message,signal)=>host.workshopTurn(message,signal),
@@ -4595,7 +4596,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
               throw new AppError(403,'local_only','仅可在本机查看档案。');
             const id=section.slice(6);
             if(view==='pulse'||view==='trend'){
-              const data=account.workbenchOverview(view==='trend');
+              const data=account.workbenchOverview(view==='trend',desk.dates);
               if(view==='pulse'){
                 const issue=localFunds.get(id)?.strategy.intraday&&account.running?fundStatus.get(id):undefined;
                 sendJson(response,200,issue?{...data,minuteIssue:issue}:data);return;
@@ -4629,10 +4630,20 @@ export function createApp(options: CreateAppOptions): ChivesApp {
             if(view==='selection'){
               const spec=localFunds.get(id)?.strategy??catalog.find(row=>row.botId===id);
               if(!spec)throw new AppError(404,'fund','找不到本机策略。');
-              sendJson(response,200,workbenchRows(url.searchParams.get('group')==='trades'?account.report(desk.directory):account.workbenchSelection(),archiveReader(account,spec),url.searchParams));return;
+              const report=url.searchParams.get('group')==='trades'?account.report(desk.directory):account.workbenchSelection();
+              const end=report.last?.date,rule=spec.turnaround;
+              const min=spec.nativeParameters?.minimumScore??0;
+              const live=rule&&account.annualObservation();
+              const frame=rule&&end&&(live?annualSnapshot(live.date,live.stocks):localStudy(config.dataDir,account.usageIdentity(),end)?.watch);
+              // The overview needs only codes. Read prices on demand in the research tab.
+              const observation=rule&&end&&frame&&frame.date<=end&&Date.parse(end)-Date.parse(frame.date)<=45*86400000?
+                {codes:frame.stocks.filter(x=>x.score>=min).map(x=>x.code),read:()=>followPrices(waves.daily,frame,end,rule,min)}:undefined;
+              sendJson(response,200,workbenchRows(report,archiveReader(account,spec),url.searchParams,observation));return;
             }
             const active=account.usageIdentity();
-            sendJson(response,200,{lab:fundLabView(id,active?.version),research:account.research(),
+            const note=localStudy(config.dataDir,active,localTime(now()).slice(0,10));
+            const localResearch=note&&{asOf:note.asOf,title:note.title,summary:note.summary,rows:note.rows};
+            sendJson(response,200,{lab:fundLabView(id,active?.version),research:account.research(),localResearch,
               pilot:store.settings.get('shadow.v1/'+active?.id),benchmarkKey:backtestAccuracyKey(id)});return;
           }
           if(url.searchParams.get('view')==='performance-evidence'){

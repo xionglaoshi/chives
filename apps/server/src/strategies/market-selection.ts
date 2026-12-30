@@ -1,3 +1,5 @@
+import {surpriseGate} from './surprise.js';
+import type {FollowUp} from './fund-local-study.js';
 import {createHash} from 'node:crypto';
 import type {WaveDay,WaveStock} from '../api/protocol.js';
 import {isResearchBoard} from './board-origin.js';
@@ -59,7 +61,7 @@ export function publicSelection(report:Report,source?:ScreenSource){
   for(const item of entries){
     const {code,name,qualified}=item;
     const last=lastFill.get(code);
-    if(excluded.has(code)||last?.side==='卖出'&&(last.date>=day.date||!qualified))continue;
+    if(item.detail.evidence?.mechanicalMetrics?.reviewOnly||excluded.has(code)||last?.side==='卖出'&&(last.date>=day.date||!qualified))continue;
     plans.push({code,name,category:qualified?'已达买点':'等待买点'});
   }
   const complete=!!screen&&screen.date===day.date;
@@ -67,7 +69,8 @@ export function publicSelection(report:Report,source?:ScreenSource){
   return {research:entries.map(({code,name})=>({code,name})),plans,entries,exits,complete};
 }
 
-export function workbenchRows(report:Report,reader:ScreenSource,query:URLSearchParams){
+export function workbenchRows(report:Report,reader:ScreenSource,query:URLSearchParams,
+  observation?:{codes:string[];read:()=>FollowUp[]}){
   const group=query.get('group')??'plans';
   const search=(query.get('q')??'').trim().slice(0,48).toUpperCase();
   const filter=query.get('filter')??'';
@@ -95,7 +98,7 @@ export function workbenchRows(report:Report,reader:ScreenSource,query:URLSearchP
   }
   const exits=[...reduced.values()].filter(r=>r.closed).map(r=>({...r,profit:r.profit===null?null:Math.round(r.profit*100)/100}));
   const qualified=(view?.plans??[]).filter(r=>r.category==='已达买点').length;
-  const counts={research:view?.research.length??0,plans:plans.size+buys.length,sell:sells.size+signals.length,
+  const counts={research:new Set([...entries.keys(),...(observation?.codes??[])]).size,plans:plans.size+buys.length,sell:sells.size+signals.length,
     exits:exits.length,trades:report.trades.length,qualified,ordered:buys.length};
   type Item={code:string;name:string;category:string;date?:string;reason?:string|undefined};
   const candidate=(code:string,category:string):Item=>{
@@ -103,8 +106,17 @@ export function workbenchRows(report:Report,reader:ScreenSource,query:URLSearchP
     return {name,code,category,...{price:s.price,change:s.change,volumeRatio:s.volumeRatio,evidence:s.evidence,checks:s.entryChecks,events:s.events,reason:s.reason}};
   };
   let rows:Item[]=[];
-  if(group==='research')rows=(view?.research??[]).map(({code})=>candidate(code,plans.get(code)?.category??
-    (buys.some(p=>p.code===code)?'待执行':current.some(p=>p.code===code)?'持仓跟踪':'重新观察')));
+  if(group==='research'){
+    const tracked=new Map(observation?.read().map(row=>[row.code,row]));
+    rows=(view?.research??[]).map(({code})=>{
+      const item=tracked.get(code);
+      tracked.delete(code);
+      if(item&&entries.get(code)?.detail.evidence?.mechanicalMetrics?.reviewOnly)return item;
+      return candidate(code,plans.get(code)?.category??
+        (buys.some(p=>p.code===code)?'待执行':current.some(p=>p.code===code)?'持仓跟踪':'重新观察'));
+    });
+    rows.push(...tracked.values());
+  }
   else if(group==='plans')rows=[...buys.map(o=>({...o,category:'待执行'})),...[...plans.values()].sort((a,b)=>
     Number(b.category==='已达买点')-Number(a.category==='已达买点')).map(r=>candidate(r.code,r.category))];
   else if(group==='sell')rows=[...sells.values(),...signals];
@@ -112,6 +124,7 @@ export function workbenchRows(report:Report,reader:ScreenSource,query:URLSearchP
   else if(group==='trades')rows=report.trades.map(t=>({...t,category:t.side}));
   const filtered=rows.filter(r=>(!search||((r.name??'')+' '+r.code).toUpperCase().includes(search))&&(!filter||filter===r.category||
     filter==='未成交'&&'price' in r&&r.price===null));
-  return {date:day?.date,complete:view?.complete??false,counts,total:filtered.length,
+  const gate=view?.complete&&entries.size?surpriseGate(entries.values().next().value?.detail.evidence?.mechanicalMetrics):'';
+  return {date:day?.date,complete:view?.complete??false,...(gate?{gate}:{}),counts,total:filtered.length,
     rows:filtered.slice(page*limit,(page+1)*limit)};
 }

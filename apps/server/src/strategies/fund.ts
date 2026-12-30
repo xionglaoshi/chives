@@ -1,3 +1,4 @@
+import {replayGap} from './fund-continuity.js';
 import {dayActivity,dayNotes,hasDailyReview,stockAssessment,workbenchDates} from './workbench-activity.js';
 import {auditMinuteMatches} from './minute-ledger.js';
 import {paperPath,type DrawPath,type DrawReceipt} from './liquidity-dice.js';
@@ -1084,13 +1085,19 @@ export class WaveFund {
       valuationCorrections:Object.values(s?.valuations??{}).reverse()};
   }
   // Only the active snapshot travels on a poll. Detail views never mutate state.
-  workbenchOverview(full=false){
+  workbenchOverview(full=false,calendar:readonly string[]=[]){
     this.checkLedger();
     const s=this.state;
     const days=(s?.days??[]).map(d=>withValuation(d,s?.valuations));
     if(s?.live&&s.live.date>(days.at(-1)?.date??''))days.push(s.live);
     const last=days.at(-1);
     const opening=s?.opening?.revision===s?.revision&&!s?.live?s?.opening:undefined;
+    const through=s?.replayThrough;
+    const first=through?days.find(d=>d.date>through):undefined;
+    const joined=first?.date??(s?localTime(new Date(s.created)).slice(0,10):'');
+    // The creation date is still open until its first settlement. Never invent a return for the seam.
+    const gap=through?replayGap(first?calendar:calendar.filter(date=>date<joined),through,joined,first?.date):undefined;
+    const partial=first?.omissions.some(o=>!o.code&&o.reason.includes('部分交易时段'))?first.date:undefined;
     let peak=initial,dd=0,previousHolding=-1,activeCount=0,peakWeight=-1,peakDate='',many='';
     const compact=days.map((d,i)=>{
       const value=d.equity;
@@ -1107,7 +1114,7 @@ export class WaveFund {
       activeCount+=d.trades.length;
       // The signed minute ledger uses hundredths of a point, like pack-csi300.py.
       const points=d.benchmark==null?null:d.minuteMatch?d.benchmark/100:d.benchmark;
-      return [d.date,value,points,weight,d.positions.length,i] as const;
+      return [d.date,value,points,weight,d.positions.length,i+(gap&&d.date>gap.to?gap.count:0)] as const;
     });
     const indices=new Set<number>();
     if(!full&&days.length>240){
@@ -1115,7 +1122,7 @@ export class WaveFund {
         let lo=i,hi=i,ref=i;
         for(let j=i;j<Math.min(days.length,i+12);j++){
           const d=days[j]!,prior=days[j-1];
-          if(d.equity===null||d.benchmark==null||!!prior?.positions.length!==!!d.positions.length){
+          if(d.date===gap?.resume||d.equity===null||d.benchmark==null||!!prior?.positions.length!==!!d.positions.length){
             if(prior)indices.add(j-1);indices.add(j);
           }
           if((d.equity??Infinity)<(days[lo]!.equity??Infinity))lo=j;
@@ -1134,9 +1141,10 @@ export class WaveFund {
     const cutoff=prevMonth.toISOString().slice(0,10);
     const pending=opening?.orders??last?.pending??[];
     const previous=days.at(-2),monthBase=days.findLast(d=>d.date<=cutoff),yearBase=days.findLast(d=>d.date.slice(0,4)<(last?.date.slice(0,4)??''));
-    return {initial,...(s?.minutePending?{minutePending:true}:{}),status:s?.status??'new',version:s?.version,days:days.length,through:s?.replayThrough,
+    const spansGap=(base:FundDay|undefined)=>!!gap?.resume&&(!base||base.date<gap.resume);
+    return {initial,...(gap?{gap}:{}),...(partial?{partial}:{}),...(s?.minutePending?{minutePending:true}:{}),status:s?.status??'new',version:s?.version,days:days.length,through:s?.replayThrough,
       ...summarizePerformance(last,days),note:s?.note,drawdown:days.length&&days.every(d=>d.equity!=null)?dd:null,
-      daily:ratio(previous?previous.equity:initial),month:ratio(monthBase?monthBase.equity:initial),ytd:ratio(yearBase?yearBase.equity:initial),
+      daily:spansGap(previous)?null:ratio(previous?previous.equity:initial),month:spansGap(monthBase)?null:ratio(monthBase?monthBase.equity:initial),ytd:spansGap(yearBase)?null:ratio(yearBase?yearBase.equity:initial),
       trades:activeCount,lastHeld:days[previousHolding]?.date,many,peakDate,since:previousHolding>=0?days[previousHolding+1]?.date:undefined,
       absent:last?days.length-previousHolding-1:0,liveAsOf:s?.live?.generated,
       series:indices.size?compact.filter((_,i)=>indices.has(i)):compact,
@@ -1150,6 +1158,12 @@ export class WaveFund {
   }
   // Use the settled frame as the signal source until the next settlement. Inventory
   // and orders still follow the latest intraday account. No deep journal or model review.
+  annualObservation(){
+    if(!this.config?.turnaround)return;
+    const since=this.state?.ruleTransitions?.at(-1)?.effectiveDay??'';
+    const frame=this.state?.days.findLast(d=>d.date>=since&&d.selectionWatch!==undefined);
+    if(frame?.selectionWatch)return {date:frame.date,stocks:frame.selectionWatch};
+  }
   workbenchSelection(){
     this.checkLedger();
     const s=this.state,closed=s?.days.at(-1),active=s?.live??closed;
@@ -1625,7 +1639,7 @@ export class WaveFund {
         }
         const isWave=this.executor==='zhushenglang';
         const signals = isWave?board.stocks.filter(stock=>stock.events.some(event=>entry.test(event))):
-          board.stocks.filter(stock=>stock.events.includes('可买入'));
+          board.stocks.filter(stock=>stock.events.includes('可买入')&&!stock.evidence?.mechanicalMetrics?.reviewOnly);
         const allCandidates=isWave?candidates(board,day.positions):
           signals.filter(stock=>!day.positions.some(pos=>pos.code===stock.code));
         const snapshot=digest(board);
@@ -1659,7 +1673,7 @@ export class WaveFund {
         day.generated=now().toISOString();day.snapshot=snapshot;
         if(this.config?.turnaround&&mode==='live'&&!missingStrategyData&&board.coverage.status==='complete'){
           const observed=board.stocks.filter(x=>x.events.includes('观察')||x.events.includes('可买入'));
-          if(observed.length)day.selectionWatch=observed;
+          if(observed.length||targetDay&&targetDay.slice(0,7)!==day.date.slice(0,7))day.selectionWatch=observed;
         }
         const annotated=new Set(day.evidence.map(stock=>stock.code));
         day.evidence.push(...board.stocks.filter(x=>!annotated.has(x.code)&&(isWave?

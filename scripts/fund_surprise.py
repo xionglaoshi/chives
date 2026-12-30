@@ -103,6 +103,8 @@ def screen(root,days,frame,items,admitted,live=False):
                     trigger=n
                     break
             if trigger is None:break
+            if trigger==t and paused[d]:
+                mm["blockedBreakout"]=1
             retry=0<t-trigger<=10 and paused.get(days[trigger],False)
             if (not paused[d] and (trigger==t or retry) and px[d]<=base*1.10
                 and (t-i<=15 or px[d]>max(px.iloc[-2],a.at[d,c]))):

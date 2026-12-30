@@ -55,10 +55,19 @@ function Assessments({id}:{id:string}){
     {data?data.records.map((r,i)=><article className="fd-entry" key={i}><b>{r.name} {r.code}</b><p><StockTextLinks text={r.reason}/></p></article>):waiting}</>;
 }
 function Analysis({id,version}:{id:string;version:string|undefined}){
-  const {data,waiting}=useDeskView<Pick<Fund,'lab'|'pilot'|'research'>>(funds(id,'analysis'));
+  type Note={asOf:string;title:string;summary:string;rows:[string,string,string][]};
+  const {data,waiting}=useDeskView<Pick<Fund,'lab'|'pilot'|'research'>&{localResearch?:Note}>(funds(id,'analysis'));
   if(!data)return waiting;
-  const r=data.research;
+  const r=data.research,note=data.localResearch;
   return <>
+    {note&&<article className="fd-entry">
+      <small>本机对照研究 · {note.asOf} · 未计入账户业绩</small>
+      <h3>{note.title}</h3><p>{note.summary}</p>
+      {note.rows.map(([title,metric,detail],i)=><div key={i} className="fd-entry">
+        <div className="fd-row"><strong>{title}</strong><b>{metric}</b></div>
+        <p>{detail}</p>
+      </div>)}
+    </article>}
     {data.lab&&<FundLabView lab={data.lab} version={version} expanded/>}
     {data.pilot?.message&&<p>{data.pilot.message}</p>}
     {r?<><p>最近十次结算中有效复盘 {r.eligible} 次。完成五日对照 {r.completed} 次，跑赢沪深300 {r.leading} 次。</p>

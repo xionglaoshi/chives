@@ -2,6 +2,11 @@ import type {WaveDay} from '../api/protocol.js';
 import type {FundDay} from './fund.js';
 import {lot} from './fund-execution.js';
 
+type Metrics=NonNullable<NonNullable<WaveDay['stocks'][number]['evidence']>['mechanicalMetrics']>;
+export function surpriseGate(env:Metrics|undefined){
+  if(env?.w17_ready!==1||env.regime==null)return '';
+  return [env.regime===0?'市场恐慌':env.regime===1?'市场防御':'',env.cold?'长期偏冷':''].filter(Boolean).join('、');
+}
 export function settleSurprise(day:FundDay,history:FundDay[],calendar:readonly string[],board:WaveDay,eligible:boolean){
   const stocks=new Map(board.stocks.map(s=>[s.code,s]));
   const eq=day.equity??0;
@@ -14,6 +19,12 @@ export function settleSurprise(day:FundDay,history:FundDay[],calendar:readonly s
     return;
   }
   const r=env.regime??1;
+  if(r<2||env.cold){
+    const blocked=board.stocks.filter(x=>x.evidence?.mechanicalMetrics?.blockedBreakout===1);
+    const why=surpriseGate(env)||'市场状态待核';
+    day.review.push(why+'，暂停新开仓。今日首次突破 '+blocked.length+' 只'+
+      (blocked.length?'，仅观察 '+blocked.slice(0,5).map(x=>x.name).join('、')+(blocked.length>5?'等':''):'')+'。');
+  }
   const cool=r<2&&dd>=.09?8:Math.max(0,(history.at(-1)?.defense??0)-1);
   day.defense=cool;
   const mult=r<2||env.cold||!eligible?0:(cool?.5:1)*(dd>=.12&&r<3?.4:1);

@@ -83,6 +83,8 @@ export function strategyWorkbenchBoard(board:WaveDay,prior:WaveDay|undefined,acc
       extra={reason:sale.reason,exitPrice:sale.price!,historyStage:'exited',events:[]};
     }else if(exit&&tracked.has(stock.code)){
       assigned='risk';status='触发策略退出条件';
+    }else if(complete&&stock.evidence?.mechanicalMetrics?.reviewOnly&&!exit){
+      assigned='tracking';status=stock.reason??'财务改善 · 仅观察';
     }else if(complete&&stock.events.includes('可买入')&&!exit){
       assigned='qualified';
     }else if(tracked.has(stock.code)&&stock.price!==null&&!exit){
