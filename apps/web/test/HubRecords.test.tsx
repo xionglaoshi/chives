@@ -7,11 +7,11 @@ it('includes day one for both curves and reports full-history drawdown',()=>{
  const {container}=render(<HubRecords days={[first]}/>);
  screen.getByText('区间收益 -2.00%');
  screen.getByText('沪深300 +1.00%');
- screen.getByText('成立以来最大回撤 2.00%');
+ screen.getByText('历史最大回撤 2.00%');
  const lines=container.querySelectorAll('polyline');
  expect(lines.length).toBe(2);
  expect(lines[0]!.getAttribute('points')!.split(' ')[0]).toBe(lines[1]!.getAttribute('points')!.split(' ')[0]);
- fireEvent.click(screen.getByText('近1年'));
+ fireEvent.click(screen.getByText('近一年'));
  screen.getByText(/尚未满期/);
 });
 it('never assumes zero index return when the previous close is missing',()=>{
@@ -23,7 +23,7 @@ it('uses preceding year-end for a complete YTD period',()=>{
  fireEvent.click(screen.getByText('今年以来'));
  screen.getByText('区间收益 -10.00%');
  screen.getByText('沪深300 +5.00%');
- screen.getByText('成立以来最大回撤 10.00%');
+ screen.getByText('历史最大回撤 10.00%');
 });
 it('按最后一段同版净值归一，计入切换首日并同步基准，账户历史保持不变',()=>{
  const days=[{...first,inRelease:true},{...first,day:'2026-12-16',nav:1.2,benchmark:4100,inRelease:false},

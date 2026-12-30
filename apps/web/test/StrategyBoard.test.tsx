@@ -36,6 +36,9 @@ it('diagnoses a security outside the selected list using the chosen date and ign
   await screen.findByText(new RegExp(latest+' · 日线'));
   const stages=screen.getByRole('group',{name:'按策略阶段查看股票'});
   expect(within(stages).getAllByRole('button')).toHaveLength(7);
+  expect(screen.getAllByRole('option').map(row=>row.textContent)).toEqual([latest,earlier]);
+  expect(screen.queryByRole('table')).toBeNull();
+  expect(fetcher.mock.calls.some(([input])=>String(input).includes('activity=1'))).toBe(true);
   fireEvent.click(within(stages).getByRole('button',{name:'买入待执行 1 只'}));
   const quote=await screen.findByRole('link',{name:/华维设计 920427/});
   expect(quote.getAttribute('href')).toBe('https://quote.eastmoney.com/bj/920427.html');
@@ -59,4 +62,32 @@ it('diagnoses a security outside the selected list using the chosen date and ign
     draft:expect.stringContaining('浦发银行（600000.SH）在'+earlier),
     askFile:expect.objectContaining({name:'600000.SH-'+earlier+'-策略依据.json',type:'application/json'}),
   });
+});
+
+it('omits the picker when no daily observation or order has been recorded',async()=>{
+  vi.stubGlobal('fetch',vi.fn(async input=>jsonResponse(String(input).includes('/strategy-catalog')?
+    [{id:'volume',botId:'volume_fund'}]:{waiting:'activity'})));
+  render(<StrategyBoard bot={makeBot({id:'volume_fund'})} open={vi.fn()}/>);
+  await screen.findByText('暂无选股记录');
+  expect(screen.queryByRole('combobox',{name:'交易日'})).toBeNull();
+  expect(screen.queryByText('最新收盘')).toBeNull();
+});
+
+it('opens a populated tab on a trade-only date and respects a subsequent explicit empty selection',async()=>{
+  const date='2026-12-10';
+  vi.stubGlobal('fetch',vi.fn(async input=>{
+    const path=String(input);
+    if(path.includes('/strategy-catalog'))return jsonResponse([{id:'volume',botId:'volume_fund'}]);
+    const sale=path.includes('stage=exited');
+    return jsonResponse({date,dates:[date],version:'v1',coverage:{expected:0,valid:0,status:'complete'},
+      activity:['当日调仓 1 笔 · 样本'],replayDate:true,
+      total:sale?1:0,stocks:sale?[{name:'样本',code:'600001.SH',events:[],stage:'exited'}]:[],
+      stageCounts:{watch:0,tracking:0,qualified:0,planned:0,holding:0,risk:0,exited:1},priorDate:null,accountDate:date});
+  }));
+  const {container}=render(<StrategyBoard bot={makeBot({id:'volume_fund'})} open={vi.fn()}/>);
+  await screen.findByRole('link',{name:/样本 600001/});
+  expect(container.querySelector('[data-stage=exited]')?.getAttribute('aria-pressed')).toBe('true');
+  fireEvent.click(container.querySelector('[data-stage=watch]')!);
+  await screen.findByText('暂无出现异常放量股票');
+  expect(screen.queryByRole('table')).toBeNull();
 });

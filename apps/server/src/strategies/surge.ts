@@ -2,6 +2,7 @@ import { parseCatalog, parseObject } from '../dashboard/feature-data.js';
 import { DatabaseSync } from 'node:sqlite';
 import {
   existsSync,
+  statSync,
   mkdirSync,
   readFileSync,
   readdirSync,
@@ -178,6 +179,28 @@ export class SurgeBoard {
     return [...new Set(files.filter((f) => /^\d{4}-\d\d-\d\d(?:\.close)?\.json$/.test(f)).map((f) => f.slice(0, 10)))]
       .sort()
       .reverse();
+  }
+  private activityIndex=new Map<string,{key:string;visible:boolean}>();
+  activityDates(through:string){
+    const stamp=(path:string)=>{
+      const file=statSync(path,{throwIfNoEntry:false});
+      return file ? file.size+'-'+file.mtimeMs : '';
+    };
+    const catalog=stamp(join(this.shared,'..','catalog.json'));
+    return this.dates().filter(day=>{
+      if(day>through)return false;
+      try{
+        const key=[catalog,stamp(join(this.shared,day+'.json')),stamp(join(this.local,day+'.close.json')),
+          stamp(join(this.local,day+'.json'))].join('/');
+        const cached=this.activityIndex.get(day);
+        if(cached?.key===key)return cached.visible;
+        const board=this.read(day);
+        const visible=!!(board?.picks.length||board?.stocks.some(stock=>stock.first||stock.main||
+          stock.events.some(e=>/跌破|移出|破位|收复|修复|^(启动|二板|优先级[一二]确定)$/.test(e))));
+        this.activityIndex.set(day,{key,visible});
+        return visible;
+      }catch{return false;} // Unreadable snapshots cannot be selected.
+    });
   }
   subscriptions() {
     return (

@@ -51,7 +51,7 @@ export function HubCompare({items,remove,clear}:{items:Selection[];remove:(id:st
   {items.length<2?<p>再选一个作品即可对比，最多选四个。</p>:error?
    <button onClick={()=>setRetry(n=>n+1)}>读取失败，重试对比</button>:!series?<p>正在读取核验记录…</p>:<>
    <div role="group" aria-label="对比区间" className="hub-tabs">
-    {['共同历史','近1年','近3月','近30天','今年以来'].map((name,i)=>
+    {['共同历史','近一年','近三月','近三十天','今年以来'].map((name,i)=>
      <button key={name} aria-pressed={i===period} onClick={()=>setPeriod(i)}>{name}</button>)}</div>
    {!result?<p>缺少共同起算基准或记录不连续，暂不能对比。</p>:<>
     <p>{result.start} 至 {result.end} · {result.fromInitial?'从初始净值 1 起算，含首日盈亏，沪深300按同期前收盘计算':'按共同起点收盘净值计算'} · 沪深300 {result.benchmark==null?'数据不全':pct(result.benchmark)}</p>

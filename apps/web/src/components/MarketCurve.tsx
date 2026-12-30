@@ -1,6 +1,6 @@
 import {type PointerEvent, useMemo, useState} from 'react';
 
-import {periods,startOfPeriod} from './FundView';
+import {periods,startOfPeriod} from './fundPeriods';
 type Quote = {date:string; equity:number|null};
 
 export function MarketCurve({curve,initial}:{curve:readonly Quote[]; initial:number}){
@@ -32,7 +32,7 @@ export function MarketCurve({curve,initial}:{curve:readonly Quote[]; initial:num
   }
   return <div className="market-curve">
     <nav aria-label="净值区间">{periods.map(label=><button key={label} aria-pressed={period===label}
-      onClick={()=>{setCursor(undefined);setPeriod(label);}}>{label==='历史以来'?'历史净值':label}</button>)}</nav>
+      onClick={()=>{setCursor(undefined);setPeriod(label);}}>{label}</button>)}</nav>
     {active?<><div className="market-readout"><span>{active.date}&#x3000;净值 <b>{active.nav.toFixed(4)}</b></span>
       <small>区间 {low.toFixed(4)} – {high.toFixed(4)}</small></div>
       <svg viewBox="0 0 512 172" role="img" aria-label="基金净值曲线" tabIndex={0}

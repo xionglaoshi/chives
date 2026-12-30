@@ -200,7 +200,7 @@ export function StrategyBoard({bot,open,canChat=true}:{
   const [waveFilter,setWaveFilter]=useState('');
   const [waveDiagnosis,setWaveDiagnosis]=useState<WaveDiagnosis|null>();
   const spec=rows.find(row=>row.botId===bot.id);
-  const [waiting,setWaiting]=useState<{key:string;source:'daily'|'calendar'}>();
+  const [waiting,setWaiting]=useState<{key:string;source:'daily'|'calendar'|'activity'}>();
   const [lastBoard,setLastBoard]=useState<{key:string;scope:string;board:Board}>();
   const [day,setDay]=useState('');
   const [compare,enableComparison]=useState(false);
@@ -214,10 +214,10 @@ export function StrategyBoard({bot,open,canChat=true}:{
   const [diagnosis,setDiagnosis]=useState<{stock:{code:string;name:string};date?:string;waveStock?:WaveStock}>();
   const [diagnosisReport,setDiagnosisReport]=useState<StrategyDiagnosis>();
   const [diagnosisError,setDiagnosisError]=useState('');
-  const search=new URLSearchParams({stage,state:legacyStates[stage]??stage,q:query,page:String(page)});
+  const search=new URLSearchParams({stage,state:legacyStates[stage]??stage,q:query,page:String(page),activity:'1'});
   if(day)search.set('date',day);
   if(!compare)search.set('storedPrior','1');
-  const wavePath='surge'+(day?'?date='+day:'');
+  const wavePath='surge?activity=1'+(day?'&date='+day:'');
   const waveKey=wavePath+'#'+refresh;
   const boardPath=!wave&&spec?'strategy-board/'+spec.id+'?'+search:'';
   const boardKey=(wave?wavePath:boardPath)+'#'+refresh;
@@ -234,6 +234,8 @@ export function StrategyBoard({bot,open,canChat=true}:{
   const overview=wave?waveBoard:lastBoard?.scope===boardScope?lastBoard.board:undefined;
   const {cards:defaults,metric}=workbenchStageLabels(wave?'zhushenglang':spec?.executor??spec?.id??'');
   const cards=bot.fundCards?.layout?.map(card=>({...defaults.find(d=>d.id===card.id)!,...card}))??defaults;
+  const automaticStage=selectedStage===undefined&&!query&&!page;
+  const stageOrder=cards.map(card=>card.id).join(',');
   const selectedCard=cards.find(card=>card.id===stage)??cards[0]!;
   const description=overview&&'stageCounts' in overview&&stage==='exited'
     ?'截至所选日期已卖清且未重新持有的股票。按最近一次卖清日期排列，部分减仓不计入。'
@@ -241,6 +243,7 @@ export function StrategyBoard({bot,open,canChat=true}:{
     :overview?.carried&&stage==='watch'?'近12个月曾通过初筛的股票。评分和估值分位取自标注的观察日。'
     :selectedCard.description;
   const board=wave?waveBoard:lastBoard?.key===boardKey?lastBoard.board:undefined;
+  const available=(wave?wavePayload?.dates??waveResponse?.data.dates:lastBoard?.board.dates)??[];
   const replaySignals=lastBoard?.board.replaySignals;
   const latestScreen=!wave&&!day&&replaySignals?Object.keys(replaySignals).sort().at(-1):undefined;
   const error=(!wave&&catalogError)||(failure?.key===boardKey?failure.message:'');
@@ -263,20 +266,26 @@ export function StrategyBoard({bot,open,canChat=true}:{
     if(!boardPath)return;
     let active=true;
     let retry:number|undefined;
-    void desk<Board|{waiting:'daily'|'calendar'}>(boardPath).then(value=>{
+    void desk<Board|{waiting:'daily'|'calendar'|'activity'}>(boardPath).then(value=>{
       if(!active)return;
       setFailure(undefined);
       if('waiting' in value){
         setLastBoard(undefined);
         setWaiting({key:boardKey,source:value.waiting});
-        retry=window.setTimeout(()=>setRefresh(n=>n+1),30000);
+        if(value.waiting!=='activity')retry=window.setTimeout(()=>setRefresh(n=>n+1),30000);
         return;
       }
       setWaiting(undefined);
+      // A new date can have trades but no watchlist. Open a populated stage once,
+      // then respect an explicit tab choice, including a tab with zero results.
+      if(automaticStage&&value.activity?.length&&stageCount(value,stage)===0){
+        const first=(stageOrder.split(',') as StrategyBoardStage[]).find(id=>(stageCount(value,id)??0)>0);
+        if(first)setStage(first);
+      }
       setLastBoard({key:boardKey,scope:boardScope,board:value});
     }).catch((reason:Error)=>{if(active)setFailure({key:boardKey,message:reason.message});});
     return ()=>{active=false;window.clearTimeout(retry);};
-  },[boardPath,boardKey,boardScope]);
+  },[boardPath,boardKey,boardScope,automaticStage,stage,stageOrder]);
   useEffect(()=>{
     if((!wave&&!spec)||!diagnosis)return;
     let current=true;
@@ -312,12 +321,11 @@ export function StrategyBoard({bot,open,canChat=true}:{
   return <article className="market-board wave strategy-board">
     <header className="strategy-market__head"><h1>{bot.name}策略选股</h1>
       <div className="strategy-actions strategy-board__tools">
-        <select aria-label="交易日" value={day} onChange={e=>{enableComparison(false);setDay(e.currentTarget.value);setPage(0);setQuery('');setWaveFilter('');}}>
-          <option value="">最新收盘</option>
-          {(wave?wavePayload?.dates??waveResponse?.data.dates:lastBoard?.board.dates)?.map(date=><option key={date} value={date}>
+        {!!available.length&&<select aria-label="交易日" value={day||overview?.date||available[0]} onChange={e=>{enableComparison(false);setDay(e.currentTarget.value);setStage(undefined);setPage(0);setQuery('');setWaveFilter('');}}>
+          {available.map(date=><option key={date} value={date}>
             {date}{!wave&&replaySignals?.[date]?' · 模拟选股 '+replaySignals[date]+' 只':''}
           </option>)}
-        </select>
+        </select>}
         <button type="button" onClick={()=>setRefresh(n=>n+1)}>刷新</button>
         {waveDay&&!!waveRows?.watch.length&&<button type="button" disabled={!canChat} onClick={askWavePicks}>问AI</button>}
         {wave&&<button type="button" aria-pressed={review} onClick={()=>setReview(value=>!value)}>推荐回顾</button>}
@@ -325,18 +333,20 @@ export function StrategyBoard({bot,open,canChat=true}:{
     </header>
     {wavePayload?.publicationNotice&&<p className="strategy-board__context">{wavePayload.publicationNotice}</p>}
     {error?<p role="alert">{error}</p>:waiting?.key===boardKey&&!wave?
-      <p role="status">本机尚无可用的{waiting.source==='daily'?'收盘日线':'交易日历'}，暂时无法选股。每 30 秒重新检查一次，也可手动刷新。</p>:overview?<p className="strategy-board__context">
+      waiting.source==='activity'?<p role="status">暂无选股记录</p>:<p role="status">本机尚无可用的{waiting.source==='daily'?'收盘日线':'交易日历'}，暂时无法选股。每 30 秒重新检查一次，也可手动刷新。</p>:overview?<p className="strategy-board__context">
       {overview.date} · {overview.replayDate?(overview.coverage.status==='complete'?'历史模拟选股':'历史选股数据待核'):overview.coverage.componentIssues?.length?overview.coverage.componentIssues.join('、'):
         overview.coverage.status==='complete'?'日线或策略输入已就绪':('reason' in overview.coverage&&typeof overview.coverage.reason==='string'&&overview.coverage.reason)||'等待可靠的财务、行业或其他策略数据'}{!overview.replayDate&&<> · {overview.coverage.valid}/{overview.coverage.expected}</>}
       {'accountDate' in overview&&<small>{overview.accountDate?'模拟账本 '+overview.accountDate:'所选时点没有可用模拟账本'}
         {!overview.priorDate&&!overview.replayDate&&' · 上一交易日观察数据待核'}</small>}
+      {overview.activity?.map(line=><small key={line}>{line}</small>)}
       {overview.carried?<small>保留 {overview.carried} 只历史观察，供复核，不产生买单。</small>:null}
       {overview.historyIssue&&<small>{overview.historyIssue}</small>}
       {!wave&&!compare&&'accountDate' in overview&&!overview.priorDate&&!overview.replayDate&&
         <small><button type="button" onClick={()=>enableComparison(true)}>补算上一交易日，核对连续入围</button></small>}
-      {latestScreen&&<small><button type="button" onClick={()=>{enableComparison(false);setDay(latestScreen);setPage(0);setQuery('');setStage('watch');}}>
+      {latestScreen&&latestScreen!==overview.date&&<small><button type="button" onClick={()=>{enableComparison(false);setDay(latestScreen);setPage(0);setQuery('');setStage('watch');}}>
         回看最近模拟选股 · {latestScreen}</button></small>}
     </p>:wavePayload?<p role="status">{'status' in wavePayload.board?wavePayload.board.status:'暂无策略数据'}</p>:<p role="status">正在读取策略数据…</p>}
+    {!(waiting?.key===boardKey&&waiting.source==='activity'||wavePayload&&!waveDay&&!available.length)&&<>
     <div className="strategy-board__cards" role="group" aria-label="按策略阶段查看股票">
       {cards.map(card=>{
         const count=wave?(waveDay?waveRows?.[card.id].length??null:null):stageCount(overview,card.id);
@@ -351,7 +361,7 @@ export function StrategyBoard({bot,open,canChat=true}:{
       setDay(date);setPage(0);setStage('watch');setReview(false);setQuery('');setWaveFilter('');
     }}/>:<>
     <div className="strategy-board__filter">
-      <div><h2>{selectedCard.label}</h2><p>{overview?.replayDate&&stage==='qualified'?'仅表示当日入围，实际买入以模拟账本为准。':description}</p></div>
+      <div><h2>{selectedCard.label}</h2>{!!board?.total&&<p>{overview?.replayDate&&stage==='qualified'?'仅表示当日入围，实际买入以模拟账本为准。':description}</p>}</div>
       <div className="strategy-actions">
         <input aria-label="证券代码或名称" value={query} placeholder="证券代码或名称" onChange={e=>{setQuery(e.currentTarget.value);setPage(0);}}
           onKeyDown={e=>{if(e.key==='Enter'&&canDiagnose&&diagnosticTarget)openDiagnosis(diagnosticTarget,day||board?.date);}}/>
@@ -366,7 +376,7 @@ export function StrategyBoard({bot,open,canChat=true}:{
       </div>
     </div>
     {!board&&overview&&!error&&<p role="status">正在读取该阶段…</p>}
-    {board&&<><div className="strategy-board__table"><table><thead><tr><th scope="col">股票</th><th scope="col">收盘 / 涨跌</th>
+    {board&&<>{!!board.total&&<div className="strategy-board__table"><table><thead><tr><th scope="col">股票</th><th scope="col">收盘 / 涨跌</th>
       <th scope="col">阶段及依据</th><th scope="col">{stage==='exited'&&!wave?'卖出价与原因':metric}</th><th scope="col">操作</th></tr></thead>
       <tbody>{board.stocks.map(stock=><tr key={stock.code}><th scope="row"><StockQuoteLink code={stock.code} name={stock.name}/></th>
         <td className="strategy-board__quote"><strong>{stock.price?.toFixed(2)??'—'}</strong>{stock.change!=null&&
@@ -407,10 +417,12 @@ export function StrategyBoard({bot,open,canChat=true}:{
           {canDiagnose&&<button type="button" aria-label={'条件诊断 '+stock.name} onClick={()=>openDiagnosis(stock,board.date)}>条件诊断</button>}
           <button type="button" disabled={!canChat} onClick={()=>ask(stock,board.date)}>问AI</button>
         </div></td></tr>)}</tbody>
-    </table></div>
-    {!board.total&&<p className="strategy-board__empty">{stageCount(board,stage)===null&&'stageCounts' in board?'该阶段数据待核。':'该条件下暂无证券。'}</p>}
+    </table></div>}
+    {!board.total&&<p className="strategy-board__empty">{query||waveFilter?'该条件下暂无证券。':
+      stageCount(board,stage)===null&&'stageCounts' in board?'该阶段数据待核。':'暂无'+selectedCard.label+'股票'}</p>}
     {board.total>40&&<div className="strategy-actions"><button disabled={!page} onClick={()=>setPage(n=>n-1)}>上一页</button>
       <span>{page+1} / {Math.ceil(board.total/40)}</span><button disabled={(page+1)*40>=board.total} onClick={()=>setPage(n=>n+1)}>下一页</button></div>}
+    </>}
     </>}
     </>}
     <dialog ref={detail} className="strategy-detail strategy-diagnosis" aria-label="条件诊断" onClose={()=>setDiagnosis(undefined)}>

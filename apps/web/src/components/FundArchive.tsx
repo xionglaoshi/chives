@@ -68,19 +68,21 @@ function Analysis({id,version}:{id:string;version:string|undefined}){
         {x.questions.map((q,i)=><p key={i}>{q}</p>)}</article>)}</>:<p>暂无新的研究记录。</p>}
   </>;
 }
-function Reviews({id,pulse}:{id:string;pulse:Pulse}){
+function Reviews({id}:{id:string}){
   const [day,choose]=useState('');
   const series=useTrend();
-  const days=series.data?.series.map(r=>r[0]).filter(d=>!pulse.liveAsOf||pulse.last?.date!==d)??[];
-  const date=day||days.at(-1);
+  const days=series.data?.reviewDates??[];
+  const date=days.includes(day)?day:days.at(-1);
   const {data,waiting}=useDeskView<Fund['reviews'][number]|null>(date?funds(id,'review&date='+date):'');
   if(!series.data)return series.waiting;
-  if(!date)return <p>暂无已结算的交易日。</p>;
+  if(!date)return <p>暂无复盘记录</p>;
   const details=data?.details;
   return <><DayPicker days={days} date={date} choose={choose}/>
     {data===undefined?waiting:!data?.lines.length&&!details?<p>该日暂无复盘。</p>:<>
       {data?.lines.map((line,i)=><p key={i}><StockTextLinks text={line}/></p>)}
       {details?.checks.map(r=><article className="fd-entry" key={r.label}><b>{r.label} · {r.state}</b><p>{r.detail}</p></article>)}
+      {details?.thinking?.map(row=><p key={row.id}>{row.title} · {row.detail}</p>)}
+      {details?.proposals.map(row=><p key={row.id}>{row.title} · {row.test}</p>)}
       {details?.focus&&<><h3>{details.focus.title}</h3>{details.focus.observations.map(stock=><p key={stock.code}>{stock.name} {stock.code}&#x3000;{Object.entries(stock.metrics).map(([k,v])=>k+' '+(v??'—')).join('　')}</p>)}</>}
     </>}
   </>;
@@ -92,7 +94,7 @@ function Research({id,pulse}:{id:string;pulse:Pulse}){
     {tab==='创建与迭代'&&<Study id={id}/>}
     {tab==='评估记录'&&<Assessments id={id}/>}
     {tab==='策略研究'&&<Analysis id={id} version={pulse.version}/>}
-    {tab==='每日复盘'&&<Reviews id={id} pulse={pulse}/>}
+    {tab==='每日复盘'&&<Reviews id={id}/>}
   </>;
 }
 type ArchiveProps={bot:BotSummary;onDetails:()=>void};

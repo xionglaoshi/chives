@@ -123,6 +123,12 @@ describe('主升浪精选', () => {
       expect(board.dates()).toEqual([day]);
       if(hasLegacy)expect(readFileSync(join(folder,day+'.json'),'utf8')).toBe(legacy);
       expect(board.published(day)?.picks).toEqual(['600001.SH']);
+      const quiet='2026-12-03';
+      writeFileSync(join(folder,quiet+'.json'),JSON.stringify({version:'v1',date:quiet,generated:quiet+'T16:00:00+08:00',
+        coverage:input.coverage,picks:[],stocks:[]}));
+      expect(board.dates()).toContain(quiet);
+      expect(board.activityDates(day)).toEqual([day]);
+      expect(board.activityDates(quiet)).toEqual([]);
       expect(submitProactive).not.toHaveBeenCalled();
       input.pools.main = [];
       store.settings.set('proactive', { enabled: true });

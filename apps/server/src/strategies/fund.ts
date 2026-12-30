@@ -1,3 +1,4 @@
+import {dayActivity,dayNotes,hasDailyReview,stockAssessment,workbenchDates} from './workbench-activity.js';
 import {auditMinuteMatches} from './minute-ledger.js';
 import {paperPath,type DrawPath,type DrawReceipt} from './liquidity-dice.js';
 import {settleSurprise} from './surprise.js';
@@ -992,6 +993,19 @@ export class WaveFund {
     if(!s?.replayThrough)return;
     return this.selectionArchive??(this.selectionArchive=readSelectionHistory(this.directory,s.id,s.days,s.replayThrough));
   }
+  private menuHistory(){
+    try{return this.strategySelectionHistory();}
+    catch{return undefined;} // A missing selection archive must not hide ledger entries.
+  }
+  workbenchDates(history=this.menuHistory()){
+    this.checkLedger();
+    return workbenchDates(this.state?.days??[],this.state?.live,history);
+  }
+  workbenchActivity(date:string,history=this.menuHistory()){
+    this.checkLedger();
+    const day=this.state?.live?.date===date?this.state.live:this.state?.days.find(d=>d.date===date);
+    return day?dayActivity(day,history):[];
+  }
   strategyBoardAccount(date:string,latest:boolean){
     this.checkLedger();
     const state=this.state;
@@ -1063,6 +1077,7 @@ export class WaveFund {
       ...(s?.opening&&s.opening.revision===s.revision
         ?{plannedOpening:{date:s.opening.date,checkedAt:s.opening.at,snapshot:s.opening.boardHash}}:{}),
       trades:ledgerDays.flatMap(d=>d.trades.map(withBasis)).reverse(),
+      reviewDates:days.filter(hasDailyReview).map(d=>d.date),
       reviews:days.slice(-30).reverse().map(d=>({date:d.date,lines:d.review,...(d.closeReview?{details:d.closeReview}:{})})),
       corporateActions:[...days,...(s?.live?[s.live]:[])].flatMap(d=>d.corporateActions??[]).reverse(),
       curve:days.map(d=>({date:d.date,equity:d.equity})),
@@ -1154,16 +1169,18 @@ export class WaveFund {
     const s=this.state;
     const raw=s?.live?.date===date?s.live:s?.days.find(d=>d.date===date);
     if(!raw)return null;
-    const {equity,cash,positions,trades,gaps,review}=withValuation(raw,s?.valuations);
-    return {date,equity,cash,gaps,review,positions:positions.map(({code,name,cost,shares,close,trend,bought,lockedDistributions})=>
+    const valued=withValuation(raw,s?.valuations);
+    const {equity,cash,positions,trades,gaps,review}=valued;
+    const activity=[...new Set([...dayActivity(raw,this.menuHistory()),...dayNotes(valued)])];
+    return {date,equity,cash,gaps,review,activity,positions:positions.map(({code,name,cost,shares,close,trend,bought,lockedDistributions})=>
       ({code,name,cost,shares,close,trend,bought,lockedDistributions})),trades};
   }
   omissionHistory(date?:string,names:Readonly<Record<string,string>>={}){
     this.checkLedger();
     const days=this.state?.days??[];
     const day=date?days.find(row=>row.date===date):undefined;
-    return {dates:days.filter(day=>day.omissions.length).map(day=>day.date).reverse(),
-      records:day?namedOmissions(day,names):[]};
+    return {dates:days.filter(day=>day.omissions.some(stockAssessment)).map(day=>day.date).reverse(),
+      records:day?namedOmissions(day,names).filter(stockAssessment):[]};
   }
   reviewForDate(date:string){
     this.checkLedger();

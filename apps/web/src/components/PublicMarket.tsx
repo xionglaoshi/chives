@@ -923,7 +923,7 @@ function PortalDetail({detail,code,followed,toggle}:{detail:Detail;code:string;f
  <p>{r.introduction||detail.package.introduction}</p>
  {code.split('/').at(-1)!==r.version&&<p>正在查看分享的历史策略，业绩与持仓为最新公开记录。</p>}
  <div className="portal-performance">
- <dl>{Object.entries({'资产总额':price(r.equity),'基金净值':grade(r,'nav'),'持仓市值':price(r.metrics?.marketValue??null),'现金余额':price(r.cash),'平均年化收益率':grade(r,'annual'),'今年累计收益':grade(r,'ytd'),'当日涨跌':grade(r,'daily'),'最大回撤':grade(r,'drawdown')}).map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+ <dl>{Object.entries({'资产总额':price(r.equity),'基金净值':grade(r,'nav'),'持仓市值':price(r.metrics?.marketValue??null),'现金余额':price(r.cash),'平均年化收益率':grade(r,'annual'),'今年累计收益':grade(r,'ytd'),'当日涨跌':grade(r,'daily'),'历史最大回撤':grade(r,'drawdown')}).map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
  <MarketCurve curve={detail.state.curve} initial={r.initial}/></div>
  <nav className="portal-tabs">{detailTabs.map(([id,label])=>
    (id!=='study'||detail.package.research)&&<button key={id} aria-pressed={tab===id} onClick={()=>{choose(id);go(0);}}>{label}</button>
@@ -977,7 +977,7 @@ export function MarketReport({base,seq,followed}:{base:string;seq:number;followe
    void api<NonNullable<typeof report>>('site-report/'+base).then(v=>{if(active)score(v);}).catch(()=>{if(active)say('评测暂不可用');});
    return ()=>{active=false;};
  },[base,seq]);
- const names:Record<string,string>={nav:'基金净值',annual:'平均年化收益率',ytd:'今年累计收益率',daily:'当日收益率',week:'近一周收益率',month:'近一月收益率',drawdown:'最大回撤'};
+ const names:Record<string,string>={nav:'基金净值',annual:'平均年化收益率',ytd:'今年累计收益率',daily:'当日收益率',week:'近一周收益率',month:'近一月收益率',drawdown:'历史最大回撤'};
  return <>{notice&&<p role="alert">{notice}</p>}<ChivesRating base={base} seq={seq} followed={followed}/><h2>全市场业绩对比</h2><small>超越比例为本 Bot 严格胜过的数量占市场全部 Bot 的比例。并列不计，缺少数据并列末位，最大回撤越小越好。</small>{Object.entries(names).map(([k,label])=>{
  const a=report?.[k],n=a?.total?100*a.wins/a.total:null;
  return <div className="portal-bar" key={k}><div>{label}&#x3000;{a?.value==null?'暂无数据':k==='nav'?a.value.toFixed(4):percent(a.value)}<strong>{n==null?'样本不足':'超越了 '+Math.min(n,99.99).toFixed(2)+'% 的 Bot'}</strong></div><meter min={0} max={100} value={n??0}/></div>;

@@ -5,7 +5,8 @@ import {join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import type {WaveDay,WaveStock} from '../src/api/protocol.js';
 import {strategyBoardDates,strategyWorkbenchBoard} from '../src/strategies/workbench-board.js';
-import type {WaveFund} from '../src/strategies/fund.js';
+import type {WaveFund,FundDay} from '../src/strategies/fund.js';
+import {dayActivity,dayNotes,workbenchDates} from '../src/strategies/workbench-activity.js';
 
 function stock(id:number,events:string[]=[]):WaveStock {
   return {code:`60000${id}.SH`,name:'样本'+id,round:0,events,price:12,change:.01,gap:null,volumeRatio:2};
@@ -63,7 +64,6 @@ it('keeps the latest selectable daily close on the last day with bars',()=>{
 });
 
 import {annualWatchStart,SelectionHistory,selectionFrame,studySelections,saveSelectionHistory,readSelectionHistory} from '../src/strategies/selection-history.js';
-import type {FundDay} from '../src/strategies/fund.js';
 import type {FundStudy} from '../src/bots/fund-study.js';
 
 it('keeps reviewed annual observations out of orders, current buy signals and future dates',()=>{
@@ -132,4 +132,36 @@ it('retains a filing across New Year but not beyond a year, without reviving a b
   expect(read('2027-05-29').stocks).toHaveLength(1);
   expect(read('2027-05-30').stocks).toEqual([]);
   expect(history.read('2026-05-29')?.stocks[0]?.events).toContain('可买入');
+});
+
+function journal(date:string,extra:Partial<FundDay>={}):FundDay{
+  return {date,generated:date,equity:10000,cash:10000,positions:[],trades:[],pending:[],omissions:[],
+    evidence:[],review:[],gaps:[],snapshot:'',previous:'',...extra};
+}
+it('filters by evidence on the selected day without decoding every replay frame or dropping research-only dates',()=>{
+  let reads=0;
+  const history={hasSignals:(date:string)=>date===board.date,read:()=>{reads++;return board;}};
+  const rows=[
+    journal('2026-12-07',{omissions:[{code:'',reason:'只观察了部分交易时段'}],review:['创建前历史模拟 · 复权等价股数，首五分钟均价模拟成交']}),
+    journal('2026-12-08',{positions:account.positions,review:['观察 0 只，可买 0 只。','买入计划 0 项，待退出 0 项。','计划核对时点 09:30 · 开盘计划 0 项']}),
+    journal(board.date),journal('2026-12-10',{trades:account.trades}),
+    journal('2026-12-11',{review:['跟踪信号受行业限制，暂不追加仓位。']}),
+    journal('2026-12-14',{selectionWatch:[stock(1,['观察'])]}),
+    journal('2026-12-15',{omissions:[{code:stock(2).code,reason:'额度不足'}]}),
+    journal('2026-12-16',{review:['观察 8 只，可买 0 只。']}),
+  ];
+  const open=journal('2026-12-17',{pending:account.pending,review:['未结算']});
+  const index=workbenchDates(rows,open,history);
+  expect(index.selectionDates).toEqual([board.date,'2026-12-10','2026-12-14','2026-12-15','2026-12-16',open.date]);
+  expect(index.activityDates).toEqual([...rows.slice(2).map(d=>d.date),open.date]);
+  expect(index.reviewDates).toEqual(['2026-12-11','2026-12-16']);
+  expect(reads).toBe(0);
+  for(const row of [...rows,open]){
+    const observed=dayActivity(row,history).length>0;
+    expect(observed).toBe(index.selectionDates.includes(row.date));
+    expect(dayNotes(row).length>0||observed).toBe(index.activityDates.includes(row.date));
+  }
+  expect(reads).toBe(1);
+  const partial=account.trades[0]!;
+  expect(dayActivity(journal('2026-12-10',{trades:[partial,partial]}),history)).toEqual(['当日调仓 2 笔 · 样本5']);
 });

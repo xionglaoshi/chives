@@ -1,6 +1,7 @@
 import {FundLabView,LabHeadline,type LabData} from './FundLabView';
 import { useEffect, useState, useRef, type ReactNode, type PointerEvent } from 'react';
-import { fundPerformancePeriods, type BotSummary, type FundOrderBasis, type FundPerformanceSummary, type FundReview } from '@chives/server/protocol';
+import {displayPeriod,periods,startOfPeriod,type Period} from './fundPeriods';
+import { type fundPerformancePeriods, type BotSummary, type FundOrderBasis, type FundPerformanceSummary, type FundReview } from '@chives/server/protocol';
 import { botPortraitUrl } from './BotPortraitPicker';
 import { StockQuoteLink, StockTextLinks } from './StockQuoteLink';
 import { desk } from './deskApi';
@@ -34,7 +35,7 @@ export type Fund = Partial<FundPerformanceSummary> & {
   backtestAccuracyKey?:string|null;
   ruleTransitions?:{from:string;to:string;effectiveDay:string}[];
   reservedBuyBudget?:number;
-  reviews:ReviewEntry[];
+  reviews:ReviewEntry[];reviewDates?:string[];
   plannedOpening?:{date:string;checkedAt:string};
   last:null | {date:string; cash:number; equity:number|null; pending:Order[]; gaps:string[]; omissions:Omission[];
     receivables?:{amount:number}[];
@@ -53,12 +54,12 @@ const percent = (n:number|null) => n === null ? '—' : (n*100).toFixed(2)+'%';
 const tradeSides=['买入','卖出'] as const;
 const sharePrice = (amount:number|null) => amount!=null&&Number.isFinite(amount) ? amount.toFixed(2) : '—';
 const shanghaiClock=new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
-const shanghaiDate=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai',dateStyle:'short'});
 
 function JournalDate({label,dates,value,onChange}:{
   label:string;dates:string[];value:string;onChange:(date:string)=>void;
 }){
-  const options=[...new Set([...dates,value])].sort().reverse();
+  const options=[...new Set(dates)].sort().reverse();
+  if(!options.includes(value))return null;
   const perPage=10;
   const page=Math.floor(options.indexOf(value)/perPage);
   const total=Math.ceil(options.length/perPage);
@@ -99,21 +100,27 @@ function FundOmissions({path,last,select}:{path:string;last:Fund['last'];select:
   const [date,setDate]=useState('');
   const [dates,setDates]=useState<string[]>([]);
   const [history,setHistory]=useState<{date:string;records:Omission[]}|{date:string;error:string}>();
-  const currentDate=last?.date??shanghaiDate.format(new Date());
+  const currentRecords=last?.omissions.filter(record=>record.code.trim())??[];
+  const currentDate=currentRecords.length&&last?last.date:'';
   useEffect(()=>{
     if(!open)return;
     let current=true;
     void desk<{dates:string[];records:Omission[]}>(path+'?view=omissions'+(date?'&date='+date:''))
-      .then(result=>{if(current){setDates(result.dates);setHistory({date,records:result.records});}})
+      .then(result=>{
+        if(!current)return;
+        setDates(result.dates);
+        if(!currentDate&&!date&&result.dates[0])setDate(result.dates[0]);
+        else setHistory({date,records:result.records});
+      })
       .catch(()=>{if(current)setHistory({date,error:'暂时无法读取历史评估记录。'});});
     return ()=>{current=false;};
-  },[open,date,path]);
-  const records=date?history?.date===date&&'records' in history?history.records:undefined:last?.omissions??[];
+  },[open,date,path,currentDate]);
+  const records=date?history?.date===date&&'records' in history?history.records:undefined:currentRecords;
   const error=history?.date===date&&'error' in history?history.error:'';
   return <details onToggle={e=>setOpen(e.currentTarget.open)}>
-    <summary>评估记录 · {last?.omissions.length??0}</summary>
-    <JournalDate label="评估记录日期" dates={[currentDate,...dates]} value={date||currentDate}
-      onChange={next=>{setDate(next===currentDate?'':next);setHistory(undefined);}}/>
+    <summary>评估记录 · {currentRecords.length}</summary>
+    <JournalDate label="评估记录日期" dates={currentDate?[currentDate,...dates]:dates} value={date||currentDate}
+      onChange={next=>setDate(next===currentDate?'':next)}/>
     {error&&<p role="alert">{error}</p>}
     {records?.map((record,index)=><div className="fund-record" key={record.code+':'+index}>
       <StockQuoteLink code={record.code} name={record.name??record.code} inline/>&#x3000;<StockTextLinks text={record.reason} names={record.symbols}/>
@@ -219,23 +226,22 @@ export function FundView({bot,enter,select,workbench=false,roster}:{
   }
   const simulation=fund?.study?.portfolio?.[bot.id.slice(0,-5)];
   const last=fund?.last;
-  const today=shanghaiDate.format(new Date());
-  const tradeDates=[...new Set(fund?.trades.map(trade=>trade.date))].sort().reverse();
-  const tradeDate=selectedTradeDate||tradeDates[0]||last?.date||today;
+  const tradeDates=[...new Set(fund?.trades.filter(t=>t.side===tradeSide).map(trade=>trade.date))].sort().reverse();
+  const tradeDate=tradeDates.includes(selectedTradeDate)?selectedTradeDate:tradeDates[0]??'';
   const trades=fund?.trades.filter(trade=>trade.side===tradeSide&&trade.date===tradeDate)??[];
-  const reviewDates=fund?.curve?.length?fund.curve.filter(row=>!row.asOf).map(row=>row.date):fund?.reviews?.map(row=>row.date)??[];
-  const reviewDate=selectedReviewDate||reviewDates.slice().sort().at(-1)||last?.date||today;
+  const reviewDates=fund?.reviewDates??fund?.reviews?.filter(row=>row.details||row.lines.some(line=>line.trim())).map(row=>row.date)??[];
+  const reviewDate=reviewDates.includes(selectedReviewDate)?selectedReviewDate:reviewDates.slice().sort().at(-1)??'';
   const recentReview=fund?.reviews?.find(review=>review.date===reviewDate);
   const review=recentReview??(extraReview?.date===reviewDate?extraReview.review:null);
   const reviewNeedsFetch=reviewDates.includes(reviewDate)&&!recentReview;
   useEffect(()=>{
-    if(!selectedReviewDate||!reviewNeedsFetch)return;
+    if(!reviewNeedsFetch)return;
     let current=true;
     void desk<ReviewEntry|null>(path+'?view=review&date='+reviewDate)
       .then(value=>{if(current)setExtraReview({date:reviewDate,review:value});})
       .catch(()=>{if(current)setExtraReview({date:reviewDate,review:null,error:true});});
     return ()=>{current=false;};
-  },[path,reviewDate,reviewNeedsFetch,selectedReviewDate]);
+  },[path,reviewDate,reviewNeedsFetch]);
   const equity=last ? last.equity : fund?.initial;
   const gain=last&&fund?rate(equity,fund.initial):null;
   return <section className={workbench ? "fund-card fund-card--workbench" : "fund-card"} aria-label={bot.name+'模拟账户'}>
@@ -275,7 +281,7 @@ export function FundView({bot,enter,select,workbench=false,roster}:{
       {workbench ? <FundPerformance key={bot.id} fund={fund} botName={bot.name} select={select} defaultPeriod={bot.fundCards?.performancePeriod} /> : <div className="fund-stats">
         <span>总资产（元）<b>{equity==null?'待核':money(equity)}</b></span>
         <span>累计收益<b>{percent(gain)}</b></span>
-        <span>最大回撤<b>{percent(fund.drawdown)}</b></span>
+        <span>历史最大回撤<b>{percent(fund.drawdown)}</b></span>
         <span>持仓 / 天数<b>{last?.positions.length??0} 只 · {fund.days} 天</b></span>
       </div>}
       {last?.gaps.map(g=><p key={g}><StockTextLinks text={g}/></p>)}
@@ -335,9 +341,9 @@ export function FundView({bot,enter,select,workbench=false,roster}:{
           </details>}
           <details><summary>每日复盘</summary>
             <JournalDate label="每日复盘日期" dates={reviewDates} value={reviewDate}
-              onChange={date=>{setExtraReview(undefined);setSelectedReviewDate(date);}}/>
+              onChange={setSelectedReviewDate}/>
             {!review&&(extraReview?.date===reviewDate&&extraReview.error?<p role="alert">暂时无法读取这一天的复盘。</p>:
-              selectedReviewDate&&reviewNeedsFetch&&extraReview?.date!==reviewDate?<p role="status">正在读取复盘…</p>:<p>该日期暂无复盘。</p>)}
+              reviewNeedsFetch&&extraReview?.date!==reviewDate?<p role="status">正在读取复盘…</p>:<p>暂无复盘记录</p>)}
             {review&&<article key={review.date}>
               <b>{review.date}</b>
               {review.lines.map((line,i)=><p key={i}><StockTextLinks text={line}/></p>)}
@@ -387,17 +393,6 @@ export function FundView({bot,enter,select,workbench=false,roster}:{
   </section>;
 }
 
-export const periods = fundPerformancePeriods.filter(period=>period!=='今年以来');
-type Period = typeof periods[number];
-export function startOfPeriod(date:string, period:Period) {
-  if(period==='历史以来')return '';
-  const offset={'近1月':1,'近3月':3,'近半年':6,'近1年':12}[period];
-  const end=new Date(date+'T00:00:00Z');
-  const start=new Date(Date.UTC(end.getUTCFullYear(),end.getUTCMonth()-offset,1));
-  const endOfMonth=new Date(Date.UTC(start.getUTCFullYear(),start.getUTCMonth()+1,0)).getUTCDate();
-  start.setUTCDate(Math.min(end.getUTCDate(),endOfMonth));
-  return start.toISOString().slice(0,10);
-}
 function rate(current:number|null|undefined,base:number|null|undefined) {
   return current!=null&&base!=null&&base>0?(Math.abs(current-base)<.005?0:current/base-1):null;
 }
@@ -457,7 +452,7 @@ function FundPerformance({fund,botName,select,defaultPeriod='历史以来'}:{
   fund:Fund;botName:string;select?:((label:string)=>void)|undefined;defaultPeriod?:typeof fundPerformancePeriods[number]|undefined;
 }) {
   const [selectedPeriod,setPeriod]=useState<Period>();
-  const period=selectedPeriod??(defaultPeriod==='今年以来'?'历史以来':defaultPeriod);
+  const period=selectedPeriod??displayPeriod(defaultPeriod);
   const current=fund.last;
   const equity=current?current.equity:fund.initial;
   const nav=fund.fundNetAssetValue===undefined?(equity==null?null:equity/fund.initial):fund.fundNetAssetValue;
@@ -510,7 +505,7 @@ function FundPerformance({fund,botName,select,defaultPeriod='历史以来'}:{
       <span title="按首个估值日至今的自然日间隔复合年化，首日按 1 天计算。短期折算波动较大。">平均年化收益率<b>{percent(fund.fundAnnualizedReturn??null)}</b></span>
       <span>今年累计收益<b>{percent(ytd)}</b></span>
       <span>当日涨跌<b>{percent(daily)}</b></span>
-      <span>最大回撤<b>{percent(fund.drawdown)}</b></span>
+      <span>历史最大回撤<b>{percent(fund.drawdown)}</b></span>
     </div>
     {fund.lab&&<FundLabView lab={fund.lab} version={fund.version}/>}
     <section className="fund-performance">

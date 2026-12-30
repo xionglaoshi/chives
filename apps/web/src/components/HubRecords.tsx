@@ -1,4 +1,5 @@
 import {useState} from 'react';
+import {periods,startOfPeriod,type Period} from './fundPeriods';
 
 export type Day={inRelease?:boolean;day:string;nav:number;previousBenchmark?:number|null;benchmark?:number|null;
  assets?:number|null;cash?:number|null;due?:number|null;
@@ -8,29 +9,23 @@ export type Day={inRelease?:boolean;day:string;nav:number;previousBenchmark?:num
  rebalance:{before:Record<string,number>;after:Record<string,number>}|null};
 const money=(cents:number)=>(cents/100).toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2});
 const labels={confirmed:'确认应收',paid:'现金到账','shares-pending':'送转待流通','shares-credited':'送转可流通'};
-const periods=['历史以来','近1年','近3月','近1月','今年以来'];
 const percent=(v:number)=> (v>0?'+':'')+(100*v).toFixed(2)+'%';
-export function windowOf(days:Day[],period:number){
+export function windowOf(days:Day[],period:number|Period){
  const last=days.at(-1)!;
- if(!period)return {rows:days,inception:true};
- const date=new Date(last.day+'T00:00Z'),day=date.getUTCDate();
+ if(!period||period==='历史以来')return {rows:days,inception:true};
+ const date=new Date(last.day+'T00:00Z');
  if(period===4)date.setUTCMonth(0,0);
- else if(period===3)date.setUTCDate(day-30);
- else{
-  date.setUTCDate(1);
-  date.setUTCMonth(date.getUTCMonth()-[0,12,3,1][period]!);
-  const end=new Date(+date);
-  end.setUTCMonth(end.getUTCMonth()+1,0);
-  date.setUTCDate(Math.min(day,end.getUTCDate()));
- }
- const target=date.toISOString().slice(0,10);
+ else if(period===3)date.setUTCDate(date.getUTCDate()-30);
+ // Legacy comparisons use a fixed 30 days. Individual funds use calendar months.
+ const target=period===4||period===3?date.toISOString().slice(0,10):
+   startOfPeriod(last.day,typeof period==='string'?period:period===1?'近一年':'近三月');
  let i=days.length-1;
  while(i>0&&days[i]!.day>target)i--;
  return {rows:days.slice(i),inception:days[i]!.day>target};
 }
 function Performance({days,segment=false}:{days:Day[];segment?:boolean}){
- const [period,setPeriod]=useState(0);
- const {rows,inception}=windowOf(days,period),first=rows[0]!,last=rows.at(-1)!;
+ const [period,setPeriod]=useState<Period|'今年以来'>('历史以来');
+ const {rows,inception}=windowOf(days,period==='今年以来'?4:period),first=rows[0]!,last=rows.at(-1)!;
  const prefix=inception?[0]:[];
  const nav=[...prefix,...rows.map(d=>d.nav/(inception?1:first.nav)-1)];
  const base=inception?first.previousBenchmark:first.benchmark;
@@ -47,9 +42,9 @@ function Performance({days,segment=false}:{days:Day[];segment?:boolean}){
   <circle cx="72" cy={y(0)} r="3" fill={color}/>:
   <polyline fill="none" stroke={color} strokeWidth="2" points={values.map((v,i)=>[72+548*i/(values.length-1),y(v)].join(',')).join(' ')}/>;
  return <>
-  <p>{segment?'本版最大回撤':'成立以来最大回撤'} {(100*drawdown).toFixed(2)}%</p>
-  <div role="group" aria-label="业绩曲线区间">{periods.map((p,i)=>
-   <button key={p} aria-pressed={i===period} onClick={()=>setPeriod(i)}>{p}</button>)}</div>
+  <p>{segment?'本版最大回撤':'历史最大回撤'} {(100*drawdown).toFixed(2)}%</p>
+  <div role="group" aria-label="业绩曲线区间">{([...periods,'今年以来'] as const).map(p=>
+   <button key={p} aria-pressed={p===period} onClick={()=>setPeriod(p)}>{p}</button>)}</div>
   <div className="hub-stats"><b>净值 {last.nav.toFixed(4)}</b>
     <span style={{color:'#cf3939'}}>区间收益 {percent(nav.at(-1)!)}</span>
     <span style={{color:'#427ad5'}}>沪深300 {hs.length?percent(hs.at(-1)!):'数据不全'}</span>
@@ -60,7 +55,7 @@ function Performance({days,segment=false}:{days:Day[];segment?:boolean}){
     <path d={'M72 '+y(v)+'h548'} stroke="currentColor" opacity=".12"/></g>)}
    {hs.length>0&&line(hs,'#427ad5')}{line(nav,'#cf3939')}
   </svg>}
-  {inception&&period>0&&period<4&&<p>该区间尚未满期，展示{segment?'本版启用':'成立'}以来收益。</p>}
+  {inception&&period!=='历史以来'&&period!=='今年以来'&&<p>该区间尚未满期，展示{segment?'本版启用':'成立'}以来收益。</p>}
   <small>{first.day} 至 {last.day} · {inception?(segment?'本版净值从启用前归一至 1，沪深300从同期前收盘起算':'基金从初始净值 1 起算，沪深300从首日前一交易日收盘起算'):'按区间首个结算日归零'}</small>
  </>;
 }

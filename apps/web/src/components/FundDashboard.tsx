@@ -3,7 +3,8 @@ import {createPortal} from 'react-dom';
 import type {BotSummary,WaveStock} from '@chives/server/protocol';
 import {formatStrategyComparison} from './strategyChecks';
 import {desk} from './deskApi';
-import {Decision,FundOrderExplanation,periods,startOfPeriod,type Fund,type Trade} from './FundView';
+import {displayPeriod,periods,startOfPeriod} from './fundPeriods';
+import {Decision,FundOrderExplanation,type Fund,type Trade} from './FundView';
 import {StockQuoteLink,StockTextLinks} from './StockQuoteLink';
 import './FundDashboard.css';
 
@@ -64,18 +65,19 @@ export function Figures({data}:{data:Pulse}){
   return <div className="fd-figures">
     <div>基金净值<b>{amount(data.fundNetAssetValue,4)}</b></div>
     <div title="按首个估值日至今的自然日间隔复合年化">平均年化收益率<b className={tone(data.fundAnnualizedReturn)}>{pct(data.fundAnnualizedReturn)}</b></div>
-    <div>近 1 月收益<b className={tone(data.month)}>{pct(data.month)}</b></div>
+    <div>近一月收益<b className={tone(data.month)}>{pct(data.month)}</b></div>
     <div>当日涨跌<b className={tone(data.daily)}>{pct(data.daily)}</b></div>
-    <div>最大回撤<b>{data.drawdown==null?'—':amount(data.drawdown*100)+'%'}</b></div>
+    <div>历史最大回撤<b>{data.drawdown==null?'—':amount(data.drawdown*100)+'%'}</b></div>
   </div>;
 }
 // One lazy daily series per open account view. The compact pulse stays sufficient until interaction.
-type Trend=ReturnType<typeof useDeskView<Pick<Pulse,'series'>>>&{request:()=>void};
+type HistoryIndex=Pick<Pulse,'series'>&{activityDates:string[];reviewDates:string[]};
+type Trend=ReturnType<typeof useDeskView<HistoryIndex>>&{request:()=>void};
 const TrendContext=createContext<Trend|null>(null);
 export function TrendScope({id,pulse,children}:{id:string;pulse:Pulse|undefined;children:ReactNode}){
   const [loadedFor,load]=useState('');
   const request=useCallback(()=>load(id),[id]);
-  const trend=useDeskView<Pick<Pulse,'series'>>(pulse&&loadedFor===id?funds(id,'trend'):'',
+  const trend=useDeskView<HistoryIndex>(pulse&&loadedFor===id?funds(id,'trend'):'',
     pulse?.liveAsOf?Date.parse(pulse.liveAsOf):pulse?.days);
   return <TrendContext.Provider value={{...trend,request}}>{children}</TrendContext.Provider>;
 }
@@ -90,7 +92,7 @@ export function useTrend(needed=true){
 export function Curve({bot,data,inspect}:{bot:BotSummary;data:Pulse;inspect:(date:string)=>void}){
   const fill=useId();
   const period=bot.fundCards?.performancePeriod;
-  const [range,change]=useState<typeof periods[number]>(!period||period==='今年以来'?'历史以来':period);
+  const [range,change]=useState<typeof periods[number]>(displayPeriod(period));
   const [cursor,move]=useState<number>();
   const {data:full,waiting,request}=useTrend(range!=='历史以来');
   const all=full?.series??data.series;
@@ -176,7 +178,6 @@ export function Holdings({day,pulse,inspect,select}:{day:Day;pulse?:Pulse;inspec
   const weight=estate&&value!==null?value/estate*100:null;
   return <>
     <header className="fd-row"><h3>{pulse?'当前持仓':'当日持仓'} <em>{positions.length?positions.length+' 只':'空仓'}</em></h3>
-      {!positions.length&&pulse&&<span className="fd-muted">连续 {pulse.absent} 个估值日未持仓</span>}
       {pulse?.lastHeld&&!positions.length&&inspect&&<button className="fd-link" onClick={()=>inspect(pulse.lastHeld!)}>回看上次持仓 ›</button>}</header>
     <div className="fd-assets">
       <span className="fd-ring" title="股票仓位" style={{'--weight':(weight??0)+'%'} as CSSProperties}><b>{weight==null?'—':Math.round(weight)+'%'}</b></span>
@@ -209,7 +210,7 @@ export type Group=keyof typeof groups;
 const filters={research:[],plans:['等待买点','已达买点','待执行'],sell:[],exits:['盈利','亏损'],trades:['买入','卖出','未成交']};
 type Counts=Record<Group|'ordered'|'qualified',number>;
 type Selection={date?:string;complete:boolean;total:number;rows:Item[];counts:Counts};
-export type Brief={id:string;date:string;live:boolean;absent:number;positions:number;counts:Counts;complete:boolean};
+export type Brief={id:string;date:string;live:boolean;positions:number;counts:Counts;complete:boolean};
 export function FundWelcome({id,name,brief,draft,ask}:{id:string;name:string;brief:Brief|undefined;draft:string;ask:(text:string)=>void}){
   const today=brief?.id===id?brief:undefined;
   const n=today?.counts;
@@ -222,15 +223,18 @@ export function FundWelcome({id,name,brief,draft,ask}:{id:string;name:string;bri
     <div className="fd-brief">
       <header>{today?.date}&#x3000;{today?.live?'盘中速览':'经营速览'}</header>
       <h3>{name}</h3>
-      {today&&n?<><p>{today.positions?'当前持有 '+today.positions+' 只股票。':'已连续 '+today.absent+' 个估值日空仓。'}
+      {today&&n?<><p>{today.positions?'当前持有 '+today.positions+' 只股票。':'当前空仓。'}
         {n.sell?'有 '+n.sell+' 只股票等待卖出或减仓。':''}</p>
-        <p>{today.complete?'选股入围 '+n.research+' 只，'+(n.plans-n.ordered-n.qualified)+' 只等待买点，'+n.qualified+' 只达到买点。':'选股快照尚不完整。'}
-        {n.ordered?'有 '+n.ordered+' 笔待执行买入。':'暂无待执行的买单。'}</p></>:<p>可以问我选股理由、调仓时机和收益变化。</p>}
+        <p>{today.complete&&n.research>0?'正在调研 '+n.research+' 只股票。':''}
+          {n.plans?'计划买入 '+n.plans+' 只股票。':'暂无计划买入股票。'}
+          {n.ordered?'其中 '+n.ordered+' 笔买单待执行。':''}</p></>:<p>可以问我选股理由、调仓时机和收益变化。</p>}
       {questions.map(text=><button key={text} onClick={()=>ask(draft?draft.trimEnd()+'\n'+text:text)} title="放入输入框，确认后发送">{text} <span>↗</span></button>)}
       <small>数据来自本机模拟账本 · 不连接真实券商</small>
     </div>
   </div>;
 }
+const emptyGroup:Record<Group,string>={research:'暂无正在调研的股票',plans:'暂无计划买入股票',
+  sell:'暂无等待卖出股票',exits:'暂无已卖出股票',trades:'暂无调仓记录'};
 const reasons={research:'达到策略观察条件，含持仓跟踪及重新观察的股票。',plans:'等待买点的股票尚未下单，已发出的买入计划优先显示。',
   sell:'已触发退出或减仓、尚待执行的持仓。',exits:'已清仓股票，盈亏按历次卖出合计，包含交易费用。',trades:'从首次模拟到最新经营，含部分成交和未成交记录。'};
 function Deal({trade:t}:{trade:Trade&{realizedPnl?:number}}){
@@ -272,14 +276,14 @@ export function Ledger({id,group,brief=false,tick=0,initialSearch='',update,sele
   useEffect(()=>{if(data)update?.(data);},[data,update]);
   const exit=group==='exits',trade=group==='trades',orders=group==='sell',pages=Math.ceil((data?.total??0)/20);
   return <>
-    {!brief&&<div className="fd-filter">
+    {!brief&&!!(data?.total||query||filter||q)&&<div className="fd-filter">
       <input type="search" placeholder="股票名称或代码" aria-label="筛选股票" value={query} onChange={e=>search(e.target.value)}/>
       {!!filters[group].length&&<Tabs sub label="过滤记录" options={['全部',...filters[group]]} value={filter||'全部'}
         onChange={tag=>{choose(tag==='全部'?'':tag);go(0);}}/>}
       {data&&<small>共 {data.total} {trade?'笔':'只'}</small>}
     </div>}
     {!data?waiting:<>
-      <p className="fd-fine">{!data.complete&&['research','plans'].includes(group)?'当日完整选股快照暂缺，仅显示账本可核实的记录。':reasons[group]}</p>
+      {!!data.rows.length&&<p className="fd-fine">{!data.complete&&['research','plans'].includes(group)?'当日完整选股快照暂缺，仅显示账本可核实的记录。':reasons[group]}</p>}
       {data.rows.length?<div className="fd-scroll"><table className="fd-table">
         <thead><tr><th>股票</th><th>{exit?'最后卖出':trade?'日期 / 方向':'阶段'}</th>
           <th>{exit?'累计盈亏':trade?'成交价 / 股数':orders?'卖出依据':'股价 / 量比'}</th>
@@ -293,7 +297,7 @@ export function Ledger({id,group,brief=false,tick=0,initialSearch='',update,sele
           <td>{exit?r.times+' 笔':trade?<>{r.status}{r.realizedPnl!=null&&<small className={tone(r.realizedPnl)}>{amount(r.realizedPnl)} 元</small>}</>:r.signal??data.date}</td>
           <td><button className="fd-link" onClick={()=>detail(r)}>{trade||exit?'明细':'依据'} ›</button></td>
         </tr>)}</tbody>
-      </table></div>:<p className="fd-empty">{filter||q?'没有匹配的记录':!data.complete&&(group==='research'||group==='plans')?'暂无可核实的记录':'暂无'+groups[group]+(trade?'':'的股票')}</p>}
+      </table></div>:<p className="fd-empty">{filter||q?'没有匹配的记录':!data.complete&&group==='research'?'暂无调研记录':emptyGroup[group]}</p>}
       {pages>1&&!brief&&<div className="fd-pager"><button className="fd-btn" disabled={!page} onClick={()=>go(page-1)}>上一页</button>
         {page+1} / {pages}<button className="fd-btn" disabled={page+1>=pages} onClick={()=>go(page+1)}>下一页</button></div>}
     </>}
@@ -304,10 +308,10 @@ function SelectionCard({id,tick,select,pulse,report}:{id:string;tick:number;sele
   const [group,choose]=useState<Group>('plans'),[latest,update]=useState<Selection>(),[more,show]=useState(false);
   const counts=latest?.counts;
   useEffect(()=>{
-    if(pulse?.last&&latest&&report)report({id,date:pulse.last.date,live:!!pulse.liveAsOf,absent:pulse.absent,positions:pulse.last.positions.length,counts:latest.counts,complete:latest.complete});
+    if(pulse?.last&&latest&&report)report({id,date:pulse.last.date,live:!!pulse.liveAsOf,positions:pulse.last.positions.length,counts:latest.counts,complete:latest.complete});
   },[id,pulse,latest,report]);
   return <section className="fd-card">
-    <header className="fd-row"><h3>策略选股</h3>{counts&&<span className="fd-muted">{latest.complete?counts.qualified+' 只达到买点':'选股待核'} · {counts.ordered} 笔待买入</span>}
+    <header className="fd-row"><h3>策略选股</h3>
       <button className="fd-link" onClick={()=>show(true)}>查看全部 ›</button></header>
     <nav className="fd-tabs fd-groups" aria-label="按策略阶段查看股票">
       {(Object.keys(groups) as Group[]).map(key=><button key={key} aria-pressed={group===key} onClick={()=>choose(key)}>{groups[key]} <em>{latest&&!latest.complete&&key==='research'?'待核':counts?.[key]??'·'}</em></button>)}
@@ -319,29 +323,35 @@ function SelectionCard({id,tick,select,pulse,report}:{id:string;tick:number;sele
   </section>;
 }
 export function DayPicker({days,date,choose}:{days:string[];date:string;choose:(date:string)=>void}){
-  const index=days.indexOf(date);
+  const previous=days.findLast(day=>day<date),next=days.find(day=>day>date);
   return <div className="fd-filter">
-    <button className="fd-btn" disabled={index<=0} onClick={()=>choose(days[index-1]!)}>‹ 前一日</button>
-    <select aria-label="选择日期" value={date} onChange={e=>choose(e.target.value)}>{days.slice().reverse().map(d=><option key={d}>{d}</option>)}</select>
-    <button className="fd-btn" disabled={index<0||index>=days.length-1} onClick={()=>choose(days[index+1]!)}>后一日 ›</button>
+    <button className="fd-btn" disabled={!previous} onClick={()=>previous&&choose(previous)}>‹ 上一条</button>
+    {days.includes(date)?<select aria-label="选择日期" value={date} onChange={e=>choose(e.target.value)}>
+      {days.slice().reverse().map(d=><option key={d}>{d}</option>)}
+    </select>:<time dateTime={date}>{date}</time>}
+    <button className="fd-btn" disabled={!next} onClick={()=>next&&choose(next)}>下一条 ›</button>
   </div>;
 }
 export function History({id,pulse,start,close}:{id:string;pulse:Pulse;start:string;close:()=>void}){
-  const [date,choose]=useState(start);
+  const [selected,choose]=useState(start==='latest'?'':start);
   const list=useTrend();
-  const {data,waiting}=useDeskView<Day&{trades:Trade[]}>(funds(id,'day&date='+date));
-  const dates=list.data?.series.map(r=>r[0])??[date];
+  const dates=list.data?.activityDates??[];
+  // A click on a quiet day still inspects that exact point on the complete curve.
+  const date=selected||dates.at(-1);
+  const {data,waiting}=useDeskView<Day&{trades:Trade[];activity?:string[]}>(date?funds(id,'day&date='+date):'');
+  if(!date)return <Overlay title="历史回看" close={close}>{list.data?<p className="fd-empty">暂无历史记录</p>:list.waiting}</Overlay>;
+  const notes=data?.activity??data?.review??[];
   return <Overlay title="历史回看" close={close}>
     <div className="fd-row"><DayPicker days={dates} date={date} choose={choose}/>
       <span className="fd-muted">净值 {amount(data?.equity==null?null:data.equity/pulse.initial,4)}</span></div>
     <div className="fd-filter">
       {pulse.lastHeld&&<button className="fd-link" onClick={()=>choose(pulse.lastHeld!)}>最近持仓日</button>}
       {pulse.peakDate&&<button className="fd-link" onClick={()=>choose(pulse.peakDate!)}>年内最高仓位</button>}
-      {pulse.through&&dates.includes(pulse.through)&&<button className="fd-link" onClick={()=>choose(pulse.through!)}>模拟交接日</button>}
+      {pulse.through&&list.data?.series.some(row=>row[0]===pulse.through)&&<button className="fd-link" onClick={()=>choose(pulse.through!)}>模拟交接日</button>}
     </div>
     {!data?waiting:<><section className="fd-card"><Holdings day={data}/></section>
-      <h3>当日调仓 · {data.trades.length} 笔</h3>{data.trades.map((t,i)=><Deal key={i} trade={t}/>)}
-      {!!data.review.length&&<><h3>当日记录</h3>{data.review.map((r,i)=><p key={i}><StockTextLinks text={r}/></p>)}</>}
+      {!!data.trades.length&&<h3>当日调仓 · {data.trades.length} 笔</h3>}{data.trades.map((t,i)=><Deal key={i} trade={t}/>)}
+      {!!notes.length&&<><h3>当日记录</h3>{notes.map((r,i)=><p key={i}><StockTextLinks text={r}/></p>)}</>}
     </>}
   </Overlay>;
 }
@@ -395,7 +405,7 @@ export function FundDashboard({bot,select,diagnostics,report,enter,roster}:Dashb
   return <div className="fd fd-dashboard" role="region" aria-label={bot.name+'模拟账户'}>
     <header className="fd-row fd-identity"><h2>{bot.name}</h2>{data&&<em>{status[data.status]}</em>}
       <span className="fd-muted">{day?.date} {data?.liveAsOf?new Date(data.liveAsOf).toLocaleTimeString('zh-CN',{hour12:false,timeZone:'Asia/Shanghai'}):day?'收盘':''}</span>
-      {day&&<button className="fd-btn" onClick={()=>inspect(day.date)}>历史回看 ↗</button>}</header>
+      {day&&<button className="fd-btn" onClick={()=>inspect('latest')}>历史回看 ↗</button>}</header>
     {!data?waiting:<TrendScope key={bot.id} id={bot.id} pulse={data}>
       {enter&&<Operations bot={bot} data={data} enter={enter} roster={roster} refresh={()=>refresh(v=>v+1)}/>}
       {data.minuteIssue&&<p className="fd-muted" role="status">{data.minuteIssue}，系统将重试，缺少依据时不成交。</p>}

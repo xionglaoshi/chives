@@ -49,7 +49,7 @@ it('paginates review dates and fetches a day outside the recent report',async()=
     if(url.includes('strategy-backtest-accuracy'))return jsonResponse({});
     if(url.includes('view=review&date=2026-12-01'))return jsonResponse({date:days[0],lines:['旧日复盘已读取']});
     return jsonResponse({status:'running',initial:1000000,days:11,drawdown:0,last:null,trades:[],
-      curve:days.map(date=>({date,equity:1000000})),reviews:[{date:days.at(-1),lines:['最近一日复盘']}]});
+      reviewDates:days,curve:days.map(date=>({date,equity:1000000})),reviews:[{date:days.at(-1),lines:['最近一日复盘']}]});
   }));
   render(<FundView bot={makeBot({id:'sector_fund',name:'风向标'})} workbench/>);
   fireEvent.click(await screen.findByText('每日复盘'));
@@ -219,7 +219,7 @@ it.each([undefined,'今年以来'] as const)('opens on the full history and allo
   render(<FundView bot={bot} workbench/>);
   const group=await screen.findByRole('group',{name:'业绩曲线区间'});
   const buttons=within(group).getAllByRole('button');
-  expect(buttons.map(b=>b.textContent)).toEqual(['历史以来','近1年','近半年','近3月','近1月']);
+  expect(buttons.map(b=>b.textContent)).toEqual(['历史以来','近一年','近半年','近三月','近一月']);
   expect(within(group).getByRole('button',{pressed:true})).toBe(buttons[0]);
   for(const button of buttons){
     fireEvent.click(button);

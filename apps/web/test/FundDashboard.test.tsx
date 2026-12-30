@@ -1,7 +1,7 @@
 import {afterEach,expect,it,vi} from 'vitest';
 import {act,cleanup,fireEvent,render,screen,within} from '@testing-library/react';
 import {jsonResponse,makeBot} from './testUtils';
-import {FundDashboard} from '../src/components/FundDashboard';
+import {FundDashboard,Ledger} from '../src/components/FundDashboard';
 import {ArchiveButton} from '../src/components/FundArchive';
 
 const bot=makeBot({id:'demo_fund',type:'fund',hired:true,name:'测试基金'});
@@ -23,7 +23,7 @@ function mock(){
       }
       return jsonResponse(info);
     }
-    if(view==='trend')return jsonResponse({series:pulse.series});
+    if(view==='trend')return jsonResponse({series:pulse.series,activityDates:['2026-12-25'],reviewDates:[]});
     if(view==='pulse')return jsonResponse(pulse);
     if(view==='review')return jsonResponse(null);
     if(view==='day')return jsonResponse({...day,trades:[]});
@@ -46,12 +46,17 @@ it('loads only current cards until a date or a historical screen is requested',a
   expect(calls.sort()).toEqual(['pulse','selection']);
   expect(screen.queryByText('诊断已载入')).toBeNull();
   expect(screen.queryByText('今年以来')).toBeNull();
+  expect(screen.getByText('历史最大回撤')).toBeTruthy();
+  expect(screen.queryByText(/估值日未持仓|笔待买入/)).toBeNull();
+  expect(within(screen.getByLabelText('业绩区间')).getAllByRole('button').map(b=>b.textContent))
+    .toEqual(['历史以来','近一年','近半年','近三月','近一月']);
   fireEvent.click(screen.getByRole('button',{name:'历史选股与诊断'}));
   expect(await screen.findByText('诊断已载入')).toBeTruthy();
   fireEvent.click(screen.getByRole('button',{name:/历史回看/}));
   const panel=await screen.findByRole('dialog',{name:'历史回看'});
   expect(await within(panel).findByText('当日持仓')).toBeTruthy();
   expect(calls).toContain('day');
+  expect(within(panel).getAllByRole('option').map(o=>o.textContent)).toEqual(['2026-12-25']);
   fireEvent.click(within(panel).getByRole('button',{name:/关闭/}));
   expect(screen.queryByRole('dialog')).toBeNull();
 });
@@ -124,7 +129,9 @@ it('keeps a single interactive performance preview above all archive tabs',async
   expect(period.getAttribute('aria-pressed')).toBe('true');
   fireEvent.click(within(tabs).getByRole('button',{name:'研究看板'}));
   fireEvent.click(screen.getByRole('button',{name:'每日复盘'}));
-  expect(await screen.findByText('该日暂无复盘。')).toBeTruthy();
+  expect(await screen.findByText('暂无复盘记录')).toBeTruthy();
+  expect(screen.queryByRole('combobox',{name:'选择日期'})).toBeNull();
+  expect(requests).not.toContain('review');
   expect(requests.filter(path=>path==='trend')).toHaveLength(1);
 });
 
@@ -139,4 +146,29 @@ it('uses the tapped date even when the browser clears hover before click',async(
   fireEvent.click(plot,{clientX:60,detail:1});
   const picker=await screen.findByRole('combobox',{name:'选择日期'});
   expect((picker as HTMLSelectElement).value).toBe('2026-12-25');
+});
+
+it.each([
+  ['plans',false,'暂无计划买入股票'],['research',true,'暂无正在调研的股票'],['sell',false,'暂无等待卖出股票'],
+  ['exits',true,'暂无已卖出股票'],['trades',true,'暂无调仓记录'],['research',false,'暂无调研记录']
+] as const)('renders only one empty sentence for %s, complete=%s',async(group,complete,label)=>{
+  vi.stubGlobal('fetch',async()=>jsonResponse({complete,rows:[],total:0}));
+  const {container}=render(<Ledger id={bot.id} group={group}/>);
+  await screen.findByText(label);
+  expect(container.textContent).toBe(label);
+  expect(container.querySelector('table,input')).toBeNull();
+});
+
+it('keeps a quiet point on the curve without inserting it into the date menu',async()=>{
+  dialog();mock();
+  render(<FundDashboard bot={bot} select={undefined} diagnostics={null}/>);
+  const plot=await screen.findByRole('button',{name:/移动查看收益/});
+  fireEvent.keyDown(plot,{key:'End'});
+  fireEvent.keyDown(plot,{key:'Enter'});
+  const panel=await screen.findByRole('dialog',{name:'历史回看'});
+  await within(panel).findByText('当日持仓');
+  expect(within(panel).getByText(date).tagName).toBe('TIME');
+  expect(within(panel).queryByRole('option')).toBeNull();
+  fireEvent.click(within(panel).getByRole('button',{name:/上一条/}));
+  expect((await within(panel).findByRole('option')).textContent).toBe('2026-12-25');
 });

@@ -4521,11 +4521,19 @@ export function createApp(options: CreateAppOptions): ChivesApp {
           const liveDates=spec.intraday||!dates.length?[]:fundExecutor(spec)==='zhushenglang'?dates.slice(-40).reverse():
             strategyBoardDates(waves.daily,dates.at(-1)!).filter(day=>dates.includes(day));
           const recentDates=history?[...new Set([...liveDates,...history.dates])].sort().reverse():liveDates;
-          if(!recentDates.length&&!url.searchParams.has('date')){
+          // Keep the full timeline for prior-session comparisons. Menus use evidence from that day only.
+          const activityOnly=url.searchParams.get('activity')==='1';
+          const choices=activityOnly&&fund?fund.workbenchDates(history).selectionDates.reverse():undefined;
+          if(choices&&!choices.length){
+            if(issue)throw new AppError(409,'strategy_data',issue);
+            sendJson(response,200,{waiting:'activity'});return;
+          }
+          const available=choices??recentDates;
+          if(!available.length&&!url.searchParams.has('date')){
             sendJson(response,200,{waiting:dates.length?'daily':'calendar'});return;
           }
-          const date=url.searchParams.get('date')??recentDates[0];
-          if(!date||!recentDates.includes(date))throw new AppError(404,'strategy','该策略日期不可用');
+          const date=url.searchParams.get('date')??available[0];
+          if(!date||!available.includes(date))throw new AppError(404,'strategy','该策略日期不可用');
           let board:WaveDay|undefined;
           const archived=history?.read(date);
           // Reuse the same verified settlement as the dashboard. Older, unsealed
@@ -4561,10 +4569,17 @@ export function createApp(options: CreateAppOptions): ChivesApp {
               }catch{/* A missing prior session does not imply a new signal. */}
             }
             let snapshot:ReturnType<WaveFund['strategyBoardAccount']>;
-            try{snapshot=fund?.strategyBoardAccount(date,!url.searchParams.has('date'));}
+            try{snapshot=fund?.strategyBoardAccount(date,!choices&&!url.searchParams.has('date'));}
             catch{issue='模拟账本待核，仅显示可核验的策略结果';}
-            result=strategyWorkbenchBoard(board,prior,snapshot,recentDates,stage,query,page,
+            const view=strategyWorkbenchBoard(board,prior,snapshot,available,stage,query,page,
               {daily:waves.daily,history,archived:Boolean(archived),annual:Boolean(spec.turnaround),issue});
+            if(choices&&fund){
+              view.activity=fund.workbenchActivity(date,history);
+            }else if(activityOnly){
+              // A standalone board has no account history to substantiate other quote dates.
+              view.dates=Object.values(view.stageCounts).some(n=>n!==null&&n>0)?[date]:[];
+            }
+            result=view;
           }else{
             const signals=board.coverage.status==='complete'?board.stocks:[];
             const rows=signals.filter(row=>row.events.includes(state)
@@ -4598,7 +4613,8 @@ export function createApp(options: CreateAppOptions): ChivesApp {
                 const mapped=new Map(ref.map(r=>[r.date,r.close]));
                 for(const row of rows)if(row[2]==null)row[2]=mapped.get(String(row[0]))??null;
               }
-              sendJson(response,200,{series:rows});return;
+              const {activityDates,reviewDates}=account.workbenchDates();
+              sendJson(response,200,{series:rows,activityDates,reviewDates});return;
             }
             if(view==='day'){
               const date=url.searchParams.get('date')??'';
@@ -4832,14 +4848,15 @@ export function createApp(options: CreateAppOptions): ChivesApp {
             result=waves.history(day,span,benchmark);
           }
           else {
-            const dates=waves.dates().filter(d=>d<=latest);
+            const onlyRecords=url.searchParams.get('activity')==='1';
+            const dates=onlyRecords?waves.activityDates(latest):waves.dates().filter(d=>d<=latest);
             if(day!==latest&&!dates.includes(day))throw new AppError(404,'not_found','该日没有精选存档');
             try{
-              const snapshot = waves.published(day);
+              const snapshot = onlyRecords&&!dates.includes(day)?undefined:waves.published(day);
               const board = snapshot ?? (!url.searchParams.has('date') && dates[0]
                 ? waves.published(dates[0]) : undefined);
-              result={board:board ?? {date:day,status:'当日结果尚未发布'},latest,dates,
-                ...(!snapshot ? {publicationNotice:[day+' 的结果尚未发布',await strategies.coverageNotice(day)].filter(Boolean).join('。')} : {}),
+              result={board:board ?? {date:day,status:onlyRecords?'暂无选股记录':'当日结果尚未发布'},latest,dates,
+                ...(!snapshot&&!onlyRecords ? {publicationNotice:[day+' 的结果尚未发布',await strategies.coverageNotice(day)].filter(Boolean).join('。')} : {}),
                 ...(board?{orderSignals:{
                   buy:waveCandidates(board,[]).map(stock=>stock.code),
                   exit:board.stocks.filter(stock=>waveOrderSignal(stock.events)==='持仓退出').map(stock=>stock.code),

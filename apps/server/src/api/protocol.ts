@@ -1184,6 +1184,7 @@ export interface StrategyBoardRow extends WaveStock {
   shares?:number;
 }
 export interface StrategyWorkbenchBoard {
+  activity?:string[];
   replayThrough?:string;
   replayDate?:boolean;
   replaySignals?:Record<string,number>;
