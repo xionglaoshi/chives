@@ -88,3 +88,34 @@ it('projects model usage and equity history and rejects sensitive research befor
     await sync.close();vi.unstubAllGlobals();rmSync(dir,{recursive:true,force:true});
   }
 });
+
+it('publishes the actual workbench lists, separates live exposure and excludes receivables from stock value',async()=>{
+  const dir=mkdtempSync(join(tmpdir(),'market-workbench-'));
+  const sent:string[]=[];
+  vi.stubGlobal('fetch',async(url:string,opts:{body:string})=>{
+    if(url.endsWith('/devices'))return Response.json({registered:true});
+    sent.push(opts.body);
+    return Response.json({ack:1});
+  });
+  const date='2026-01-06',generated=date+'T02:00:00.000Z';
+  const positions=[{code:'600001.SH',name:'样本',shares:10,cost:50,close:10}];
+  const account={currentResearch:{stocks:[{code:'000001.SZ',name:'旧观察'}]},report:()=>({
+    initial:1000,status:'running',liveAsOf:generated,trades:[],curve:[{date:'2026-01-05',equity:1000}],
+    last:{date,generated,cash:890,equity:1000,positions,pending:[]}})};
+  const revisions={active:()=>packageFixture(),history:()=>[]};
+  const sources=()=>[{model:'demo',account,fund:{identity:{id:'demo',name:'样例',ownerId:sync.uid},revisions},
+    prepare:async()=>({codes:[],read:()=>[]}),workbench:()=>({
+      overview:{daily:0,ytd:0,last:{positions,gaps:[],receivable:10},
+        series:[['2026-01-05',1000,100,0,0,0],[date,1000,null,10,1,1]]},
+      lists:{research:[],plans:[]}})}];
+  const sync:MarketSync=new MarketSync(dir,sources as unknown as ConstructorParameters<typeof MarketSync>[1],'http://127.0.0.1:1');
+  try{
+    await sync.capture();
+    await sync.flush();
+    expect(sent).toHaveLength(1);
+    expect(JSON.parse(sent[0]!).state).toMatchObject({metrics:{marketValue:100},research:[],plans:[],
+      curve:[{date:'2026-01-05',equity:1000,weight:0,count:0}],valuation:{phase:'live',day:date,weight:10,count:1}});
+  }finally{
+    await sync.close();vi.unstubAllGlobals();rmSync(dir,{recursive:true,force:true});
+  }
+});

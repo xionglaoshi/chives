@@ -135,8 +135,80 @@ def ledger_text(value, length=160):
     return True
 
 
+def activity_page(c,uid,bot,seq,before,size,term,side):
+    # Fetch only the requested outcomes and their immutable fills. Search both
+    # lists once instead of scanning the trade ledger for every attempt.
+    def read(section,indices):
+        if not indices:return []
+        paths=[f"$.{section}[{i}]" for i in indices]
+        columns=",".join("json_extract(state,?)" for _ in paths)
+        values=c.execute(f"SELECT {columns} FROM bots WHERE uid=? AND bot=?",(*paths,uid,bot)).fetchone()
+        return [json.loads(x) for x in values]
+    if term or side:
+        match="""(?='' OR json_extract(t.value,'$.side')=?) AND instr(lower(json_extract(t.value,'$.name')||' '||
+               json_extract(t.value,'$.code')||' '||json_extract(t.value,'$.date')),lower(?))>0"""
+        indices=[x[0] for x in c.execute(f"""
+          WITH matches AS (SELECT t.key FROM bots b,json_each(b.state,'$.trades') t
+                            WHERE b.uid=? AND b.bot=? AND {match})
+          SELECT t.key FROM bots b,json_each(b.state,'$.outcomes') t WHERE b.uid=? AND b.bot=? AND t.key<?
+          AND (json_extract(t.value,'$.fill') IN matches OR ({match}))
+          ORDER BY t.key DESC LIMIT ?""",(uid,bot,side,side,term,uid,bot,before,side,side,term,size+1))]
+    else:
+        indices=list(range(before-1,max(-1,before-size-2),-1))
+    items=read("outcomes",indices[:size])
+    fills=iter(read("trades",[r["fill"] for r in items if "fill" in r]))
+    for item in items:
+        if "fill" in item:
+            item.pop("fill")
+            item.update(next(fills))
+        else:
+            item.update(shares=0,price=None,cost=0)
+    return dict(seq=seq,items=items,next=indices[size-1] if len(indices)>size else None)
+
+
+def verify_exposure(point):
+    if "weight" in point or "count" in point:
+        check("weight" in point and type(point.get("count")) is int and 0<=point["count"]<=10000)
+        check(point["weight"] is None or amount(point["weight"]) and point["weight"]>=0)
+    if point.get("benchmark") is not None:
+        check(amount(point["benchmark"]) and point["benchmark"]>0)
+
+
 def verify_state(v):
-    fields(v, "name version model status initial cash equity research positions trades curve parent", "provider modelTokens hits modelUsage researchPhase valuation metrics journal introduction portrait installedAt replayThrough")
+    fields(v, "name version model status initial cash equity research positions trades curve parent", "provider modelTokens hits modelUsage researchPhase valuation metrics journal introduction portrait installedAt replayThrough plans researchReady touch gap studyIndex revisions outcomes")
+    if "studyIndex" in v:
+        prices=v["studyIndex"]
+        check(isinstance(prices,list) and len(prices)<=10000 and all(amount(n) and n>=0 for n in prices))
+    if "revisions" in v:
+        check(isinstance(v["revisions"],list) and len(v["revisions"])<=10000)
+        for rev in v["revisions"]:
+            fields(rev,"digest base at release source","day")
+            check(fits(HASH,rev["digest"]) and fits(HASH,rev["base"]) and ledger_text(rev["at"],32))
+            check(ledger_text(rev["source"],48) and ledger_text(rev["release"],64))
+            if "day" in rev:check(ledger_text(rev["day"],10))
+    if "outcomes" in v:
+        check(isinstance(v["outcomes"],list) and len(v["outcomes"])<=200000)
+        filled=0
+        for outcome in v["outcomes"]:
+            if isinstance(outcome,dict) and "fill" in outcome:
+                fields(outcome,"fill status realizedPnl")
+                check(type(outcome["fill"]) is int and outcome["fill"]==filled)
+                check(outcome["realizedPnl"] is None or amount(outcome["realizedPnl"]))
+                filled+=1
+            else:
+                fields(outcome,"code name side date at status")
+                check(ledger_text(outcome["code"],28) and ledger_text(outcome["name"],64))
+                check(ledger_text(outcome["date"],10) and ledger_text(outcome["at"],48) and outcome["side"] in ("买入","卖出"))
+            check(ledger_text(outcome["status"],220))
+    for key in ("researchReady","touch"):
+        if key in v:check(type(v[key]) is bool)
+    if "gap" in v:
+        gap=v["gap"]
+        fields(gap,"from to count","resume")
+        check(type(gap["count"]) is int and 0<gap["count"]<=10000)
+        for key in ("from","to","resume"):
+            if key in gap:check(ledger_text(gap[key],10) and date.fromisoformat(gap[key]).isoformat()==gap[key])
+        check(gap["from"]<=gap["to"] and ("resume" not in gap or gap["resume"]>gap["to"]))
     if "replayThrough" in v:
         check(isinstance(v["curve"],list),"invalid_replay")
         check(isinstance(v["replayThrough"],str) and re.fullmatch(r"\d{4}-\d\d-\d\d",v["replayThrough"]) and any(isinstance(p,dict) and p.get("date")==v["replayThrough"] for p in v.get("curve") or []),"invalid_replay")
@@ -159,7 +231,8 @@ def verify_state(v):
         check(len(encode(v["journal"]))<=500000)
     if "valuation" in v:
         mark=v["valuation"]
-        fields(mark,"day phase generated")
+        fields(mark,"day phase generated","weight count benchmark")
+        verify_exposure(mark)
         check(mark["phase"] in ("live","settled") and ledger_text(mark["day"],10)
               and ledger_text(mark["generated"],24) and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z",mark["generated"]),"invalid_valuation")
         try:
@@ -175,13 +248,26 @@ def verify_state(v):
     if v["parent"] is not None:
         fields(v["parent"],"uid bot version")
         check(fits(UID,v["parent"]["uid"]) and fits(BOT,v["parent"]["bot"]) and fits(HASH,v["parent"]["version"]))
-    for k in ("research","positions","trades","curve","hits"):
+    for k in ("research","plans","positions","trades","curve","hits"):
         check(isinstance(v.get(k,[]),list) and len(v.get(k,[]))<=(100000 if k=='trades' else 10000))
-    for k in ("research","positions","trades","hits"):
+    for k in ("research","plans","positions","trades","hits"):
+        seen=set()
         for r in v.get(k,[]):
-            fields(r, {"research":"code name","positions":"code name shares cost close",
-                       "trades":"code name shares price side date at cost","hits":"code name date at"}[k])
+            fields(r, {"research":"code name","plans":"code name category price hits total","positions":"code name shares cost close",
+                       "trades":"code name shares price side date at cost","hits":"code name date at"}[k],
+                   {"research":"date category price","plans":"date signal budget"}.get(k,""))
             check(ledger_text(r["name"],64) and ledger_text(r["code"],28))
+            if k in ("research","plans"):
+                if "plans" in v:
+                    check(r["code"] not in seen)
+                    seen.add(r["code"])
+                if "category" in r:check(ledger_text(r["category"],64))
+                if "date" in r:check(ledger_text(r["date"],10) and date.fromisoformat(r["date"]).isoformat()==r["date"])
+                if r.get("price") is not None:check(amount(r["price"]))
+            if k=="plans":
+                check(type(r["hits"]) is int and type(r["total"]) is int and 0<=r["hits"]<=r["total"])
+                if "signal" in r:check(ledger_text(r["signal"],48))
+                if "budget" in r:check(amount(r["budget"]) and r["budget"]>=0)
             if k in ("positions","trades"):
                 check(amount(r["shares"]) and r["shares"]>0 and amount(r["cost"]))
                 check(amount(r["price" if k=="trades" else "close"]))
@@ -191,7 +277,8 @@ def verify_state(v):
                 check(r["side"] in ("买入","卖出") and r["price"]>0)
     previous=""
     for point in v["curve"]:
-        fields(point,"date equity")
+        fields(point,"date equity","benchmark weight count")
+        verify_exposure(point)
         check(ledger_text(point["date"],10) and previous < point["date"] and
               date.fromisoformat(point["date"]).isoformat()==point["date"])
         previous=point["date"]
@@ -556,6 +643,8 @@ class Market:
                 state={**state,"trades":prev["trades"][:base]+state["trades"]}
                 data={k:v for k,v in data.items() if k!="tradeBase"}
                 data["state"]=state
+            if "outcomes" in state:
+                check(sum("fill" in r for r in state["outcomes"])==len(state["trades"]),"invalid_fill_links")
             if prev and isinstance(state,dict) and "replayThrough" in prev:
                 check(state.get("replayThrough")==prev["replayThrough"],"replay_changed",409)
             if prev and isinstance(state,dict) and "installedAt" in prev:
@@ -587,7 +676,8 @@ class Market:
             else:
                 check(package,"missing_package",409)
             received=now()
-            delta={k:v for k,v in state.items() if k not in ("trades","curve")}
+            # The public history endpoint consumes ledger deltas, not full detail-only lists.
+            delta={k:v for k,v in state.items() if k not in ("trades","curve","outcomes","studyIndex","revisions","plans")}
             delta["trades"]=state["trades"][len(prev["trades"]) if old else 0:]
             delta["curve"]=state["curve"] if not old or state["curve"]!=prev["curve"] else None
             cursor=c.execute("INSERT INTO events(uid,bot,seq,digest,stamp,received,payload) VALUES(?,?,?,?,?,?,?)",
@@ -595,6 +685,8 @@ class Market:
             summary={k:state[k] for k in ("name","version","model","status","initial","cash","equity","parent")}
             for k in ("provider","metrics","portrait","introduction"):
                 if k in state:summary[k]=state[k]
+            if "outcomes" in state:summary["activityCount"]=len(state["outcomes"])
+            if "plans" in state:summary["planCount"]=len(state["plans"])
             summary.update(uid=uid,bot=bot,seq=seq,cursor=cursor,stamp=data["stamp"],received=received,
                            researching=len(state["research"]),holdings=len(state["positions"]),fills=len(state["trades"]))
             first=c.execute("SELECT stamp FROM events WHERE uid=? AND bot=? ORDER BY seq LIMIT 1",(uid,bot)).fetchone()
@@ -695,6 +787,15 @@ class Market:
                     if part=="honors":
                         records=[dict(x) for x in c.execute("SELECT day,title FROM portal_honors WHERE uid=? AND bot=? ORDER BY day DESC,title LIMIT 21 OFFSET ?",(*pair,offset))]
                     else:
+                        revisions=c.execute("SELECT json_extract(state,'$.revisions'),json_extract(state,'$.installedAt') FROM bots WHERE uid=? AND bot=?",pair).fetchone()
+                        if revisions[0] is not None:
+                            history=json.loads(revisions[0])
+                            items=[dict(stamp=rev["at"],version=rev["digest"],title=f"修订 {n} · "+rev["release"],
+                                      changes=[rev["base"][:8]+" → "+rev["digest"][:8]]+
+                                      ([rev["day"]+" 生效"] if rev.get("day") else [])) for n,rev in enumerate(history,1)]
+                            items.reverse()
+                            items.append(dict(stamp=revisions[1] or info.get("created"),title="初版 · 创建 Bot"))
+                            return dict(items=items[offset:offset+20],next=offset+20 if offset+20<len(items) else None)
                         records=[dict(x) for x in c.execute("""SELECT v.seq,v.stamp,v.version,p.payload
                              FROM version_changes v JOIN packages p ON p.uid=v.uid AND p.bot=v.bot AND p.digest=v.version
                              WHERE v.uid=? AND v.bot=? ORDER BY v.seq DESC LIMIT 21 OFFSET ?""",(*pair,offset))]
@@ -754,13 +855,13 @@ class Market:
                 total,*wins=c.execute("SELECT count(*),"+",".join(counts)+" FROM bots",args).fetchone()
                 return {k:dict(value=n,total=total,wins=w) for (k,n),w in zip(values.items(),wins)}
             market_detail=re.fullmatch(
-                r"/v2/market/bots/(u_[a-f0-9]{32})/([a-z][a-z0-9_]{0,31})/(overview|trades|hits|research|positions)",path)
+                r"/v2/market/bots/(u_[a-f0-9]{32})/([a-z][a-z0-9_]{0,31})/(overview|trades|activity|hits|research|plans|positions)",path)
             if market_detail:
                 uid,bot,section=market_detail.groups()
                 size=20 if query.pop("size",None)=="20" else 40
-                fields(query,"","before seq q side" if section=="trades" else
-                       "before seq" if section in ("research","positions") else "")
-                if section in ("research","positions"):
+                fields(query,"","before seq q side" if section in ("trades","activity") else
+                       "before seq" if section in ("research","plans","positions") else "")
+                if section in ("research","plans","positions"):
                     state_path="$."+section
                     snapshot=c.execute("""SELECT seq,json_array_length(state,?),json_extract(state,'$.researchPhase')
                         FROM bots WHERE uid=? AND bot=?""",(state_path,uid,bot)).fetchone()
@@ -770,6 +871,7 @@ class Market:
                     check(seq==snapshot[0],"market_page_changed",409)
                     start=int(query.get("before",0))
                     total=snapshot[1]
+                    check(total is not None,"not_found",404)
                     check(0<=start<=total,"invalid_page")
                     end=min(start+size,total)
                     paths=[f"{state_path}[{i}]" for i in range(start,end)]
@@ -781,8 +883,9 @@ class Market:
                     return {"seq":seq,"items":items,"total":total,"phase":snapshot[2],
                             "next":end if end<total else None}
 
-                row=c.execute("SELECT summary,seq,json_array_length(state,'$.trades') AS fills FROM bots WHERE uid=? AND bot=?",
-                              (uid,bot)).fetchone()
+                path_key="$.outcomes" if section=="activity" else "$.trades"
+                row=c.execute("SELECT summary,seq,json_array_length(state,?) AS fills FROM bots WHERE uid=? AND bot=?",
+                              (path_key,uid,bot)).fetchone()
                 check(row,"not_found",404)
                 if section=="overview":
                     return {"summary":public_owner(c,json.loads(row["summary"]))}
@@ -809,6 +912,9 @@ class Market:
                 term=query.get("q","").strip()
                 side=query.get("side","")
                 check(len(term)<=100 and side in ("","买入","卖出"))
+                if section=="activity":
+                    check(row["fills"] is not None,"not_found",404)
+                    return activity_page(c,uid,bot,seq,before,size,term,side)
                 if term or side:
                     rows=c.execute("""
                         SELECT t.key,t.value FROM bots b,json_each(b.state,'$.trades') t
@@ -1082,7 +1188,7 @@ class Market:
                     return {"unchanged":known,"uid":uid,"bot":bot}
             compact=query.get("compact") in ("1","2")
             if query.get("compact")=="2":
-                record=c.execute("""SELECT summary,CAST(json_set(state,'$.trades',json('[]'),
+                record=c.execute("""SELECT summary,CAST(json_set(json_remove(state,'$.plans','$.outcomes'),'$.trades',json('[]'),
                     '$.positions',json('[]'),'$.research',json('[]')) AS BLOB) AS state
                     FROM bots WHERE uid=? AND bot=?""",(uid,bot)).fetchone()
             elif compact:

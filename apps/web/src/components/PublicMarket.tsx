@@ -1,4 +1,4 @@
-import {MarketCurve} from './MarketCurve';
+import {MarketCurve,type MarketPoint} from './MarketCurve';
 import {FundResearch} from './FundResearch';
 import type {FundStudy,StudyReview} from '@chives/server/protocol';
 import {ChivesRating} from "./ChivesRating";
@@ -16,7 +16,7 @@ import {RaceReport,rankingNote,type RankInfo} from './RaceReport';
 import './PublicMarket.css';
 
 const accountState=(s?:string)=>s==='running'?'模拟盘运行中':s==='paused'?'模拟盘已暂停':s==='archived'?'模拟盘已归档':s==='stopped'?'模拟盘已停止':'';
-type Row=RankInfo&{replayThrough?:string;clones?:number;followers?:number;strategyTitle?:string;strategyKind?:"single"|"composite";portrait?:string;introduction?:string;nickname?:string;avatar?:string;avatarVersion?:string;provider?:string;metrics?:Record<string,number|null>;status?:string;cursor?:number;seq:number;bot:string;uid:string;name:string;model:string;initial:number;cash:number;equity:number|null;holdings:number;fills:number;
+type Row=RankInfo&{planCount?:number;activityCount?:number;replayThrough?:string;clones?:number;followers?:number;strategyTitle?:string;strategyKind?:"single"|"composite";portrait?:string;introduction?:string;nickname?:string;avatar?:string;avatarVersion?:string;provider?:string;metrics?:Record<string,number|null>;status?:string;cursor?:number;seq:number;bot:string;uid:string;name:string;model:string;initial:number;cash:number;equity:number|null;holdings:number;fills:number;
  version:string;stamp:string;received:string;researching:number;return5?:number|null;hits?:number|null;hitsRank?:number;return5Rank?:number;
  parent?:{uid:string;bot:string;version:string}|null};
 type Listing={available?:string[];bots:Row[];cursor:number;total?:number;legacy?:boolean;next?:number|null;offline?:boolean;dates?:string[];calendarThrough?:string;cachedAt?:string};
@@ -31,8 +31,8 @@ function UsageBreakdown({groups}:{groups:ModelUsage[]|null|undefined}){
 }
 type Detail={summary:Row;offline?:boolean;cachedAt?:string;versions:{seq:number;version:string;stamp:string}[];
  package:{research?:FundStudy;portrait?:string;guide:string;introduction:string;strategy:{title:string;rules:string;execution?:unknown;composite?:unknown;nativeParameters?:unknown;executor?:unknown;mechanical?:unknown;cadence?:unknown}};state:{
- replayThrough?:string;journal?:{experiments?:StudyReview[];selection?:(Security&{category?:string})[];orders:{name:string;code:string;side:string;budget:number;reason:string}[];transitions?:{to:string;effectiveDay:string}[]};valuation?:{day:string;generated:string;phase:"live"|"settled"}|null;hits?:(Security&{date:string;at:string})[];modelTokens?:number|null;modelUsage?:ModelUsage[]|null;researchPhase?:'opening'|'close'|null;research:Security[];positions:(Security&{shares:number;cost:number;close:number})[];
- trades:(Security&{shares:number;price:number;side:string;date:string;at:string;cost:number})[];curve:{date:string;equity:number|null}[]}};
+ studyIndex?:number[];touch?:boolean;researchReady?:boolean;gap?:{from:string;to:string;count:number;resume?:string};replayThrough?:string;journal?:{experiments?:StudyReview[];selection?:(Security&{category?:string})[];orders:{name:string;code:string;side:string;budget:number;reason:string}[];transitions?:{to:string;effectiveDay:string}[]};valuation?:({day:string;generated:string;phase:"live"|"settled"}&Omit<MarketPoint,"date"|"equity">)|null;hits?:(Security&{date:string;at:string})[];modelTokens?:number|null;modelUsage?:ModelUsage[]|null;researchPhase?:'opening'|'close'|null;research:Security[];positions:(Security&{shares:number;cost:number;close:number})[];
+ trades:(Security&{shares:number;price:number;side:string;date:string;at:string;cost:number})[];curve:MarketPoint[]}};
 const sharedVersion=/^chivesmcp:([a-z][a-z0-9_]{0,31})@(u_[0-9a-f]{32})\/([0-9a-f]{64})$/;
 function ShareStrategy({value}:{value:string}){
  const [message,setMessage]=useState('');
@@ -146,37 +146,36 @@ export function TradeHistory({trades}:{trades:Detail['state']['trades']}){
    })}
  </div>;
 }
-type TradePage={seq:number;items:Detail['state']['trades'];next:number|null};
-function SiteTradeHistory({row}:{row:Row}){
+type TradePage={seq:number;items:Parameters<typeof MarketStocks>[0]['items'];next:number|null};
+function SiteTradeHistory({row,refresh}:{row:Row;refresh:()=>void}){
  const [query,search]=useState(''),[side,choose]=useState('');
  const [trail,move]=useState<number[]>([]);
  const [page,setPage]=useState<TradePage>(),[error,report]=useState('');
- const revision=useRef<number>();
+ const update=useRef(refresh);
+ update.current=refresh;
  useEffect(()=>{
    let active=true;
    const delay=setTimeout(()=>{
-     const params=new URLSearchParams({q:query.trim(),side,size:'20'});
+     const params=new URLSearchParams({q:query.trim(),side,size:'20',seq:String(row.seq)});
      const before=trail.at(-1);
-     if(before!==undefined&&revision.current!==undefined){
-       params.set('before',String(before));
-       params.set('seq',String(revision.current));
-     }
-     void api<TradePage>('site-trades/'+row.uid+'/'+row.bot+'?'+params).then(data=>{
+     if(before!==undefined)params.set('before',String(before));
+     void api<TradePage>((row.activityCount!=null?'site-activity/':'site-trades/')+row.uid+'/'+row.bot+'?'+params).then(data=>{
        if(!active)return;
-       revision.current=data.seq;
+       if(data.seq!==row.seq)throw new MarketPageExpired('公开记录已更新，请刷新。');
        setPage(data);
        report('');
      }).catch(error=>{
        if(!active)return;
-       if(error instanceof MarketPageExpired&&trail.length){move([]);return;}
+       if(error instanceof MarketPageExpired)update.current();
        setPage(undefined);
        report(error.message);
      });
    },query?250:0);
    return ()=>{active=false;clearTimeout(delay);};
- },[row.uid,row.bot,query,side,trail]);
+ },[row.uid,row.bot,row.seq,row.activityCount,query,side,trail]);
  function reset(){move([]);setPage(undefined);report('');}
  return <div className="pm-trades">
+   {row.activityCount!=null&&<h2>交易历史 · {row.activityCount} 笔</h2>}
    <div className="pm-actions">
      <input type="search" aria-label="搜索成交" placeholder="股票名称、代码或日期" maxLength={100}
        value={query} onChange={e=>{search(e.target.value);reset();}}/>
@@ -187,7 +186,7 @@ function SiteTradeHistory({row}:{row:Row}){
      <button disabled={page?.next==null} onClick={()=>{if(page?.next!=null){move([...trail,page.next]);setPage(undefined);}}}>下一页</button>
    </div>
    {!page&&<p role="status">{error||'正在读取成交…'}</p>}
-   {page&&!page.items.length&&<p>没有符合条件的模拟成交。</p>}
+   {page&&!page.items.length&&<p>没有符合条件的交易记录。</p>}
    {!!page?.items.length&&<MarketStocks kind="trades" items={page.items}/>}
  </div>;
 }
@@ -308,42 +307,46 @@ function CreatorUpdates({author,open}:{author:string;open:(row:Pick<Row,'uid'|'b
  </details>;
 }
 
-function SiteSecurityPage({row,section}:{row:Row;section:'positions'|'research'}){
- type Item=Detail['state']['positions'][number];
+function SiteSecurityPage({row,section,state,refresh}:{row:Row;section:'positions'|'research'|'plans';state:Detail['state'];refresh:()=>void}){
+ type Item=Parameters<typeof MarketStocks>[0]['items'][number];
  type Page={seq:number;total:number;phase?:string;items:Item[];next:number|null};
  const [data,setData]=useState<Page>();
  const [trail,setTrail]=useState<number[]>([]);
  const [error,setError]=useState('');
  const [retry,setRetry]=useState(0);
  const before=trail.at(-1);
- const latestSeq=before===undefined?row.seq:undefined;
- const snapshot=useRef<number>();
+ const update=useRef(refresh);
+ update.current=refresh;
  useEffect(()=>{
    const request=new AbortController();
-   const params=new URLSearchParams({size:'20'});
-   if(before!==undefined&&snapshot.current!==undefined){
-     params.set('before',String(before));
-     params.set('seq',String(snapshot.current));
-   }
+   const params=new URLSearchParams({size:'20',seq:String(row.seq)});
+   if(before!==undefined)params.set('before',String(before));
    setData(undefined);
    setError('');
    void api<Page>('site-'+section+'/'+row.uid+'/'+row.bot+'?'+params,undefined,request.signal)
-     .then(value=>{if(!request.signal.aborted){snapshot.current=value.seq;setData(value);}})
+     .then(value=>{
+       if(request.signal.aborted)return;
+       if(value.seq!==row.seq)throw new MarketPageExpired('公开记录已更新，请刷新。');
+       setData(value);
+     })
      .catch(error=>{
        if(request.signal.aborted)return;
-       if(error instanceof MarketPageExpired&&before!==undefined){setTrail([]);return;}
+       if(error instanceof MarketPageExpired)update.current();
        setError(error.message);
      });
    return ()=>request.abort();
- },[row.uid,row.bot,section,before,retry,latestSeq]);
- const positions=section==='positions';
- const title=positions?'模拟持仓':researchLabel(data?.phase);
+ },[row.uid,row.bot,row.seq,section,before,retry]);
+ const positions=section==='positions',plans=section==='plans';
+ const orders=plans?new Map(state.journal?.orders.filter(o=>o.side==='买入').map(o=>[o.code,o.reason])):undefined;
+ const title=positions?'模拟持仓':plans?'计划买入':row.planCount!=null?'正在调研':researchLabel(data?.phase);
  return <section>
-   <h2>{title}</h2>
+   <h2>{title}{data&&' · '+data.total+' 只'}</h2>
+   {plans&&!!data?.total&&<p className="pm-note">买入信号按工作台的命中项数显示。仅“待执行”已有模拟委托。</p>}
+   {section==='research'&&state.researchReady===false&&<p role="status">调研数据不全，仅列已核实的股票。</p>}
    {positions&&row.equity==null&&<p>估值待核，标记价可能沿用上次有效报价。</p>}
    {error?<p role="alert">{error} <button onClick={()=>setRetry(value=>value+1)}>重试</button></p>:
      !data?<p role="status">正在读取{title}…</p>:
-       data.items.length?<MarketStocks kind={section} items={data.items} equity={row.equity}/>:<p>{positions?'当前没有持仓':'没有正在调研的股票'}</p>}
+       data.items.length?<MarketStocks kind={section} items={orders?.size?data.items.map(x=>({...x,reason:orders.get(x.code)??''})):data.items} touch={!!state.touch} equity={row.equity}/>:<p>{positions?'当前没有持仓':plans?'暂无买入计划':state.researchReady===false?'暂无调研记录':'没有正在调研的股票'}</p>}
    {data&&(trail.length>0||data.next!==null)&&<nav aria-label={title+'分页'}>
      <button disabled={!trail.length} onClick={()=>{setData(undefined);setTrail(trail.slice(0,-1));}}>上一页</button>
      <span>第 {trail.length+1} 页 · {data.total} 项</span>
@@ -597,7 +600,7 @@ export function PublicMarket({race,enter,accounts,publicId,publicVersion,lineage
    <button disabled={loading} onClick={()=>r?void updateDetail():void refresh(true)}>刷新</button></header>
    {error&&<p role="alert">{error}</p>}
    {(detail?detail.offline:list?.offline)&&<p role="status">当前显示本机缓存，读取时间 {when((detail??list)?.cachedAt)}。恢复连接后可刷新。</p>}
-   {detail&&r&&!race?<><PortalDetail key={identity(r)} detail={detail} code={shareCode} followed={!!follows[r.uid+'/'+r.bot]} toggle={()=>void toggleFollow(r)}/>
+   {detail&&r&&!race?<><PortalDetail key={identity(r)} refresh={updateDetail} detail={detail} code={shareCode} followed={!!follows[r.uid+'/'+r.bot]} toggle={()=>void toggleFollow(r)}/>
      {syncError&&<p role="status">{syncError}</p>}
      </>:detail&&r?<div className="pm-details">
      {syncError&&<p role="status">{syncError}</p>}
@@ -635,8 +638,8 @@ export function PublicMarket({race,enter,accounts,publicId,publicVersion,lineage
      <h2>每日模拟资产</h2>{detail.state.replayThrough&&<p>截至 {detail.state.replayThrough} 为历史回放，此后按实时行情连续记账。</p>}{detail.state.curve.length?detail.state.curve.slice().reverse().map(x=><div key={x.date}>{x.date}&#x3000;{price(x.equity)}</div>):<p>首个交易日结算后显示净值记录。</p>}
      </>}
      {page===1&&!race&&<>
-       <SiteSecurityPage key={identity(r)+'/positions'} row={r} section="positions"/>
-       <SiteSecurityPage key={identity(r)+'/research'} row={r} section="research"/>
+       <SiteSecurityPage key={identity(r)+'/positions'+r.seq} row={r} state={detail.state} refresh={updateDetail} section="positions"/>
+       <SiteSecurityPage key={identity(r)+'/research'+r.seq} row={r} state={detail.state} refresh={updateDetail} section="research"/>
      </>}
      {page===1&&race&&<><h2>模拟持仓</h2>{r.equity==null&&<p>估值待核，标记价可能沿用上次有效报价。</p>}{detail.state.positions.length?detail.state.positions.map(x=><p key={x.code}>{x.name}&#x3000;{x.code}&#x3000;{x.shares} 股&#x3000;成本 {price(x.cost)}&#x3000;标记价 {price(x.close)}</p>):<p>当前空仓。</p>}
      <h2>{researchLabel(detail.state.researchPhase)}</h2>{detail.state.research.length?detail.state.research.map((x,i)=><p key={i}>{x.name}&#x3000;{x.code}</p>):<p>暂未上报调研股票。</p>}</>}
@@ -644,7 +647,7 @@ export function PublicMarket({race,enter,accounts,publicId,publicVersion,lineage
      {page===5&&!race&&<SiteHitHistory key={identity(r)} row={r}
        dates={standing?list?.dates:undefined} score={standing?.hits}/>}
      {page===2&&race&&<TradeHistory key={identity(r)} trades={detail.state.trades}/>}
-     {page===2&&!race&&<SiteTradeHistory key={identity(r)} row={r}/>}
+     {page===2&&!race&&<SiteTradeHistory key={identity(r)+r.seq} row={r} refresh={updateDetail}/>}
      {page===4&&<History key={identity(r)} row={r} disabled={loading} inspectVersion={v=>void inspect(r,v,true)}/>}
      {page===3&&<>
        <label>策略版本&#x3000;<select disabled={loading} value={version} onChange={e=>void inspect(r,e.target.value)}>
@@ -652,7 +655,8 @@ export function PublicMarket({race,enter,accounts,publicId,publicVersion,lineage
        {<ExecutionSummary value={detail.package.strategy.execution}/>}
        {<MarketRules strategy={detail.package.strategy}/>}
        {(detail.package.strategy.mechanical??detail.package.strategy.composite??detail.package.strategy.nativeParameters)!=null&&<h3>作者说明</h3>}
-       {detail.package.research&&<details><summary>研究看板</summary><FundResearch study={detail.package.research} reviews={detail.state.journal?.experiments}/></details>}
+       {detail.package.research&&<details><summary>研究看板</summary><FundResearch study={detail.package.research} reviews={detail.state.journal?.experiments}
+   publishedIndex={shareCode.split('/').at(-1)===r.version?detail.state.studyIndex:undefined}/></details>}
        <MarkdownDocument>{detail.package.guide}</MarkdownDocument>
        <details><summary>完整策略文件</summary><pre>{JSON.stringify({...detail.package,research:undefined},null,2)}</pre></details>
      </>}
@@ -875,7 +879,7 @@ const detailTabs=[
  ['positions','当前持仓'],['plans','计划买入'],['research','正在调研'],['trades','交易历史'],
  ['strategy','策略详解'],['study','研究看板'],['timeline','版本迭代'],['honors','参赛荣誉'],['report','评测报告']
 ] as const;
-function PortalDetail({detail,code,followed,toggle}:{detail:Detail;code:string;followed:boolean;toggle:()=>void}){
+function PortalDetail({detail,code,followed,toggle,refresh}:{refresh:()=>void;detail:Detail;code:string;followed:boolean;toggle:()=>void}){
  const r={...detail.summary,portrait:detail.summary.portrait||detail.package.portrait||''},base=r.uid+'/'+r.bot;
  const [info,put]=useState<Row>(),[tab,choose]=useState<typeof detailTabs[number][0]>('positions'),[page,go]=useState(0),[notice,say]=useState('');
 
@@ -894,12 +898,17 @@ function PortalDetail({detail,code,followed,toggle}:{detail:Detail;code:string;f
      a.download=identity(r)+'.zip';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);say('已生成公开仓库 ZIP');
    }catch{say('下载失败，请重试');}
  }
- const orders=detail.state.journal?.orders??[];
- const intended=tab==='plans'?detail.state.journal?.selection??[]:[];
+ const {curve,valuation,gap,journal}=detail.state;
+ const history=valuation?.phase==='live'&&valuation.count!=null&&valuation.day>(curve.at(-1)?.date??'')?
+   [...curve,{...valuation,date:valuation.day,equity:r.equity}]:curve;
+ // Only pre-workbench snapshots need the old journal reconstruction.
+ const legacyPlans=tab==='plans'&&r.planCount==null;
+ const orders=legacyPlans?journal?.orders??[]:[];
+ const intended=legacyPlans?journal?.selection??[]:[];
  const reserved=new Set(orders.map(x=>x.code));
  const plans:(Security&{reason:string;budget?:number;side?:string})[]=orders.filter(x=>['买入','buy','BUY'].includes(x.side));
  for(const x of intended){
-   if(!x.code||!x.name||reserved.has(x.code)||!['等待买点','已达买点'].includes(x.category??''))continue;
+   if(!x.code||!x.name||reserved.has(x.code)||!['等待买点','已达买点','买入受限'].includes(x.category??''))continue;
    reserved.add(x.code);
    plans.push({code:x.code,name:x.name,reason:x.category+' · 未下单'});
  }
@@ -924,17 +933,18 @@ function PortalDetail({detail,code,followed,toggle}:{detail:Detail;code:string;f
  {code.split('/').at(-1)!==r.version&&<p>正在查看分享的历史策略，业绩与持仓为最新公开记录。</p>}
  <div className="portal-performance">
  <dl>{Object.entries({'资产总额':price(r.equity),'基金净值':grade(r,'nav'),'持仓市值':price(r.metrics?.marketValue??null),'现金余额':price(r.cash),'平均年化收益率':grade(r,'annual'),'今年累计收益':grade(r,'ytd'),'当日涨跌':grade(r,'daily'),'历史最大回撤':grade(r,'drawdown')}).map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
- <MarketCurve key={base+r.version} name={r.name} curve={detail.state.curve} initial={r.initial}/></div>
+ <MarketCurve key={base+r.version} name={r.name} curve={history} initial={r.initial} gap={gap}
+   changes={journal?.transitions?.map(t=>t.effectiveDay)??[]}/></div>
  <nav className="portal-tabs">{detailTabs.map(([id,label])=>
    (id!=='study'||detail.package.research)&&<button key={id} aria-pressed={tab===id} onClick={()=>{choose(id);go(0);}}>{label}</button>
  )}</nav>
- {tab==='positions'&&<SiteSecurityPage row={r} section="positions"/>}
- {tab==='plans'&&<>
+ {(tab==='positions'||tab==='research'||(tab==='plans'&&!legacyPlans))&&
+   <SiteSecurityPage key={base+tab+r.seq} row={r} section={tab} state={detail.state} refresh={refresh}/>}
+ {legacyPlans&&<>
    {planOverflow&&<p role="status">候选名单超过公开容量，请在正在调研中查看选股结果。</p>}
    {plans.length?<MarketStocks kind="plans" items={plans.slice(planPage*20,planPage*20+20)} equity={r.equity}/>:!planOverflow&&<p>暂无买入计划</p>}
  </>}
- {tab==='research'&&<SiteSecurityPage row={r} section="research"/>}
- {tab==='trades'&&<SiteTradeHistory row={r}/>}
+ {tab==='trades'&&<SiteTradeHistory key={r.seq} row={r} refresh={refresh}/>}
  {tab==='strategy'&&<section className="sd-reader">
    {!/^#\s/.test(detail.package.guide?.trimStart()??'')&&<h2>{detail.package.strategy.title}</h2>}
    <MarkdownDocument>{detail.package.guide||detail.package.strategy.rules}</MarkdownDocument>
@@ -944,7 +954,8 @@ function PortalDetail({detail,code,followed,toggle}:{detail:Detail;code:string;f
    </details>
    <details><summary>完整策略文件</summary><pre>{JSON.stringify({...detail.package,research:undefined},null,2)}</pre></details>
  </section>}
- {tab==='study'&&detail.package.research&&<FundResearch key={base+r.version} study={detail.package.research} reviews={detail.state.journal?.experiments}/>}
+ {tab==='study'&&detail.package.research&&<FundResearch key={base+r.version} study={detail.package.research} reviews={detail.state.journal?.experiments}
+   publishedIndex={code.split('/').at(-1)===r.version?detail.state.studyIndex:undefined}/>}
  {(tab==='timeline'||tab==='honors')&&<PortalLog key={base+tab+r.seq} path={'site-'+tab+'/'+base} honors={tab==='honors'}/>}
  {tab==='report'&&<MarketReport base={base} seq={r.seq} followed={followed}/>}
  {total>20&&<nav><button disabled={!planPage} onClick={()=>go(planPage-1)}>上一页</button>第 {planPage+1} 页 · {total} 项<button disabled={(planPage+1)*20>=total} onClick={()=>go(planPage+1)}>下一页</button></nav>}

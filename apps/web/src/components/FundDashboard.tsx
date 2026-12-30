@@ -1,4 +1,4 @@
-import {createContext,useCallback,useContext,useEffect,useId,useLayoutEffect,useRef,useState,type CSSProperties,type ReactNode} from 'react';
+import {Fragment,createContext,useCallback,useContext,useEffect,useId,useLayoutEffect,useRef,useState,type CSSProperties,type ReactNode} from 'react';
 import {createPortal} from 'react-dom';
 import {FundSignals} from './FundSignals';
 import type {BotSummary,WaveStock,FundSignalProof} from '@chives/server/protocol';
@@ -9,7 +9,7 @@ import {Decision,FundOrderExplanation,type Fund,type Trade} from './FundView';
 import {StockQuoteLink,StockTextLinks} from './StockQuoteLink';
 import './FundDashboard.css';
 
-type Point=[string,number|null,number|null,number|null,number,number];
+type Point=[string,number|null,number|null,number|null,number|null,number];
 type Position=NonNullable<Fund['last']>['positions'][number]&{bought?:string};
 type Day={date:string;equity:number|null;cash:number;gaps:string[];positions:Position[];review:string[]};
 export type Pulse=Pick<Fund,'status'|'initial'|'days'|'drawdown'|'note'|'version'|'fundNetAssetValue'|'fundAnnualizedReturn'|'liveAsOf'>&{
@@ -91,7 +91,7 @@ export function useTrend(needed=true){
   return trend;
 }
 
-export function Curve({bot,data,inspect}:{bot:Pick<BotSummary,'name'|'fundCards'>;
+export function Curve({bot,data,inspect,exposure=!!inspect}:{exposure?:boolean;bot:Pick<BotSummary,'name'|'fundCards'>;
   data:Pick<Pulse,'initial'|'series'|'gap'|'changes'>;inspect?:(date:string)=>void}){
   const trend=useContext(TrendContext);
   const fill=useId();
@@ -154,7 +154,10 @@ export function Curve({bot,data,inspect}:{bot:Pick<BotSummary,'name'|'fundCards'
       }} onClick={e=>{
         // A tap may leave the plot before click, clearing the hover cursor.
         if(e.detail===0)target();
-        else if(!missing(fraction(e)))inspect?.(nearest(fraction(e)).row[0]);
+        else if(!missing(fraction(e))){
+          if(inspect)inspect(nearest(fraction(e)).row[0]);
+          else move(fraction(e));
+        }
       }}>
       {Array.from({length:high-low+1},(_,i)=>i+low).map(n=><span key={n} style={{top:y(n*step)+'%'}} className={'fd-grid'+(n===0?' fd-zero':'')}>
         <small>{Number((100*n*step).toFixed(step<.01?2:1))}%</small></span>)}
@@ -169,19 +172,25 @@ export function Curve({bot,data,inspect}:{bot:Pick<BotSummary,'name'|'fundCards'
         <div className={current.x>.5?'fd-tooltip fd-before':'fd-tooltip'} role="status"
           style={{'--cursor':current.x*100+'%'} as React.CSSProperties}><strong>{current.row[0]}</strong>
           <span>{bot.name}&#x3000;{pct(current.f)}</span><span>中证全指全收益&#x3000;{pct(current.b)}</span>
-          {inspect?<span>仓位 {current.row[3]??'—'}% · {current.row[4]} 只</span>:<span>净值 {current.row[1]!=null?amount(current.row[1]/data.initial,4):'—'}</span>}
+          {exposure&&<span>仓位 {current.row[3]==null?'待核':current.row[3]+'%'}{current.row[4]!=null&&' · '+current.row[4]+' 只'}</span>}
+          {!inspect&&<span>净值 {current.row[1]!=null?amount(current.row[1]/data.initial,4):'—'}</span>}
         </div></>}
       {data.changes.map(date=>{const p=points.find(v=>v.row[0]>=date);
         return p&&date>=first[0]?<i key={date} title={date+' 策略生效'} className="fd-transition" style={{left:p.x*100+'%'}}/>:null;
       })}
-      {inspect&&<div className="fd-ribbon" aria-label="每日持仓比例">{days.map((r,i)=><i key={r[0]} style={{flexGrow:(days[i+1]?.[5]??r[5]+1)-r[5],
-        opacity:i===restart-1?0:(r[3]??0)/100}}/>)}</div>}
+      {exposure&&<div className="fd-ribbon" aria-label="每日持仓比例">{days.map((r,i)=>{
+        const width=(days[i+1]?.[5]??r[5]+1)-r[5],beforeGap=i===restart-1&&width>1;
+        return <Fragment key={r[0]}>
+          <i className={r[3]==null?'fd-unknown':undefined} style={{flexGrow:beforeGap?1:width,opacity:r[3]==null?1:r[3]/100}}/>
+          {beforeGap&&<span style={{flexGrow:width-1}}/>}
+        </Fragment>;
+      })}</div>}
     </div>}
     {!insufficient&&<div className="fd-axis"><span>{first[0]}</span>{days.length>5&&!missing(.5)&&<span>{nearest(.5).row[0]}</span>}<span>{end[0]}</span></div>}
     {gap&&<p className="fd-fine" role="note">{gap.from}{gap.to!==gap.from?' 至 '+gap.to:''} · {gap.count} 个交易日无记录，不能判定为空仓。{inGap&&days.length>1?'收益从首个有记录的日期计算。':''}</p>}
-    {inspect&&(insufficient?<button className="fd-link" onClick={target}>查看 {end[0]} 记录 ↗</button>:
-    <footer className="fd-row fd-fine"><span>仓位 <i className="fd-scale"/> 0–100%</span>
-      <button className="fd-link" onClick={target}>点击曲线回看当日 ↗</button></footer>)}
+    {insufficient?inspect&&<button className="fd-link" onClick={target}>查看 {end[0]} 记录 ↗</button>:
+    exposure&&<footer className="fd-row fd-fine"><span>仓位 <i className="fd-scale"/> 0–100%{days.some(r=>r[3]==null)&&' · 斜纹为待核'}</span>
+      {inspect&&<button className="fd-link" onClick={target}>点击曲线回看当日 ↗</button>}</footer>}
   </>;
 }
 

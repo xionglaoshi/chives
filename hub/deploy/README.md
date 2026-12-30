@@ -1,5 +1,15 @@
 # Chives 市场服务
 
+## 0.77.0 工作台公开数据
+
+先备份 server.py 和市场 SQLite 一致性快照，在 hub 目录执行 python3 -B -m unittest test_hub test_rating。先更新 server.py 并重启 chivesmcp，再更新宿主。沿用原数据库和上报序号。旧宿主可以继续上报。回退客户端时保留兼容新字段的服务端和新事件。
+
+有 plans 时，摘要 planCount 可为零。详情 compact=2 省略 plans 和持仓、调研、交易明细。GET /v2/market/bots/{uid}/{bot}/{section} 的 plans、research、positions、activity 和 trades 均支持 size=20，首页带详情 seq，续页携带相同 seq 和返回的 next 作为 before。409 时重取详情。逐页核对顺序、阶段、信号和价格，检查缺失、空列表和零仓位。
+
+activity 读取 outcomes 中的调仓顺序和执行结果，有成交的逐条引用 trades 序号。未成交记录独立显示，不能计入 fills 或排名。先按 tradeBase 还原成交前缀再校验对应关系。compact=2 省略 outcomes。版本时间按 revisions 和 installedAt，研究基准按 studyIndex，原签名策略包保持不变。
+
+curve 的结算点可附 benchmark、weight（百分数）、count（只数），盘中点另随 valuation，gap 保留未覆盖的交易日。旧记录缺仓位时不补零。对照同一实例本机工作台的完整趋势及持仓、成交，确认页面取自服务器，未传入工作台逐项核验材料。
+
 ## 0.76.0 评测范围更新
 
 把 `packages/chives-data/src/chives_data/allshare.py` 与 `hub/update_index.py`、`config/trade_calendar.json` 放在 `/opt/chivesmcp/`。收盘数据单独存入 `/var/lib/chives-index/H00985.json`。已登记的本机设备可通过带设备凭证的 `GET /v1/benchmark/H00985` 读取全量快照，启动时校验来源和交易日覆盖，仅在没有本机缓存时初始化。后续由本机数据站向中证指数核对增量。
@@ -24,7 +34,7 @@ GET /v1/rankings 只在成绩不完整时附加 rankingIssue。window 表示全�
 
 ## 账本估值时点
 
-先更新 Hub，后更新客户端。POST /v1/events 的 state 可附 valuation，只有 day、phase、generated 三项。day 为账本交易日，phase 为 live 或 settled，generated 为账本生成时刻，采用含三位毫秒的 UTC ISO 时间，以 Z 结尾。详情的 state 和 history 返回该信息。旧记录缺失时不推算。客户端仅在交易日、阶段或公开内容变化时推送，重复核价本身不产生上报。生成时间与证券报价、事件上报、服务器接收时间含义不同。价格标记仅供模拟账户估值，资产待核时可能有沿用报价。
+先更新 Hub，后更新客户端。POST /v1/events 的 state 可附 valuation，必填 day、phase、generated 三项。day 为账本交易日，phase 为 live 或 settled，generated 为账本生成时刻，采用含三位毫秒的 UTC ISO 时间，以 Z 结尾。详情的 state 和 history 返回该信息。旧记录缺失时不推算。客户端仅在交易日、阶段或公开内容变化时推送，重复核价本身不产生上报。生成时间与证券报价、事件上报、服务器接收时间含义不同。价格标记仅供模拟账户估值，资产待核时可能有沿用报价。
 
 旧 Hub 严格校验字段，不能直接接收新客户端的估值记录。若需回退服务，应保留 valuation 兼容读取和写入能力。升级时检查 tests/valuation_market.py 的在线、离线场景和 hub/test_hub.py 的历史读回。
 

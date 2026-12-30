@@ -25,7 +25,7 @@ export function StudyButton({id,name}:{id:string;name:string}){
     </dialog></>;
 }
 // Public packages can come from older or independently implemented clients.
-export class FundResearch extends Component<{study:FundStudy;reviews?:StudyReview[]|undefined}>{
+export class FundResearch extends Component<{study:FundStudy;reviews?:StudyReview[]|undefined;publishedIndex?:number[]|undefined}>{
   state={failed:false};
   static getDerivedStateFromError(){return {failed:true};}
   render(){return this.state.failed?<p role="alert">研究数据不完整，无法绘图。</p>:<Study {...this.props}/>;}
@@ -37,10 +37,10 @@ const points=(v:number[],dd:boolean)=>{
   let peak=v[0]!;
   return v.map(x=>{peak=Math.max(x,peak);return x/(dd?peak:v[0]!)-1;});
 };
-function Study({study:s,reviews=[]}:{study:FundStudy;reviews?:StudyReview[]|undefined}){
+function Study({study:s,reviews=[],publishedIndex}:{study:FundStudy;reviews?:StudyReview[]|undefined;publishedIndex?:number[]|undefined}){
   const reference=useAllShare();
   // Old public packages may have normalized an entirely different index.
-  const benchmark=reference?s.dates.map(d=>reference.prices.get(d)??0):
+  const benchmark=publishedIndex?.length===s.dates.length?publishedIndex:reference?s.dates.map(d=>reference.prices.get(d)??0):
     s.benchmarkCode==='H00985'?s.benchmark:s.dates.map(()=>0);
   const [id,pick]=useState(s.primary);
   const [dd,toggle]=useState(false);

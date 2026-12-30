@@ -72,12 +72,7 @@ export function publicSelection(report:Report,source?:ScreenSource){
 
 // Current research can have a different source and time window than the settled order book.
 export type Observation={codes:string[];read:()=>FollowUp[];touch?:boolean;ready?:boolean;info?:string};
-export function workbenchRows(report:Report,reader:ScreenSource,query:URLSearchParams,observation?:Observation,context?:SignalSource){
-  const group=query.get('group')??'plans';
-  const search=(query.get('q')??'').trim().slice(0,48).toUpperCase();
-  const filter=query.get('filter')??'';
-  const page=Math.max(0,Math.min(100000,Math.trunc(Number(query.get('page'))||0)));
-  const limit=query.get('brief')==='1'?4:20;
+function projectWorkbench(report:Report,reader:ScreenSource,observation?:Observation,context?:SignalSource){
   const day=report.last;
   let board:WaveDay|undefined;
   const view=publicSelection(report,source=>{
@@ -86,6 +81,33 @@ export function workbenchRows(report:Report,reader:ScreenSource,query:URLSearchP
     return screen;
   });
   const current=day?.positions??[],pending=day?.pending??[];
+  const selection=context?projectSelection(context,view?.entries??[],board?.stocks??day?.evidence??[],
+    observation?.read()??[],pending,current):undefined;
+  return {day,view,current,pending,selection};
+}
+
+// Export the same ordered rows before the workbench applies search, filters or paging.
+// Keep per-check evidence, private notes and order explanations on the host.
+export function marketLists(report:Report,reader:ScreenSource,observation:Observation|undefined,context:SignalSource){
+  const {selection}=projectWorkbench(report,reader,observation,context);
+  if(!selection)throw Error('工作台选股暂不可用');
+  const stock=({code,name,date,category,price}:typeof selection.research[number])=>
+    ({code,name,category,price:price??null,...(date?{date}:{})});
+  return {
+    research:selection.research.map(stock),
+    plans:selection.plans.map(row=>({...stock(row),hits:row.proof.hits,total:row.proof.total,
+      ...(row.signal?{signal:row.signal}:{}),...(row.budget!=null?{budget:row.budget}:{})})),
+    ...(observation?{researchReady:observation.ready??true,touch:!!observation.touch}:{}),
+  };
+}
+
+export function workbenchRows(report:Report,reader:ScreenSource,query:URLSearchParams,observation?:Observation,context?:SignalSource){
+  const group=query.get('group')??'plans';
+  const search=(query.get('q')??'').trim().slice(0,48).toUpperCase();
+  const filter=query.get('filter')??'';
+  const page=Math.max(0,Math.min(100000,Math.trunc(Number(query.get('page'))||0)));
+  const limit=query.get('brief')==='1'?4:20;
+  const {day,view,current,pending,selection}=projectWorkbench(report,reader,observation,context);
   const buys=pending.filter(p=>p.side==='买入');
   const sells=new Map(pending.filter(p=>p.side==='卖出').map(p=>[p.code,{...p,category:'待卖出'}]));
   const signals=(view?.exits??[]).filter(r=>!sells.has(r.code)&&current.some(p=>p.code===r.code&&p.shares>0))
@@ -115,8 +137,6 @@ export function workbenchRows(report:Report,reader:ScreenSource,query:URLSearchP
     return {name,code,category,...{price:s.price,change:s.change,volumeRatio:s.volumeRatio,evidence:s.evidence,checks:s.entryChecks,events:s.events,reason:s.reason}};
   };
   let rows:Item[]=[];
-  const selection=context?projectSelection(context,view?.entries??[],board?.stocks??day?.evidence??[],
-    observation?.read()??[],pending,current):undefined;
   if(selection){
     counts.research=selection.research.length;
     counts.plans=selection.plans.length;

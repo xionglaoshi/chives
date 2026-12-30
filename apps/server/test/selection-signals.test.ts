@@ -4,7 +4,7 @@ import type {FundStrategy} from '../src/strategies/catalog.js';
 import type {FundDay,Position} from '../src/strategies/fund.js';
 import {projectSelection,type SignalSource} from '../src/strategies/selection-signals.js';
 import {planText} from '../src/strategies/selection-plan.js';
-import {publicScreen} from '../src/strategies/market-selection.js';
+import {marketLists,publicScreen,workbenchRows} from '../src/strategies/market-selection.js';
 
 const date='2026-01-09',day={date,gaps:[],trades:[],omissions:[],positions:[],evidence:[],equity:10000} as unknown as FundDay;
 const code='600001.SH',name='测试样本';
@@ -40,6 +40,20 @@ describe('workbench signals, independently of order authorization',()=>{
       if(n)expect(out.plans[0]?.proof.next).toContain('模拟账户');
       if(px===null)expect(out.research[0]!.proof.checks[1]?.passed).toBeNull();
     }
+  });
+  it('exports the full workbench order including blocked plans, without checks or private notes',()=>{
+    const stocks=Array.from({length:26},(_,i)=>({...stock(i===0?2:2.5),code:String(600001+i)+'.SH',reason:'本机笔记'}));
+    const report={id:'clone',version:'v1',last:{date,snapshot:undefined,positions:[],pending:[],evidence:stocks},trades:[]};
+    const reader=()=>({date,stocks:publicScreen(stocks)});
+    const context={...base,running:false};
+    const data=marketLists(report,reader,undefined,context);
+    for(const group of ['plans','research'] as const){
+      const pages=[0,1].flatMap(page=>workbenchRows(report,reader,new URLSearchParams({group,page:String(page)}),undefined,context).rows);
+      expect(data[group].map(x=>x.code)).toEqual(pages.map(x=>x.code));
+    }
+    expect(data.plans).toHaveLength(25);
+    expect(data.plans[0]).toMatchObject({hits:1,total:5,category:'买入受限',price:2.5});
+    expect(JSON.stringify(data)).not.toMatch(/proof|checks|reason|本机笔记/);
   });
   it('includes partial exits only while held, combines an order once, and removes closed positions',()=>{
     const o={name,code,side:'卖出',signal:date,reason:'仓位调整'} as const;

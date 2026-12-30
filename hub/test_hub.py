@@ -540,6 +540,50 @@ class Tests(unittest.TestCase):
             self.send(package=dict(self.event["package"],guide="token=PRIVATE_TEST"))
         self.assertEqual(self.market.read("/v1/bots",{})["bots"],[])
 
+    def test_activity_keeps_unfilled_attempts_separate_from_ranked_trades(self):
+        state=self.event["state"]
+        failed=dict(code="600003.SH",name="未成交样本",status="涨停无法买入",side="买入",date="2026-01-02",at="09:31")
+        filled=dict(fill=0,status="部分成交",realizedPnl=None)
+        with self.assertRaises(Invalid):
+            self.send(state=dict(state,outcomes=[failed]))
+        self.send(state=dict(state,outcomes=[filled,failed],revisions=[],studyIndex=[100]))
+        path="/v2/market/bots/"+self.uid+"/sample_fund/"
+        self.assertEqual(self.market.read(path+"overview",{})["summary"]["fills"],1)
+        self.assertEqual(self.market.read(path+"timeline",{})["items"][0]["title"],"初版 · 创建 Bot")
+        page=self.market.read(path+"activity",dict(seq="1"))
+        self.assertEqual([x["status"] for x in page["items"]],["涨停无法买入","部分成交"])
+        self.assertIsNone(page["items"][0]["price"])
+        for q in ("600003",state["trades"][0]["code"]):
+            self.assertEqual(len(self.market.read(path+"activity",dict(q=q))["items"]),1)
+        self.assertEqual(len(self.market.read(path+"trades",{})["items"]),1)
+
+    def test_workbench_lists_and_exposure(self):
+        plans=[dict(code=f"{i:06d}.SZ",name="观察股",category="买入受限",price=4.78,
+                    date="2026-12-30",hits=1,total=3) for i in range(23)]
+        research=[dict(code=r["code"],name=r["name"],price=None,category="主板观察") for r in reversed(plans)]
+        curve=[dict(date="2026-12-29",equity=100,weight=0,count=0,benchmark=200),
+               dict(date="2026-12-30",equity=None,weight=None,count=1,benchmark=None)]
+        state=dict(self.event["state"],plans=plans,research=research,curve=curve,touch=True,researchReady=False)
+        for bad in (dict(plans=[dict(plans[0],hits=4)]),dict(plans=[plans[0]]*2),
+                    dict(research=[dict(research[0],proof="private")]),dict(curve=[dict(curve[0],weight=-1)])):
+            with self.assertRaises(Invalid):
+                self.send(state=dict(state,**bad))
+        self.send(state=state)
+        bot=self.uid+"/sample_fund"
+        detail=self.market.read("/v1/bots/"+bot,dict(compact="2"))
+        self.assertEqual(detail["summary"]["planCount"],23)
+        self.assertNotIn("plans",detail["state"])
+        self.assertEqual(detail["state"]["curve"],curve)
+        for section in ("research","plans"):
+            path="/v2/market/bots/"+bot+"/"+section
+            first=self.market.read(path,dict(size="20"))
+            last=self.market.read(path,dict(size="20",seq="1",before=str(first["next"])))
+            self.assertEqual(first["items"]+last["items"],state[section])
+        self.send(seq=2,state=dict(state,plans=[]))
+        self.assertEqual(self.market.read(path,{})["total"],0)
+        with self.assertRaises(Invalid):
+            self.market.read(path,dict(seq="1",before="20"))
+
     def test_research_in_progress(self):
         state=self.event["state"]
         for value in ("private",None,{}):

@@ -1,5 +1,6 @@
 import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {afterEach,expect,it,vi} from 'vitest';
+import {MarketCurve} from '../src/components/MarketCurve';
 import {PublicMarket} from '../src/components/PublicMarket';
 import {jsonResponse} from './testUtils';
 
@@ -19,6 +20,8 @@ function fixture(research?:unknown,ratingStats={},history={}){
      first:'2024-12-24',last:'2026-12-24',positive:18,annual:30,indexAnnual:10,edge:20,p5:8,p20:12,downDays:200,
      botDown:-.5,indexDown:-1,follows:0,clones:0,limits:[100,20],...ratingStats}}});
    if(url.includes('site-report'))return jsonResponse({annual:{value:.25,total:20,wins:19},daily:{value:null,total:20,wins:0},nav:{value:1.2,total:100000,wins:99999},week:{value:.01,total:3,wins:2}});
+   if(url.includes('site-plans'))return jsonResponse({seq:1,total:1,next:null,items:[
+     {code:'600519.SH',name:'受限样例',category:'买入受限',hits:1,total:3,signal:'2026-12-30',price:4.78}]});
    if(url.includes('site-'))return jsonResponse({seq:1,items:[],next:null,total:0});
    return jsonResponse({summary:{...summary,...history},state:{positions:[],research:[],curve:[{date:'2026-01-01',equity:100}],journal:{selection:[{name:'示例股',code:'600519.SH',category:'等待买点'},{name:'等候股',code:'600001.SH',category:'等待买点'},{name:'等候股',code:'600001.SH',category:'等待买点'}],orders:[{name:'示例股',code:'600519.SH',side:'买入',budget:10,reason:'回踩确认'}]}},versions:[{version}],package:{research,guide:'## 公开策略示例',strategy:{title:'趋势'}}});
  });
@@ -120,4 +123,33 @@ it('opens the optional study between the strategy and timeline without shifting 
  expect(request.mock.calls.some(([url])=>String(url).includes('site-report'))).toBe(false);
  fireEvent.click(screen.getByText('评测报告'));
  await screen.findByText('超越了 95.00% 的 Bot');
+});
+
+it('reads the published plan page at the detail revision without deriving plans from old orders',async()=>{
+ const request=fixture(undefined,{},{planCount:1});
+ render(<PublicMarket race={false} enter={vi.fn()} publicId={uid+'/'+bot}/>);
+ await screen.findByText('当前没有持仓');
+ fireEvent.click(screen.getByText('计划买入'));
+ await screen.findByText('受限样例');
+ expect(screen.getByText('1 / 3')).toBeTruthy();
+ expect(screen.getByText('买入受限')).toBeTruthy();
+ expect(screen.getByText('4.78')).toBeTruthy();
+ expect(screen.queryByText('等候股')).toBeNull();
+ expect(request.mock.calls.some(([url])=>String(url).includes('site-plans/'+uid+'/'+bot+'?size=20&seq=1'))).toBe(true);
+});
+
+it('preserves reported exposure and unknown days, including the last occupied day before a gap',()=>{
+ fixture();
+ const {container}=render(<MarketCurve initial={100} gap={{from:'2026-12-28',to:'2026-12-28',count:1,resume:'2026-12-29'}}
+   curve={[{date:'2026-12-25',equity:100,weight:50,count:2},{date:'2026-12-29',equity:110,weight:null,count:1},
+      {date:'2026-12-30',equity:110,weight:0,count:0}]}/>);
+ const ribbon=screen.getByLabelText('每日持仓比例');
+ expect(ribbon.querySelector('i')?.style.opacity).toBe('0.5');
+ expect(ribbon.querySelectorAll('.fd-unknown')).toHaveLength(1);
+ const plot=container.querySelector('.fd-plot')!;
+ fireEvent.keyDown(plot,{key:'Home'});
+ expect(screen.getByText('仓位 50% · 2 只')).toBeTruthy();
+ fireEvent.keyDown(plot,{key:'End'});
+ expect(screen.getByText('仓位 0% · 0 只')).toBeTruthy();
+ expect(screen.queryByText('点击曲线回看当日 ↗')).toBeNull();
 });

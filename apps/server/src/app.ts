@@ -2,7 +2,7 @@ import {allShare,compareStudy,MARKET_CODE,marketPolicy,seedAllShare} from './str
 import {planText} from './strategies/selection-plan.js';
 import {limitObservation} from './strategies/limit-observation.js';
 import {localStudy,annualSnapshot,followPrices} from './strategies/fund-local-study.js';
-import {marketScreenReader,workbenchRows} from './strategies/market-selection.js';
+import {marketScreenReader,marketLists,workbenchRows,type Observation} from './strategies/market-selection.js';
 import {searchInputs,scanIdentity} from './strategies/creation-inputs.js';
 import type {Phase} from './strategies/creation-audit.js';
 import {creationPolicy} from './bots/creation-policy.js';
@@ -953,6 +953,24 @@ export function createApp(options: CreateAppOptions): ChivesApp {
     return screenReader(account,key,date=>spec.intraday?account.strategySelectionHistory()?.read(date):
       readStrategyEvidence(strategyEvidenceDirectory,key,date,waves.daily)?.board);
   }
+  function observeMarket(spec:FundStrategy){
+    const at=now();
+    return spec.intraday?.version==='morning-v1'?
+      limitObservation(config.repoRoot,waves.daily,desk.closedDates(at,spec.intraday.limitDays),at,spec.execution):undefined;
+  }
+  function selectionContext(account:WaveFund,spec:FundStrategy,report:ReturnType<WaveFund['workbenchSelection']>,morning?:Observation){
+    const end=report.last?.date,rule=spec.turnaround;
+    const min=spec.nativeParameters?.minimumScore??0;
+    const context={...account.workbenchContext(),spec,calendar:desk.dates,daily:waves.daily,now:now(),
+      running:account.running,version:report.version,
+      earnings:end&&spec.mechanical?.metrics.w17_gate?localStudy(config.dataDir,account.usageIdentity(),end)?.earnings:undefined};
+    const live=rule&&account.annualObservation();
+    const frame=rule&&end&&(live?annualSnapshot(live.date,live.stocks):localStudy(config.dataDir,account.usageIdentity(),end)?.watch);
+    const observation=morning??(rule&&end&&frame&&frame.date<=end&&Date.parse(end)-Date.parse(frame.date)<=45*86400000?
+        {codes:frame.stocks.filter(x=>x.score>=min).map(x=>x.code),read:()=>followPrices(waves.daily,frame,end,rule,min),
+          info:'财务与估值按 '+frame.date+' 筛选，价格按 '+end+' 复核。进入观察名单不代表已下单。'}:undefined);
+    return {context,observation};
+  }
   const market=host?new MarketSync(config.dataDir,bot=>(bot?[localFunds.get(bot)]:[...localFunds.values()]).flatMap(fund=>{
     if(!fund)return [];
     const account=accounts.get(fund.identity.id);
@@ -963,8 +981,15 @@ export function createApp(options: CreateAppOptions): ChivesApp {
     }
     const display=displayFor(fund.identity.id);
     const portrait=store.settings.get<string>('bot.portrait/'+fund.identity.id);
-    const readScreen=account?(report:ReturnType<WaveFund['workbenchSelection']>)=>archiveReader(account,fund.strategy)(report):undefined;
-    return account?[{fund,account,...(readScreen?{readScreen}:{}),experiments:studyHistory(fund.identity.instanceId).slice(-260),...(display?{display}:{}),...(portrait?{portrait}:{}),provider:host.name,model:model??'模型未报告',modelTokens:usage.modelTokens,modelUsage:usage.modelUsage}]:[];
+    return account?[{fund,account,prepare:()=>observeMarket(fund.strategy),
+      studyIndex:study=>compareStudy(study,allShare(config.repoRoot)).benchmark,
+      workbench:(morning?:Observation)=>{
+        const spec=fund.strategy,report=account.workbenchSelection();
+        const {context,observation}=selectionContext(account,spec,report,morning);
+        return {overview:account.workbenchOverview(true,desk.dates),
+          lists:marketLists(report,archiveReader(account,spec),observation,context)};
+      },
+      experiments:studyHistory(fund.identity.instanceId).slice(-260),...(display?{display}:{}),...(portrait?{portrait}:{}),provider:host.name,model:model??'模型未报告',modelTokens:usage.modelTokens,modelUsage:usage.modelUsage}]:[];
   }),undefined,options.machineSeed):undefined;
   const fundStatus=new Map<string,string>();
   let lastFundPerformance = new Map<string,FundPerformanceSummary>();
@@ -2714,7 +2739,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
         }
         if(method==='GET'&&action==='status'){sendJson(response,200,market.status());return;}
         if(method==='POST'&&action==='sync'){
-          market.capture();await market.flush(true);sendJson(response,200,market.status());return;
+          await market.capture();await market.flush(true);sendJson(response,200,market.status());return;
         }
         if(action==='follow'&&method==='POST'){
           const x=z.strictObject({author:z.string().regex(/^u_[a-f0-9]{32}$/),bot:z.string().regex(/^[a-z][a-z0-9_]{0,31}$/),enabled:z.boolean()}).parse(await readJsonObject(request));
@@ -2745,9 +2770,9 @@ export function createApp(options: CreateAppOptions): ChivesApp {
         }
         if(method!=='GET'){methodNotAllowed(response,'GET');return;}
         const before=url.searchParams.get('before');
-        const siteTrades=/^site-(trades|hits|research|positions|info|archive|report|rating|timeline|honors)\/(u_[a-f0-9]{32})\/([a-z][a-z0-9_]{0,31})$/.exec(action);
+        const siteTrades=/^site-(trades|activity|hits|research|plans|positions|info|archive|report|rating|timeline|honors)\/(u_[a-f0-9]{32})\/([a-z][a-z0-9_]{0,31})$/.exec(action);
         if(siteTrades){
-          const section=siteTrades[1] as 'info'|'archive'|'report'|'rating'|'timeline'|'honors'|'trades'|'hits'|'research'|'positions';
+          const section=siteTrades[1] as 'info'|'archive'|'report'|'rating'|'timeline'|'honors'|'trades'|'activity'|'hits'|'research'|'plans'|'positions';
           const params=z.strictObject({
             size:z.literal('20').optional(),
             before:z.string().regex(/^[0-9]{1,16}$/).optional(),
@@ -4670,20 +4695,9 @@ export function createApp(options: CreateAppOptions): ChivesApp {
             if(view==='selection'){
               const spec=localFunds.get(id)?.strategy??catalog.find(row=>row.botId===id);
               if(!spec)throw new AppError(404,'fund','找不到本机策略。');
+              const morning=await observeMarket(spec);
               const report=url.searchParams.get('group')==='trades'?account.report(desk.directory):account.workbenchSelection();
-              const end=report.last?.date,rule=spec.turnaround;
-              const min=spec.nativeParameters?.minimumScore??0;
-              const context={...account.workbenchContext(),spec,calendar:desk.dates,daily:waves.daily,now:now(),
-                running:account.running,version:report.version,
-                earnings:end&&spec.mechanical?.metrics.w17_gate?localStudy(config.dataDir,account.usageIdentity(),end)?.earnings:undefined};
-              const live=rule&&account.annualObservation();
-              const frame=rule&&end&&(live?annualSnapshot(live.date,live.stocks):localStudy(config.dataDir,account.usageIdentity(),end)?.watch);
-              const at=context.now;
-              const observation=spec.intraday?.version==='morning-v1'?
-                await limitObservation(config.repoRoot,waves.daily,desk.closedDates(at,spec.intraday.limitDays),at,spec.execution):
-                rule&&end&&frame&&frame.date<=end&&Date.parse(end)-Date.parse(frame.date)<=45*86400000?
-                  {codes:frame.stocks.filter(x=>x.score>=min).map(x=>x.code),read:()=>followPrices(waves.daily,frame,end,rule,min),
-                    info:'财务与估值按 '+frame.date+' 筛选，价格按 '+end+' 复核。进入观察名单不代表已下单。'}:undefined;
+              const {context,observation}=selectionContext(account,spec,report,morning);
               sendJson(response,200,workbenchRows(report,archiveReader(account,spec),url.searchParams,observation,context));return;
             }
             const active=account.usageIdentity();

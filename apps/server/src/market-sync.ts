@@ -1,4 +1,4 @@
-import {publicSelection,type ScreenSource} from './strategies/market-selection.js';
+import {publicSelection,type marketLists,type Observation,type ScreenSource} from './strategies/market-selection.js';
 import {execFileSync} from 'node:child_process';
 import {mkdtempSync,rmSync,readdirSync,renameSync,statSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -27,7 +27,8 @@ function storedEvent(payload:string){
   const compressed=gzipSync(payload,{level:1});
   return compressed.length<size?compressed:payload;
 }
-type HostSource={readScreen?:ScreenSource;experiments?:import('./api/protocol.js').StudyReview[];display?:{name:string;introduction:string};portrait?:string;provider?:string;fund:Installed;account:WaveFund;model:string;modelTokens?:number|null;modelUsage?:{model:string;calls:number;measured:number;tokens:number|null}[]};
+type Workbench={overview:ReturnType<WaveFund['workbenchOverview']>;lists:ReturnType<typeof marketLists>};
+type HostSource={studyIndex?:(study:NonNullable<ReturnType<Installed['revisions']['active']>['research']>)=>number[];prepare?:()=>Promise<Observation>|undefined;workbench?:(morning?:Observation)=>Workbench;readScreen?:ScreenSource;experiments?:import('./api/protocol.js').StudyReview[];display?:{name:string;introduction:string};portrait?:string;provider?:string;fund:Installed;account:WaveFund;model:string;modelTokens?:number|null;modelUsage?:{model:string;calls:number;measured:number;tokens:number|null}[]};
 export const defaultHub='https://150.158.11.154/chivesmcp';
 // A test deployment always uses a separate path, storage and access boundary.
 function validationHeaders(endpoint:string):Record<string,string>{
@@ -50,15 +51,18 @@ export function checkPublicRules(pkg:unknown){
 // limits do not apply to ledgers, which may contain 100,000 executions.
 const publicRows={
   positions:new Set(['code','name','shares','cost','close']),
-  research:new Set(['code','name']),
+  research:new Set(['code','name','category','date','price']),
+  plans:new Set(['code','name','category','date','price','hits','total','signal','budget']),
   trades:new Set(['code','name','side','shares','price','cost','date','at']),
-  curve:new Set(['date','equity']),
+  curve:new Set(['date','equity','benchmark','weight','count']),
   hits:new Set(['date','code','name','at']),
+  outcomes:new Set(['fill','status','realizedPnl','code','name','side','date','at']),
+  revisions:new Set(['at','day','digest','base','release','source']),
   modelUsage:new Set(['model','calls','measured','tokens']),
 };
-const markFields=new Set(['day','phase','generated']);
+const markFields=new Set(['day','phase','generated','weight','count','benchmark']);
 const parentFields=new Set(['uid','bot','version']);
-const stateFields=new Set(['replayThrough','installedAt','name','introduction','portrait','version','model','provider','status','initial','cash','equity','modelTokens','researchPhase']);
+const stateFields=new Set(['replayThrough','installedAt','name','introduction','portrait','version','model','provider','status','initial','cash','equity','modelTokens','researchPhase','researchReady','touch']);
 const eventFields=new Set(['uid','bot','seq','stamp']);
 function checkScalar(fields:Set<string>,key:string,value:unknown){
   if(!fields.has(key)||value!==null&&typeof value==='object'||typeof value==='string'&&privateContent.test(value))
@@ -75,7 +79,10 @@ function checkLedger(state:Record<string,unknown>){
       if(!Array.isArray(value))throw Error('公开账本格式异常。');
       const fields=publicRows[key as keyof typeof publicRows];
       for(const item of value)checkRow(fields,item);
-    }else if(key==='metrics')checkRow(new Set(['daily','ytd','annual','nav','drawdown','marketValue']),value);
+    }else if(key==='studyIndex'){
+      if(!Array.isArray(value)||value.some(v=>!Number.isFinite(v)||v<0))throw Error('研究基准数据异常');
+    }else if(key==='gap')checkRow(new Set(['from','to','count','resume']),value);
+    else if(key==='metrics')checkRow(new Set(['daily','ytd','annual','nav','drawdown','marketValue']),value);
     else if(key==='journal'){
       if(!value||typeof value!=='object'||privateContent.test(JSON.stringify(value))||Buffer.byteLength(JSON.stringify(value))>500000)throw Error('复盘数据异常');
       for(const [part,rows] of Object.entries(value)){
@@ -90,23 +97,52 @@ function checkLedger(state:Record<string,unknown>){
   }
 }
 
-function publishable(src:HostSource,parent:Parent|null,r:ReturnType<WaveFund["report"]>){
+// Link each recorded attempt to the immutable fill ledger. A rejection never adds a fill.
+function executionOutcomes(rows:ReturnType<WaveFund['report']>['trades']){
+  let fill=0;
+  return rows.slice().reverse().map(({code,name,side,date,at,shares,price,status,realizedPnl})=>
+    shares>0&&price!==null?{fill:fill++,status,realizedPnl:realizedPnl??null}:{code,name,side,date,at,status});
+}
+type PublicRevision={digest:string;base:string;release:string;source:string};
+const revisionCache=new WeakMap<Installed['revisions'],Map<string,PublicRevision>>();
+function publicRevisions(revisions:Installed['revisions']){
+  const cache=revisionCache.get(revisions)??new Map<string,PublicRevision>();
+  revisionCache.set(revisions,cache);
+  return revisions.history().map(({id,at,effectiveDay})=>{
+    if(!cache.has(id)){
+      const draft=revisions.get(id);
+      cache.set(id,{digest:draft.digest,base:draft.base,release:draft.package.release,source:draft.source?.kind??'manual'});
+    }
+    return {...cache.get(id)!,at,...(effectiveDay?{day:effectiveDay}:{})};
+  });
+}
+function publishable(src:HostSource,parent:Parent|null,r:ReturnType<WaveFund["report"]>,desk?:Workbench){
   const {fund,account,model}=src;
   const pkg=fund.revisions.active();
   checkPublicRules(pkg);
   const day=r.last;
-  const current=account.currentResearch;
-  const research=new Map<string,{code:string;name:string}>();
-  const screened=publicSelection(r.liveAsOf?account.workbenchSelection():r,src.readScreen);
-  for(const {code,name} of screened?.research??current?.stocks??day?.evidence??[])research.set(code,{code,name:name||code});
-  for(const {code,name} of current?.stocks??[])research.set(code,{code,name:name||code});
+  const current=desk?undefined:account.currentResearch;
+  const {overview,lists}=desk??{};
+  // Older host adapters only supplied settled screens. Never union those with a workbench list.
+  const screened=desk?undefined:publicSelection(r.liveAsOf?account.workbenchSelection():r,src.readScreen);
+  const research=lists?.research??[...new Map([...(screened?.research??current?.stocks??day?.evidence??[]),
+    ...current?.stocks??[]].map(({code,name})=>[code,{code,name:name||code}])).values()];
+  const selection=lists?.plans.filter(x=>x.category!=='待执行').map(({code,name,category})=>({code,name,category}))??screened?.plans;
+  const point=(row:Workbench['overview']['series'][number])=>({benchmark:row[2],weight:row[3],count:row[4]});
+  const series=overview?.series;
+  const live=r.liveAsOf&&series?.at(-1)?.[0]===day?.date?series?.at(-1):undefined;
+  const held=overview?.last;
+  // Cash plus shares can differ from equity when a dividend is still receivable.
+  const marketValue=held?held.positions.some(p=>!(p.close>0)||held.gaps.some(x=>x.includes(p.code.slice(0,6))))?
+    null:Math.round(held.positions.reduce((sum,p)=>sum+p.shares*p.close,0)*100)/100:
+    day?.equity!=null?Math.max(0,Math.round((day.equity-day.cash)*100)/100):null;
   const prev=r.curve.filter(x=>day&&x.date<day.date);
   const rate=(base?:{equity:number|null})=>day?.equity!=null&&(!base||base.equity)?(Math.abs(day.equity-(base?.equity??r.initial))<.005?0:day.equity/(base?.equity??r.initial)-1):null;
   const state={
     ...(r.replayThrough?{replayThrough:r.replayThrough}:{}),provider:src.provider??model,
-    metrics:{daily:rate(prev.at(-1)),ytd:rate(prev.filter(x=>x.date.slice(0,4)!==day?.date.slice(0,4)).at(-1)),
-      annual:r.fundAnnualizedReturn,nav:r.fundNetAssetValue,drawdown:r.drawdown,marketValue:day?.equity!=null?Math.max(0,Math.round((day.equity-day.cash)*100)/100):null},
-    journal:{...(src.experiments?.length?{experiments:src.experiments}:{}),selection:screened?.plans??(day?.evidence??[]).slice(0,500).map(({code,name,round,price,change,volumeRatio,category,reason})=>({code,name,round,price,change,volumeRatio,category,reason})),orders:(day?.pending??[]).map(({code,name,side,budget,signal,reason})=>({code,name,side,budget,signal,reason})),
+    metrics:{daily:overview?overview.daily:rate(prev.at(-1)),ytd:overview?overview.ytd:rate(prev.filter(x=>x.date.slice(0,4)!==day?.date.slice(0,4)).at(-1)),
+      annual:r.fundAnnualizedReturn,nav:r.fundNetAssetValue,drawdown:r.drawdown,marketValue},
+    journal:{...(src.experiments?.length?{experiments:src.experiments}:{}),selection:selection??(day?.evidence??[]).slice(0,500).map(({code,name,round,price,change,volumeRatio,category,reason})=>({code,name,round,price,change,volumeRatio,category,reason})),orders:(day?.pending??[]).map(({code,name,side,budget,signal,reason})=>({code,name,side,budget,signal,reason})),
       reviews:(r.reviews??[]).map(({date,lines})=>({date,lines:JSON.stringify(lines)})),
       assessment:r.lastDecision?[{phase:r.lastDecision.phase,signalDate:r.lastDecision.signalDate,outcome:r.lastDecision.outcome,batches:r.lastDecision.batches,candidateCount:r.lastDecision.candidateCount}]:[],
       transitions:(r.ruleTransitions??[]).map(({from,to,effectiveDay,at})=>({from,to,effectiveDay,at}))},
@@ -114,18 +150,23 @@ function publishable(src:HostSource,parent:Parent|null,r:ReturnType<WaveFund["re
     ...(fund.identity.installedAt?{installedAt:fund.identity.installedAt}:{}),
     name:src.display?.name??fund.identity.name,version:fundPackageDigest(pkg),model,status:account.trashed?'stopped':r.status,initial:r.initial,
     ...(day?.date&&Number.isFinite(Date.parse(day.generated))?{valuation:{
-      day:day.date,phase:r.liveAsOf?'live':'settled',generated:new Date(day.generated).toISOString(),
+      day:day.date,...(live?point(live):{}),phase:r.liveAsOf?'live':'settled',generated:new Date(day.generated).toISOString(),
     }}:{}),
     cash:day?.cash??r.initial,equity:day?day.equity:r.initial,parent,
     positions:(day?.positions??[]).map(({code,name,shares,cost,close})=>({code,name,shares,cost,close})),
-    research:[...research.values()],...(current&&research.size?{researchPhase:current.phase}:{}),
+    ...(lists??{research}),...(current&&research.length&&!lists?{researchPhase:current.phase}:{}),
+    ...(overview?.gap?{gap:overview.gap}:{}),
+    ...(desk?{outcomes:executionOutcomes(r.trades),revisions:publicRevisions(fund.revisions)}:{}),
+    ...(pkg.research&&src.studyIndex?{studyIndex:src.studyIndex(pkg.research)}:{}),
     trades:r.trades.filter(t=>t.shares>0&&t.price!==null).reverse()
       .map(({code,name,side,shares,price,cost,date,at})=>({code,name,side,shares,price,cost,date,at})),
-    curve:r.curve.map(({date,equity})=>({date,equity})),modelTokens:src.modelTokens??null,
+    // Keep intraday estimates out of the settled series used for rankings.
+    curve:series?series.slice(0,live?-1:undefined).map(row=>({date:row[0],equity:row[1],...point(row)})):
+      r.curve.map(({date,equity})=>({date,equity})),modelTokens:src.modelTokens??null,
     ...(src.modelUsage?.length?{modelUsage:src.modelUsage.map(({model,calls,measured,tokens})=>({model,calls,measured,tokens}))}:{}),
   };
   // Keep the complete paginated research list if the optional journal cannot fit.
-  if(screened?.plans.length&&Buffer.byteLength(JSON.stringify(state.journal))>500000){
+  if(selection?.length&&Buffer.byteLength(JSON.stringify(state.journal))>500000){
     state.journal.selection=[{code:'',name:'',category:'计划过大未附全表'}];
   }
   return {state,pkg};
@@ -319,7 +360,7 @@ export class MarketSync{
     if(pending)return pending;
     const run=async()=>{
       const before=this.archiveStatus(bot);
-      this.capture(bot,'manual');
+      await this.capture(bot,'manual');
       const fresh=this.archiveStatus(bot);
       if(fresh.requested<=before.requested||this.captureErrors.has(bot))
         throw Error(this.captureErrors.get(bot)??'当前档案不具备上传条件。');
@@ -334,70 +375,85 @@ export class MarketSync{
     this.uploading.set(bot,task);
     return task;
   }
-  capture(only?:string,mode:'change'|'daily'|'manual'='change'){
+  async capture(only?:string,mode:'change'|'daily'|'manual'='change'){
     if(this.closed)return;
     // An unavailable publication queue must never unwind a completed ledger write.
-    try{this.snapshot(only,mode);}
+    try{await this.snapshot(only,mode);}
     catch{
       this.captureErrors.set(only??'',(only??'本机')+' 公开数据读取失败，稍后将重试。');
     }
   }
-  private snapshot(only:string|undefined,mode:'change'|'daily'|'manual'){
+  private async snapshot(only:string|undefined,mode:'change'|'daily'|'manual'){
     const stamp=new Date().toISOString(),day=new Date(Date.parse(stamp)+8*3600000).toISOString().slice(0,10);
     const sources=this.source(only);
+    const waiting:Promise<void>[]=[];
     if(!only)this.captureErrors.clear();
     for(const src of sources){
       if((only&&src.fund.identity.id!==only)||src.fund.identity.ownerId!==this.uid)continue;
       const bot=src.fund.identity.id;
+      const failure=()=>{this.captureErrors.set(bot,bot+' 的公开数据尚未生成，请检查策略和本地账本。');};
       try{
-        const prev=this.db.prepare('SELECT * FROM targets WHERE bot=?').get(bot);
-        const report=src.account.report();
-        if(src.account.trashed||report.status==='archived'){
-          if(!prev||prev.signature==='withdraw')continue;
-          const seq=Number(prev.seq)+1;
-          this.db.exec('BEGIN IMMEDIATE');
-          try{
-            this.db.prepare('INSERT INTO pending VALUES(?,?,?)').run(bot,seq,JSON.stringify({uid:this.uid,bot,seq,withdraw:true}));
-            this.db.prepare("UPDATE targets SET seq=?,signature='withdraw',version='' WHERE bot=?").run(seq,bot);
-            this.db.exec('COMMIT');
-          }catch(e){this.db.exec('ROLLBACK');throw e;}
-          continue;
-        }
-        const ancestor=src.fund.identity.parent;
-        const parent=ancestor?{uid:ancestor.publisherId,bot:ancestor.id,version:ancestor.digest}:null;
-        src.account.onCommitted=()=>this.capture(bot);
-        src.account.onResearch=()=>this.capture(bot);
-        const {state:core,pkg}=publishable(src,parent,report);
-        const hits=this.db.prepare('SELECT date,code,name,at FROM hits WHERE bot=? ORDER BY date,at,code').all(bot);
-        const state={...core,hits};
-        checkLedger(state);
-        // An unchanged price check alone must not append a full portfolio every minute.
-        const signature=hash(JSON.stringify({...state,valuation:state.valuation&&{
-          day:state.valuation.day,phase:state.valuation.phase,
-        }}));
-        this.captureErrors.delete(bot);
-        const daily=mode==='daily'&&!this.db.prepare('SELECT 1 FROM archive_upload WHERE bot=? AND day=?').get(bot,day);
-        const full=mode==='manual'||daily;
-        if(prev?.signature===signature&&!full)continue;
-        const seq=Number(prev?.seq??0)+1;
-        const payload=JSON.stringify({uid:this.uid,bot,seq,stamp:new Date().toISOString(),state,
-          ...(full||state.version!==prev?.version?{package:pkg}:{})});
-        const stored=storedEvent(payload);
-        this.db.exec('BEGIN IMMEDIATE');
-        try{
-          this.db.prepare('INSERT INTO pending VALUES(?,?,?)').run(bot,seq,stored);
-          if(full){
-            this.db.prepare('INSERT OR REPLACE INTO archive_upload VALUES(?,?,?,?)').run(bot,day,seq,stamp);
-            this.db.prepare('INSERT INTO archive_full VALUES(?,?)').run(bot,seq);
-          }
-          this.db.prepare(`INSERT INTO targets(bot,seq,version,signature,parent) VALUES(?,?,?,?,?)
-            ON CONFLICT(bot) DO UPDATE SET seq=excluded.seq,version=excluded.version,signature=excluded.signature`)
-            .run(bot,seq,state.version,signature,JSON.stringify(parent));
-          this.db.exec('COMMIT');
-        }catch(e){this.db.exec('ROLLBACK');throw e;}
-      }catch(e){this.captureErrors.set(bot,bot+' 的公开数据尚未生成，请检查策略和本地账本。');}
+        const task=src.account.trashed?undefined:src.prepare?.();
+        if(!task)this.record(src,mode,stamp,day);
+        else waiting.push(task.then(morning=>{
+          if(this.closed)return;
+          // An uninstall or strategy replacement may have occurred while fetching the daily window.
+          const fresh=this.source(bot).find(x=>x.account===src.account&&x.fund.identity.ownerId===this.uid&&
+            x.fund.identity.id===bot&&x.fund.strategy===src.fund.strategy);
+          if(fresh)this.record(fresh,mode,stamp,day,morning);
+        }).catch(failure));
+      }catch{failure();}
     }
-    void this.flush(mode==='manual');
+    if(waiting.length)await Promise.all(waiting);
+    if(!this.closed)void this.flush(mode==='manual');
+  }
+  private record(src:HostSource,mode:'change'|'daily'|'manual',stamp:string,day:string,morning?:Observation){
+    const bot=src.fund.identity.id;
+    const prev=this.db.prepare('SELECT * FROM targets WHERE bot=?').get(bot);
+    const report=src.account.report();
+    if(src.account.trashed||report.status==='archived'){
+      if(!prev||prev.signature==='withdraw')return;
+      const seq=Number(prev.seq)+1;
+      this.db.exec('BEGIN IMMEDIATE');
+      try{
+        this.db.prepare('INSERT INTO pending VALUES(?,?,?)').run(bot,seq,JSON.stringify({uid:this.uid,bot,seq,withdraw:true}));
+        this.db.prepare("UPDATE targets SET seq=?,signature='withdraw',version='' WHERE bot=?").run(seq,bot);
+        this.db.exec('COMMIT');
+      }catch(e){this.db.exec('ROLLBACK');throw e;}
+      return;
+    }
+    const ancestor=src.fund.identity.parent;
+    const parent=ancestor?{uid:ancestor.publisherId,bot:ancestor.id,version:ancestor.digest}:null;
+    src.account.onCommitted=()=>this.capture(bot);
+    src.account.onResearch=()=>this.capture(bot);
+    const {state:core,pkg}=publishable(src,parent,report,src.workbench?.(morning));
+    const hits=this.db.prepare('SELECT date,code,name,at FROM hits WHERE bot=? ORDER BY date,at,code').all(bot);
+    const state={...core,hits};
+    checkLedger(state);
+    // An unchanged price check alone must not append a full portfolio every minute.
+    const signature=hash(JSON.stringify({...state,valuation:state.valuation&&{
+      day:state.valuation.day,phase:state.valuation.phase,weight:state.valuation.weight,count:state.valuation.count,benchmark:state.valuation.benchmark,
+    }}));
+    this.captureErrors.delete(bot);
+    const daily=mode==='daily'&&!this.db.prepare('SELECT 1 FROM archive_upload WHERE bot=? AND day=?').get(bot,day);
+    const full=mode==='manual'||daily;
+    if(prev?.signature===signature&&!full)return;
+    const seq=Number(prev?.seq??0)+1;
+    const payload=JSON.stringify({uid:this.uid,bot,seq,stamp:new Date().toISOString(),state,
+      ...(full||state.version!==prev?.version?{package:pkg}:{})});
+    const stored=storedEvent(payload);
+    this.db.exec('BEGIN IMMEDIATE');
+    try{
+      this.db.prepare('INSERT INTO pending VALUES(?,?,?)').run(bot,seq,stored);
+      if(full){
+        this.db.prepare('INSERT OR REPLACE INTO archive_upload VALUES(?,?,?,?)').run(bot,day,seq,stamp);
+        this.db.prepare('INSERT INTO archive_full VALUES(?,?)').run(bot,seq);
+      }
+      this.db.prepare(`INSERT INTO targets(bot,seq,version,signature,parent) VALUES(?,?,?,?,?)
+        ON CONFLICT(bot) DO UPDATE SET seq=excluded.seq,version=excluded.version,signature=excluded.signature`)
+        .run(bot,seq,state.version,signature,JSON.stringify(parent));
+      this.db.exec('COMMIT');
+    }catch(e){this.db.exec('ROLLBACK');throw e;}
   }
   private async post(path:string,body:string){
     const large=path==='/v1/events'&&Buffer.byteLength(body)>=64*1024;
@@ -801,7 +857,7 @@ export class MarketSync{
     return await response.json();
   }
 
-  async readSiteLedger(uid:string,bot:string,section:'trades'|'hits'|'research'|'positions'|'info'|'archive'|'report'|'rating'|'timeline'|'honors',params:URLSearchParams){
+  async readSiteLedger(uid:string,bot:string,section:'trades'|'activity'|'hits'|'research'|'plans'|'positions'|'info'|'archive'|'report'|'rating'|'timeline'|'honors',params:URLSearchParams){
     const response=await fetch(this.endpoint+'/v2/market/bots/'+uid+'/'+bot+'/'+section+'?'+params,{
       headers:validationHeaders(this.endpoint),redirect:'error',
       signal:AbortSignal.any([this.ctrl.signal,AbortSignal.timeout(5000)]),
