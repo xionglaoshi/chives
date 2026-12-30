@@ -1,4 +1,4 @@
-import {publicSelection,type marketLists,type Observation,type ScreenSource} from './strategies/market-selection.js';
+import {publicSelection,type marketLists,type ScreenSource} from './strategies/market-selection.js';
 import {execFileSync} from 'node:child_process';
 import {mkdtempSync,rmSync,readdirSync,renameSync,statSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -28,7 +28,7 @@ function storedEvent(payload:string){
   return compressed.length<size?compressed:payload;
 }
 type Workbench={overview:ReturnType<WaveFund['workbenchOverview']>;lists:ReturnType<typeof marketLists>};
-type HostSource={studyIndex?:(study:NonNullable<ReturnType<Installed['revisions']['active']>['research']>)=>number[];prepare?:()=>Promise<Observation>|undefined;workbench?:(morning?:Observation)=>Workbench;readScreen?:ScreenSource;experiments?:import('./api/protocol.js').StudyReview[];display?:{name:string;introduction:string};portrait?:string;provider?:string;fund:Installed;account:WaveFund;model:string;modelTokens?:number|null;modelUsage?:{model:string;calls:number;measured:number;tokens:number|null}[]};
+type HostSource={studyIndex?:(study:NonNullable<ReturnType<Installed['revisions']['active']>['research']>)=>number[];prepare?:()=>Promise<unknown>|undefined;workbench?:()=>Workbench;readScreen?:ScreenSource;experiments?:import('./api/protocol.js').StudyReview[];display?:{name:string;introduction:string};portrait?:string;provider?:string;fund:Installed;account:WaveFund;model:string;modelTokens?:number|null;modelUsage?:{model:string;calls:number;measured:number;tokens:number|null}[]};
 export const defaultHub='https://150.158.11.154/chivesmcp';
 // A test deployment always uses a separate path, storage and access boundary.
 function validationHeaders(endpoint:string):Record<string,string>{
@@ -395,19 +395,19 @@ export class MarketSync{
       try{
         const task=src.account.trashed?undefined:src.prepare?.();
         if(!task)this.record(src,mode,stamp,day);
-        else waiting.push(task.then(morning=>{
+        else waiting.push(task.then(()=>{
           if(this.closed)return;
           // An uninstall or strategy replacement may have occurred while fetching the daily window.
           const fresh=this.source(bot).find(x=>x.account===src.account&&x.fund.identity.ownerId===this.uid&&
             x.fund.identity.id===bot&&x.fund.strategy===src.fund.strategy);
-          if(fresh)this.record(fresh,mode,stamp,day,morning);
+          if(fresh)this.record(fresh,mode,stamp,day);
         }).catch(failure));
       }catch{failure();}
     }
     if(waiting.length)await Promise.all(waiting);
     if(!this.closed)void this.flush(mode==='manual');
   }
-  private record(src:HostSource,mode:'change'|'daily'|'manual',stamp:string,day:string,morning?:Observation){
+  private record(src:HostSource,mode:'change'|'daily'|'manual',stamp:string,day:string){
     const bot=src.fund.identity.id;
     const prev=this.db.prepare('SELECT * FROM targets WHERE bot=?').get(bot);
     const report=src.account.report();
@@ -426,7 +426,7 @@ export class MarketSync{
     const parent=ancestor?{uid:ancestor.publisherId,bot:ancestor.id,version:ancestor.digest}:null;
     src.account.onCommitted=()=>this.capture(bot);
     src.account.onResearch=()=>this.capture(bot);
-    const {state:core,pkg}=publishable(src,parent,report,src.workbench?.(morning));
+    const {state:core,pkg}=publishable(src,parent,report,src.workbench?.());
     const hits=this.db.prepare('SELECT date,code,name,at FROM hits WHERE bot=? ORDER BY date,at,code').all(bot);
     const state={...core,hits};
     checkLedger(state);

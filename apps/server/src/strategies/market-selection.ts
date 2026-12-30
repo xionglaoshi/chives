@@ -72,7 +72,7 @@ export function publicSelection(report:Report,source?:ScreenSource){
 
 // Current research can have a different source and time window than the settled order book.
 export type Observation={codes:string[];read:()=>FollowUp[];touch?:boolean;ready?:boolean;info?:string};
-function projectWorkbench(report:Report,reader:ScreenSource,observation?:Observation,context?:SignalSource){
+export function projectWorkbench(report:Report,reader:ScreenSource,observation?:Observation,context?:SignalSource){
   const day=report.last;
   let board:WaveDay|undefined;
   const view=publicSelection(report,source=>{
@@ -81,7 +81,7 @@ function projectWorkbench(report:Report,reader:ScreenSource,observation?:Observa
     return screen;
   });
   const current=day?.positions??[],pending=day?.pending??[];
-  const selection=context?projectSelection(context,view?.entries??[],board?.stocks??day?.evidence??[],
+  const selection=context?context.projected??projectSelection(context,view?.entries??[],board?.stocks??day?.evidence??[],
     observation?.read()??[],pending,current):undefined;
   return {day,view,current,pending,selection};
 }
@@ -164,7 +164,7 @@ export function workbenchRows(report:Report,reader:ScreenSource,query:URLSearchP
   const filtered=rows.filter(r=>(!search||((r.name??'')+' '+r.code).toUpperCase().includes(search))&&(!filter||filter===r.category||
     filter==='未成交'&&'price' in r&&r.price===null));
   const gate=view?.complete&&entries.size?surpriseGate(entries.values().next().value?.detail.evidence?.mechanicalMetrics):'';
-  return {date:day?.date,complete:view?.complete??false,...(gate?{gate}:{}),counts,total:filtered.length,
+  return {prepared:context?.prepared,planInfo:selection?.planInfo,date:day?.date,complete:view?.complete??false,...(gate?{gate}:{}),counts,total:filtered.length,
     ...(observation?{researchReady:observation.ready??true,researchInfo:observation.info,touch:observation.touch}:{}),
     rows:filtered.slice(page*limit,(page+1)*limit)};
 }

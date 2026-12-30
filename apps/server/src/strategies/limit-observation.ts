@@ -6,7 +6,7 @@ import {fundStrategyPython} from './fund-rule-cases.js';
 import type {ExecutionPolicy} from '../api/execution.js';
 import type {Observation} from './market-selection.js';
 
-type Touch={code:string;name:string;dates:string[];limit:number;close:number;sealed:boolean;main:boolean};
+type Touch={code:string;name:string;dates:string[];limit:number;close:number;latest?:number;sealed:boolean;main:boolean};
 type Window={missing:string[];stocks:Touch[]};
 const collect=promisify(execFile);
 const cache=new Map<string,{expires:number;request:Promise<Window>}>();
@@ -45,7 +45,7 @@ export function touchObservation(frame:Window,sessions:string[],policy:Execution
         reason:'近 '+sessions.length+' 个交易日有 '+s.dates.length+' 天触及涨停（'+s.dates.join('、')+'）。'+
           '最近一次涨停价 '+s.limit.toFixed(2)+' 元，'+(s.sealed?'收盘封板。':'盘中触板后回落。')+
           (inside(s)?'入场还需通过早盘市值、量价与市场强度等检查。':'不在本策略交易范围内，仅供观察。'),
-        evidence:{mechanicalMetrics:{reviewOnly:1,limitPrice:s.limit,touchCount:s.dates.length}}};
+        evidence:{mechanicalMetrics:{reviewOnly:1,...(s.latest?{latestClose:s.latest,closeDay:Number(sessions.at(-1)!.replaceAll("-",""))}:{}),limitPrice:s.limit,touchCount:s.dates.length}}};
     })};
 }
 

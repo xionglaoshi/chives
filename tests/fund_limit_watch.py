@@ -46,6 +46,7 @@ class Observation(unittest.TestCase):
         self.assertEqual(set(stocks),{'600001.SH','300001.SZ'})
         self.assertEqual(stocks['600001.SH']['dates'],self.days[::4])
         self.assertTrue(stocks['600001.SH']['sealed'])
+        self.assertEqual(stocks['600001.SH']['latest'],11.06)
         self.assertFalse(stocks['300001.SZ']['main'])
         self.assertEqual(stocks['300001.SZ']['limit'],12.06)
         self.assertFalse(stocks['300001.SZ']['sealed'])
@@ -55,6 +56,7 @@ class Observation(unittest.TestCase):
         self.db.execute("DELETE FROM bars WHERE date=? AND code='300001.SZ'",(self.days[1],))
         window = read_window(self.db,self.days,self.at)
         self.assertEqual(window['missing'],[self.days[1],self.days[-1]])
+        self.assertFalse(any('latest' in s for s in window['stocks']))
         self.assertNotIn('600002.SH',{s['code'] for s in window['stocks']})
         self.assertEqual(next(x for x in window['stocks'] if x['main'])['dates'],self.days[:1])
 

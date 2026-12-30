@@ -25,6 +25,21 @@ function readCheckpoint(file:string,date:string,anchor:string){
   if(digest!==hash(body)||body.date!==date||body.anchor!==anchor)throw Error('分钟模拟检查点与日初账户不符');
   return body;
 }
+// Display evidence only. A heartbeat outside the selection window is not a scan.
+export function scanSummary(file:string,date:string,rule:Pick<MorningRule,'start'|'last'>){
+  try{
+    const {body,digest}=JSON.parse(readFileSync(file,'utf8')) as {body:RecordOfDay;digest:string};
+    if(digest!==hash(body)||body.date!==date)return;
+    const times=[...new Set(body.decisions.filter(t=>t>=rule.start&&t<=rule.last))].sort((a,b)=>a-b);
+    const signal=body.events.find(e=>e.action==='signal');
+    const first=Math.min(...Object.keys(body.stream.index).map(Number));
+    const count=times.length,total=rule.last-rule.start+1;
+    if(signal)return date+' '+clock(signal.time)+' 已记录策略信号，之后停止选股。';
+    if(!count)return date+(first>rule.last&&first<=900?' 首条指数记录在 '+clock(first)+'，已错过选股时段。':' 未取得完整的分钟筛选记录。');
+    return date+' 最近一次完整筛选 '+clock(times.at(-1)!)+'，覆盖 '+count+'/'+total+' 分钟。'+
+      (count<total?'未覆盖时段无法判断。':'未记录完整买点。');
+  }catch{return;}
+}
 function save(file:string,body:RecordOfDay){
   const data=JSON.stringify({body,digest:hash(body)});
   writeFileSync(file+'.tmp',data,{mode:0o600,flush:true});
@@ -125,6 +140,7 @@ export async function liveSession(s:MinuteSession){
       codes.add(code);
     }
   }
+  const passedScreen=new Set(codes);
   if(risk)codes.add(risk);
   if(waiting)codes.add(waiting);
   let missing=0;
@@ -190,7 +206,7 @@ export async function liveSession(s:MinuteSession){
     for(const code of pool){
       const q=snapshot[code],ref=refs[code];
       if(!q||!ref||readings.stocks.has(code)||!ref.hit||ref.hit>rule.limitDays||q.prev<=0||q.price<=0)continue;
-      readings.stocks.set(code,{quote:1,price:q.price,gain:100*(q.price/q.prev-1),
+      readings.stocks.set(code,{quote:1,prefilter:Number(passedScreen.has(code)),price:q.price,gain:100*(q.price/q.prev-1),
         gap:100*(q.open/q.prev-1),cap:q.price*ref.total/1e8,up:q.up});
     }
   }

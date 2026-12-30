@@ -1257,9 +1257,11 @@ export type StudyReview={date:string;start:string;end:string;stage:string;result
 
 export type FundSignalCheck={
   stage:'调研'|'买入'|'卖出'|'限制';
-  label:string;actual:string;target:string;passed:boolean|null;why:string;
+  label:string;actual:string;target:string;passed:boolean|null;why:string;status?:string;
 };
 export type FundSignalProof={
   asOf:string;source:string;reason:string;next:string;checks:FundSignalCheck[];
+  state?:string;
+  lastVerified?:{at:string;summary:string;checks:FundSignalCheck[]};
   hits:number;total:number;order:string;version:string;
 };

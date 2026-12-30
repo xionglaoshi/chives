@@ -27,7 +27,7 @@ def read_window(db, sessions, as_of):
     days.reverse()
     if days[5:] != sessions:
         raise ValueError("trading calendar unavailable")
-    hits, missing = {}, []
+    hits, missing, latest = {}, [], {}
     for i, session in enumerate(sessions):
         archive = status_on(db, session, as_of=as_of)
         if not archive or not archive.rows:
@@ -48,6 +48,8 @@ def read_window(db, sessions, as_of):
             if not listed or not name or not (high >= close > 0 and state.reference_close > 0):
                 disputed = True
                 continue
+            if session == sessions[-1]:
+                latest[code] = close
             # The first five listing sessions have no ordinary daily price limit.
             if listed > days[i]:
                 continue
@@ -68,6 +70,9 @@ def read_window(db, sessions, as_of):
                         close=close, main=board in MAIN_BOARDS and not state.st and not is_st_name(name))
         if disputed or any(state.trading and code not in observed for code, state in archive.rows.items()):
             missing.append(session)
+    for code, item in hits.items():
+        if code in latest:
+            item["latest"] = latest[code]
     return dict(missing=missing, stocks=list(hits.values()))
 
 

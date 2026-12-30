@@ -262,7 +262,7 @@ const groups={research:'正在调研',plans:'计划买入',sell:'等待卖出',e
 export type Group=keyof typeof groups;
 const filters={research:[],plans:['等待买点','已达买点','买入受限','待执行'],sell:['出现信号','退出信号','待卖出'],exits:['盈利','亏损'],trades:['买入','卖出','未成交']};
 type Counts=Record<Group|'ordered'|'qualified',number>;
-type Selection={date?:string;gate?:string;complete:boolean;researchReady?:boolean;researchInfo?:string;touch?:boolean;total:number;rows:Item[];counts:Counts};
+type Selection={date?:string;prepared?:string;planInfo?:string;gate?:string;complete:boolean;researchReady?:boolean;researchInfo?:string;touch?:boolean;total:number;rows:Item[];counts:Counts};
 export type Brief={id:string;date:string;live:boolean;positions:number;counts:Counts;complete:boolean};
 export function FundWelcome({id,name,brief,draft,ask}:{id:string;name:string;brief:Brief|undefined;draft:string;ask:(text:string)=>void}){
   const today=brief?.id===id?brief:undefined;
@@ -345,13 +345,15 @@ export function Ledger({id,group,brief=false,tick=0,initialSearch='',update,sele
       {data&&<small>共 {data.total} {trade?'笔':'只'}</small>}
     </div>}
     {!data?waiting:<>
+      {data.prepared&&<p className="fd-fine">{data.prepared}</p>}
+      {group==='research'&&data.researchInfo&&(!brief||data.prepared||data.researchReady===false)&&<p className="fd-fine">{data.researchInfo}</p>}
       {data.rows.length?<div className="fd-scroll"><table className="fd-table">
         <thead><tr><th>股票</th><th>{exit?'最后卖出':trade?'日期 / 方向':touch?'范围':'阶段'}</th>
           <th>{exit?'累计盈亏':trade?'成交价 / 股数':orders?'卖出信号':plans?'买入信号':touch?'触板日收盘':'参考股价'}</th>
           <th>{exit?'卖出次数':trade?'执行结果':touch?'最近触板':group==='research'?'观察日':'信号时点'}</th><th aria-label="查看"/></tr></thead>
         <tbody>{data.rows.map((r,i)=><tr key={i}>
           <td><StockQuoteLink name={r.name} code={r.code}/></td>
-          <td>{trade||exit?r.date:<em className={['买入受限','范围外','仅跟踪'].includes(r.category)?'fd-limited':undefined}>{r.category}</em>}{trade&&<small>{r.side}</small>}</td>
+          <td>{trade||exit?r.date:<em className={['买入受限','范围外','仅跟踪'].includes(r.category)?'fd-limited':undefined}>{r.category}</em>}{trade&&<small>{r.side}</small>}{touch&&r.proof?.state&&r.category!=='范围外'&&<small>{r.proof.state}</small>}</td>
           <td>{exit?<span className={tone(r.profit)}>{amount(r.profit)}<small>{r.profit!=null&&r.basis?pct(r.profit/r.basis):r.category}</small></span>
             :trade?<>{r.price==null?'—':amount(r.price,4)}<small>{r.shares} 股</small></>
             :(plans||orders)&&r.proof?<><b>{r.proof.total?r.proof.hits+' / '+r.proof.total:'已委托'}</b>
@@ -359,7 +361,7 @@ export function Ledger({id,group,brief=false,tick=0,initialSearch='',update,sele
           <td>{exit?r.times+' 笔':trade?<>{r.status}{r.realizedPnl!=null&&<small className={tone(r.realizedPnl)}>{amount(r.realizedPnl)} 元</small>}</>:r.signal??r.date??data.date}</td>
           <td><button className="fd-link" onClick={()=>detail(r)}>{trade||exit?'明细':'依据'} ›</button></td>
         </tr>)}</tbody>
-      </table></div>:<p className="fd-empty">{filter||q?'没有匹配的记录':!(data.researchReady??data.complete)&&group==='research'?'暂无调研记录':emptyGroup[group]}</p>}
+      </table></div>:<p className="fd-empty">{filter||q?'没有匹配的记录':plans&&data.planInfo?data.planInfo:!(data.researchReady??data.complete)&&group==='research'?'暂无调研记录':emptyGroup[group]}</p>}
       {pages>1&&!brief&&<div className="fd-pager"><button className="fd-btn" disabled={!page} onClick={()=>go(page-1)}>上一页</button>
         {page+1} / {pages}<button className="fd-btn" disabled={page+1>=pages} onClick={()=>go(page+1)}>下一页</button></div>}
     </>}
@@ -376,7 +378,7 @@ function SelectionCard({id,tick,select,pulse,report}:{id:string;tick:number;sele
     <header className="fd-row"><h3>策略选股</h3>
       <button className="fd-link" onClick={()=>show(true)}>查看全部 ›</button></header>
     <nav className="fd-tabs fd-groups" aria-label="按策略阶段查看股票">
-      {(Object.keys(groups) as Group[]).map(key=><button key={key} aria-pressed={group===key} onClick={()=>choose(key)}>{groups[key]} <em>{latest&&key==='research'&&!(latest.researchReady??latest.complete)?(latest.counts.research?latest.counts.research+'+':'待核'):counts?.[key]??'·'}</em></button>)}
+      {(Object.keys(groups) as Group[]).map(key=><button key={key} aria-pressed={group===key} onClick={()=>choose(key)}>{groups[key]} <em>{latest&&key==='research'&&!(latest.researchReady??latest.complete)?(latest.counts.research?latest.counts.research+'+':'资料缺失'):counts?.[key]??'·'}</em></button>)}
     </nav>
     <Ledger key={group} id={id} group={group} brief update={update} tick={tick} select={select}/>
     {more&&<Overlay title={groups[group]} close={()=>show(false)}>

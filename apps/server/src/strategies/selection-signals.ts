@@ -1,5 +1,5 @@
 import {DatabaseSync} from 'node:sqlite';
-import type {FundSignalProof,WaveStock} from '../api/protocol.js';
+import type {FundSignalCheck,FundSignalProof,WaveStock} from '../api/protocol.js';
 import type {FundStrategy} from './catalog.js';
 import type {FundDay,Position,WaveFund} from './fund.js';
 import type {FollowUp,Earnings} from './fund-local-study.js';
@@ -9,7 +9,13 @@ import {clock,evidence,finite,show,percent,morningChecks,turnaroundChecks,surpri
 
 type Order=FundDay['pending'][number];
 type Facts=ReturnType<WaveFund['workbenchContext']>;
-export type SignalSource=Facts&{earnings?:Earnings|undefined;spec:FundStrategy;daily:string;calendar:readonly string[];now:Date;version:string|undefined;running:boolean};
+export type PreviousReading={date:string;minute:number;hot?:number;values:Record<string,number>};
+export type HistoryBars=Record<string,Bar[]>;
+export type Projection={research:Row[];plans:Row[];sell:Row[];holding:Row[];planInfo:string};
+export type SignalSource=Facts&{
+  prepared?:string;scan?:string;projected?:Projection;previous?:Record<string,PreviousReading>;
+  history?:HistoryBars;collectHistory?:boolean;
+  earnings?:Earnings|undefined;spec:FundStrategy;daily:string;calendar:readonly string[];now:Date;version:string|undefined;running:boolean};
 type Candidate={code:string;name:string;qualified:boolean;detail:WaveStock};
 type Row={name:string;code:string;category:string;date:string;price?:number|null;signal?:string;reason?:string;
   proof:FundSignalProof;volumeRatio?:number|null;budget?:number;shares?:number};
@@ -28,6 +34,40 @@ function orderInfo(o?:Order){
   if(!o)return '尚未下单';
   return (o.side==='买入'?'买单':'卖单')+'待执行'+(o.budget?'，预算 '+show(o.budget,' 元'):o.reduce?'，减持 '+o.reduce+' 股':'')+'。'+o.reason;
 }
+function labelMissing(rows:FundSignalCheck[],state?:string){
+  for(const c of rows){
+    if(c.passed!==null)continue;
+    c.status=c.stage==='调研'?'资料缺失':state??(c.actual==='未留存'?'未留存':'缺少数据');
+    c.actual=c.actual.replaceAll('待核','—');
+    c.target=c.label==='强于或持平沪深300'&&c.target.includes('待核')?'≥ 同分钟指数涨幅':
+      c.label==='仍可交易'&&c.target.includes('待核')?'低于当日涨停价':c.target.replaceAll('待核','—');
+    c.why=c.why.replaceAll('待核','暂无读数');
+  }
+}
+
+function morningState(ctx:SignalSource,now:string,inside:boolean,observed:boolean,v?:Record<string,number>){
+  const rule=ctx.spec.intraday!;
+  const date=now.slice(0,10),time=now.slice(11),start=clock(rule.start),last=clock(rule.last);
+  if(!inside)return '仅观察';
+  if(!ctx.running)return '账户未运行';
+  if(!ctx.calendar.includes(date))return date>(ctx.calendar.at(-1)??'')?'日历未覆盖':'休市';
+  if(time<start)return '未到时段';
+  if(time>last)return '时段已过';
+  if(!observed&&ctx.minute?.date===date&&ctx.minute.minute>=rule.start&&clock(ctx.minute.minute)<time)return '信号过期';
+  if(!v)return '行情缺失';
+  if(v.quote)return v.prefilter===0?'未过初筛':'分钟缺失';
+  return '已核验';
+}
+
+function priorCheck(plan:SelectionPlan,code:string,item:PreviousReading){
+  const prior=evidence();
+  morningChecks(prior,plan,code,{}, {...item,stocks:new Map([[code,item.values]])});
+  const checks=prior.rows.filter(c=>c.stage!=='调研'&&c.passed!==null);
+  const buys=checks.filter(c=>c.stage==='买入');
+  const summary=(item.values.quote?'报价初筛':'分钟实测')+'，可核 '+buys.length+' 项，满足 '+buys.filter(c=>c.passed).length+' 项';
+  return {at:item.date+' '+clock(item.minute),summary,checks};
+}
+
 function proof(grid:Grid,ctx:SignalSource,asOf:string,source:string,reason:string,side:'买入'|'卖出',confirmed:boolean,order?:Order):FundSignalProof{
   const checks=grid.rows;
   if(!ctx.running)grid.test('限制','模拟账户','未运行','运行中',false,'恢复运行后才会处理后续信号。');
@@ -47,6 +87,7 @@ function proof(grid:Grid,ctx:SignalSource,asOf:string,source:string,reason:strin
     blocked.includes('市场环境')?'市场恢复至常规或强势且解除长期偏冷后复核。':'',
     !scan&&!confirmed&&missing.length?'尚缺'+missing.join('、')+'的有效读数。':'',
   ].join('');
+  labelMissing(checks);
   return {checks,asOf,source,reason,next,hits,total:signals.length,order:orderInfo(order),version:ctx.version??ctx.spec.title};
 }
 
@@ -142,6 +183,9 @@ export function projectSelection(ctx:SignalSource,entries:Candidate[],board:Wave
   const elapsed=moment?Number(now.slice(11,13))*60+Number(now.slice(14))-moment.minute:Infinity;
   const valid=moment&&ctx.live?.date===moment.date&&now.startsWith(moment.date)&&elapsed>=0&&elapsed<=1;
   const minute=valid?moment:undefined;
+  const rule=spec.intraday;
+  const buying=rule?.version==='morning-v1'&&minute&&minute.minute>=rule.start&&minute.minute<=rule.last&&
+    now.slice(11)<=clock(rule.last)&&ctx.calendar.includes(minute.date)?minute:undefined;
   const nextDate=ctx.calendar.includes(date)?ctx.calendar[ctx.calendar.indexOf(date)+1]:undefined;
   const blocked=controls(spec.execution,ctx.calendar,nextDate,ctx.days)?.blocked??[];
   const calendar=ctx.calendar;
@@ -149,10 +193,14 @@ export function projectSelection(ctx:SignalSource,entries:Candidate[],board:Wave
   const quotes=new Map(board.map(s=>[s.code,s]));
   let db:DatabaseSync|undefined,read:ReturnType<DatabaseSync['prepare']>|undefined;
   function series(code:string,count:number):Bar[]{
+    const key=code+'/'+count;
+    if(ctx.history&&(!ctx.collectHistory||ctx.history[key]))return ctx.history[key]??[];
     try{
       db??=new DatabaseSync(ctx.daily,{readOnly:true});
       read??=db.prepare('SELECT date,close*adj_factor px,high*adj_factor hi FROM bars WHERE code=? AND date<=? AND volume>0 ORDER BY date DESC LIMIT ?');
-      return read.all(code,date,count) as Bar[];
+      const rows=read.all(code,date,count) as Bar[];
+      if(ctx.history)ctx.history[key]=rows;
+      return rows;
     }catch{return [];}
   }
   try{
@@ -166,18 +214,32 @@ export function projectSelection(ctx:SignalSource,entries:Candidate[],board:Wave
       const grid=evidence();
       let reason=w?.reason||s?.reason||plan.research.watch,category=w?.category??'观察中';
       let possible=true,source=plan.research.source,asOf=date;
-      const confirmed=!!c?.qualified&&!m.reviewOnly&&(!isMorning||!!minute&&!!s?.evidence?.knownAt?.startsWith(minute.date));
+      let state:string|undefined;
+      const confirmed=!!c?.qualified&&!m.reviewOnly&&(!isMorning||!!buying&&!!s?.evidence?.knownAt?.startsWith(buying.date));
       if(holds.has(code)&&!o&&!isMorning)continue;
       if(isMorning){
-        const reading=minute?.stocks.get(code);
+        const reading=buying?.stocks.get(code);
         const inside=w?.category==='主板观察';
         possible=inside&&!!reading;
+        state=morningState(ctx,now,inside,!!buying,reading);
+        if(!w)state='触板资料缺失';
+        else if(inside&&m.referenceReady===0&&!reading)state='初筛资料不全';
         source=reading?(reading.quote?'日线与盘中报价，分钟待确认':'日线与实际观测分钟'):'沪深日线与当日证券状态';
-        asOf=reading&&minute?minute.date+' '+clock(minute.minute):w?.date??date;
-        grid.test('调研','最近触板',w?.date??'待核',show(m.limitPrice,' 元'),w?true:null,w?.reason??'缺少日线触板依据。');
+        asOf=reading&&buying?buying.date+' '+clock(buying.minute):m.closeDay?stamp(m.closeDay):w?.date??date;
+        grid.test('调研','最近触板',w?.date??'—',show(m.limitPrice,' 元'),w?true:null,w?'按当日证券状态和最高价核实。':'缺少日线触板依据。');
         grid.test('限制','策略范围',w?.category??'待核','允许交易的主板股',inside,'板块、风险警示与允许名单按当前策略核对。');
-        morningChecks(grid,plan,code,e,minute);
-        if(!inside&&!w)reason='已留存早盘记录，最近触板明细待核。';
+        if(w){
+          grid.test('调研','最近收盘价',show(m.latestClose,' 元'),m.closeDay?stamp(m.closeDay):'最近交易日',
+            finite(m.latestClose)?true:null,'与触板日价格分列，盘中按实时报价判断。');
+          if(inside){
+            grid.test('调研','近五日均量',show(m.avg5,' 万股'),'已收盘交易日',finite(m.avg5)?true:null,'计算盘中量比的历史基数。');
+            grid.test('调研','近一年日均量',show(m.avgYear,' 万股'),'截至最近收盘',finite(m.avgYear)?true:null,'用于比较当日累计成交量。');
+            grid.test('调研','收盘参考市值',show(m.referenceCap,' 亿元'),m.capDay?'股本 '+stamp(m.capDay):'股本资料',
+              finite(m.referenceCap)?true:null,'按最近收盘价和已知股本估算，盘中另核实际市值。');
+          }
+        }
+        morningChecks(grid,plan,code,e,buying);
+        if(!inside&&!w)reason='已留存早盘记录，缺少最近触板的日线明细。';
         if(holds.has(code))possible=false;
       }else if(plan.kind==='turnaround'){
         const rule=spec.turnaround!;
@@ -234,6 +296,32 @@ export function projectSelection(ctx:SignalSource,entries:Candidate[],board:Wave
       const omission=closed?.omissions.find(x=>x.code===code);
       if(omission&&!o)grid.test('限制','本次决策',omission.reason,'获得预算',false,'模拟账户记录的本次未执行原因。');
       const detail=proof(grid,ctx,asOf,source,reason,'买入',confirmed,o);
+      if(state&&rule){
+        detail.state=state;
+        for(const check of detail.checks)if(check.stage==='调研'&&check.passed===true&&check.label!=='窗口内触板天数')check.status='已核实';
+        const last=ctx.previous?.[code];
+        if(last&&(!buying?.stocks.has(code)||buying.minute!==last.minute||buying.date!==last.date)){
+          detail.lastVerified=priorCheck(plan,code,last);
+        }
+        for(const check of detail.checks)if(check.passed===null&&check.stage!=='调研'){
+          check.status=state==='已核验'?(check.label==='封板综合评分'?'未出评分':'行情缺失'):state;
+        }
+        if(state!=='已核验'&&!o){
+          const why:Record<string,string>={
+            '仅观察':'该股不在策略交易范围内。',
+            '初筛资料不全':m.missingLimit?'日线确认曾触板。早盘初筛未能核实 '+stamp(m.missingLimit)+' 的涨停价，暂不计算后续信号。':
+              m.missingBar?'缺少 '+stamp(m.missingBar)+' 的交易日线，早盘初筛需要连续 21 个交易日的数据。':
+              '日线确认曾触板，早盘初筛所需的连续行情、触板依据或股本资料未能全部核实。',
+            '未过初筛':'报价未通过开盘、涨幅或市值等初筛，后续分钟条件未计算。',
+            '分钟缺失':'已有报价，缺少可核验的完整分钟数据。',
+            '行情缺失':'尚未取得该股有效行情，无法判定买点。',
+            '信号过期':'最近的分钟读数已失效，等待新行情。',
+            '时段已过':'今天的选股时段已结束，历史读数不计入当前计划。',
+            '未到时段':'开盘后才能核对当日量价和市场强度。',
+          };
+          detail.next=(why[state]??state+'。')+(state==='仅观察'?'':'交易日 '+clock(rule.start)+' 至 '+clock(rule.last)+' 核验。');
+        }
+      }
       const inPlan=!!o||possible&&(confirmed||detail.hits>0);
       const limited=grid.rows.some(c=>c.stage==='限制'&&c.passed===false);
       const status=o?'待执行':limited?'买入受限':confirmed?'已达买点':'等待买点';
@@ -264,7 +352,19 @@ export function projectSelection(ctx:SignalSource,entries:Candidate[],board:Wave
   }finally{db?.close();}
   const priority=(x:Row)=>x.category==='待执行'||x.category==='待卖出'?3:x.category==='已达买点'||x.category==='退出信号'?2:1;
   const sort=(a:Row,b:Row)=>priority(b)-priority(a)||b.proof.hits-a.proof.hits||a.code.localeCompare(b.code);
-  return {research,plans:plans.sort(sort),sell:sell.sort(sort),holding};
+  let planInfo='';
+  if(!plans.length&&rule?.version==='morning-v1'){
+    const state=morningState(ctx,now,true,!!buying);
+    const count=research.filter(r=>r.category==='主板观察').length;
+    const window='交易日 '+clock(rule.start)+' 至 '+clock(rule.last);
+    const measured=research.filter(r=>r.category==='主板观察'&&r.proof.checks.some(c=>c.stage==='买入'&&c.passed!==null)).length;
+    planInfo=state==='未到时段'||state==='休市'?state+'，'+window+' 按实时行情核验。':
+      state==='时段已过'?'今日选股时段已结束，历史信号已失效。下个'+window+' 重新核验。':
+      !buying?state+'，暂无有效分钟信号。'+window+' 核验。':
+      '范围内 '+count+' 只，取得信号读数 '+measured+' 只，暂无有效买入计划。';
+  }
+  if(planInfo&&ctx.scan)planInfo+=' '+ctx.scan;
+  return {research,plans:plans.sort(sort),sell:sell.sort(sort),holding,planInfo};
 }
 function universeIssueSafe(s:FundStrategy,code:string,sector?:string){
   return s.execution?universeIssue(s.execution,code,sector):undefined;

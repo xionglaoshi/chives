@@ -12,11 +12,18 @@ import {advanceShadow} from './minute-shadow.js';
 import {minuteNames} from './minute-archive.js';
 import {auditMinuteMatches,settleMinute} from './minute-ledger.js';
 
-import {liveSession,minuteSlot} from './minute-session.js';
+import {liveSession,minuteSlot,scanSummary} from './minute-session.js';
 import type {GatewayOptions} from '../dashboard/gateway.js';
 type LiveInput={row:TapeRow;minute:number;morning:unknown;books:Tick[];indexClose?:number};
 
 const hash=(x:unknown)=>sha(JSON.stringify(x));
+function simulationPath(directory:string,id:string,rule:MorningRule,limits:ExecutionPolicy){
+  return join(directory,'minute-clock',hash([id,rule,limits]),'simulation');
+}
+export function previousScan(directory:string,id:string,date:string,rule:MorningRule,limits:ExecutionPolicy){
+  const base=simulationPath(directory,id,rule,minuteExecution(limits,rule));
+  return scanSummary(join(base,date,'session.json'),date,rule);
+}
 async function startingAccount(repo:string,last:FundDay,carry?:MinuteAccount){
   const held=last.positions[0];
   if(carry){
@@ -53,7 +60,7 @@ export async function observeMinute(input:{repo:string;directory:string;accountI
   if(at===null||i<1||date<=last.date||!enabled())return;
   if(input.liveDate&&input.liveDate!==date)throw Error('交易时钟早于当前模拟账户');
   const limits=minuteExecution(input.limits,rule);
-  const version=hash([accountId,rule,limits]),base=join(directory,'minute-clock',version,'simulation'),dir=join(base,date);
+  const base=simulationPath(directory,accountId,rule,limits),dir=join(base,date);
   const opening=await startingAccount(repo,last,input.opening);
   // If a separately supplied real-time stream started the day, never switch
   // its evidence source mid-session. A stale index cannot disable native quotes.

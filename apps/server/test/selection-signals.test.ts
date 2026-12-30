@@ -80,7 +80,31 @@ describe('workbench signals, independently of order authorization',()=>{
     expect(read({...ctx,now:new Date('2026-01-12T10:01:00+08:00')}).plans).toHaveLength(0);
     expect(read({...ctx,live:undefined}).plans).toHaveLength(0);
     expect(read(ctx,'范围外').plans).toHaveLength(0);
-    expect(read(ctx,'范围外').research).toHaveLength(1);
+    expect(read(ctx,'范围外').research[0]?.proof.state).toBe('仅观察');
+    const past={date:minute.date,minute:minute.minute,values:{gain:9,price:10.9,quote:1,prefilter:0}};
+    const previous={[code]:past};
+    const at=(hm:string)=>new Date(minute.date+'T'+hm+':00+08:00');
+    const before=read({...ctx,now:at('08:30'),previous:{[code]:{...past,date}}});
+    expect(before.research[0]?.proof).toMatchObject({hits:0,state:'未到时段',lastVerified:{at:date+' 09:40'}});
+    expect(before.planInfo).toContain('09:36 至 09:59');
+    expect(before.plans).toHaveLength(0);
+    for(const [field,expected] of [['missingBar','交易日线'],['missingLimit','涨停价']] as const){
+      const evidence={mechanicalMetrics:{referenceReady:0,[field]:20260108,avg5:680,referenceCap:124}};
+      const detail=projectSelection({...ctx,minute:undefined},[],[],[{...watch,evidence}],[],[]).research[0]!.proof;
+      expect(detail.state).toBe('初筛资料不全');
+      expect(detail.next).toContain('2026-01-08');
+      expect(detail.next).toContain(expected);
+      expect(detail.hits).toBe(0);
+    }
+    expect(read({...ctx,now:at('09:42'),previous}).research[0]?.proof).toMatchObject({hits:0,state:'信号过期'});
+    expect(read({...ctx,minute:undefined}).research[0]?.proof.state).toBe('行情缺失');
+    expect(read({...ctx,minute:{...minute,stocks:new Map([[code,past.values]])}}).research[0]?.proof.state).toBe('未过初筛');
+    expect(read({...ctx,minute:{...minute,minute:599},now:at('10:00')}).plans).toHaveLength(0);
+    expect(read({...ctx,now:at('10:00'),previous}).research[0]?.proof).toMatchObject({hits:0,state:'时段已过',lastVerified:{at:minute.date+' 09:40'}});
+    const zero=read({...ctx,minute:{...minute,stocks:new Map([[code,{gain:0,price:10}]])}});
+    expect(zero.plans).toHaveLength(0);
+    expect(zero.research[0]?.proof.checks.find(c=>c.label==='当日涨幅')?.passed).toBe(false);
+    expect(JSON.stringify(before.research[0]?.proof.checks)).not.toContain('待核');
   });
   it('keeps weak-price annual observations independent from actual entry signals',()=>{
     const ctx={...base,spec:{...spec,turnaround:{pbPct:25,discountPct:15,momentumPct:0},nativeParameters:{minimumScore:8}} as FundStrategy};

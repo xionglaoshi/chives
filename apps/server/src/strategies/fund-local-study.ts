@@ -59,11 +59,11 @@ export function annualSnapshot(date:string,stocks:WaveStock[]):Watch{
 type Policy=NonNullable<FundStrategy['turnaround']>;
 export type FollowUp={code:string;name:string;date:string;category:string;reason:string;price:number|null;evidence:WaveStock['evidence']};
 const followCache=new WeakMap<Watch,{key:string;rows:FollowUp[]}>();
-export function followPrices(daily:string,frame:Watch|undefined,end:string,policy:Policy,min:number){
+export function followPrices(daily:string,frame:Watch|undefined,end:string,policy:Policy,min:number,refresh=false){
   if(!frame||frame.date>end||Date.parse(end)-Date.parse(frame.date)>45*86400000)return [];
   const prior=followCache.get(frame);
   const key=[daily,end,min,policy.pbPct,policy.discountPct,policy.momentumPct].join('/');
-  if(prior?.key===key)return prior.rows;
+  if(!refresh&&prior?.key===key)return prior.rows;
   let db:DatabaseSync|undefined;
   try{
     db=new DatabaseSync(daily,{readOnly:true});

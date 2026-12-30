@@ -251,7 +251,10 @@
 .fd .fd-proof h3 {font-size:15px;margin:22px 0 6px}
 .fd .fd-proof p {margin:4px 0 0;line-height:1.7}
 .fd-proof-section {margin-top:22px}
-.fd-check {display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) 56px;gap:14px;align-items:center;padding:14px 0;border-top:1px solid var(--rule);font-size:13px}
+.fd-last-check {margin-top:12px;padding:12px 14px;border:1px solid var(--rule);border-radius:12px;font-size:13px}
+.fd-last-check summary {color:var(--sea);font-weight:600;cursor:pointer}
+.fd-last-check p {margin-top:8px}
+.fd-check {display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) 88px;gap:14px;align-items:center;padding:14px 0;border-top:1px solid var(--rule);font-size:13px}
 .fd-check :is(dt,p) {color:var(--muted)}
 .fd-check :is(dl,dd) {margin:0}
 .fd-check dl>div {display:grid;grid-template-columns:2.5em 1fr;gap:4px;padding:2px 0}
@@ -263,7 +266,7 @@
 .fd-proof footer .fd-black {flex:none}
 .fd-positions td:not(:first-child) small {color:inherit;opacity:.82}
 @container dashboard (max-width:540px) {
-  .fd-check {grid-template-columns:minmax(0,1fr) 56px;gap:6px 12px}
+  .fd-check {grid-template-columns:minmax(0,1fr) 88px;gap:6px 12px}
   .fd-check dl {grid-column:1/-1}
   .fd-check>span {grid-column:2;grid-row:1;align-self:start}
   .fd-proof-summary {padding:12px;gap:12px;align-items:flex-start}

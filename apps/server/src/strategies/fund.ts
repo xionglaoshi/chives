@@ -1183,6 +1183,11 @@ export class WaveFund {
       if(board?.coverage.status==='complete'&&!isResearchBoard(board))return {date,stocks:board.stocks};
     }
   }
+  workbenchRevision(){
+    this.checkLedger();
+    const s=this.state;
+    return [s?.id,s?.revision,s?.changed,s?.live?.generated,s?.opening?.date,s?.version,s?.status].join('/');
+  }
   workbenchContext(){
     this.checkLedger();
     const s=this.state;

@@ -55,6 +55,11 @@ function trained(repo:string,date:string,prior:string){
   return {model:latest,sourceDay};
 }
 
+// Preview only. Do not seed the execution cache with a potentially incomplete closing batch.
+export function referencePreview(repo:string,date:string,prior:string){
+  return cached(['preview',repo,date,prior].join('|'),300000,()=>collect<Record<string,Partial<Ref>&{missingLimit?:string;missingBar?:string|null}>>(repo,'preview',date,[prior]));
+}
+
 async function loadContext(repo:string,date:string,prior:string):Promise<DayContext>{
   const refs=await collect<References>(repo,'reference',date,[prior]);
   const dir=minuteRoot(repo),inputs=inventory(dir);

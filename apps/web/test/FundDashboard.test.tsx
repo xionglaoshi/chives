@@ -273,3 +273,16 @@ it('distinguishes unavailable minute readings from a measured zero',()=>{
   expect(screen.getByText('买入信号待观测')).toBeTruthy();
   expect(screen.queryByText('买入信号满足')).toBeNull();
 });
+
+it('labels a missing minute and keeps the earlier measured result separate from the live count',()=>{
+  const stock={name:'样本',code:'600001.SH',category:'主板观察'};
+  const check={stage:'买入' as const,label:'量比',actual:'—',target:'> 1',why:'早盘观测',passed:null,status:'信号过期'};
+  const proof={hits:0,total:1,asOf:date,source:'盘中',reason:'触及涨停',next:'等候新行情',order:'尚未下单',version:'1',
+    state:'信号过期',checks:[check],lastVerified:{at:date+' 09:40',summary:'实测',checks:[{...check,passed:true,actual:'1.4'}]}};
+  render(<FundSignals stock={stock} proof={proof} group="正在调研" stale={false} onQuote={undefined}/>);
+  expect(screen.getAllByText('信号过期')).toHaveLength(2);
+  fireEvent.click(screen.getByText(/上次实测/));
+  expect(screen.getByText(/量比 · 1.4 · 满足/)).toBeTruthy();
+  expect(screen.getByText(/不计入当前信号/)).toBeTruthy();
+  expect(screen.queryByText('买入信号满足')).toBeNull();
+});

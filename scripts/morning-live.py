@@ -21,7 +21,7 @@ CN = timezone(timedelta(hours=8))
 CODE = re.compile(r"(?:60\d{4}\.SH|00\d{4}\.SZ)$")
 
 
-def reference(root: Path, day: date, prior: date):
+def reference(root: Path, day: date, prior: date, *, preview=False):
     import duckdb
 
     if prior >= day:
@@ -71,6 +71,14 @@ def reference(root: Path, day: date, prior: date):
             continue
         current = bars[0]
         row = result[code] = {"industry": industry, "prior": current[2], "asOf": capday}
+        # Keep independently known inputs in the workbench even when the trading
+        # screen cannot establish the entire 20-day limit-price history.
+        if preview:
+            row.update(total=total/cap[2], history=[annual.get(code)])
+            observed = {b[0] for b in bars[:21]}
+            row["missingBar"] = next((d for d in days[:21] if d not in observed), None)
+            if [b[0] for b in bars[:5]] == days[:5] and all(b[3] > 0 for b in bars[:5]):
+                row["adv"] = sum(b[3] for b in bars[:5])/5
         if len(bars) < 21 or [b[0] for b in bars[:21]] != days[:21] or not annual.get(code):
             continue
         if any(b[3] <= 0 for b in bars[:5]):
@@ -87,6 +95,8 @@ def reference(root: Path, day: date, prior: date):
             else:
                 up = None
             if not up or up <= 0:
+                if preview:
+                    row["missingLimit"] = d
                 break
             if high >= up - .001:
                 touched.append(i+1)
@@ -152,8 +162,8 @@ def quotes(day, codes):
 if __name__ == "__main__":
     operation, date_text, *args = sys.argv[1:]
     day = date.fromisoformat(date_text)
-    if operation == "reference":
-        data = reference(ROOT / "runtime", day, date.fromisoformat(args[0]))
+    if operation in ("reference", "preview"):
+        data = reference(ROOT / "runtime", day, date.fromisoformat(args[0]), preview=operation=="preview")
     elif operation == "quotes":
         data = quotes(day, args)
     else:

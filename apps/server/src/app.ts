@@ -1,8 +1,8 @@
 import {allShare,compareStudy,MARKET_CODE,marketPolicy,seedAllShare} from './strategies/all-share.js';
 import {planText} from './strategies/selection-plan.js';
-import {limitObservation} from './strategies/limit-observation.js';
-import {localStudy,annualSnapshot,followPrices} from './strategies/fund-local-study.js';
-import {marketScreenReader,marketLists,workbenchRows,type Observation} from './strategies/market-selection.js';
+import {WorkbenchPreparation} from './strategies/workbench-preparation.js';
+import {localStudy} from './strategies/fund-local-study.js';
+import {marketScreenReader,marketLists,workbenchRows} from './strategies/market-selection.js';
 import {searchInputs,scanIdentity} from './strategies/creation-inputs.js';
 import type {Phase} from './strategies/creation-audit.js';
 import {creationPolicy} from './bots/creation-policy.js';
@@ -953,23 +953,17 @@ export function createApp(options: CreateAppOptions): ChivesApp {
     return screenReader(account,key,date=>spec.intraday?account.strategySelectionHistory()?.read(date):
       readStrategyEvidence(strategyEvidenceDirectory,key,date,waves.daily)?.board);
   }
-  function observeMarket(spec:FundStrategy){
-    const at=now();
-    return spec.intraday?.version==='morning-v1'?
-      limitObservation(config.repoRoot,waves.daily,desk.closedDates(at,spec.intraday.limitDays),at,spec.execution):undefined;
-  }
-  function selectionContext(account:WaveFund,spec:FundStrategy,report:ReturnType<WaveFund['workbenchSelection']>,morning?:Observation){
-    const end=report.last?.date,rule=spec.turnaround;
-    const min=spec.nativeParameters?.minimumScore??0;
-    const context={...account.workbenchContext(),spec,calendar:desk.dates,daily:waves.daily,now:now(),
-      running:account.running,version:report.version,
-      earnings:end&&spec.mechanical?.metrics.w17_gate?localStudy(config.dataDir,account.usageIdentity(),end)?.earnings:undefined};
-    const live=rule&&account.annualObservation();
-    const frame=rule&&end&&(live?annualSnapshot(live.date,live.stocks):localStudy(config.dataDir,account.usageIdentity(),end)?.watch);
-    const observation=morning??(rule&&end&&frame&&frame.date<=end&&Date.parse(end)-Date.parse(frame.date)<=45*86400000?
-        {codes:frame.stocks.filter(x=>x.score>=min).map(x=>x.code),read:()=>followPrices(waves.daily,frame,end,rule,min),
-          info:'财务与估值按 '+frame.date+' 筛选，价格按 '+end+' 复核。进入观察名单不代表已下单。'}:undefined);
-    return {context,observation};
+  const workbenches=new WorkbenchPreparation({repo:config.repoRoot,data:config.dataDir,desk,now,daily:()=>waves.daily,
+    settings:store.settings,reader:archiveReader,changed:account=>{
+      for(const [botId,value] of accounts)if(account===value)bus.publish({type:'fund.workbench',botId});
+    }});
+  async function prepareWorkbenches(){
+    for(const [id,account] of accounts){
+      const spec=localFunds.get(id)?.strategy??catalog.find(row=>row.botId===id);
+      if(!spec)continue;
+      try{await workbenches.prepare(account,spec);}
+      catch{console.warn('[workbench] 工作台资料暂缺',id);}
+    }
   }
   const market=host?new MarketSync(config.dataDir,bot=>(bot?[localFunds.get(bot)]:[...localFunds.values()]).flatMap(fund=>{
     if(!fund)return [];
@@ -981,12 +975,12 @@ export function createApp(options: CreateAppOptions): ChivesApp {
     }
     const display=displayFor(fund.identity.id);
     const portrait=store.settings.get<string>('bot.portrait/'+fund.identity.id);
-    return account?[{fund,account,prepare:()=>observeMarket(fund.strategy),
+    return account?[{fund,account,prepare:()=>workbenches.prepare(account,fund.strategy),
       studyIndex:study=>compareStudy(study,allShare(config.repoRoot)).benchmark,
-      workbench:(morning?:Observation)=>{
+      workbench:()=>{
         const spec=fund.strategy,report=account.workbenchSelection();
-        const {context,observation}=selectionContext(account,spec,report,morning);
-        return {overview:account.workbenchOverview(true,desk.dates),
+        const {context,observation}=workbenches.read(account,spec,report);
+        return {overview:workbenches.view(account)?.trend??account.workbenchOverview(true,desk.dates),
           lists:marketLists(report,archiveReader(account,spec),observation,context)};
       },
       experiments:studyHistory(fund.identity.instanceId).slice(-260),...(display?{display}:{}),...(portrait?{portrait}:{}),provider:host.name,model:model??'模型未报告',modelTokens:usage.modelTokens,modelUsage:usage.modelUsage}]:[];
@@ -1912,6 +1906,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
             automaticEnabled(fund.strategy)&&center.active().strategies.includes(fund.strategy.id);
           if(!account.running||!enabled())continue;
           if(await account.minuteClock(desk.dates,enabled,{baseUrl:config.gatewayUrl,timeoutMs:6500})){
+            try{workbenches.remember(account,fund.strategy);}catch{console.warn('[workbench] 未能保留本次核验',id);}
             fundStatus.delete(id);market?.capture(id);persistFundMemory(id);
           }
         }catch(e){fundStatus.set(id,e instanceof Error?e.message:'分钟行情暂缺，将自动重试');}
@@ -2546,6 +2541,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
     id=>store.settings.get(receiptKey(id))===true,id=>store.settings.set(receiptKey(id),true));
   let nextSessionSync=0,sessionSyncRunning=false;
   const dataSync = new BackgroundService(config.repoRoot, 'data-sync', 60_000, async () => {
+    void prepareWorkbenches();
     market?.sync();
     const historyRoot=joinPath(config.repoRoot,'runtime','research-factors');
     const hasHistory=existsSync(joinPath(historyRoot,'daily.parquet'));
@@ -4665,7 +4661,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
               throw new AppError(403,'local_only','仅可在本机查看档案。');
             const id=section.slice(6);
             if(view==='pulse'||view==='trend'){
-              const data=account.workbenchOverview(view==='trend',desk.dates);
+              const data=workbenches.view(account)?.[view]??account.workbenchOverview(view==='trend',desk.dates);
               if(view==='pulse'){
                 const issue=localFunds.get(id)?.strategy.intraday&&account.running?fundStatus.get(id):undefined;
                 sendJson(response,200,issue?{...data,minuteIssue:issue}:data);return;
@@ -4679,7 +4675,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
                 const mapped=allShare(config.repoRoot);
                 for(const row of rows)if(row[2]==null)row[2]=mapped.get(String(row[0]))??null;
               }
-              const {activityDates,reviewDates}=account.workbenchDates();
+              const {activityDates,reviewDates}=workbenches.view(account)?.calendar??account.workbenchDates();
               sendJson(response,200,{series:rows,activityDates,reviewDates});return;
             }
             if(view==='day'){
@@ -4690,14 +4686,14 @@ export function createApp(options: CreateAppOptions): ChivesApp {
               sendJson(response,200,row);return;
             }
             if(view==='distributions'){
-              sendJson(response,200,account.workbenchDistributions());return;
+              sendJson(response,200,workbenches.view(account)?.distributions??account.workbenchDistributions());return;
             }
             if(view==='selection'){
               const spec=localFunds.get(id)?.strategy??catalog.find(row=>row.botId===id);
               if(!spec)throw new AppError(404,'fund','找不到本机策略。');
-              const morning=await observeMarket(spec);
+              await workbenches.prepare(account,spec);
               const report=url.searchParams.get('group')==='trades'?account.report(desk.directory):account.workbenchSelection();
-              const {context,observation}=selectionContext(account,spec,report,morning);
+              const {context,observation}=workbenches.read(account,spec,report);
               sendJson(response,200,workbenchRows(report,archiveReader(account,spec),url.searchParams,observation,context));return;
             }
             const active=account.usageIdentity();
@@ -6803,6 +6799,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
   if (options.startSchedulers ?? config.port !== 0) {
     server.once('listening', () => {
       if(archiveTask)archiveMemory.start();
+      void prepareWorkbenches();
       dataSync.start();
       if(ideasEnabled&&market&&process.env.CHIVES_DISABLE_IDEA_WATCH!=="1")watchService.start(45000);
       estimateService.start(5_000);
@@ -6915,6 +6912,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
   let closed = false;
   const stopTaskCompletions = subscribeTaskCompletions(bus,store,notifications,id=>registry.isHired(id));
   const close = async (): Promise<void> => {
+    workbenches.stop();
     evolutionStopped=true;clearInterval(evolutionTimer);
     lab.stop();
     stopTaskCompletions();
