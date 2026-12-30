@@ -23,7 +23,10 @@ vi.mock('../src/strategies/creation-history.js',async importOriginal=>{
     const spec=input.configuration!;
     const version=(spec.nativeParameters?input.strategy:spec.executor??input.strategy)+'-'+(spec.mechanical?.version??spec.composite?.version??'v1');
     return core.simulateCreation(root,binding,years,{from,through:day,calendar,daily,strategy:input.strategy,
-      configuration:spec,phase:'delivery',opening:()=>undefined,plan:async()=>[],load:async date=>({
+      configuration:spec,phase:'delivery',opening:()=>undefined,plan:async()=>[],
+      earningsOpening:async (date,session)=>({date,generated:session+'T08:30:00+08:00',version,
+        coverage:{expected:1,valid:1,status:'complete'},stocks:[],picks:[]}),
+      load:async date=>({
         origin:'archived',capturedAt:date+'T16:00:00+08:00',hash:'a'.repeat(64),valuationHash:'b'.repeat(64),
         valuation:[{code:'600000.SH',close:10,adj_factor:1,volume:300000}],
         board:{date,generated:date,version,coverage:{expected:1,valid:1,status:'complete'},stocks:[],picks:[]}})});
@@ -1208,3 +1211,77 @@ it('creates an independently named portal clone and retains its verified origin'
    expect(bot.strategy.botId).toBe(identity.id);
  }finally{rmSync(root,{recursive:true,force:true});}
 });
+
+// tests/clone_native.py supplies a disposable loopback Hub. Use the same short
+// market as the installation tests, then let the real supervisor reopen the
+// accounts. Only the model responses and historical input data are fixtures.
+const cloneDir=process.env.CHIVES_TEST_CLONE_DIR;
+if(cloneDir)it('reviews native clones against the loopback market',async()=>{
+  const {createApp}=await import('../src/app.js');
+  const {closeServer,listen,repoRoot,testConfig}=await import('./support.js');
+  const {publicationReply}=await import('./fixtures/publication.js');
+  const {HostDriver}=await import('../src/harness/host.js');
+  const {endpoint,requests}=JSON.parse(readFileSync(join(cloneDir,'cases.json'),'utf8'));
+  expect(endpoint).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+  const home=join(cloneDir,'client');
+  mkdirSync(home); // Never reuse an existing profile.
+  const data=join(home,'user-data');
+  mkdirSync(data);
+  vi.stubEnv('CHIVESMCP_HUB',endpoint);
+  vi.stubEnv('CHIVESMCP_AGENT','codex');
+  vi.stubEnv('CODEX_HOME',cloneDir);
+  writeFileSync(join(cloneDir,'models_cache.json'),JSON.stringify({models:[{
+    slug:'fixture',priority:1,visibility:'list',supported_reasoning_levels:[{effort:'xhigh'}],
+  }]}),{flag:'wx'});
+  const model=vi.spyOn(HostDriver.prototype,'workshopTurn').mockImplementation(async q=>{
+    const answer=publicationReply(q);
+    if(!answer)throw Error('Unexpected model request');
+    return answer;
+  });
+  const app=createApp({config:{...testConfig(data),botsDir:join(repoRoot,'bots'),legacyFundTemplates:false,harness:'host'},startSchedulers:false});
+  try{
+    const base=(await listen(app.server))+'/api/chivesmcp/market/';
+    const headers={'X-Chives-Kernel-Manager':'local','Content-Type':'application/json'};
+    const post=async(path:string,body:object,extra:Record<string,string>={},status=200)=>{
+      const r=await globalThis.fetch(base+path,{method:'POST',headers:{...headers,...extra},body:JSON.stringify(body)});
+      const result=await r.json();
+      expect(r.status,JSON.stringify(result.error)).toBe(status);
+      return result;
+    };
+    const {uid,endpoint:target}=await (await globalThis.fetch(base+'status',{headers})).json();
+    expect(target).toBe(endpoint);
+    const ids:string[]=[];
+    for(const body of requests){
+      if(!ids.length){
+        const missing=await post('clone',{...body,execution:undefined},{},400);
+        expect(missing.error.message).toContain('单票上限');
+        expect((await post('clone',body,{},400)).error.message).toContain('先进行历史模拟');
+      }
+      const {historyReview:review,publication,error}=await post('clone',body,{'X-Chives-Simulate':'3'});
+      expect(review?.allowed,body.bot+' '+(error?.message??review?.reason)).toBe(true);
+      expect(publication.duties).toContain('## 经营目标');
+      expect(publication.persona).toContain('## 价值取向');
+      if(!ids.length){
+        const stale=await post('clone',body,{'X-Chives-Reviewed':'unapproved'},400);
+        expect(stale.error.message).toContain('历史模拟确认已过期');
+      }
+      const botRoot=join(home,'bots');
+      const installed=existsSync(botRoot)?readdirSync(botRoot).filter(id=>existsSync(join(botRoot,id,'identity.json'))):[];
+      expect(installed.sort()).toEqual([...ids].sort());
+      const result=await post('clone',body,{'X-Chives-Reviewed':review.receipt});
+      expect(result.id).toBeTruthy();
+      ids.push(result.id);
+      for(const field of ['duties','persona','introduction']){
+        expect(readFileSync(join(home,'bots',result.id,field+'.md'),'utf8').trim()).toBe(publication[field]);
+      }
+    }
+    expect((await post('sync',{})).pending).toBe(0);
+    writeFileSync(join(cloneDir,'result.json'),JSON.stringify({uid,ids}),{flag:'wx'});
+  }finally{
+    app.sse.closeAll();
+    await closeServer(app.server);
+    await app.close();
+    model.mockRestore();
+    vi.unstubAllEnvs();
+  }
+},120000);

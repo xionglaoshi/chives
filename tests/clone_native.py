@@ -2,7 +2,7 @@
 from share_profiles import ROOT, profile, request
 from platform_instance import Server
 from pathlib import Path
-import os, json, subprocess, sys, tempfile, threading, time, uuid, urllib.error
+import os, json, subprocess, sys, tempfile, threading, time, uuid
 
 sys.path.insert(0,str(ROOT/'hub'))
 from test_hub import sample,digest
@@ -67,32 +67,32 @@ def run(browser=False):
         endpoint=f'http://127.0.0.1:{hub.server_port}'
         home=Path(tmp)/'client'
         try:
-            with profile(home,endpoint) as url:
-                viewer=request(url+'/api/chivesmcp/market/status')['uid']
-                expected={}
-                for i,(pkg,version) in enumerate(packages):
-                    key,recovery,event=sample(i)
-                    auth='Bearer '+key
-                    hub.market.write('/v1/devices',auth,dict(uid=event['uid'],recoveryHash=digest(recovery)))
-                    event.update(package=pkg,bot=pkg['id'])
-                    event['state'].update(name=pkg['name'],version=version)
-                    hub.market.write('/v1/events',auth,event)
-                    body=dict(uid=event['uid'],bot=event['bot'],version=version,requestId=str(uuid.uuid4()))
-                    if i==0:
-                        try:
-                            request(url+'/api/chivesmcp/market/clone',body)
-                        except urllib.error.HTTPError as e:
-                            assert e.code==400 and '单票上限' in e.read().decode()
-                        else:
-                            raise AssertionError('missing limits were accepted')
-                    body['execution']=dict(maxSinglePct=10,maxTotalPct=50,maxPositions=5)
-                    try:
-                        bot=request(url+'/api/chivesmcp/market/clone',body)['id']
-                    except urllib.error.HTTPError as e:
-                        raise AssertionError((pkg['id'],e.read().decode()[:300])) from e
-                    expected[bot]=(pkg,dict(uid=event['uid'],bot=event['bot'],version=version))
-                    print('installed',bot,flush=True)
-                assert len(expected)==len(packages)==20
+            requests=[]
+            for i,(pkg,version) in enumerate(packages):
+                key,recovery,event=sample(i)
+                auth='Bearer '+key
+                hub.market.write('/v1/devices',auth,dict(uid=event['uid'],recoveryHash=digest(recovery)))
+                event.update(package=pkg,bot=pkg['id'])
+                event['state'].update(name=pkg['name'],version=version)
+                hub.market.write('/v1/events',auth,event)
+                requests.append(dict(uid=event['uid'],bot=event['bot'],version=version,requestId=str(uuid.uuid4()),
+                                     execution=dict(maxSinglePct=10,maxTotalPct=50,maxPositions=5)))
+            # Exercise the actual preview and receipt routes without using a personal
+            # host or a live market. Reopen the resulting accounts with start.py.
+            (Path(tmp)/'cases.json').write_text(json.dumps(dict(endpoint=endpoint,requests=requests)),encoding='utf8')
+            subprocess.run(['node','node_modules/vitest/vitest.mjs','run','test/fund-install.test.ts',
+                            '-t','reviews native clones against the loopback market'],
+                           cwd=ROOT/'apps/server',check=True,timeout=160,
+                           env=dict(os.environ,CHIVES_TEST_CLONE_DIR=tmp,CALENDAR_PYTHON=sys.executable))
+            result=json.loads((Path(tmp)/'result.json').read_bytes())
+            viewer=result['uid']
+            expected={bot:(pkg,{k:body[k] for k in ('uid','bot','version')})
+                      for bot,(pkg,_),body in zip(result['ids'],packages,requests,strict=True)}
+            execution=requests[0]['execution']
+            assert len(expected)==len(packages)==20
+            keys={(viewer,bot) for bot in expected}|{(p['uid'],p['bot']) for _,p in expected.values()}
+            with profile(home,endpoint,resume_bots=keys) as url:
+                assert request(url+'/api/chivesmcp/market/status')['uid']==viewer
                 for _ in range(100):
                     rows=[x for x in request(endpoint+'/v1/bots')['bots'] if x['uid']==viewer]
                     if len(rows)==len(expected):break
@@ -109,7 +109,7 @@ def run(browser=False):
                     assert ident['ownerId']==viewer
                     accounts[bot]=ident['accountId']
                     installed=json.loads((local/'strategy/strategy.json').read_bytes())
-                    assert data['package']['strategy']['execution']==installed['execution']==body['execution']
+                    assert data['package']['strategy']['execution']==installed['execution']==execution
                     for k in ('executor','cadence','nativeParameters'):
                         assert data['package']['strategy'][k]==installed[k]==pkg['strategy'][k],(bot,k)
                 assert len(set(accounts.values()))==20
@@ -119,7 +119,6 @@ def run(browser=False):
                     draft=subprocess.check_output([os.getenv('CHIVES_TEST_BROWSER_PYTHON',sys.executable),'-B',__file__,
                                                    '--propose',url,target],text=True,timeout=65).strip()
                     uuid.UUID(draft)
-            keys={(viewer,bot) for bot in expected}|{(p['uid'],p['bot']) for _,p in expected.values()}
             cursor=request(endpoint+'/v1/health')['cursor']
             with profile(home,endpoint,resume_bots=keys) as url:
                 assert request(url+'/api/chivesmcp/market/status')['uid']==viewer
@@ -128,7 +127,7 @@ def run(browser=False):
                 for bot,(pkg,parent) in expected.items():
                     account=json.loads((home/'bots'/bot/'fund/account.json').read_bytes())['state']
                     assert account['id']==accounts[bot]
-                    assert catalog[bot]['execution']==body['execution']
+                    assert catalog[bot]['execution']==execution
                     for k in ('executor','cadence','nativeParameters'):
                         assert catalog[bot][k]==pkg['strategy'][k],(bot,k)
                 if browser:

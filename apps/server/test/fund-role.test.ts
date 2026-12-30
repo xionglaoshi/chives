@@ -41,6 +41,8 @@ it('selects complete role paragraphs and keeps old unstructured roles readable',
 });
 
 it('loads the current approved revision into real host and meeting contexts without changing the account',async()=>{
+ // An approved revision schedules a sync. Keep all fixture traffic on loopback.
+ vi.stubEnv('CHIVESMCP_HUB','http://127.0.0.1:1');
  const dir=await mkdtemp(join(tmpdir(),'chives-role-'));
  installWaveFund(dir,repoRoot);
  await mkdir(join(dir,'user/portfolio'),{recursive:true});
@@ -97,6 +99,7 @@ it('loads the current approved revision into real host and meeting contexts with
   transferActiveWatches(app.store,app.registry,new Date());
   expect(app.store.watches.get(watch.id)?.botId).toBe(bot.id);
  }finally{
+  vi.unstubAllEnvs();
   app.sse.closeAll();await closeServer(app.server);await app.close();await rm(dir,{recursive:true,force:true});
  }
 },30000);
