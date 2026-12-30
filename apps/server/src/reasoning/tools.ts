@@ -16,19 +16,23 @@ type Bar={date:string;open:number;close:number;high:number;low:number;volume:num
 const pct=(x:number)=>Math.round((x-1)*10000)/100;
 export class ResearchTools{
  readonly daily:DatabaseSync;
- constructor(readonly cache:string,readonly enabled:(group:string,id:string)=>boolean=()=>true){
+ constructor(readonly cache:string,readonly enabled:(group:string,id:string)=>boolean=()=>true,daily=join(cache,'marketdata','daily.sqlite')){
   if(!enabled('databases','daily.sqlite'))throw Error('日线数据库已停用');
-  this.daily=new DatabaseSync(join(cache,'marketdata','daily.sqlite'),{readOnly:true});
+  this.daily=new DatabaseSync(daily,{readOnly:true});
  }
  available(owner:Seat){
   return researchTools.filter(id=>this.enabled('tools',id)&&(id!=='market_breadth'||owner!=='mmo')&&(id!=='wave_detail'||owner!=='mmo'&&this.enabled('strategies','zhushenglang')&&this.enabled('mcp','strategy')));
  }
  close(){this.daily.close();}
- snapshot(now:Date,monitored?:{code:string;name:string}[],advisor=false){
+ private completedDay(now:Date){
   // Conservative simulation cutoff: only use completed sessions after the evening data load.
   const cutoff=new Date(+now-10*3600000).toISOString().slice(0,10);
   const day=this.daily.prepare('SELECT max(date) d FROM calendar WHERE date<=?').get(cutoff)?.d;
   if(typeof day!=='string')throw Error('缺交易日');
+  return day;
+ }
+ snapshot(now:Date,monitored?:{code:string;name:string}[],advisor=false){
+  const day=this.completedDay(now);
   if(monitored&&!advisor){
    const stocks=monitored.flatMap(({code,name})=>{
     const row=this.daily.prepare('SELECT close FROM bars WHERE code=? AND date=?').get(code,day);
@@ -69,6 +73,21 @@ export class ResearchTools{
   const q=requestSchema.parse(raw);
   const {day,stocks}=this.snapshot(now,owner==='mmo'||owner==='advisor'?monitored??[]:undefined,owner==='advisor');
   if(!this.available(owner).includes(q.tool)||!stocks.some(s=>s.code===q.code))throw Error('岗位或标的超出研究范围');
+  return this.calculate(q,day,stocks);
+ }
+ // Explicit symbol queries use public daily bars only. They must never import
+ // another Bot's watchlist or require the suggestion engine's rotating shortlist.
+ query(raw:unknown,now:Date){
+  const q=requestSchema.parse(raw);
+  if(!this.enabled('tools',q.tool))throw Error('研究工具已关闭');
+  if(q.tool==='wave_detail'){
+   if(!this.enabled('strategies','zhushenglang')||!this.enabled('mcp','strategy'))throw Error('主升浪策略未启用');
+   const {day,stocks}=this.snapshot(now,undefined,true);
+   return this.calculate(q,day,stocks);
+  }
+  return this.calculate(q,this.completedDay(now));
+ }
+ private calculate(q:Query,day:string,stocks?:ReturnType<ResearchTools['snapshot']>['stocks']){
   const bars=this.bars(q.code,day,q.sessions);
   const adjusted=(b:Bar)=>b.close*b.adj_factor;
   const prices=bars.map(adjusted);
@@ -89,7 +108,7 @@ export class ResearchTools{
      return {...base,groups,scope:'起止日均有有效行情的证券，按交易所分组，涨跌按复权收盘计算，成交额仅为末日。个股仅作对照，不代表宏观因果。'};
     }
     case 'wave_detail':{
-     const stock=stocks.find(s=>s.code===q.code&&s.stage!=='市场观察');
+     const stock=stocks?.find(s=>s.code===q.code&&s.stage!=='市场观察');
      if(!stock)throw Error('该证券没有当日策略快照');
      return {...base,stock};
     }
@@ -110,7 +129,7 @@ export class ResearchTools{
       positive:returns.filter(r=>r>0).length,meanPct:returns.length?+(returns.reduce((a,b)=>a+b,0)/returns.length).toFixed(3):null};
     }
     case 'compare':{
-     if(!q.peer||q.peer===q.code||!stocks.some(s=>s.code===q.peer))throw Error('需要另一只池内标的');
+     if(!q.peer||q.peer===q.code||stocks&&!stocks.some(s=>s.code===q.peer))throw Error('需要另一只可比较的标的');
      const other=this.bars(q.peer,day,q.sessions);
      const pairs=bars.flatMap(b=>{const peer=other.find(p=>p.date===b.date);return peer?[{b,peer}]:[];});
      if(pairs.length<3)throw Error('共同交易日不足');

@@ -1,3 +1,5 @@
+import {researchTools} from '../reasoning/tools.js';
+import {equityToolNames} from './bot-assets.js';
 import {creationRoute} from './creation-model.js';
 import {pathToFileURL} from 'node:url';
 import {answerPlan,numericChecks} from '../answer-plan.js';
@@ -19,10 +21,10 @@ import type {TaskRecord} from '../store/index.js';
 import type {HarnessDriver,HarnessSink,TemporaryPromptOptions} from './types.js';
 
 const names:Record<string,string>={codex:'Codex',claude:'Claude Code',opencode:'OpenCode',hermes:'Hermes',dsh:'DeepSeek Harness',codebuddy:'CodeBuddy CLI',workbuddy:'WorkBuddy',doubao:'豆包',trae:'Trae',mcp:'通用 MCP'};
-const allowedAssets=new Set(['read_skill','recall_memory','inspect_database','find_research','meeting_record',
+const allowedAssets=new Set([...equityToolNames,...researchTools,'read_skill','recall_memory','inspect_database','find_research','meeting_record',
         'read_local_document','published_valuation','portfolio_snapshot','read_user_attributes','find_user_memory',
         'read_style_cards','employee_roster','research_tools','briefing_inputs','profile_options','customer_behavior',
-        'research_call','save_report','export_research_document','remember',
+        'research_call','save_report','export_research_document','publish_research','remember',
         'delegate','delegate_wait','collaboration_review','timeline_search','memory_read','memory_write',
         'routine_create','routine_list','routine_delete',
         'watch_plan_create','watch_plan_list','watch_plan_update','watch_plan_delete','notify_user',
@@ -34,7 +36,7 @@ type Context={marketTools?:string[];workshopDir?:string;bot:string;persona:strin
 export class HostDriver implements HarnessDriver{
   readonly stateless=true;
   readonly readOnlyDelegation=true;
-  meetingContext?:(bot:BotManifest,research:boolean,files?:readonly string[])=>Context;
+  meetingContext?:(bot:BotManifest,research:boolean,files?:readonly string[],question?:string)=>Context;
   contextFor?:(bot:BotManifest,task:TaskRecord,question:string)=>Context;
   private tasks=new Map<string,TaskRecord>();
   private running=new Map<string,AbortController>();
@@ -97,7 +99,7 @@ export class HostDriver implements HarnessDriver{
       'company_consensus','company_reports','company_earnings','company_holders','convertible_bonds'];
     const extra:string[]=[];
     if(context&&agent==='codex'){
-      if(context.bot==='advisor'&&context.market&&!context.marketTools){
+      if(context.market&&!context.marketTools&&!context.env.CHIVES_MEETING_READ_ONLY){
         tools.push('chives_search_bots');
       }
       const selected=context.tools.filter(t=>allowedAssets.has(t));
@@ -377,7 +379,7 @@ export class HostDriver implements HarnessDriver{
       const context=task?this.contextFor?.(bot,task,question):undefined;
       const p=resolve(this.root,bot.persona);
       const persona=context?.persona??(p.startsWith(join(this.root,'bots')+sep)&&existsSync(p)?readFileSync(p,'utf8'):bot.role);
-      const draftHint=plan.creation&&bot.id==='advisor'?'用户明确要求设计或创建日线突破趋势 Bot 且名称和参数完整时，回复中给出 Markdown 草稿链接，例如 [核对趋势策略草稿](#/settings?tab=strategies&create=fund&name=寻势者&entry=20&exit=10&days=30)。按用户要求替换3～10个汉字的名称、突破窗口、退出均线、最长持仓三个 2 到 120 的整数交易日。链接仅带入创建会议，用户与总顾问核验后自行确认创建并公开，不得声称已执行。成交量比值降序排序，其他策略直接给出 [与总顾问设计 Bot](#/settings?tab=strategies&create=fund)，不得套用此模板。':'';
+      const draftHint=plan.creation?'用户明确要求设计或创建日线突破趋势 Bot 且名称和参数完整时，回复中给出 Markdown 草稿链接，例如 [核对趋势策略草稿](#/settings?tab=strategies&create=fund&name=寻势者&entry=20&exit=10&days=30)。按用户要求替换3～10个汉字的名称、突破窗口、退出均线、最长持仓三个 2 到 120 的整数交易日。链接仅带入创建会议，用户与总顾问核验后自行确认创建并公开，不得声称已执行。成交量比值降序排序，其他策略直接给出 [与总顾问设计 Bot](#/settings?tab=strategies&create=fund)，不得套用此模板。':'';
       const checks=plan.offline?numericChecks(question):'';
       const briefInstruction=this.choice==='dsh'
         ?'遵守指定句数与格式。估值仅解释每单位指标对应的价格与局限，不推断财报期间、回本年限或涨跌。只用题内资料，不执行命令或交易。'
@@ -403,7 +405,7 @@ export class HostDriver implements HarnessDriver{
   }
   async temporaryPrompt(bot:BotManifest,text:string,opts?:TemporaryPromptOptions){
     const research=!!opts?.meetingResearch&&!opts.meetingRecordOnly;
-    const context=(research||opts?.meetingRecordOnly)?this.meetingContext?.(bot,research,opts?.meetingFiles):undefined;
+    const context=(research||opts?.meetingRecordOnly)?this.meetingContext?.(bot,research,opts?.meetingFiles,text):undefined;
     const input=context?[context.persona,text].filter(Boolean).join('\n\n'):text;
     const timeoutMs=opts?.timeoutMs??150000;
     const deadline=AbortSignal.timeout(timeoutMs);

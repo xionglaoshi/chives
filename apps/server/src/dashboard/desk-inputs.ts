@@ -12,11 +12,11 @@ export function fields(x:unknown):Fields {return x && typeof x==='object' && !Ar
 const list=(x:unknown):Fields[]=>Array.isArray(x)?x.map(fields):[];
 const day=86400_000;
 function fileText(file:string) {return existsSync(file)?readFileSync(file,'utf8'):'';}
-export function portfolioFields(raw:unknown,id:string) {
+export function portfolioFields(raw:unknown) {
   const p=fields(raw);
   const positions=list(p.positions).map(row=>({code:String(row.code),name:String(row.name??''),
-    ...(id==='advisor'?{qty:row.qty,marketValue:row.marketValue,weight:row.weight}: {})}));
-  return {...(Array.isArray(p.positions)?{mode:'live',source:'工作台 · 用户登记的真实持仓'}:{}),positions,asOf:p.as_of??p.asOf??p.updated_at??null,...(id==='advisor'?{cash:p.cash??null}: {})};
+    qty:row.qty,marketValue:row.marketValue,weight:row.weight}));
+  return {...(Array.isArray(p.positions)?{mode:'live',source:'工作台 · 用户登记的真实持仓'}:{}),positions,asOf:p.as_of??p.asOf??p.updated_at??null,cash:p.cash??null};
 }
 
 /** Screen each input group mechanically and keep the original row offsets for follow-up. */

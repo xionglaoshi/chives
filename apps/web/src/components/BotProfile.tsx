@@ -175,7 +175,7 @@ function permissionsFor(profile: BotProfileDto): PermissionRow[] {
   const hasPaperBroker = profile.mcp.includes('paper_broker');
   const access = profile.userAccess;
   const hasPortfolio = access?.portfolio ?? profile.mcp.includes('portfolio');
-  const manager = profile.bot.type === 'fund';
+  const managed = !!access;
   return [
     {
       label: '可以委派',
@@ -184,7 +184,7 @@ function permissionsFor(profile: BotProfileDto): PermissionRow[] {
           ? '无'
           : profile.canDelegateTo.map((entry) => entry.name).join('、')
     },
-    { label: '写入范围', value: manager ? '用户资料变更由总顾问处理' : access?.canManage ? '工作目录和已授权的用户资料' : '只能写自己的工作目录' },
+    { label: '写入范围', value: managed ? (access.workspaceWrite===false?'工作目录写入已关闭':'本 Bot 的工作目录') : '只能写自己的工作目录' },
     {
       label: '代码执行',
       value:
@@ -194,7 +194,7 @@ function permissionsFor(profile: BotProfileDto): PermissionRow[] {
     },
     {
       label: '下单',
-      value: manager ? '专属策略引擎自动执行模拟订单' : hasPaperBroker ? '只有模拟盘，每次都要你批准' : '不能下单'
+      value: managed ? '会话不能下单，模拟交易仅由策略引擎执行' : hasPaperBroker ? '只有模拟盘，每次都要你批准' : '不能下单'
     },
     {
       label: '你的持仓',
@@ -202,7 +202,7 @@ function permissionsFor(profile: BotProfileDto): PermissionRow[] {
         : hasPortfolio ? '只在你问到时读取' : '读不到'
     },
     { label: '用户档案', value: profile.userAccess?.read
-      ? (profile.userAccess.canManage ? '按授权管理' : '按需只读，可提交变更申请') : '读取权限关闭' },
+      ? (profile.userAccess.canManage ? '本人确认后可更新' : '只读，修改需本人在总顾问会话确认') : '读取权限关闭' },
     {label:'宿主',value:profile.hostName||(profile.kernel==='dsh'?'DeepSeek Harness':'未报告')},
     {label:'模型',value:profile.model
       ? profile.model+(profile.modelSource==='reported'?'（最近调用）':profile.modelSource==='configured'?'（当前配置）':'')
@@ -807,7 +807,7 @@ export function BotProfile({
                   ? loading
                     ? '正在读取…'
                     : '—'
-                  : `${skills.length} 项 · 由 Chives 预置，不可修改`}
+                  : `${skills.length} 项 · 按需读取`}
               </span>
             </div>
             {skills.map((skill) => (
@@ -832,6 +832,10 @@ export function BotProfile({
                 {profile === null ? '正在读取…' : `${tools.length} 组`}
               </span>
             </div>
+            {profile?.resources&&<div className="bot-profile__row">
+              <span className="bot-profile__row-name">已启用</span>
+              <span className="bot-profile__row-body">{profile.resources.tools} 项工具 · {profile.resources.databases} 项数据资源 · {profile.resources.strategies} 套策略</span>
+            </div>}
             {tools.map((server) => {
               const info = mcpInfo(server);
               return (

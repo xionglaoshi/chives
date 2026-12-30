@@ -5,6 +5,7 @@ export interface McpInfo {
 
 /** Chinese labels for the MCP servers a bot can carry. `chives` is internal and hidden. */
 export const MCP_INFO: Record<string, McpInfo> = {
+  strategy: { name: '策略研究', description: '查看已启用策略的选股规则和研究结果' },
   cn_data: { name: 'A 股行情与财务', description: 'A 股行情、财务报表与基础数据' },
   cn_l2: { name: 'China A-Share Level-2 Archive', description: 'A 股 Level-2 十档行情、逐笔委托与逐笔成交（DuckDB 在线读取）' },
   cn_extra: { name: '分钟线与快照', description: '分钟线、盘口快照与扩展行情' },

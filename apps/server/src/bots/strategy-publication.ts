@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto';
 import {z} from 'zod';
+import {checkFundRole,renderFundRole,rolePrompt} from './fund-role.js';
 import type {FundPackage} from './fund-package.js';
 import {comparisonChart,flowChart,studyEvidence,type Evidence} from './publication-charts.js';
 
@@ -45,7 +46,7 @@ const article=z.strictObject({
     ctx.addIssue({code:'custom',message:'各段、筛选条件和文献不能重复。'});
 });
 type Article=z.infer<typeof article>;
-type PublicCopy=Pick<FundPackage,'introduction'|'guide'>;
+export type PublicCopy=Pick<FundPackage,'introduction'|'guide'|'duties'|'persona'>;
 type Ask=(text:string,signal:AbortSignal)=>Promise<string|null|undefined>;
 type Inputs={pkg:FundPackage;data:Evidence;context?:unknown;name?:string;origin?:Pick<FundPackage,'name'|'release'>};
 const headings=['盈利逻辑','选股逻辑','买入时机与策略','持仓与调仓','卖出时机与策略','创建历史与方案比较','适用边界与风险','参考文献与延伸阅读'];
@@ -99,14 +100,15 @@ export function renderGuide(info:Inputs,raw:unknown){
 // Bind the checked text to the approved decision rules, the dated trial and its comparison data.
 export type PublicationReceipt={digest:string;receipt:string;policy:string};
 export function bindPublication(pkg:FundPackage,receipt:string,policy:string):PublicationReceipt{
-  return {receipt,policy,digest:hash([pkg.strategy,pkg.guide,pkg.introduction,pkg.research,receipt,policy])};
+  return {receipt,policy,digest:hash([pkg.strategy,pkg.guide,pkg.introduction,pkg.duties,pkg.persona,pkg.research,receipt,policy])};
 }
 export function verifyPublication(pkg:FundPackage,receipt:string,policy:string,proof:PublicationReceipt|undefined){
   checkIntroduction(pkg.introduction);
+  checkFundRole(pkg);
   const titles=Array.from(pkg.guide.matchAll(/^## (.+)$/gm),m=>m[1]);
   if(!proof||proof.policy!==policy||proof.receipt!==receipt||proof.digest!==bindPublication(pkg,receipt,policy).digest||
     titles.join('|')!==headings.join('|')||pkg.guide.match(/^```svg$/gm)?.length!==2||
-    !pkg.guide.includes('延伸阅读')||!pkg.guide.includes('进入计划买入名单'))throw Error('策略详解、简介或核验依据发生变化，请重新生成并验收。');
+    !pkg.guide.includes('延伸阅读')||!pkg.guide.includes('进入计划买入名单'))throw Error('策略详解、简介、职责、人格或核验依据发生变化，请重新生成并验收。');
 }
 const stripped=(s:string)=>s.replace(/^```(?:json|markdown)?\s*|\s*```$/g,'').trim();
 const errorText=(e:unknown)=>e instanceof z.ZodError?e.issues.slice(0,4).map(i=>i.path.join('.')+' '+i.message).join('，'):
@@ -149,18 +151,26 @@ export async function writePublication(info:Inputs,ask:Ask,signal:AbortSignal,st
         try{checkIntroduction(introduction);break;}
         catch(e){if(n===2)throw e;feedback=errorText(e)+'请完整改写上一稿，避免截断。上一稿为 '+introduction.slice(0,200);}
       }
-      status('独立检查文案、交易规则与研究数据');
+      status('从策略详解编写职责说明与人格设定');
+      const roleInput=rolePrompt+'\n'+JSON.stringify({guide:proseGuide.split('## 创建历史与方案比较')[0],strategy:pkg.strategy})+'\n'+correction;
+      let role:ReturnType<typeof renderFundRole>;
+      try{role=renderFundRole(JSON.parse(await call(ask,roleInput,signal)));}
+      catch(error){
+        signal.throwIfAborted();
+        role=renderFundRole(JSON.parse(await call(ask,roleInput+'\n请逐项修正并返回完整对象。'+errorText(error).slice(0,600),signal)));
+      }
+      status('独立检查文案、职责、人格与交易规则');
       const review=z.strictObject({approved:z.boolean(),issues:z.array(z.string().max(450)).max(12)}).parse(JSON.parse(await call(ask,
         '独立审校策略文案。只返回 {"approved":true或false,"issues":["具体问题"]}，通过时 issues 为空。'+
         '逐条核对文案中的数字与分母、触发顺序、观察和计划的区别、买卖和调仓条件及依据、风格和盈利逻辑、试验对照、来源相关性、风险披露。'+
-        '简介要忠实概括详解且以我自述，口吻正式自然。允许简写，不因缺少逐项参数、账户建档细节或无关事项而拒绝。只报告可定位的错误和必要内容缺失。虚构阈值、承诺收益、用未来数据、把比较当因果或正文空泛时拒绝。\n'+
-        base+'\n文案为 '+JSON.stringify({flow:(articleDraft as Article).flow,compare:(articleDraft as Article).compare,introduction,guide:proseGuide}),signal)));
+        '核对职责六段和人格四段与该策略逐条一致，特别检查交易时序、仓位、受阻、反证、纠偏和用户问答。通用套话、抄写原文、新增权限或擅自改变规则均拒绝。简介要忠实概括详解且以我自述，口吻正式自然。允许简写，不因缺少逐项参数、账户建档细节或无关事项而拒绝。只报告可定位的错误和必要内容缺失。虚构阈值、承诺收益、用未来数据、把比较当因果或正文空泛时拒绝。\n'+
+        base+'\n文案为 '+JSON.stringify({flow:(articleDraft as Article).flow,compare:(articleDraft as Article).compare,introduction,guide:proseGuide,...role}),signal)));
       if(!review.approved||review.issues.length)throw Error(review.issues.join('，')||'语义审校未通过');
-      return {guide,introduction};
+      return {guide,introduction,...role};
     }catch(e){
       signal.throwIfAborted();
       correction='上一稿未通过，请修正。'+errorText(e).slice(0,700);
     }
   }
-  throw Error('策略详解或简介未通过验收。'+correction+' 请重新选择定稿，已有回放保留。');
+  throw Error('策略详解、简介、职责或人格未通过验收。'+correction+' 请重新选择定稿，已有回放保留。');
 }

@@ -181,6 +181,15 @@ button.bot-details-avatar:not(:disabled):is(:hover,:focus-visible) {
   border-radius: 12px;
 }
 .bot-management__body .bot-info__settings h3 { font-size: 15px; }
+.bot-management__body .bot-info__settings .markdown-document h2 {
+  margin: 16px 0 5px;
+  font-size: 14px;
+  color: var(--color-accent);
+  line-height: 1.5;
+}
+.bot-management__body .bot-info__settings .markdown-document { overflow-wrap: anywhere; }
+.bot-management__body .bot-info__settings .markdown-document p { line-height: 1.85; }
+.bot-management__body .bot-info__settings .markdown-document p + p { margin-top: 8px; }
 .bot-management__body .bot-info__settings p { margin: 0; font-size: 13px; }
 @media(max-width: 560px) {
   .bot-info__manager { width: calc(100vw - 16px); max-height: 90dvh; border-radius: 14px; }

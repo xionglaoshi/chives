@@ -248,7 +248,8 @@ export interface BotProfile {
   /** Active first, then triggered/expired/cancelled. */
   watches?: WatchDto[];
   memoryPolicy: { user: 'read' | 'none'; bot: 'read-write' | 'read' | 'none' };
-  userAccess?: {read: boolean; portfolio: boolean; canManage: boolean};
+  userAccess?: {read: boolean; portfolio: boolean; canManage: boolean; workspaceWrite?:boolean};
+  resources?: {tools:number;databases:number;strategies:number};
   fundIdentity?: {fullId:string|null;origin:string|null;parent:string|null;release:string;strategyVersion:string};
   tradingGuard: boolean;
   /** Display name: the manifest model, or the server's default route model. */

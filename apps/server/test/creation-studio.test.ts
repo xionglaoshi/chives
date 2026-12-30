@@ -122,6 +122,8 @@ it('injects the three active standards and tests signal, execution and local alt
    expect(calls.some(row=>row[5])).toBe(false);
    const chosen=await f.step('select',{key:d.recommended});
    expect(chosen.verified.key).toBe(d.recommended);
+   expect(chosen.duties).toContain('## 复盘与纠偏');
+   expect(chosen.persona).toContain('## 与用户沟通');
    expect(chosen.workbench).toMatchObject({schema:1,research:{watch:expect.any(String)},
      plans:{match:'any'},sell:{match:'any'},evidence:expect.arrayContaining(['会话引用','当前值'])});
    expect(calls.filter(row=>row[5])).toHaveLength(1);
@@ -148,6 +150,24 @@ it('blocks confirmation from any client if its accepted workbench has been inval
      revision:accepted.revision,...accepted.authorization},f.c);
    expect(result).toMatchObject({problem:expect.stringContaining('工作台规则')});
    expect(f.install).not.toHaveBeenCalled();
+ }finally{f.clear();}
+});
+it.each(['duties','persona'])('withdraws approval after a change to %s in a saved studio session',async field=>{
+ const f=fixture(500);
+ try{
+  await f.design();
+  await f.step('select',{key:'P2'});
+  const accepted=await f.step('accept',{key:'P2'});
+  const file=join(f.dir,'creation-sessions',accepted.id+'.json');
+  const stored=JSON.parse(readFileSync(file,'utf8'));
+  stored.delivery.package[field]+='越权调整规则。';
+  writeFileSync(file,JSON.stringify(stored));
+  const studio=new CreationStudio(f.dir);
+  const state=await studio.handle({action:'read',id:accepted.id},f.c);
+  expect(state).not.toHaveProperty('authorization');
+  expect(state).toMatchObject({problem:expect.any(String)});
+  await studio.handle({action:'confirm',id:accepted.id,revision:accepted.revision,...accepted.authorization},f.c);
+  expect(f.install).not.toHaveBeenCalled();
  }finally{f.clear();}
 });
 it('refuses to use a candidate account a second time as a delivery',async()=>{

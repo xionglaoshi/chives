@@ -30,12 +30,12 @@ it('installs, protects Bot definitions, invokes, revokes and removes a private M
   const entry=await resp.json();
   expect(entry.tools).toContain('profile_get');
   expect((await stat(join(data,'secrets','mcp-connections.json'))).mode&0o777).toBe(0o600);
-  let state=await get(); expect(JSON.stringify(state)).not.toContain('fixture-secret');
-  expect(state.connections[0].bots).toEqual(['总顾问']);
+  const state=await get(); expect(JSON.stringify(state)).not.toContain('fixture-secret');
+  expect(state.connections[0].bots).toEqual(registry.list().map(bot=>bot.name));
   const {profile,options}=await (await fetch(assets)).json();
   expect(options.mcp).toContain(entry.id);expect(profile.mcp).toContain(entry.id);
   expect((await fetch(assets,{method:'PUT',headers,body:JSON.stringify(profile)})).status).toBe(403);
-  expect((await get()).connections[0].bots).toEqual(['总顾问']);
+  expect((await get()).connections[0].bots).toEqual(registry.list().map(bot=>bot.name));
   const market=async()=>(await (await fetch(url+'/api/settings/desk/data-market',{headers})).json()).connections;
   expect(await market()).toContainEqual(expect.objectContaining({id:entry.id,enabled:true}));
   const prefsUrl=url+'/api/settings/desk/prefs';
@@ -80,7 +80,6 @@ it('installs, protects Bot definitions, invokes, revokes and removes a private M
   for(const bot of registry.list()){
    const {profile}=await (await fetch(url+'/api/bots/'+bot.id+'/assets')).json();
    const [bridge]=mountConnections(data,profile.mcp);
-   if(bot.id!=='advisor'&&bot.strategies?.length){expect(bridge).toBeUndefined();continue;}
    expect(bridge?.name).toBe(entry.id);
    const session=await connect({command:bridge!.command,args:bridge!.args,env:{}});
    try{
@@ -104,7 +103,7 @@ it('installs, protects Bot definitions, invokes, revokes and removes a private M
   expect((await post({action:'set-global',group:'sources',id:entry.id,enabled:false})).status).toBe(200);
   const enabled=await (await post({action:'toggle',id:entry.id,revision:disabled.revision,enabled:true})).json();
   expect(await market()).toContainEqual(expect.objectContaining({id:entry.id,enabled:true}));
-  expect((await get()).connections[0].bots).toEqual(['总顾问']);
+  expect((await get()).connections[0].bots).toEqual(registry.list().map(bot=>bot.name));
   expect((await post({action:'delete',id:state.official[0]})).status).toBe(404);
   vi.stubEnv('CHIVES_MCP_POLICY','approved');
   expect((await get()).connections).toEqual([]);

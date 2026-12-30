@@ -10,6 +10,7 @@ import {installed as connections} from '../settings/mcp-connections.js';
 export const localTools = ['read_skill','save_report','recall_memory','remember','inspect_database','find_research'];
 const equityTools: Record<string,{label:string;bots:string[]}> = JSON.parse(
   readFileSync(resolve(import.meta.dirname,'../../../../config/equity-tools.json'),'utf8'));
+export const equityToolNames=Object.keys(equityTools);
 export const researchServers = ['cn_market','cn_research','cn_extra','cn_l2','tavily','scrape','strategy'];
 export interface AssetProfile {
   skillMode?: 'all' | 'selected';
@@ -40,15 +41,16 @@ export function assetOptions(data: string, bot: BotManifest, catalog: BotCatalog
   const installed = ['data','user-data'].some(name=>resolve(data) === resolve(import.meta.dirname,'../../../../'+name));
   const bundled = installed ? ['strategy-results','market-monitor'].filter(id => existsSync(join(data,'../runtime',
     id==='strategy-results'?'strategy-hub/strategy.sqlite':'market/market.db'))) : [];
-  const selectable = bot.id === 'advisor'
+  const shared=bot.id==='advisor'||!!bot.strategies?.length;
+  const selectable = shared
     ? catalog.mcp.filter(name=>name!=='paper_broker'&&name!=='portfolio')
     : bot.persona === 'bots/_shared/specialist.md'
     ? catalog.mcp.filter(name=>name!=='paper_broker'||bot.trading_guard)
     : [...new Set([...bot.mcp,...researchServers.filter(s=>catalog.mcp.includes(s))])];
-  const builtin=builtinAssets(bot.id);
+  const builtin=builtinAssets(shared?'advisor':bot.id);
   const external=connections(data);
   return {skills:catalog.skills, mcp:[...new Set([...selectable,...builtin.mcp,...external.map(e=>e.id)])],
-    tools:[...deskTools(bot.id),...localTools,...builtin.tools,...(bot.id==='advisor'?['read_local_document']:[]),...(bot.id==='research'?['publish_research']:[]),...Object.keys(equityTools)], toolNames:{...deskDescriptions,read_local_document:'读取本机文档',write_local_document:'写入本机文档',read_user_attributes:'读取客户属性',find_user_memory:'查找长期记忆',propose_user_attribute:'拟定属性变更',propose_customer_note:'拟定客户记忆变更','chives-databases':'全部 Chives 数据库（只读）',...Object.fromEntries(external.map(e=>[e.id,e.name+(e.enabled?'':'（已停用）')])),find_research:'查询团队的市场研究',publish_research:'发布共享市场研究',...Object.fromEntries(Object.entries(equityTools).map(([k,v])=>[k,v.label]))}, databases:['bot-library',...(bot.id==='advisor'?['chives-databases']:[]),...bundled,...files]};
+    tools:[...deskTools(shared?'advisor':bot.id),...localTools,...builtin.tools,...(shared?['read_local_document']:[]),...(shared||bot.id==='research'?['publish_research']:[]),...Object.keys(equityTools)], toolNames:{...deskDescriptions,read_local_document:'读取本机文档',write_local_document:'写入本机文档',read_user_attributes:'读取客户属性',find_user_memory:'查找长期记忆',propose_user_attribute:'拟定属性变更',propose_customer_note:'拟定客户记忆变更','chives-databases':'全部 Chives 数据库（只读）',...Object.fromEntries(external.map(e=>[e.id,e.name+(e.enabled?'':'（已停用）')])),find_research:'查询团队的市场研究',publish_research:'发布共享市场研究',...Object.fromEntries(Object.entries(equityTools).map(([k,v])=>[k,v.label]))}, databases:['bot-library',...(shared?['chives-databases']:[]),...bundled,...files]};
 }
 export function assets(data: string, bot: BotManifest): AssetProfile {
   const p=assetPaths(data,bot.id);

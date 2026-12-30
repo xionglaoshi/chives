@@ -13,7 +13,7 @@ export type Fact={id:string; at:string; text:string; url?:string; story?:string}
 export type Brief={facts:Fact[]; context:unknown};
 export type ModelCall=(role:Role|'editor',instructions:string,input:unknown)=>Promise<unknown>;
 export type History={origin?:string;id:string;bot:string;title:string;body:string;subject:string;angle:string;claim?:string;facts:Fact[];at:string;slot?:number;schedule?:string};
-type Options={roster?:()=>{id:string,name:string,role:string}[];allowed?:(role:string,group:string,id:string)=>boolean;store:Store;repo:string;now:()=>Date;active:(role:Role)=>boolean;
+type Options={daily?:string;roster?:()=>{id:string,name:string,role:string}[];allowed?:(role:string,group:string,id:string)=>boolean;store:Store;repo:string;now:()=>Date;active:(role:Role)=>boolean;
   brief:(bot:Role,at:Date)=>Promise<Brief>; call:ModelCall;persona:(bot:Role)=>string;
   notifications:NotificationService;bus:EventBus; dailyLimit?:number; advisorHourly?:boolean};
 export const beijingDay=(at:Date)=>new Date(at.getTime()+8*3600000).toISOString().slice(0,10);
@@ -94,7 +94,7 @@ export class ThinkingEngine{
    const fresh=facts.filter(f=>Date.parse(f.occurred)>Date.parse(sent[0]?.at??start)&&!db.prepare('SELECT 1 FROM reasoning_facts WHERE json_extract(data,\'$.text\')=?').get(f.text));
    if(!hourly&&slot>3&&!fresh.length)continue;
    db.prepare('INSERT INTO reasoning_budget VALUES(?,?,1,?) ON CONFLICT(day,owner) DO UPDATE SET attempts=attempts+1,at=excluded.at').run(day,owner,+now);
-   const tools=new ResearchTools(o.cache,(group,id)=>(o.allowed?.(owner,group,id)??true)&&!(o.store.settings.get<string[]>('capabilities/disabled-v1')??[]).includes(group+'/'+id));
+   const tools=new ResearchTools(o.cache,(group,id)=>(o.allowed?.(owner,group,id)??true)&&!(o.store.settings.get<string[]>('capabilities/disabled-v1')??[]).includes(group+'/'+id),o.daily);
    try{
     const feedback=db.prepare(`SELECT c.assignment,e.data FROM reasoning_events e JOIN reasoning_cases c ON c.id=e.case_id
      WHERE c.owner=? AND e.kind='archived' AND e.at>=? ORDER BY e.seq DESC LIMIT 8`).all(owner,start);

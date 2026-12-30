@@ -8,7 +8,7 @@ import {buildCatalog,loadBots,botSkillsDir} from '../src/bots/index.js';
 import {CapabilityCenter} from '../src/harness/capability-center.js';
 import {closeServer,listen,repoRoot,testConfig} from './support.js';
 
-it('inherits six shared groups for the advisor and limits the fund manager to strategy and user read and proposal tools',async()=>{
+it('shares six enabled capability groups with the fund manager including research and reminders',async()=>{
  const data=await mkdtemp(join(tmpdir(),'chives-shared-'));
  const real=loadBots(officialFixtureBots(),buildCatalog(repoRoot));
  const bots=real.list(),registry=real;
@@ -26,10 +26,10 @@ it('inherits six shared groups for the advisor and limits the fund manager to st
   expect(original.mcp).not.toContain('portfolio');
   const groups={skills:original.skills[0],tools:'propose_user_attribute',databases:'daily.sqlite',strategies:'zhushenglang',mcp:'profile',sources:'cn_market'};
   const fund=await profile('wave_fund');
-  expect(fund).toMatchObject({mcp:expect.arrayContaining(['strategy','cn_market']),strategies:['zhushenglang'],databases:[],sources:expect.arrayContaining(['cn_market','cn_l2'])});
+  for(const group of Object.keys(groups))expect(fund[group]).toEqual(original[group]);
   expect(fund.tools).toEqual(expect.arrayContaining(['read_user_attributes','remember','recall_memory']));
   expect(fund.tools).toContain('propose_user_attribute');
-  expect(fund.tools).not.toContain('routine_create');
+  expect(fund.tools).toEqual(expect.arrayContaining(['routine_create','inspect_database','watch_plan_create','save_report','read_skill']));
   for(const [group,id] of Object.entries(groups))expect(original[group]).toContain(id);
   expect((await toggle('tools','not-registered',false)).status).toBe(400);
   for(const [group,id] of Object.entries(groups))expect((await toggle(group,id,false)).status).toBe(200);
@@ -37,7 +37,7 @@ it('inherits six shared groups for the advisor and limits the fund manager to st
    const p=await profile(bot.id);
    for(const [group,id] of Object.entries(groups))expect(p[group]).not.toContain(id);
    expect(p.mcp).not.toContain('cn_market');
-   if(bot.id!=='advisor')expect(p.mcp).not.toContain('strategy');
+   expect(p.mcp.includes('strategy')).toBe(p.strategies.length>0);
    expect(await readdir(botSkillsDir(data,bot.id))).not.toContain(groups.skills);
    expect((await fetch(base+'/api/strategies/zhushenglang/pools?botId='+bot.id)).status).toBe(403);
   }
@@ -62,6 +62,6 @@ it('preserves narrower saved permissions when a strategy is assigned',async()=>{
   expect(effective.tools).toEqual(['portfolio_snapshot','read_user_attributes']);
   expect(effective.mcp).toEqual([]);
   expect(effective.sources).toEqual([]);
-  expect(effective.strategies).toEqual(['zhushenglang']);
+  expect(effective.strategies).toEqual(center.active().strategies);
  }finally{await app.close();await rm(data,{recursive:true,force:true});}
 });

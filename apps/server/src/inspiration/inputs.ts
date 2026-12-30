@@ -42,7 +42,7 @@ export function liveBriefs(o:SourceOptions){
       context.attributes=o.archive.attributes(relevant[bot]??['primary_investment_goal']);
       try{context.instructions=readFileSync(join(o.data,'user/preferences/instructions.md'),'utf8').slice(-1300);}catch{/* no user instructions */}
     }
-    const holdings=portfolio?portfolioFields(await once('ledger',o.ledger).catch(()=>null),bot):null;
+    const holdings=portfolio?portfolioFields(await once('ledger',o.ledger).catch(()=>null)):null;
     const watch=portfolio?o.watchlist():[];
     context.positions=holdings;context.watchlist=watch.map(({name,code})=>({name,code}));
     const pool=[...new Map([...(holdings?.positions??[]),...watch].map(p=>[p.code,{code:p.code,name:p.name}])).values()];

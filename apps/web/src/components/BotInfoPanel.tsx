@@ -73,7 +73,8 @@ export function BotInfoPanel({bot,onQuoteFund,onDismissDetails,onUpdate,onOpenDe
     role:string; introduction?:string; hasResearch?:boolean; hasIntroVideo?:boolean; editable?:boolean; exportable?:boolean; strategyGuide?:{id:string;title:string;markdown:string};
   }}>();
   const profileCopy=profileResult?.id===bot.id?profileResult.data:undefined;
-  const role=profileCopy?.role??'';
+  const [duties,setDuties]=useState<string>();
+  const role=duties??profileCopy?.role??'';
   const [persona,setPersona]=useState<string>();
   const [error,setError]=useState('');
   const [videoError,setVideoError]=useState(false);
@@ -94,9 +95,16 @@ export function BotInfoPanel({bot,onQuoteFund,onDismissDetails,onUpdate,onOpenDe
     setOpen(true);
     setError('');
     setPersona(undefined);
-    void desk<{persona:string}>('bot-persona'+query).then(row=>setPersona(row.persona))
-      .catch(()=>setError('暂时无法读取人格设定。'));
+    setDuties(undefined);
   }
+  useEffect(()=>{
+    if(!open)return;
+    let active=true;
+    void desk<{persona:string;duties?:string}>('bot-persona'+query).then(row=>{
+      if(active){setPersona(row.persona);setDuties(row.duties);}
+    }).catch(()=>{if(active)setError('暂时无法读取人格设定。');});
+    return ()=>{active=false;};
+  },[open,query]);
   useEffect(()=>{
     if(onDismissDetails&&!management.current?.open)openDetails();
   },[bot.id,!!onDismissDetails]);
@@ -158,7 +166,7 @@ export function BotInfoPanel({bot,onQuoteFund,onDismissDetails,onUpdate,onOpenDe
           managementIntro={<div className="bot-info__settings">
             <section aria-labelledby="bot-management-role">
               <h3 id="bot-management-role">职责说明</h3>
-              <p>{role||bot.role}</p>
+              <MarkdownDocument>{role||bot.role}</MarkdownDocument>
             </section>
             <section aria-labelledby="bot-management-persona">
               <h3 id="bot-management-persona">人格设定</h3>

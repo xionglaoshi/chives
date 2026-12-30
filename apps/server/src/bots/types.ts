@@ -92,9 +92,9 @@ export const INVESTMENT_DIRECTOR_ID = 'advisor';
 export const HOLDINGS_READER_IDS: ReadonlySet<string> = new Set([WATCH_TRADER_ID]);
 export const WATCH_REFERRAL = '请到总顾问会话设置盯盘提醒。';
 
-/** Watch-plan tools are reserved for the designated trading desk. */
-export function botHasWatches(bot: Pick<BotManifest, 'id' | 'panels' | 'watches'>): boolean {
-  return bot.id === WATCH_TRADER_ID && (bot.watches === true || (bot.panels ?? []).includes('watches'));
+/** Each fund owns its own plans. Shared technical alerts still use the same desk. */
+export function botHasWatches(bot: Pick<BotManifest, 'id' | 'panels' | 'watches' | 'strategies'>): boolean {
+  return bot.id===WATCH_TRADER_ID ? bot.watches===true||!!bot.panels?.includes('watches') : !!bot.strategies?.length;
 }
 
 export interface BotCatalog {

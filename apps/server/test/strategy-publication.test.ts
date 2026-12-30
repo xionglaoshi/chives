@@ -23,11 +23,16 @@ it('writes the guide before the bio, rewrites without truncating and reviews the
   if(prompts.length===2)return profileText+'不能截断这段过长的说明文字。';
   return publicationReply(q);
  },new AbortController().signal);
- expect(prompts).toHaveLength(4);
+ expect(prompts).toHaveLength(5);
  expect(prompts[0]).toMatch(/^撰写策略详解/);
  expect(prompts[1]).toContain('## 参考文献与延伸阅读');
  expect(prompts[2]).toContain('请完整改写');
- expect(prompts[3]).toContain(profileText);
+ expect(prompts[3]).toMatch(/^编写基金 Bot 职责与人格/);
+ expect(prompts[3]).toContain('## 买入时机与策略');
+ expect(prompts[3]).not.toContain('<svg');
+ expect(prompts[4]).toContain(profileText);
+ expect(prompts[4]).toContain('## 执行纪律');
+ expect(prompts[4]).toContain('## 持仓与调仓');
  expect(copy.introduction).toBe(profileText);
  expect(copy.guide.match(/^## /gm)).toHaveLength(8);
  expect(copy.guide).toContain('8.00%，回撤 10.00%');
@@ -35,7 +40,7 @@ it('writes the guide before the bio, rewrites without truncating and reviews the
  expect(copy.guide).toContain('延伸阅读 · [Piotroski');
  const pkg={...info.pkg,...copy},proof=bindPublication(pkg,'a','b');
  verifyPublication(pkg,'a','b',proof);
- for(const changed of [{guide:pkg.guide+'变动'},{introduction:profileText.replace('财务','经营').replace('年报','月报')},
+ for(const changed of [{guide:pkg.guide+'变动'},{duties:pkg.duties+'改动。'},{persona:pkg.persona+'改动。'},{introduction:profileText.replace('财务','经营').replace('年报','月报')},
   {strategy:{...pkg.strategy,title:'另一策略'}}]){
   expect(()=>verifyPublication({...pkg,...changed},'a','b',proof)).toThrow();
  }
@@ -73,14 +78,14 @@ it('denies failed reviews, malformed drafts and interruptions without returning 
  await expect(writePublication(info,async(q)=>{abort.abort(new Error('停止'));return publicationReply(q);},abort.signal)).rejects.toThrow('停止');
 });
 
-it('installs the reviewed clone text atomically and preserves the source identity and rules',()=>{
+it('installs the reviewed clone text atomically and preserves the source identity and rules',async()=>{
  const root=mkdtempSync(join(tmpdir(),'chives-copy-'));
  try{
    const pkg=info.pkg,source={id:pkg.id,publisherId:'chives',release:pkg.release,digest:fundPackageDigest(pkg)};
    const guide=renderGuide({...info,name:'新观察员',origin:pkg},articleFixture());
    expect(guide).toContain('参考了「寻势者」的 1.0.0 版');
    expect(guide).toContain('原策略列明的来源 · [规则](https://example.com/rules)');
-   const context={installationRoot:root,ownerId:'local',reservedNames:[],reservedIds:[],publication:{guide,introduction:profileText},
+   const context={installationRoot:root,ownerId:'local',reservedNames:[],reservedIds:[],publication:{...(await writePublication(info,async q=>publicationReply(q),new AbortController().signal)),guide,introduction:profileText},
      provenance:{origin:source,parent:source},now:new Date('2026-12-10T10:00:00Z')};
    const req={requestId:randomUUID(),package:pkg,name:'新观察员'};
    const identity=existingFund(req,context);
@@ -90,6 +95,10 @@ it('installs the reviewed clone text atomically and preserves the source identit
    expect(readBotGuide(installed)).toBe(guide);
    expect(readFileSync(join(installed.paths.root,'introduction.md'),'utf8')).toBe(profileText);
    expect(installed.revisions.active().strategy).toEqual(pkg.strategy);
+   for(const key of ['duties','persona'] as const){
+     expect(installed[key]).toBe(context.publication[key]);
+     expect(readFileSync(join(installed.paths.root,key+'.md'),'utf8')).toBe(context.publication[key]);
+   }
    expect(existingFund(req,context)).toEqual(identity);
    expect(installed.revisions.history()).toHaveLength(1);
  }finally{rmSync(root,{recursive:true,force:true});}

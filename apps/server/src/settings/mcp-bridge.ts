@@ -36,4 +36,7 @@ server.setRequestHandler(CallToolRequestSchema,async (request,ctx)=>{
   return result;
 });
 server.onclose=()=>{void upstream?.then(c=>c.close()).catch(()=>{});};
+// A parent finishing a task closes stdin. Release the upstream process on EOF
+// instead of keeping it alive until the parent's forced shutdown timeout.
+process.stdin.once('end',()=>{void server.close().catch(()=>{});});
 await server.connect(new StdioServerTransport());

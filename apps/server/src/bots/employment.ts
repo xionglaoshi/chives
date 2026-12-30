@@ -10,13 +10,17 @@ const key = 'bots.hired.v1';
 export function transferActiveWatches(store: Store, registry: BotRegistry, now: Date): void {
   const mmo = registry.get(WATCH_TRADER_ID);
   if (!mmo || !botHasWatches(mmo)) return;
-  const plan = store.db.prepare("SELECT id FROM watches WHERE status='active' AND bot_id<>? AND expires_at>?").all(mmo.id, now.toISOString());
+  const plan = store.db.prepare("SELECT DISTINCT bot_id FROM watches WHERE status='active' AND bot_id<>? AND expires_at>?")
+    .all(mmo.id,now.toISOString()).map(row=>String(row.bot_id)).filter(id=>{
+      const bot=registry.get(id);
+      return !bot||!botHasWatches(bot);
+    });
   if (!plan.length) return;
   // Persist the successor's employment before transferring plans. A failed transfer can be retried.
   const prior = store.settings.get<string[]>(key) ?? [DEFAULT_ENTRY_BOT_ID];
   if (!prior.includes(mmo.id)) store.settings.set(key, [...prior, mmo.id]);
-  store.db.prepare("UPDATE watches SET bot_id=? WHERE status='active' AND bot_id<>? AND expires_at>?")
-    .run(mmo.id, mmo.id, now.toISOString());
+  const transfer=store.db.prepare("UPDATE watches SET bot_id=? WHERE status='active' AND bot_id=? AND expires_at>?");
+  for(const id of plan)transfer.run(mmo.id,id,now.toISOString());
 }
 const selection = z.object({
   expected: z.record(z.string(), z.boolean()),

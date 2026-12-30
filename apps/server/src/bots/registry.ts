@@ -89,7 +89,9 @@ export class BotRegistry {
     this.ordered = manifests.map(manifest=>manifest.id===DEFAULT_ENTRY_BOT_ID
       ? {...manifest,strategies:[...new Set(managers.flatMap(bot=>bot.strategies??[]))],
         can_delegate_to:[...new Set([...manifest.can_delegate_to,...managers.map(bot=>bot.id)])]}
-      : manifest).sort((left, right) => rank(left) - rank(right));
+      : manifests.some(m=>m.id===DEFAULT_ENTRY_BOT_ID)&&managers.includes(manifest)
+        ? {...manifest,can_delegate_to:[...new Set([...manifest.can_delegate_to,DEFAULT_ENTRY_BOT_ID,...managers.map(m=>m.id)])].filter(id=>id!==manifest.id)}
+        : manifest).sort((left, right) => rank(left) - rank(right));
     this.byId = new Map(this.ordered.map((manifest) => [manifest.id, manifest]));
     this.personas = personas;
     this.sharedRules = sharedRules;
@@ -105,7 +107,14 @@ export class BotRegistry {
       can_delegate_to:[...new Set([...advisor.can_delegate_to,manifest.id])],
     } : undefined;
     if (next) this.originalTargets.set(next.id, next.can_delegate_to.filter(id=>!this.customIds.has(id)));
-    this.ordered=[...this.ordered.map(bot=>next&&bot.id===next.id?next:bot),manifest];
+    const targets=next?next.can_delegate_to.filter(id=>!this.customIds.has(id)&&id!==manifest.id&&this.byId.get(id)?.strategies?.length):[];
+    this.ordered=[...this.ordered.map(bot=>{
+      if(next&&bot.id===next.id)return next;
+      if(!targets.includes(bot.id))return bot;
+      const can_delegate_to=[...new Set([...bot.can_delegate_to,manifest.id])];
+      this.originalTargets.set(bot.id,can_delegate_to.filter(id=>!this.customIds.has(id)));
+      return {...bot,can_delegate_to};
+    }),next?{...manifest,can_delegate_to:[...new Set([...manifest.can_delegate_to,next.id,...targets])]}:manifest];
     this.byId=new Map(this.ordered.map(bot=>[bot.id,bot]));
     this.personas=new Map([...this.personas,[manifest.id,persona]]);
   }
@@ -155,8 +164,8 @@ export class BotRegistry {
   }
 
   /** Shared rules first, then the effective Bot persona. */
-  personaText(id:string):string {
-    return `${this.sharedRules.trimEnd()}\n\n${this.roleText(id).trimEnd()}\n`;
+  personaText(id:string,role=this.roleText(id)):string {
+    return `${this.sharedRules.trimEnd()}\n\n${role.trimEnd()}\n`;
   }
 
   /** First body paragraph of this bot's persona, excluding headings. */

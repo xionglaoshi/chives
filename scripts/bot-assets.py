@@ -140,6 +140,11 @@ def recall_memory(query: str = '') -> dict:
 def inspect_database(database: str, table: str = '', limit: int = 10) -> dict:
     """列出 SQLite 表或抽样读表。传 chives-databases 枚举已授权的业务数据库，再传返回的数据库名。"""
     selected_dbs = profile.get('databases',['bot-library'])
+    runtime = data.parent/'runtime'
+    cache = data.parent/'public-data/mechanical-cache'
+    daily = runtime/'marketdata/daily.sqlite'
+    if not daily.is_file():
+        daily = cache/'marketdata/daily.sqlite'
     stores = {}
     if (shared or bot == 'advisor') and 'chives-databases' in selected_dbs:
         from ceo_documents import databases
@@ -151,23 +156,22 @@ def inspect_database(database: str, table: str = '', limit: int = 10) -> dict:
                       or (k.startswith('runtime/market/') and 'market-monitor' in selected_dbs)
                       or (k.startswith('runtime/strategy-hub/') and 'strategy-results' in selected_dbs)}
             if 'daily.sqlite' in selected_dbs:
-                daily=data.parent/'public-data/mechanical-cache/marketdata/daily.sqlite'
                 if daily.is_file() and daily.resolve()==daily:
                     stores['daily.sqlite']=daily
         if database in ('','chives-databases'):
             return {'databases':sorted(stores)}
     if shared and database == 'daily.sqlite' and 'daily.sqlite' in selected_dbs:
-        stores['daily.sqlite']=data.parent/'public-data/mechanical-cache/marketdata/daily.sqlite'
+        stores['daily.sqlite']=daily
     if database not in selected_dbs and database not in stores:
         raise ValueError('本 Bot 未选择此库')
     folder=data/'library'
     installed=Path(__file__).resolve().parents[1]
     stores['bot-library']=library
-    market_monitor=data.parent/'public-data/mechanical-cache/market/market.db'
+    market_monitor=runtime/'market/market.db'
+    if not market_monitor.is_file():
+        market_monitor=cache/'market/market.db'
     if market_monitor.is_file():
         stores['market-monitor']=market_monitor
-    elif data in (installed/'data',installed/'user-data'):
-        stores['market-monitor']=installed/'runtime/market/market.db'
     if data in (installed/'data',installed/'user-data'):
         stores['strategy-results']=installed/'runtime/strategy-hub/strategy.sqlite'
     path=stores.get(database,folder/database)
@@ -480,14 +484,41 @@ if shared or bot in {'advisor', 'wave_fund'}:
         return internal_call('user/propose-note',dict(destination=destination,text=text,quote=quote,reason=reason))
 
 
+if shared and policy.get('databaseRead', True) and 'daily.sqlite' in profile.get('databases', ()):
+    def register_indicator(name, description):
+        def calculate(code: str, sessions: int = 20) -> dict:
+            return internal_call('research/'+name, dict(code=code, sessions=sessions))
+        server.tool(name=name, description=description+'。输入股票代码，窗口为最近 3 至 60 个已完成交易日。')(calculate)
+
+    for name, description in {
+        'daily_window': '查询区间复权涨跌及最近五根日线',
+        'drawdown': '计算区间最大回撤和当前距峰值的回撤',
+        'volume_profile': '比较最新成交量与此前日均量',
+        'breakout_history': '核对突破五日高点后下一日的历史表现',
+        'market_breadth': '按个股交易窗口统计各交易所涨跌家数',
+        'wave_detail': '读取该股已通过覆盖检查的主升浪快照'
+    }.items():
+        register_indicator(name, description)
+
+    @server.tool()
+    def compare(code: str, peer: str, sessions: int = 20) -> dict:
+        """对比两只股票在共同交易日的复权涨跌。窗口 3 至 60 个交易日。"""
+        return internal_call('research/compare',dict(code=code, peer=peer, sessions=sessions))
+
+
 if shared and 'fund_revision' in profile.get('tools', ()):
     @server.tool()
-    def fund_revision(action: str = 'read', base: str = '', quote: str = '', reason: str = '', edits: dict | None = None) -> dict:
-        """基金经理本人收到策略建议或调整要求时，先 read 查本 Bot 的基准和规则，再 propose。
+    def fund_revision(action: str = 'read', base: str = '', quote: str = '', reason: str = '', edits: dict | None = None, bot_id: str = '') -> dict:
+        """每个 Bot 都能用 read 和 bot_id 查看在岗基金的规则与职责。仅可在本基金的直接会话内先 read 再 propose。
         quote 逐字引用本轮用户提出的微调要求。edits 只接受 persona、guide、reviewFocus、
         nativeParameters、mechanical、composite。单独提交可执行策略假设，记录预期效果和淘汰条件。返回提案号，说明系统将独立模拟，验证盈利改善后才自动应用于虚拟盘。人格修改另提草案由用户确认。
         对话无权批准、生效、写账本或指定个股买卖。"""
         body = {'action': action}
+        if bot_id:
+            if action != 'read' and bot_id != bot:
+                raise ValueError('只能对本基金提交版本提案')
+            if action == 'read':
+                body['botId'] = bot_id
         if action == 'propose':
             body.update(base=base, quote=quote, reason=reason, edits=edits)
         return internal_call('fund/revision', body)

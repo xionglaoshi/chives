@@ -105,14 +105,19 @@ function state(s:Session,c:Options){
 
   const d=response(s.draft);
   const chosen=s.final;
+  let publicationIssue='';
+  if(s.delivery&&chosen){
+    try{verifyPublication(s.delivery.package,chosen.trial.receipt,s.policy.digest,s.publication);}
+    catch{publicationIssue='定稿资料不完整或已变化，请重新选择版本并核验。';}
+  }
   return {...d,mode:s.intake??d.mode,report:s.report,parentReport:s.parentReport,hasBrief:!!s.brief,policy:s.policy,recommended:s.recommended,verified:chosen?summary(chosen):undefined,profile:s.draft.profile,manual:s.manual,stage:s.stage,stages:s.stageHistory,minutes:s.minutes,
     busy:!!s.busy,status:s.status,model:s.model,goals:s.goals,group:s.group,round:s.round,
-    problem:s.problem||(blocker?undefined:d.problem),sourceReport:s.source,
+    problem:s.problem||publicationIssue||(blocker?undefined:d.problem),sourceReport:s.source,
     capability:minute?{...minute,compiled:!!rule,canDraft}:undefined,
     versions:s.versions.map(summary),reference:s.reference,best:s.best,selected:s.selected,accepted:s.accepted,ended:s.ended,
     board:s.board,marketConfirmed:s.marketConfirmed,committing:s.committing,research:s.research.map(r=>({round:r.round,label:r.label,study:r.trial.study,allowed:r.trial.allowed,
       total:r.trial.allowed?metrics(r.trial).total:null,reason:r.trial.reason})),
-    ...(s.delivery&&chosen&&s.workbenchDigest===workbenchDigest(s.delivery.package)?{workbench:workbenchPreview(s.delivery.package),publishedGuide:s.delivery.package.guide,authorization:{digest:digest(s.delivery.package),receipt:chosen.trial.receipt,
+    ...(!publicationIssue&&s.delivery&&chosen&&s.workbenchDigest===workbenchDigest(s.delivery.package)?{workbench:workbenchPreview(s.delivery.package),publishedGuide:s.delivery.package.guide,duties:s.delivery.package.duties,persona:s.delivery.package.persona,authorization:{digest:digest(s.delivery.package),receipt:chosen.trial.receipt,
       study:s.delivery.package.research?.trials.length}}:{})};
 }
 const parse=(raw:string|null)=>JSON.parse((raw??'').slice(raw?.indexOf('{'),(raw?.lastIndexOf('}')??-1)+1));

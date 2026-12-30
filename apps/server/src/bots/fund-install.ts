@@ -1,3 +1,4 @@
+import {buildCatalog} from './catalog.js';
 import {planText} from '../strategies/selection-plan.js';
 import {creationPolicy} from './creation-policy.js';
 import {requireReplay} from '../strategies/creation-history.js';
@@ -14,7 +15,7 @@ import { prepareWorkspace } from '../deliverables/workspace.js';
 import { appliedFundRule, fundRuleVersions, localTime, WaveFund } from '../strategies/fund.js';
 import { parseBotManifest } from './manifest.js';
 import { FundRevisionStore } from './fund-revisions.js';
-import { fundExecutor, fundStrategySchema } from '../strategies/catalog.js';
+import { fundStrategySchema } from '../strategies/catalog.js';
 import { currentFundPackageFormat, fundFullId, fundIdentitySchema, fundMarketReferenceSchema, fundPackageDigest, fundPackageSchema, fundSourceSchema, type FundIdentity, type FundPackage } from './fund-package.js';
 import { availableFundId, fundBotPaths, isLocalFundId } from './fund-paths.js';
 import {prepareFundInstanceFiles, verifyFundInventory} from './fund-instance-files.js';
@@ -41,7 +42,7 @@ const ownerClaimSchema=z.strictObject({
 });
 
 export interface FundInstallContext {
-  publication?:Pick<FundPackage,'guide'|'introduction'>;
+  publication?:import('./strategy-publication.js').PublicCopy;
   historicalClose?:import('../strategies/fund.js').FundDay[];
   selections?:SelectionFrame[];
   workshopSource?:{pkg:FundPackage;publisherId:string};
@@ -125,7 +126,11 @@ export function readInstalledFund(installationRoot: string, id: string) {
   ].join('\n\n')+'\n\n':'';
   const guide=changed?['## 当前生效的交易规则','本机策略已换版。以下参数优先于原说明中的示例和阈值。',
     '```json\n'+JSON.stringify(parameters,null,2)+'\n```','## 策略说明',activePackage.guide].join('\n\n'):activePackage.guide;
-  if(!identity.legacy)publishStrategyFile(paths.root,'introduction.md',activePackage.introduction);
+  if(!identity.legacy){
+    publishStrategyFile(paths.root,'introduction.md',activePackage.introduction);
+    publishStrategyFile(paths.root,'duties.md',activePackage.duties);
+    publishStrategyFile(paths.root,'persona.md',activePackage.persona);
+  }
   publishStrategyFile(paths.strategy,'strategy.json',rules);
   publishStrategyFile(paths.strategy,'workbench.json',planText(strategy));
   publishStrategyFile(paths.strategy,'strategy.md',methodGuide+guide);
@@ -221,21 +226,12 @@ export function installedStrategy(pkg:FundPackage,id:string,name:string) {
 }
 
 function packageManifest(id:string,name:string,pkg:FundPackage) {
-  const components=pkg.strategy.composite?.components??[];
-  const executors=[fundExecutor(pkg.strategy),...components.flatMap(part=>'source' in part?[part.source.executor]:[])];
-  const skills=new Set(['technical-signals','research-conventions','stock-analysis','daily-review','risk-boundary',
-    'portfolio-risk-review','quant-backtest-review']);
-  for(const executor of executors){
-    if(['dividend','cashflow','fscore','quality','earnings','value'].includes(executor))skills.add('financial-statement');
-    if(executor==='sector'||executor==='quality'||executor==='fscore')skills.add('sector-overview');
-    if(executor==='earnings')skills.add('earnings-analysis');
-    if(executor==='earnings'||executor==='gap')skills.add('premarket-check');
-  }
+  // Descriptive defaults only. CapabilityCenter reapplies live grants and user settings.
+  const {skills,mcp}=buildCatalog(DEFAULT_REPO_ROOT);
   return parseBotManifest(stringify({
       id,name,english_name:id,permanent:false,role:pkg.strategy.summary,portrait_id:pkg.portrait,
       persona:'persona.md',avatar:{emblem:'peak',tone:'gold'},model:'default',
-      skills:[...skills],
-      mcp:['cn_market','strategy','cn_l2'],strategies:[id],strategy_alerts:false,
+      skills,mcp:mcp.filter(k=>!['paper_broker','portfolio'].includes(k)),strategies:[id],strategy_alerts:false,
       tools:{code:'sandboxed',write:'workspace-only'},
       can_delegate_to:[],routines:[],memory:{user:'read',bot:'read-write'},background:false,
       trading_guard:false,panels:['strategy:'+id],
@@ -438,15 +434,16 @@ function commitFundInstall(prepared:ReturnType<typeof prepareFundInstall>,contex
     write('bot.yaml',stringify(packageManifest(id,name,pkg)));
     mkdirSync(join(staging,'versions'),{mode:0o700});
     write('versions/initial-package.json',JSON.stringify(pkg,null,2)+'\n');
-    write('persona.md',pkg.persona);
-    write('duties.md',pkg.duties);
+    write('persona.md',context.publication?.persona??pkg.persona);
+    write('duties.md',context.publication?.duties??pkg.duties);
     write('review.md',pkg.review);
     if(strategy.reviewFocus.thinking)write('thinking.yaml',stringify(strategy.reviewFocus.thinking));
     // Keep the original signed package intact on direct clones. The first
     // version of the public text is installed atomically with the account.
-    if(context.publication&&(pkg.guide!==context.publication.guide||pkg.introduction!==context.publication.introduction)){
+    if(context.publication&&(pkg.guide!==context.publication.guide||pkg.introduction!==context.publication.introduction||
+       pkg.duties!==context.publication.duties||pkg.persona!==context.publication.persona)){
       const revisions=new FundRevisionStore(join(staging,'versions'),pkg);
-      const draft=revisions.propose({base:digest,reason:'按定稿模拟结果撰写策略详解和简介',changes:context.publication},context.now);
+      const draft=revisions.propose({base:digest,reason:'按定稿生成策略详解、简介、职责说明和人格设定',changes:context.publication},context.now);
       revisions.approve(draft.id,context.now);
     }
     write('introduction.md',context.publication?.introduction??pkg.introduction);
