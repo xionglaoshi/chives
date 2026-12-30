@@ -1,5 +1,5 @@
 import {afterEach,expect,it,vi} from 'vitest';
-import {cleanup,fireEvent,render,screen,within} from '@testing-library/react';
+import {act,cleanup,fireEvent,render,screen,within} from '@testing-library/react';
 import {jsonResponse,makeBot} from './testUtils';
 import {FundDashboard} from '../src/components/FundDashboard';
 import {ArchiveButton} from '../src/components/FundArchive';
@@ -66,6 +66,33 @@ it('shows all nine archive areas and never treats queued uploads as accepted',as
   fireEvent.click(screen.getByRole('button',{name:'档案上传'}));
   expect(await screen.findByText('等待服务器确认')).toBeTruthy();
   expect(screen.queryByText(/服务器已确认/)).toBeNull();
+});
+
+it('waits for the requested sequence and checks only sync status after an upload',async()=>{
+  dialog();
+  let ack=1,reads=0,pulses=0,posts=0;
+  vi.stubGlobal('fetch',async(input:string,init?:RequestInit)=>{
+    if(input.includes('view=pulse')){pulses++;return jsonResponse(pulse);}
+    if(init?.method==='POST'){posts++;return jsonResponse({requested:3,ack});}
+    reads++;
+    return jsonResponse({...info,sync:{requested:ack,ack}});
+  });
+  render(<ArchiveButton bot={bot} onDetails={()=>{}}/>);
+  fireEvent.click(screen.getByRole('button',{name:'Bot档案'}));
+  await screen.findByText('1.0100');
+  vi.useFakeTimers();
+  try{
+    await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'档案上传'}));});
+    expect(screen.getByText('已排队，等待服务器确认')).toBeTruthy();
+    ack=2;
+    await act(()=>vi.advanceTimersByTimeAsync(10000));
+    expect(screen.queryByText(/服务器已确认/)).toBeNull();
+    ack=3;
+    await act(()=>vi.advanceTimersByTimeAsync(10000));
+    expect(screen.getByText('服务器已确认 · 第 3 次同步')).toBeTruthy();
+    await act(()=>vi.advanceTimersByTimeAsync(10000));
+    expect({reads,pulses,posts}).toEqual({reads:4,pulses:1,posts:1});
+  }finally{vi.useRealTimers();}
 });
 
 it('keeps a single interactive performance preview above all archive tabs',async()=>{

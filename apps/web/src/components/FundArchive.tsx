@@ -101,37 +101,56 @@ export function ArchiveButton({bot,onDetails}:ArchiveProps){
   return <><button className="bot-info__guide" type="button" aria-haspopup="dialog" onClick={()=>show(true)}>Bot档案</button>
     {open&&<LocalArchive bot={bot} onDetails={onDetails} close={()=>show(false)}/>}</>;
 }
-function LocalArchive({bot,close,onDetails}:ArchiveProps&{close:()=>void}){
-  const {id}=bot;
-  const [tab,choose]=useState<typeof tabs[number]>(tabs[0]);
-  const [date,inspect]=useState(''),[busy,uploading]=useState(false),[feedback,notify]=useState('');
+// Settings cards read nothing until upload. Only a pending request needs further status checks.
+export function useArchiveSync(id:string,open=false){
+  const [busy,uploading]=useState(false),[error,fail]=useState('');
+  const [sent,record]=useState<{instance:string;sync:Sync}>();
   const [tick,refresh]=useState(0);
-  const archive=useDeskView<Archive>(address(id),tick);
-  const {data:pulse,waiting}=useDeskView<Pulse>(funds(id,'pulse'),tick);
-  const info=archive.data,sync=info?.sync,base=sync?sync.uid+'/'+id:'';
-  const pending=!!sync&&sync.requested>sync.ack;
+  const watch=open||(sent&&sent.sync.requested>sent.sync.ack);
+  const archive=useDeskView<Archive>(watch?address(id):'',tick);
+  const info=archive.data,sync=info?.sync;
+  const changed=!!(info&&sent&&info.instance!==sent.instance);
+  const target=sent?.sync.requested??0;
+  const ack=Math.max(sync?.ack??0,sent?.sync.ack??0);
+  const pending=!changed&&Math.max(target,sync?.requested??0)>ack;
   useEffect(()=>{
-    if(pending){const t=setTimeout(()=>refresh(v=>v+1),10000);return ()=>clearTimeout(t);}
+    if(!pending)return;
+    const t=setTimeout(()=>refresh(v=>v+1),10000);
+    return ()=>clearTimeout(t);
   },[pending,tick]);
   async function upload(){
-    if(!info?.uploadable||busy)return;
-    uploading(true);notify('');
+    if(busy)return;
+    uploading(true);fail('');record(undefined);
     try{
-      const result=await desk<Sync>(address(id),'POST',{instance:info.instance});
-      notify(result.requested>0&&result.ack>=result.requested?'服务器已确认 · 第 '+result.ack+' 次同步':result.problem||'已排队，等待服务器确认');
+      const {instance,uploadable}=open&&info?info:await desk<Archive>(address(id));
+      if(!uploadable||!instance)throw Error('仅可更新本人未归档的公开 Bot。');
+      const result=await desk<Sync>(address(id),'POST',{instance});
+      record({instance,sync:result});
       refresh(v=>v+1);
-    }catch(error){notify(error instanceof Error?error.message:'档案上传失败，请稍后重试');}
+    }catch(e){fail(e instanceof Error?e.message:'档案上传失败，请稍后重试');}
     finally{uploading(false);}
   }
+  const problem=error||(changed?'本机实例已改变，请重新打开档案。':'');
+  const feedback=problem||(!sent?'':target>0&&ack>=target?'服务器已确认 · 第 '+ack+' 次同步':
+    sync?.problem||sent.sync.problem||'已排队，等待服务器确认');
+  return {archive,info,sync,pending,feedback,problem,busy,upload};
+}
+export function LocalArchive({bot,close,onDetails}:ArchiveProps&{close:()=>void}){
+  const {id}=bot;
+  const [tab,choose]=useState<typeof tabs[number]>(tabs[0]);
+  const [date,inspect]=useState('');
+  const {archive,info,sync,pending,feedback,busy,upload}=useArchiveSync(id,true);
+  const {data:pulse,waiting}=useDeskView<Pulse>(funds(id,'pulse'));
+  const base=sync?sync.uid+'/'+id:'';
   return <Overlay title="Bot档案" close={close} wide actions={<button className="fd-black" disabled={busy||!info?.uploadable}
     title={info?.uploadable?'立即更新市场公开档案，不上传私人会话':'仅限本人未归档的公开 Bot'} onClick={()=>void upload()}>{busy?'正在上传…':'档案上传'}</button>}>
     <header className="fd-profile"><BotDetailsAvatar name={bot.name} portrait={bot.portraitId} onOpen={onDetails}/>
       <div><h2>{bot.name} <em>本机档案</em></h2>
         <span className="fd-muted">{id}&#x3000;{info?.release}&#x3000;{pulse?.last?.date}</span></div>
       {!info?archive.waiting:<div role="status" className="fd-muted">
-        {feedback&&<b>{feedback==='已排队，等待服务器确认'&&!pending&&sync?.ack?'服务器已确认 · 第 '+sync.ack+' 次同步':feedback}</b>}
+        {feedback&&<b>{feedback}</b>}
         {sync?(pending?'公开档案待同步':sync.stamp?'最近同步 '+clock(sync.stamp):'等待首次同步'):'仅本机可见'}
-        {pending&&sync?.problem&&<p>{sync.problem}</p>}
+        {pending&&sync?.problem&&sync.problem!==feedback&&<p>{sync.problem}</p>}
       </div>}</header>
     {bot.fundIntroduction&&<p>{bot.fundIntroduction}</p>}
     {pulse?.minutePending&&<p className="fd-muted">该账户已暂停，可在工作台恢复分钟模拟。</p>}

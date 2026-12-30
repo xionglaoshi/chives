@@ -141,25 +141,28 @@ it('distinguishes missing daily data from a completed empty screen',async()=>{
   expect(screen.queryByText(/本机尚无/)).toBeNull();
 });
 
-it('opens details from the management portrait and the local strategy from the footer',async()=>{
+it('opens the same details from the portrait or footer and the local strategy inside the shared archive',async()=>{
  const bot=makeBot({id:'demo_fund',name:'示例盘',type:'fund',hired:true});
  vi.stubGlobal('fetch',async(input:string)=>{
    if(String(input).includes('bot-management'))return jsonResponse({bots:[{...bot,portrait:'man-01',status:'running',title:'趋势',intro:'示例',equity:100,initial:100,holdings:0}],pool:[]});
    if(String(input).includes('bot-persona'))return jsonResponse({persona:'示例盘的人格'});
+   if(String(input).includes('view=pulse'))return jsonResponse({series:[],fundNetAssetValue:1});
    return jsonResponse({bot,canDelegateTo:[],tools:{code:"none"},memory:{items:[]},workspace:{path:""},mcp:[],skills:[],routines:[],watches:[],entries:[],files:[],role:'示例职责',strategyGuide:{id:bot.id,title:'本机投资规则',markdown:'## 买入\n\n按组合权重进行确认。'}});
  });
  render(<BotDetailsContext.Provider value={{bots:[bot],onUpdate:()=>{},onOpenDeliverable:()=>{}}}><StrategyManagement/></BotDetailsContext.Provider>);
  const details=await screen.findByRole('button',{name:'查看示例盘的 Bot 详情'});
- const guide=screen.getByRole('button',{name:'策略详解'});
+ const footer=within(details.closest('article')!.querySelector('footer')!);
  expect(details.closest('header')).toBeTruthy();
- expect(screen.queryByRole('button',{name:'Bot详情'})).toBeNull();
+ expect(screen.getByText('当前持仓').textContent).toContain('0 只');
+ expect(footer.getAllByRole('button').map(button=>button.textContent)).toEqual(['Bot详情','Bot档案','Bot管理']);
+ expect(screen.queryByRole('button',{name:'策略详解'})).toBeNull();
  fireEvent.click(details);
  expect(await screen.findByText('示例盘的人格')).toBeTruthy();
  expect(screen.queryByRole('button',{name:'更换头像'})).toBeNull();
  expect(screen.queryByText('后台用量与预算')).toBeNull();
  fireEvent.click(screen.getByRole('button',{name:'工具与权限'}));
  expect(screen.getByText('后台用量与预算')).toBeTruthy();
- fireEvent.click(screen.getByRole('button',{name:'Bot管理'}));
+ fireEvent.click(within(screen.getByRole('dialog',{name:'示例盘'})).getByRole('button',{name:'Bot管理'}));
  expect(screen.queryByText('后台用量与预算')).toBeNull();
  expect(screen.getByRole('button',{name:'更换头像'})).toBeTruthy();
  expect(screen.getByRole('button',{name:'任务管理'})).toBeTruthy();
@@ -168,8 +171,105 @@ it('opens details from the management portrait and the local strategy from the f
  fireEvent.click(screen.getByRole('button',{name:'保存资料'}));
  expect(screen.getByText('中文名须为 3～10 个汉字。')).toBeTruthy();
  fireEvent(screen.getByRole('dialog',{name:'示例盘'}),new Event('close'));
- fireEvent.click(guide);
- expect(await screen.findByRole('heading',{name:'本机投资规则'})).toBeTruthy();
+ fireEvent.click(footer.getByRole('button',{name:'Bot详情'}));
+ expect(await screen.findByText('示例盘的人格')).toBeTruthy();
+ fireEvent(screen.getByRole('dialog',{name:'示例盘'}),new Event('close'));
+ fireEvent.click(footer.getByRole('button',{name:'Bot档案'}));
+ const archive=within(await screen.findByRole('dialog',{name:'Bot档案'}));
+ expect(within(archive.getByRole('navigation',{name:'档案分区'})).getAllByRole('button')).toHaveLength(9);
+ fireEvent.click(archive.getByRole('button',{name:'策略详解'}));
+ expect(await archive.findByRole('heading',{name:'本机投资规则'})).toBeTruthy();
+});
+
+function managementList(status='running'){
+ const row={name:'示例盘',portrait:'man-01',title:'趋势',intro:'示例',equity:100,initial:100,holdings:1};
+ return {bots:[{...row,id:'first_fund',status:'running'},{...row,id:'other_fund',name:'另一个',status}],pool:[]};
+}
+it('loads the import form only on first expansion and keeps it mounted when collapsed',async()=>{
+ vi.stubGlobal('fetch',async(input:string)=>jsonResponse(input.endsWith('bot-management')?managementList():{}));
+ render(<StrategyManagement/>);
+ const toggle=await screen.findByText('导入已有基金 Bot');
+ expect(document.querySelector('.fund-bot-install')).toBeNull();
+ fireEvent.click(toggle);
+ const input=await screen.findByLabelText(/选择本机基金 Bot 包/);
+ fireEvent.click(toggle);fireEvent.click(toggle);
+ expect(screen.getByLabelText(/选择本机基金 Bot 包/)).toBe(input);
+});
+
+it('scopes actions to one card and preserves confirmation and recovery steps',async()=>{
+ const calls:string[]=[];
+ let status='running';
+ vi.stubGlobal('fetch',async(input:string,init?:RequestInit)=>{
+   if(input.endsWith('bot-management'))return jsonResponse(managementList(status));
+   const {action}=JSON.parse(String(init?.body));
+   calls.push(input+' '+init?.method+' '+action);
+   status=({pause:'paused',resume:'running',archive:'archived',restore:'running',trash:'trash',untrash:'archived'} as Record<string,string>)[action]!;
+   return jsonResponse({});
+ });
+ const confirm=vi.fn(()=>false);
+ vi.stubGlobal('confirm',confirm);
+ render(<StrategyManagement/>);
+ const manage=()=>within(screen.getByText('另一个').closest('article')!).getByRole('button',{name:'Bot管理'});
+ await screen.findByText('另一个');
+ fireEvent.keyDown(manage(),{key:'ArrowDown'});
+ const menu=screen.getByRole('menu');
+ const items=within(menu).getAllByRole('menuitem');
+ expect(items.map(b=>b.textContent)).toEqual(['暂停','归档','上传档案','删除']);
+ expect(document.activeElement).toBe(items[0]);
+ fireEvent.keyDown(menu,{key:'ArrowUp'});
+ expect(document.activeElement).toBe(items[3]);
+ fireEvent.keyDown(menu,{key:'Escape'});
+ expect(document.activeElement).toBe(manage());
+ expect(screen.queryByRole('menu')).toBeNull();
+ const run=(name:string)=>{
+   fireEvent.click(manage());
+   fireEvent.click(screen.getByRole('menuitem',{name}));
+ };
+ run('删除');run('归档');
+ expect(confirm).toHaveBeenCalledTimes(2);
+ expect(calls).toEqual([]);
+ run('暂停');
+ await screen.findByText('已暂停');
+ run('继续');
+ await vi.waitFor(()=>expect(screen.queryByText('已暂停')).toBeNull());
+ confirm.mockReturnValue(true);
+ run('归档');
+ const tab=(name:string)=>fireEvent.click(screen.getByRole('button',{name:new RegExp('^'+name+' 1$')}));
+ await screen.findByRole('button',{name:'已归档 1'});
+ tab('已归档');run('删除');
+ await screen.findByRole('button',{name:'回收站 1'});
+ tab('回收站');
+ expect((screen.getByRole('button',{name:'Bot档案'}) as HTMLButtonElement).disabled).toBe(true);
+ run('移出回收站');
+ await screen.findByText('另一个');
+ run('恢复运行');
+ await screen.findByRole('button',{name:'我的 Bot 2'});
+ expect(calls).toEqual(['pause','resume','archive','trash','untrash','restore'].map(key=>'/api/settings/desk/funds/other_fund PUT '+key));
+});
+
+it.each(['queued','confirmed','denied','changed'] as const)('uploads only the selected live instance on demand (%s)',async outcome=>{
+ const requests:string[]=[];
+ const archive='/api/settings/desk/fund-archive?botId=other_fund';
+ vi.stubGlobal('fetch',async(input:string,init?:RequestInit)=>{
+   if(input.endsWith('bot-management'))return jsonResponse(managementList());
+   requests.push(init?.method+' '+input+' '+String(init?.body??''));
+   if(init?.method==='POST'){
+     if(outcome==='changed')return jsonResponse({error:{message:'本机实例已改变'}},409);
+     return jsonResponse({requested:6,ack:outcome==='queued'?5:6});
+   }
+   return jsonResponse({instance:'other-local',uploadable:outcome!=='denied',sync:{requested:5,ack:5}});
+ });
+ render(<StrategyManagement/>);
+ const card=within((await screen.findByText('另一个')).closest('article')!);
+ fireEvent.click(card.getByRole('button',{name:'Bot管理'}));
+ expect(requests).toEqual([]);
+ fireEvent.click(screen.getByRole('menuitem',{name:'上传档案'}));
+ const result={queued:'已排队，等待服务器确认',confirmed:'服务器已确认 · 第 6 次同步',denied:'仅可更新本人未归档的公开 Bot。',changed:'本机实例已改变'};
+ expect(await card.findByText(result[outcome])).toBeTruthy();
+ expect(screen.queryByRole('dialog')).toBeNull();
+ expect(requests[0]).toBe('GET '+archive+' ');
+ expect(requests.filter(line=>line.startsWith('POST'))).toEqual(outcome==='denied'?[]:['POST '+archive+' {"instance":"other-local"}']);
+ if(outcome!=='confirmed')expect(screen.queryByText(/服务器已确认/)).toBeNull();
 });
 
 it('opens a public Bot URL without loading the market index',async()=>{
