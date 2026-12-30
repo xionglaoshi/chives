@@ -181,3 +181,13 @@ input[type="checkbox"][role="switch"]:disabled { opacity: .5; cursor: default; }
     --switch-thumb: Canvas;
   }
 }
+
+/* Apply saved preferences before Settings is loaded. */
+html[data-font-size=large] #root{zoom:1.1;height:90.91dvh}
+html[data-font-size=small] #root{zoom:.94;height:106.38dvh}
+html[data-font-size=large] .app,html[data-font-size=small] .app{height:100%}
+html[data-density=compact] :is(.desk-row,.desk-integration,.desk-kernel,.settings__row){padding-top:8px;padding-bottom:8px}
+html[data-density=compact] .bot-list__button{padding-block:4px}
+html[data-show-tools=false] :is(.task-progress,.task-step,.delegation__tools){display:none}
+html[data-show-process=false] .desk-thought{display:none}
+.desk-thought{margin:14px auto;width:min(92%,760px);color:var(--color-text-muted);white-space:pre-wrap}

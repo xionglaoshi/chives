@@ -28,6 +28,10 @@ it('retains a draft through opening, error, retry and closed history; only submi
   const m={id,phase:'closed',at,end:at,topic:'历史议题',rounds:[{id:'r',at,files:[],question:'第一轮',speeches:[],state:'done',summary:''}],revision:1};
   await act(async()=>resolve(Response.json({meeting:m,history:[],live:''})));
   expect(screen.getByRole('textbox',{name:'给 Bot 发消息'})).toBe(f);
+  fireEvent.click(screen.getByRole('button',{name:'历史会议'}));
+  expect(screen.getByText('结束后可在这里回看。').closest('section')?.hidden).toBe(false);
+  fireEvent.click(screen.getByRole('button',{name:'会议纪要'}));
+  expect(screen.getByText('结束后可在这里回看。').closest('section')?.hidden).toBe(true);
   expect(f.value).toBe('历史会议的新问题');
   expect(fetch.mock.calls.length).toBe(2);
   fireEvent.click(screen.getByRole('button',{name:'发送'}));
@@ -118,7 +122,7 @@ it('moves only the opened seat after five idle seconds and leaves the other nine
    speech('thinking_fund','thinking'),
   ]}];
   let revision=1;
-  const fetch=vi.fn(async(url:string,_init?:RequestInit)=>{
+  const fetch=vi.fn<(url:string,init?:RequestInit)=>Promise<Response>>(async url=>{
    if(url.endsWith('/read')){rounds[0]!.speeches[0]!.state='read';revision++;}
    return Response.json({meeting:{id:room,phase:'open',at,revision,rounds,
     participants:Object.fromEntries(bots.map(bot=>[bot.id,bot.name]))},history:[],live:''});

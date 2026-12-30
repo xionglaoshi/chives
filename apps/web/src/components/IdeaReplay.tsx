@@ -82,13 +82,13 @@ export function IdeaReplay({id,trial,history,events,evidenceFor}:{evidenceFor:Lo
    seek(i);requestAnimationFrame(()=>cursor.current?.scrollIntoView({block:'center'}));
  }} exitDays={params.exitDays}/>
  <h3 ref={cursor}>{side==='filtered'?'加入筛选':'仅基础条件'} · {day.date}</h3>
- <p>净资产 {money(day.equity)} 元　现金 {money(day.cash)} 元　持股 {day.positions} 只</p>
+ <p>净资产 {money(day.equity)} 元&#x3000;现金 {money(day.cash)} 元&#x3000;持股 {day.positions} 只</p>
  <input style={{width:'100%'}} type="range" min={0} max={book.curve.length-1} value={index} aria-label="历史交易日" onChange={e=>seek(+e.target.value)}/>
  <footer><button disabled={!index} onClick={()=>seek(index-1)}>前一日</button>
  <button disabled={index>=book.curve.length-1} onClick={()=>{const next=book.curve.findIndex((v,i)=>i>index&&book.trades.some(t=>t.date===v.date));seek(next<0?book.curve.length-1:next);}}>下一次决策</button>
  <button disabled={index>=book.curve.length-1} onClick={()=>seek(index+1)}>后一日</button></footer>
  {!book.trades.some(t=>t.date===day.date)&&<p>当日没有交易动作。</p>}
- {book.trades.filter(t=>t.date===day.date).map((t,i)=><p key={i}><b>{t.action} · {t.code}</b>　{t.reason} {t.price&&t.shares?' · '+t.price+' 元 × '+t.shares+' 股 · 费用 '+t.cost+' 元':''}</p>)}
+ {book.trades.filter(t=>t.date===day.date).map((t,i)=><p key={i}><b>{t.action} · {t.code}</b>&#x3000;{t.reason} {t.price&&t.shares?' · '+t.price+' 元 × '+t.shares+' 股 · 费用 '+t.cost+' 元':''}</p>)}
  </>}
  </details>;
 }

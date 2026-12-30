@@ -26,10 +26,10 @@ export function ResearchToday({close}:{close:()=>void}){
   {error?<p role="alert">读取失败，稍后自动重试</p>:!data?<p>读取中…</p>:data.roles.map(r=>
    <details key={r.owner}><summary><b>{r.name}</b><span>研究 {r.cases.length} · 工具 {r.cases.reduce((n,x)=>n+x.tools.length,0)} · 已提交 {r.reports.length} · 退回 {r.cases.filter(x=>x.status==='已退回').length}</span></summary>
     <h4>研究与工具调用</h4>{!r.cases.length&&<p>今日暂无新引擎研究记录</p>}
-    {r.cases.map(x=><article key={x.id}><small>{time(x.at)}　{x.status}</small><p>{x.question}</p>
+    {r.cases.map(x=><article key={x.id}><small>{time(x.at)}&#x3000;{x.status}</small><p>{x.question}</p>
      {x.tools.map((t,i)=><small key={i}>{names[t.tool]??t.tool} · {t.tool} · {t.code} {t.peer} · {t.sessions} 日 · 截至 {t.asOf}</small>)}
      {x.status!=='已提交'&&x.title&&<><b>{x.title}</b><MarkdownDocument>{x.body}</MarkdownDocument></>}
-     {x.reason&&<p className="research-reason">{x.status==='已退回'?'退回原因':'说明'}　{x.reason}</p>}</article>)}
+     {x.reason&&<p className="research-reason">{x.status==='已退回'?'退回原因':'说明'}&#x3000;{x.reason}</p>}</article>)}
     <h4>已提交的请示及建议</h4>{!r.reports.length&&<p>今日暂无提交</p>}
     {r.reports.map(x=><article key={x.id}><small>{time(x.at)}{x.legacy?' · 旧机制':''}</small><b>{x.title}</b><MarkdownDocument>{x.body}</MarkdownDocument></article>)}
    </details>)}

@@ -29,6 +29,7 @@ const initialId=()=>new URLSearchParams(location.hash.split('?')[1]).get('id');
 const errText=(e:unknown)=>e instanceof Error?e.message:'操作失败，请重试';
 export function MeetingRoom({bots}:{bots:BotSummary[]}){
  const [snap,setSnap]=useState<Snapshot|null>(null),[selected,select]=useState<Seat>('advisor'),[text,setText]=useState(''),[notice,note]=useState('');
+ const [showHistory,setShowHistory]=useState(false);
  const [voting,setVoting]=useState(false),[vote,setVote]=useState(''),[tools,setTools]=useState(false),[desk,setDesk]=useState(false);
  const [files,setFiles]=useState<MessageAttachmentDto[]>([]),[sending,sendState]=useState(false);
  const {uploading,cancel:cancelFiles,upload:uploadFiles}=useFileBatch();
@@ -78,7 +79,7 @@ export function MeetingRoom({bots}:{bots:BotSummary[]}){
    if(!alive.current||generation!==navigation.current){if(!d.meeting.rounds.length)discardPreview(d.meeting.id);return;}
    if(preview.current&&preview.current!==d.meeting.id)leavePreview();
    preview.current=d.meeting.rounds.length?'':d.meeting.id;setContinuing(false);
-   current.current=d.meeting.id;setSnap(d);chosen.current='advisor';select('advisor');stopPlayback();nearEnd.current=true;setDesk(false);setTools(false);setMembersOpen(false);note('');
+   current.current=d.meeting.id;setSnap(d);chosen.current='advisor';select('advisor');stopPlayback();nearEnd.current=true;setDesk(false);setShowHistory(false);setTools(false);setMembersOpen(false);note('');
    if(draftRoom.current==='@current'&&!draft.current.text&&!draft.current.files.length){
     const saved=drafts.current.get(d.meeting.id);if(saved){draft.current=saved;setText(saved.text);setFiles(saved.files);}
    }
@@ -241,10 +242,10 @@ export function MeetingRoom({bots}:{bots:BotSummary[]}){
  {m.rounds.map((r,i)=>{const own=r.speeches.find(s=>s.bot===selected);
   if(selected!=='advisor'&&!own)return null;
   const show=own&&(archive||m.phase!=='open'||own.state==='read'||own.state==='raised');
-  return <article key={r.id}><small>第 {i+1} 轮 · {r.kind==='vote'?'投票':'讨论'}</small><div className="meeting-question">{r.question}{r.files.map(f=><small key={f}>附件　{f.split('/').at(-1)}</small>)}</div>
+  return <article key={r.id}><small>第 {i+1} 轮 · {r.kind==='vote'?'投票':'讨论'}</small><div className="meeting-question">{r.question}{r.files.map(f=><small key={f}>附件&#x3000;{f.split('/').at(-1)}</small>)}</div>
   {show&&own.text&&<div className="meeting-prose">{own.vote&&<strong>投票 · {own.vote}</strong>}<Markdown botId={selected}>{play?.id===r.id&&play.bot===selected&&play.part==='speech'?play.text:own.text}</Markdown></div>}
   {selected!=='advisor'&&!show&&<p className="meeting-muted">{own?.error||(own?.state==='cancelled'?'本次派工已停止。':own?.state==='waiting'?'已派工，等待研究。':'正在准备发言…')}</p>}
-  {selected==='advisor'&&r.kind==='vote'&&(r.summary||archive)&&<div className="meeting-votes">{(['赞同','反对','弃权'] as const).map(v=><p key={v}><b>{v} {r.speeches.filter(s=>s.vote===v).length}</b>　{r.speeches.filter(s=>s.vote===v).map(s=>names[s.bot]).join('、')||'无'}</p>)}</div>}
+  {selected==='advisor'&&r.kind==='vote'&&(r.summary||archive)&&<div className="meeting-votes">{(['赞同','反对','弃权'] as const).map(v=><p key={v}><b>{v} {r.speeches.filter(s=>s.vote===v).length}</b>&#x3000;{r.speeches.filter(s=>s.vote===v).map(s=>names[s.bot]).join('、')||'无'}</p>)}</div>}
   {selected==='advisor'&&r.summary&&<Markdown botId="advisor">{play?.id===r.id&&play.bot==='advisor'&&play.part==='summary'?play.text:r.summary}</Markdown>}
   {selected==='advisor'&&!r.summary&&!r.error&&<p className="meeting-muted">{r.state==='queued'?'已收下，待前一轮结束后讨论。':r.speeches.length?'正在听取各岗意见。已举手的岗位可点开查看。':'总顾问正在梳理议题与派工。'}</p>}
   {r.error&&<p role="status">{r.error} {open&&['failed','interrupted'].includes(r.state)&&<button onClick={()=>void act('retry',{roundId:r.id}).catch(e=>note(errText(e)))}>重试本轮</button>}</p>}</article>;})}
@@ -259,14 +260,28 @@ export function MeetingRoom({bots}:{bots:BotSummary[]}){
  {m.error&&<p role="alert">{m.error} <button onClick={()=>void close()}>重试结束会议</button></p>}
  {enterError&&<button type="button" onClick={()=>void enter(requested.current)}>重试打开会议</button>}
  </>}
- </div>{m&&snap&&(<aside className="meeting-desk"><div className="meeting-overview"><small>会议主题</small><h2>{waiting?'等待第一个议题':m.topic}</h2><div>{seats.length} 人参会　·　{waiting?'尚未开始':when(m.at)}</div></div><h2>会议纪要</h2><div className="meeting-minutes">{!m.rounds.length&&<p>发起讨论或投票后，纪要会显示在这里。</p>}{m.rounds.map((r,i)=><details key={r.id}>
+ </div>{m&&snap&&(<aside className="meeting-desk">
+ <div className="meeting-overview">
+  <small>会议主题</small><h2>{waiting?'等待第一个议题':m.topic}</h2>
+  <time dateTime={m.at}>{waiting?'尚未开始':when(m.at)}</time>
+  <dl className="meeting-totals">
+   <div><dt>参会人数</dt><dd>{seats.length}</dd></div>
+   <div><dt>讨论轮次</dt><dd>{m.rounds.length}</dd></div>
+   <div><dt>举手待看</dt><dd>{unread.size}</dd></div>
+  </dl>
+ </div>
+ <nav className="meeting-tabs" aria-label="会议资料">
+  <button type="button" aria-pressed={!showHistory} onClick={()=>setShowHistory(false)}>会议纪要</button>
+  <button type="button" aria-pressed={showHistory} onClick={()=>setShowHistory(true)}>历史会议</button>
+ </nav>
+ <div className="meeting-minutes" hidden={showHistory}>{!m.rounds.length&&<p>发起讨论或投票后，纪要会显示在这里。</p>}{m.rounds.map((r,i)=><details key={r.id}>
   <summary>{i+1}. {r.questionNote||r.question}</summary>
-  {r.speeches.map(s=>s.note?<p key={s.bot}><b>{names[s.bot]}</b>　{s.note}</p>:null)}
+  {r.speeches.map(s=>s.note?<p key={s.bot}><b>{names[s.bot]}</b>&#x3000;{s.note}</p>:null)}
   {r.error&&<p>{r.error}</p>}
   {r.summary&&<div><strong>主持归纳</strong><Markdown>{r.summary}</Markdown></div>}
   {!r.error&&!r.summary&&!r.speeches.some(s=>s.note)&&<p>本轮纪要尚未生成。</p>}
  </details>)}</div>
- {m.closeReason&&<p>{m.closeReason}</p>} {m.memoryNotice&&<p>{m.memoryNotice}</p>}<section className="meeting-history"><h2>历史会议</h2>{!snap.history.length&&<p>结束后可在这里回看。</p>}{snap.history.map(h=><button key={h.id} onClick={()=>void enter(h.id)}>{h.topic}<time>{when(h.at)}</time></button>)}</section></aside>)}
+ {m.closeReason&&<p>{m.closeReason}</p>} {m.memoryNotice&&<p>{m.memoryNotice}</p>}<section className="meeting-history" hidden={!showHistory}>{!snap.history.length&&<p>结束后可在这里回看。</p>}{snap.history.map(h=><button key={h.id} onClick={()=>void enter(h.id)}>{h.topic}<time>{when(h.at)}</time></button>)}</section></aside>)}
  <div className="meeting-compose" ref={compose} onKeyDownCapture={e=>{
   if(!choices.length||e.nativeEvent.isComposing||!(e.target instanceof HTMLTextAreaElement))return;
   if(!['ArrowUp','ArrowDown','Enter','Escape'].includes(e.key)||e.shiftKey)return;

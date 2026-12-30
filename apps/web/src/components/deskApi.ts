@@ -45,8 +45,8 @@ export async function installMarketFund(source:'advisor'|'button',body:Record<st
   catch(error){
    if(!(error instanceof Error)||error.message!=='基金 Bot 中文名已被占用，请换一个名称')throw error;
    const name=window.prompt('本地已有同名 Bot。请输入3～10 个汉字作为新名称，原账户不受影响。')?.trim().normalize();
-   if(name===undefined)throw Error('已取消安装');
-   if(!/^\p{Script=Han}{3,10}$/u.test(name))throw Error('本地名称须为3～10 个汉字');
+   if(name===undefined)throw Error('已取消安装',{cause:error});
+   if(!/^\p{Script=Han}{3,10}$/u.test(name))throw Error('本地名称须为3～10 个汉字',{cause:error});
    request={...body,name};
   }
  }

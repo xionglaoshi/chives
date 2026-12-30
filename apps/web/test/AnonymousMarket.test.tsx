@@ -8,7 +8,7 @@ afterEach(()=>vi.unstubAllGlobals());
 it.each([true,false])('reads public records without a local identity or login (race=%s)',async race=>{
   const prefix='/api/chivesmcp/market/';
   const path=prefix+(race?'rankings':'site-page?q=&limit=100&sort=annual');
-  const request=vi.fn(async (url:string,_opts?:RequestInit)=>{
+  const request=vi.fn<(url:string,opts?:RequestInit)=>Promise<Response>>(async url=>{
     if(url===prefix+'status')throw Error('local identity unavailable');
     return jsonResponse({cursor:1,bots:[],offline:false});
   });

@@ -90,7 +90,7 @@ export function PublicEntry(){
  {pin&&<div><code>{pin}</code><label className="pe-confirm"><input type="checkbox" checked={confirmed} onChange={e=>trust(e.target.checked)}/>已核对服务器 SSH 指纹</label></div>}
  <div className="desk-actions"><button disabled={!ip||!port||!user} onClick={()=>void testConnection()}>{busy==='test'?'测试中…':'测试'}</button><button disabled={!ip||!port||!user} onClick={()=>void act('add')}>{busy==='add'?'保存中…':editing?'保存服务器':'添加'}</button>{adding&&current&&<button onClick={()=>{show(false);setEditing('');secret('');dirty();}}>取消</button>}</div><p className="pe-feedback" role="status">{busy==='test'?'正在测试连接…':msg}</p></fieldset>}
  <fieldset disabled={!!busy||(!openForm&&current?.state==='creating')}><legend>映射网址与访问密码</legend><label>映射网址后缀<input value={path} maxLength={63} onChange={e=>mount(e.target.value)} placeholder="chives"/></label>
- <p>网址预览　<output>{preview||'输入 IP 和有效后缀后显示'}</output></p>
+ <p>网址预览&#x3000;<output>{preview||'输入 IP 和有效后缀后显示'}</output></p>
  <label>公网访问密码<input type="password" value={access} autoComplete="new-password" placeholder={current?.verified&&!openForm?'留空沿用原密码，输入新密码即可修改':'设置至少 8 个字符的访问密码'} onChange={e=>setAccess(e.target.value)}/></label>
  {!openForm&&<div>
  <label className="pe-confirm"><input type="checkbox" checked={authorizeRepair} onChange={e=>{setAuthorizeRepair(e.target.checked);if(!e.target.checked)setSshPassword('');}}/>授权自动修复此入口的 SSH 回环白名单</label>

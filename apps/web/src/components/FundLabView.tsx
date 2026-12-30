@@ -34,8 +34,8 @@ export function FundLabView({lab,version,expanded}:{lab:LabData;version?:string|
         <p><MetricLine value={report.baseline.full}/></p>
         <p>准确率按扣费后盈利卖出笔数计算，年化含未平仓市值。模拟成交，{report.baseline.full.proxy} 次使用开盘价代理。{report.proxy?'财务或行业资料为历史重建。':''}</p>
         <strong>同期比较 · {report.split} 至 {report.through}</strong>
-        <p>当前策略　<MetricLine value={report.baseline.recent}/></p>
-        {winner&&<p>研究候选（未启用）　{winner.hypothesis}<br/><MetricLine value={winner.recent}/> · {winner.reason}</p>}
+        <p>当前策略&#x3000;<MetricLine value={report.baseline.recent}/></p>
+        {winner&&<p>研究候选（未启用）&#x3000;{winner.hypothesis}<br/><MetricLine value={winner.recent}/> · {winner.reason}</p>}
         <details><summary>本轮全部假设与结论</summary>
           {report.candidates.map(c=><p key={c.id}>{c.hypothesis}<br/><MetricLine value={c.recent}/><br/>
             压力最低年化 {pct(c.worst)} · {c.reason==='待独立回放'?(study?.draft&&report.proposal===c.id?'已提交版本草案':'研究保留，未启用'):c.reason==='保留待补证'?c.reason:'淘汰 · '+c.reason}</p>)}

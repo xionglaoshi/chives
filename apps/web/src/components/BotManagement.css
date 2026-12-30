@@ -7,9 +7,9 @@
 .bm details>summary{cursor:pointer;font-weight:550;font-size:14px;line-height:1.6}
 .desk-settings .desk-content .bm.bm :is(a,button){display:inline-flex;align-items:center;justify-content:center;min-height:36px;height:auto;width:auto;max-width:100%;padding:7px 12px;gap:6px;font:inherit;font-weight:500;line-height:1.45;text-decoration:none;white-space:normal;cursor:pointer;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:9px}
 .desk-settings .desk-content .bm.bm :is(a,button):hover:not(:disabled){background:var(--tint);border-color:#8b9991}
-.desk-settings .desk-content .bm.bm .bm-main:is(a,button){background:#191c1b;color:white;border-color:#191c1b}
-.desk-settings .desk-content .bm.bm .bm-main:is(a,button):hover:not(:disabled){background:#343936}
-.desk-settings .desk-content .bm.bm button.bm-danger{color:#a83c34}
+.desk-settings .desk-content .bm.bm .bm-main:is(a,button){background:var(--ui-action);color:var(--ui-on-action);border-color:var(--ui-action)}
+.desk-settings .desk-content .bm.bm .bm-main:is(a,button):hover:not(:disabled){background:color-mix(in srgb,var(--ui-action) 88%,var(--color-card))}
+.desk-settings .desk-content .bm.bm button.bm-danger{color:var(--ui-danger)}
 .desk-settings .desk-content .bm.bm :is(input:not([type=checkbox]),textarea){background:var(--paper);color:inherit;line-height:1.5;font:inherit;padding:9px 11px;border-radius:8px;border:1px solid var(--line);width:100%;max-width:100%;resize:vertical}
 .bm :is(.bm-bar,footer,.bm-tabs,.bm-choices,.bm-person,header){display:flex;align-items:center;gap:9px;flex-wrap:wrap}
 .bm .bm-bar{justify-content:space-between;margin-bottom:18px}

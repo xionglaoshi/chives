@@ -11,7 +11,7 @@ function periodLabel(value:unknown){
 }
 function Parameters({executor,values}:{executor:string;values:Record<string,number>}){
   const fields=definitions[executor]!;
-  return <>{Object.entries(fields).map(([key,field])=><p key={key}>{field.label}　{values[key]}</p>)}</>;
+  return <>{Object.entries(fields).map(([key,field])=><p key={key}>{field.label}&#x3000;{values[key]}</p>)}</>;
 }
 export function MarketRules({strategy:s}:{strategy:Strategy}){
   const period=periodLabel(s.cadence);
@@ -23,7 +23,7 @@ export function MarketRules({strategy:s}:{strategy:Strategy}){
     const values=s.nativeParameters as Record<string,number>;
     let ok=true;
     validateParameters(definitions,s.executor,values,()=>{ok=false;});
-    return ok?<section className="pm-rule"><h3>所选版本的原生参数 · {s.executor}</h3><p>运行周期　{period}</p>
+    return ok?<section className="pm-rule"><h3>所选版本的原生参数 · {s.executor}</h3><p>运行周期&#x3000;{period}</p>
       <Parameters executor={s.executor} values={values}/></section>:invalid;
   }
   if(s.executor!==undefined&&(s.composite!==undefined||s.mechanical!==undefined))return invalid;
@@ -41,15 +41,15 @@ export function MarketRules({strategy:s}:{strategy:Strategy}){
     }
   }
   return <section className="pm-rule"><h3>所选版本的组合规则 · {rule.version}</h3>
-    <p>买入候选　{period}核对，{vote(rule.buy)}</p>
-    <p>退出　{vote(rule.sell)}</p>
-    {!!rule.veto.length&&<p>可单独触发退出　{rule.veto.map(name).join('、')}</p>}
-    {rule.maxHoldingSessions&&<p>最长持仓　{rule.maxHoldingSessions} 个交易日</p>}
+    <p>买入候选&#x3000;{period}核对，{vote(rule.buy)}</p>
+    <p>退出&#x3000;{vote(rule.sell)}</p>
+    {!!rule.veto.length&&<p>可单独触发退出&#x3000;{rule.veto.map(name).join('、')}</p>}
+    {rule.maxHoldingSessions&&<p>最长持仓&#x3000;{rule.maxHoldingSessions} 个交易日</p>}
     <small>买入还要求子规则证据完整、没有退出信号。按入场得分排序。</small>
     {rule.components.map(c=><details key={c.id}><summary>{name(c.id)} · {c.weight} 分</summary>
       {'source' in c?<><p>{c.source.executor} · {periodLabel(c.cadence)}</p>
         <Parameters executor={c.source.executor} values={c.source.parameters}/></>:<>
-        {c.validSessions&&<p>入场信号有效期　{c.validSessions} 个交易日</p>}
+        {c.validSessions&&<p>入场信号有效期&#x3000;{c.validSessions} 个交易日</p>}
         <Mechanical strategy={{mechanical:c.rule,cadence:c.cadence}} nested/>
       </>}
     </details>)}
@@ -78,8 +78,8 @@ function Mechanical({strategy,nested=false}:{strategy:Strategy;nested?:boolean})
       {rule[group].map(c=>label(c.left)+' '+({gt:'>',gte:'≥',lt:'<',lte:'≤',eq:'='}[c.op])+' '+label(c.right)+
         (c.multiplier!==undefined&&c.multiplier!==1?' × '+c.multiplier:'')).join('，且')}
     </p>)}
-    {nested?<p>核对周期　{period}</p>:<p><strong>候选排序</strong>　{period}按{label(rule.rank.metric)}{rule.rank.order==='ascending'?'从低到高':'从高到低'}排序</p>}
-    {!nested&&rule.maxHoldingSessions&&<p><strong>最长持仓</strong>　{rule.maxHoldingSessions} 个交易日</p>}
+    {nested?<p>核对周期&#x3000;{period}</p>:<p><strong>候选排序</strong>&#x3000;{period}按{label(rule.rank.metric)}{rule.rank.order==='ascending'?'从低到高':'从高到低'}排序</p>}
+    {!nested&&rule.maxHoldingSessions&&<p><strong>最长持仓</strong>&#x3000;{rule.maxHoldingSessions} 个交易日</p>}
     {!nested&&<small>按本版规则文件生成。作者说明可能保留旧参数。股票池、数据覆盖和模拟成交条件另行校验。</small>}
   </section>;
 }

@@ -32,7 +32,7 @@ describe('global search', () => {
   });
   it('locates another bot’s message via the unscoped conversation endpoint',async () => {
     const hit = {botId:'research',messageId:'m42',snippet:'同步分析',createdAt:'2026-11-22T09:00:00Z'};
-    const request = vi.fn(async (_url: RequestInfo | URL) => jsonResponse({hits:[hit],more:false}));
+    const request = vi.fn<(url:RequestInfo|URL)=>Promise<Response>>(async () => jsonResponse({hits:[hit],more:false}));
     vi.stubGlobal('fetch',request);
     const {input,locate} = open();
     fireEvent.change(input,{target:{value:'同步分析'}});

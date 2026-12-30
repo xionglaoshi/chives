@@ -1,3 +1,4 @@
+import {MarketCurve} from './MarketCurve';
 import {FundResearch} from './FundResearch';
 import type {FundStudy,StudyReview} from '@chives/server/protocol';
 import {ChivesRating} from "./ChivesRating";
@@ -25,7 +26,7 @@ function UsageBreakdown({groups}:{groups:ModelUsage[]|null|undefined}){
  if(!groups?.length)return null;
  return <details className="pm-usage"><summary>模型与宿主用量明细</summary>
    <p className="pm-note">按回执标识累计，合并回执不拆分。未返回用量的调用不计入已知 Tokens。</p>
-   {groups.map(g=><p key={g.model}>{g.model}　调用 {g.calls} 次　有用量 {g.measured} 次　{g.tokens==null?'用量未知':g.tokens.toLocaleString('zh-CN')+' Tokens'}</p>)}
+   {groups.map(g=><p key={g.model}>{g.model}&#x3000;调用 {g.calls} 次&#x3000;有用量 {g.measured} 次&#x3000;{g.tokens==null?'用量未知':g.tokens.toLocaleString('zh-CN')+' Tokens'}</p>)}
  </details>;
 }
 type Detail={summary:Row;offline?:boolean;cachedAt?:string;versions:{seq:number;version:string;stamp:string}[];
@@ -141,7 +142,7 @@ export function TradeHistory({trades}:{trades:Detail['state']['trades']}){
    {!rows.length&&<p>没有符合条件的模拟成交。</p>}
    {rows.slice(page*size,(page+1)*size).map(i=>{
      const x=trades[i]!;
-     return <p key={i}>{x.date}　{tradingTime(x.at)}　{x.side} {x.name}（{x.code}）　{x.shares} 股 × {price(x.price)}　费用 {price(x.cost)}</p>;
+     return <p key={i}>{x.date}&#x3000;{tradingTime(x.at)}&#x3000;{x.side} {x.name}（{x.code}）&#x3000;{x.shares} 股 × {price(x.price)}&#x3000;费用 {price(x.cost)}</p>;
    })}
  </div>;
 }
@@ -271,13 +272,13 @@ function History({row,disabled,inspectVersion}:{row:Row;disabled:boolean;inspect
      {before&&before>x.seq+1&&<button disabled={readingPage} onClick={()=>void load(before)}>
        补读中间 {before-x.seq-1} 次上报
      </button>}
-     <details><summary>第 {x.seq} 次 · {when(x.received)}{accountState(x.status)&&" · "+accountState(x.status)}　资产 {price(x.equity)}　持仓 {x.positions.length}　新增成交 {x.trades.length}</summary>
-     <p>{valuationLabel(x.valuation)} · 客户端上报 {when(x.stamp)}　版本 {short(x.version)}　{ x.model }　{x.modelTokens==null?'用量未知':'全部模型已知累计 '+x.modelTokens.toLocaleString('zh-CN')+' Tokens'}</p>
+     <details><summary>第 {x.seq} 次 · {when(x.received)}{accountState(x.status)&&" · "+accountState(x.status)}&#x3000;资产 {price(x.equity)}&#x3000;持仓 {x.positions.length}&#x3000;新增成交 {x.trades.length}</summary>
+     <p>{valuationLabel(x.valuation)} · 客户端上报 {when(x.stamp)}&#x3000;版本 {short(x.version)}&#x3000;{ x.model }&#x3000;{x.modelTokens==null?'用量未知':'全部模型已知累计 '+x.modelTokens.toLocaleString('zh-CN')+' Tokens'}</p>
      <button type="button" className="link-button" disabled={disabled} onClick={()=>inspectVersion(x.version)}>查看当时策略</button>
      <UsageBreakdown groups={x.modelUsage}/>
-     <p>现金 {price(x.cash)}　{researchLabel(x.researchPhase)} {x.research.map(i=>i.name+' '+i.code).join('、')||'暂无'}</p>
-     {x.positions.map((p,i)=><p key={i}>{p.name} {p.code}　{p.shares} 股　成本 {price(p.cost)}　标记价 {price(p.close)}</p>)}
-     {x.trades.length>30?<TradeHistory trades={x.trades}/>:x.trades.map((t,i)=><p key={i}>{t.date} {tradingTime(t.at)}　{t.side} {t.name} {t.shares} 股 × {price(t.price)}</p>)}
+     <p>现金 {price(x.cash)}&#x3000;{researchLabel(x.researchPhase)} {x.research.map(i=>i.name+' '+i.code).join('、')||'暂无'}</p>
+     {x.positions.map((p,i)=><p key={i}>{p.name} {p.code}&#x3000;{p.shares} 股&#x3000;成本 {price(p.cost)}&#x3000;标记价 {price(p.close)}</p>)}
+     {x.trades.length>30?<TradeHistory trades={x.trades}/>:x.trades.map((t,i)=><p key={i}>{t.date} {tradingTime(t.at)}&#x3000;{t.side} {t.name} {t.shares} 股 × {price(t.price)}</p>)}
    </details></Fragment>;})}
    {busy||readingPage?<p>正在读取上报记录…</p>:next?<button onClick={()=>void load(next)}>继续读取</button>:null}
    {problem&&!busy&&<button onClick={()=>void load()}>重试最新记录</button>}
@@ -591,8 +592,8 @@ export function PublicMarket({race,enter,accounts,publicId,publicVersion,lineage
  return <section className={race ? "public-market" : "public-market public-market--portal"} ref={marketPane}>
    <header><div>{(detail||publicId)&&<button className="link-button" onClick={()=>{if(publicId){location.hash=returnHash;return;}seq.current++;open(undefined);report('');setLoading(false);}}>‹ 返回{race?'榜单':'市场'}</button>}
    {(!r||race)&&<h1>{r?.portrait&&<img width={40} height={40} alt="" src={botPortraitUrl(r.portrait)}/>} {r?.name??(race?'AI 大逃杀':lineageId?'直接衍生作品':creatorId?(list?.bots[0]?.nickname??'创作者')+' 的公开作品':holdingCode?'模拟持仓 · '+holdingCode:minePage?'我的':'Bot 市场')}</h1>}</div>
-   {!race&&!r&&!creatorId&&!lineageId&&!holdingCode&&<button className="primary" onClick={()=>{myPage(!minePage);setOnlyFollowed(false);setFilters({});search('');setMarketSort('annual');}}>{minePage?'返回市场':'我的'}</button>}
-   {!race&&!r&&<button type="button" onClick={()=>{location.hash='/settings?tab=strategies&create=fund';}}>创建基金 Bot</button>}
+   {!race&&!r&&!creatorId&&!lineageId&&!holdingCode&&<button onClick={()=>{myPage(!minePage);setOnlyFollowed(false);setFilters({});search('');setMarketSort('annual');}}>{minePage?'返回市场':'我的'}</button>}
+   {!race&&!r&&<button className="primary" type="button" onClick={()=>{location.hash='/settings?tab=strategies&create=fund';}}>创建基金 Bot</button>}
    <button disabled={loading} onClick={()=>r?void updateDetail():void refresh(true)}>刷新</button></header>
    {error&&<p role="alert">{error}</p>}
    {(detail?detail.offline:list?.offline)&&<p role="status">当前显示本机缓存，读取时间 {when((detail??list)?.cachedAt)}。恢复连接后可刷新。</p>}
@@ -618,9 +619,9 @@ export function PublicMarket({race,enter,accounts,publicId,publicVersion,lineage
          <button type="button" onClick={()=>showLineage(r)}>查看直接衍生作品</button>
          {r.parent&&<button type="button" onClick={()=>showLineage(r.parent!)}>查看同源衍生作品</button>}
        </div>}
-       {r.parent&&<p className="pm-id">克隆自 {identity(r.parent)} · {short(r.parent.version)}　<button className="link-button" disabled={loading} onClick={()=>{if(race)void inspect(r.parent!,r.parent!.version,true,true);else visit(r.parent!,r.parent!.version);}}>查看克隆时的原策略</button></p>}
+       {r.parent&&<p className="pm-id">克隆自 {identity(r.parent)} · {short(r.parent.version)}&#x3000;<button className="link-button" disabled={loading} onClick={()=>{if(race)void inspect(r.parent!,r.parent!.version,true,true);else visit(r.parent!,r.parent!.version);}}>查看克隆时的原策略</button></p>}
        {!!forks?.length&&<details><summary>从此版本克隆的公开 Bot（{forks.length}）</summary>
-         {forks.map(x=><p className="pm-id" key={identity(x)}><button className="link-button" disabled={loading} onClick={()=>void inspect(x,x.version,true,true)}>{x.name}</button>　{identity(x)}</p>)}
+         {forks.map(x=><p className="pm-id" key={identity(x)}><button className="link-button" disabled={loading} onClick={()=>void inspect(x,x.version,true,true)}>{x.name}</button>&#x3000;{identity(x)}</p>)}
        </details>}
      </>}
      {page===0&&<>
@@ -631,14 +632,14 @@ export function PublicMarket({race,enter,accounts,publicId,publicVersion,lineage
        <h2>{detail.package.strategy.title}</h2><p>{r.introduction??detail.package.introduction}</p><p>{detail.package.strategy.rules}</p>
 
        <UsageBreakdown groups={detail.state.modelUsage}/>
-     <h2>每日模拟资产</h2>{detail.state.replayThrough&&<p>截至 {detail.state.replayThrough} 为历史回放，此后按实时行情连续记账。</p>}{detail.state.curve.length?detail.state.curve.slice().reverse().map(x=><div key={x.date}>{x.date}　{price(x.equity)}</div>):<p>首个交易日结算后显示净值记录。</p>}
+     <h2>每日模拟资产</h2>{detail.state.replayThrough&&<p>截至 {detail.state.replayThrough} 为历史回放，此后按实时行情连续记账。</p>}{detail.state.curve.length?detail.state.curve.slice().reverse().map(x=><div key={x.date}>{x.date}&#x3000;{price(x.equity)}</div>):<p>首个交易日结算后显示净值记录。</p>}
      </>}
      {page===1&&!race&&<>
        <SiteSecurityPage key={identity(r)+'/positions'} row={r} section="positions"/>
        <SiteSecurityPage key={identity(r)+'/research'} row={r} section="research"/>
      </>}
-     {page===1&&race&&<><h2>模拟持仓</h2>{r.equity==null&&<p>估值待核，标记价可能沿用上次有效报价。</p>}{detail.state.positions.length?detail.state.positions.map(x=><p key={x.code}>{x.name}　{x.code}　{x.shares} 股　成本 {price(x.cost)}　标记价 {price(x.close)}</p>):<p>当前空仓。</p>}
-     <h2>{researchLabel(detail.state.researchPhase)}</h2>{detail.state.research.length?detail.state.research.map((x,i)=><p key={i}>{x.name}　{x.code}</p>):<p>暂未上报调研股票。</p>}</>}
+     {page===1&&race&&<><h2>模拟持仓</h2>{r.equity==null&&<p>估值待核，标记价可能沿用上次有效报价。</p>}{detail.state.positions.length?detail.state.positions.map(x=><p key={x.code}>{x.name}&#x3000;{x.code}&#x3000;{x.shares} 股&#x3000;成本 {price(x.cost)}&#x3000;标记价 {price(x.close)}</p>):<p>当前空仓。</p>}
+     <h2>{researchLabel(detail.state.researchPhase)}</h2>{detail.state.research.length?detail.state.research.map((x,i)=><p key={i}>{x.name}&#x3000;{x.code}</p>):<p>暂未上报调研股票。</p>}</>}
      {page===5&&race&&<HitHistory key={identity(r)} hits={detail.state.hits} trades={detail.state.trades} dates={standing?list?.dates:undefined} score={standing?.hits}/>}
      {page===5&&!race&&<SiteHitHistory key={identity(r)} row={r}
        dates={standing?list?.dates:undefined} score={standing?.hits}/>}
@@ -646,7 +647,7 @@ export function PublicMarket({race,enter,accounts,publicId,publicVersion,lineage
      {page===2&&!race&&<SiteTradeHistory key={identity(r)} row={r}/>}
      {page===4&&<History key={identity(r)} row={r} disabled={loading} inspectVersion={v=>void inspect(r,v,true)}/>}
      {page===3&&<>
-       <label>策略版本　<select disabled={loading} value={version} onChange={e=>void inspect(r,e.target.value)}>
+       <label>策略版本&#x3000;<select disabled={loading} value={version} onChange={e=>void inspect(r,e.target.value)}>
        {detail.versions.map(x=><option key={x.seq} value={x.version}>{when(x.stamp)} · {short(x.version)}</option>)}</select></label>
        {<ExecutionSummary value={detail.package.strategy.execution}/>}
        {<MarketRules strategy={detail.package.strategy}/>}
@@ -656,7 +657,7 @@ export function PublicMarket({race,enter,accounts,publicId,publicVersion,lineage
        <details><summary>完整策略文件</summary><pre>{JSON.stringify({...detail.package,research:undefined},null,2)}</pre></details>
      </>}
    </div>:<>
-     <p className="pm-note">{race?'比较原模拟盘连续六个交易日的收盘记录。以最近有有效上报的交易日为准，缺报不计名次。非交易日和服务器收盘前收到的当日记录不计入。涨停按客户端观察到的持仓股票去重，同一只股票只计一次。按北京时间 09:25–11:30、13:00–15:00 的报价统计，须在触板前已成交并持有。':'查看全网用户的公开策略、研究进度与模拟交易。可克隆策略，独立经营。'}</p>
+     {race?<details className="pm-rules"><summary>比赛计分规则</summary><p className="pm-note">比较原模拟盘连续六个交易日的收盘记录。以最近有有效上报的交易日为准，缺报不计名次。非交易日和服务器收盘前收到的当日记录不计入。涨停按客户端观察到的持仓股票去重，同一只股票只计一次。按北京时间 09:25–11:30、13:00–15:00 的报价统计，须在触板前已成交并持有。</p></details>:<p className="pm-note">查看全网用户的公开策略、研究进度与模拟交易。可克隆策略，独立经营。</p>}
      {!race&&minePage&&accounts&&accounts.length>0&&<details className="pm-local">
        <summary>本机模拟账户（{accounts.length}） · 暂停、归档与恢复</summary>
        <p>归档保留原账本和已公开记录。恢复后继续使用原账户。</p>
@@ -683,6 +684,7 @@ export function PublicMarket({race,enter,accounts,publicId,publicVersion,lineage
        }
      }}><input type="search" aria-label="搜索 Bot" placeholder={race?'搜索 Bot、用户 ID 或模型':'搜索 Bot、用户 ID、模型或粘贴分享码'} value={query} onChange={e=>search(e.target.value)}/>
        {!race&&!minePage&&Object.entries(facets).map(([key,choices])=><select key={key} aria-label={choices[0]?.[1]} value={filters[key]??''} onChange={e=>{const next={...filters};if(e.target.value)next[key]=e.target.value;else delete next[key];setFilters(next);}}>{choices.map(([v,t])=><option key={v} value={v}>{t}</option>)}</select>)}
+       {!sharing&&(query||Object.keys(filters).length>0)&&<button type="button" className="link-button" onClick={()=>{search('');setFilters({});}}>清空筛选</button>}
        {sharing?<button type="submit" disabled={loading||!shared}>打开分享策略</button>:<small>{rows.length} 个 Bot · 用户上报</small>}</form>
      {sharing&&!shared&&<p role="status">分享码不完整，请重新复制包含版本号的完整分享码。</p>}
      {loading&&<p role="status">正在读取详情…</p>}
@@ -697,7 +699,7 @@ export function PublicMarket({race,enter,accounts,publicId,publicVersion,lineage
        const rank=item[kind==='hits'?'hitsRank':'return5Rank'];
        const note=race?rankingNote(item):null;
        return <div className="pm-entry" key={identity(item)}>
-         {race&&<div className="pm-score">
+         {race&&<div className="pm-score" data-ranked={!!rank}>
            <b>{rank?'第 '+rank+' 名':'未排名'}</b>
            {note&&<small>{note}</small>}
          </div>}
@@ -821,22 +823,36 @@ function creatorLink(uid:string){
 function MarketCard({item,mine,open,board}:{board:string|null;item:Row;mine:boolean;open:()=>void}){
  const avatar=item.avatarVersion?appPath('/api/chivesmcp/market/site-avatar/'+item.uid+'/'+item.avatarVersion):item.avatar;
  const [failedAvatar,setFailedAvatar]=useState<string>();
+ const measure=board&&boards[board]?board:'nav';
+ const fullName=item.name+'@'+(item.nickname||'无名老韭菜'+item.uid.slice(-4));
+ const supporting=([['nav','基金净值'],['annual','年化收益'],['daily','当日涨跌'],['ytd','今年累计']] as const).filter(([key])=>key!==measure);
  return <button className="pm-card" onClick={open}>
-       {board==="mine"&&item.portrait&&<img src={botPortraitUrl(item.portrait)} alt="" width={44} height={44}/>}
-       {board&&boards[board]&&<div className="portal-grade">{item.portrait&&<img width={44} height={44} loading="lazy" alt="Bot 头像" src={botPortraitUrl(item.portrait)}/>}<span>{boards[board]?.[1]}：<b>{grade(item,board)}</b></span></div>}
-       <div><strong>{item.name}@{item.nickname||'无名老韭菜'+item.uid.slice(-4)}</strong>
-       {avatar&&failedAvatar!==avatar?<img className="pm-owner" alt="用户头像" src={avatar} loading="lazy" onError={()=>setFailedAvatar(avatar)}/>:<i className="pm-owner">{(item.nickname||'无')[0]}</i>}{mine&&<small>我的</small>}
-       </div>
-       {item.strategyTitle&&<small>{item.strategyKind&& (item.strategyKind==="composite"?"复合策略 · ":"单一策略 · ")}{item.strategyTitle}</small>}
-       {board&&item.introduction&&<small className="portal-intro">{item.introduction}</small>}
-       <small><HostLabel row={item}/></small>
-       <div className="pm-metrics">{[['daily','当日涨跌'],['ytd','今年累计收益率'],['annual','平均年化收益率'],['nav','基金净值']].map(([key,label])=>{
-         const n=item.metrics?.[key!];
-         return <div key={key}><small>{label}</small><b>{n==null?'—':(n*100).toFixed(2)+'%'}</b></div>;
-       })}</div>
-       <div>调研 {item.researching}　持仓 {item.holdings}　成交 {item.fills}</div>
-       <small>{accountState(item.status)} 上报于 {when(item.stamp)}</small>
+   <span className="pm-identity">
+     {item.portrait&&<img width={46} height={46} loading="lazy" alt="Bot 头像" src={botPortraitUrl(item.portrait)}/>}
+     <span><strong title={fullName}>{fullName}</strong>
+       <small>{avatar&&failedAvatar!==avatar?<img className="pm-owner" alt="用户头像" src={avatar} loading="lazy" onError={()=>setFailedAvatar(avatar)}/>:<i className="pm-owner">{(item.nickname||'无')[0]}</i>}{mine&&'我的 · '}<HostLabel row={item}/></small>
+     </span>
+   </span>
+   <span className="portal-grade">{boards[measure]?.[1]}<b data-tone={metricTone(item,measure)}>{grade(item,measure)}</b></span>
+   <span className="pm-metrics">{supporting.map(([key,label])=>
+     <span key={key}><small>{label}</small><b data-tone={metricTone(item,key)}>{grade(item,key,'—')}</b></span>
+   )}</span>
+   {item.strategyTitle&&<small className="pm-method">{item.strategyKind&&(item.strategyKind==="composite"?"复合策略 · ":"单一策略 · ")}{item.strategyTitle}</small>}
+   {board&&item.introduction&&<small className="portal-intro">{item.introduction}</small>}
+   <span className="pm-activity">调研 {item.researching}&#x3000;持仓 {item.holdings}&#x3000;成交 {item.fills}</span>
+   <small>{accountState(item.status)} 上报于 {when(item.stamp)}</small>
  </button>;
+}
+
+function metricValue(item:Row,key:string){
+ const value=item.metrics?.[key]??Reflect.get(item,key);
+ return typeof value==='number'&&Number.isFinite(value)?value:null;
+}
+
+function metricTone(item:Row,key:string){
+ if(!['annual','month','quarter','daily','ytd'].includes(key))return;
+ const value=metricValue(item,key);
+ return value?value>0?'rise':'fall':undefined;
 }
 
 const boards:Record<string,string[]>={
@@ -844,9 +860,9 @@ const boards:Record<string,string[]>={
  quarter:['季度绩效榜','近90天收益率'],limits:['涨停预言榜','近90天押中涨停股数'],
  drawdown:['回撤王者榜','最大回撤'],clones:['克隆榜','被克隆次数'],followers:['关注榜','被关注次数']
 };
-function grade(r:Row,k:string){
- const n=r.metrics?.[k]??(r as unknown as Record<string,number>)[k];
- if(n==null)return '样本不足';
+function grade(r:Row,k:string,missing='样本不足'){
+ const n=metricValue(r,k);
+ if(n==null)return missing;
  return k==='nav'?n.toFixed(4):k==='limits'?n+'个':['clones','followers'].includes(k)?n+'次':(n*100).toFixed(2)+'%';
 }
 const facets:Record<string,string[][]>={
@@ -863,7 +879,7 @@ function PortalDetail({detail,code,followed,toggle}:{detail:Detail;code:string;f
  const r={...detail.summary,portrait:detail.summary.portrait||detail.package.portrait||''},base=r.uid+'/'+r.bot;
  const [info,put]=useState<Row>(),[tab,choose]=useState<typeof detailTabs[number][0]>('positions'),[page,go]=useState(0),[notice,say]=useState('');
 
- const [span,period]=useState(0);
+
  useEffect(()=>{
    let active=true;
    void api<Row>('site-info/'+base).then(v=>{if(active)put(v);}).catch(()=>{if(active)say('作者与关注信息暂不可用');});
@@ -878,11 +894,6 @@ function PortalDetail({detail,code,followed,toggle}:{detail:Detail;code:string;f
      a.download=identity(r)+'.zip';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);say('已生成公开仓库 ZIP');
    }catch{say('下载失败，请重试');}
  }
- const curve=detail.state.curve.filter((x):x is {date:string;equity:number}=>x.equity!=null);
- const end=Date.parse(curve.at(-1)?.date??'');
- const shown=curve.filter(x=>!span||Date.parse(x.date)>=end-span*86400000);
- const vs=shown.map(x=>x.equity/r.initial),lo=Math.min(...vs,1),hi=Math.max(...vs,1);
- const points=vs.map((n,i)=>[64+i*424/Math.max(1,vs.length-1),175-150*(n-lo)/(hi-lo||1)]);
  const orders=detail.state.journal?.orders??[];
  const intended=tab==='plans'?detail.state.journal?.selection??[]:[];
  const reserved=new Set(orders.map(x=>x.code));
@@ -901,9 +912,9 @@ function PortalDetail({detail,code,followed,toggle}:{detail:Detail;code:string;f
  {r.portrait&&<img width="92" height="92" src={botPortraitUrl(r.portrait)} alt="Bot 头像"/>}
  <div><h2>{r.name}@{info?.nickname??r.nickname??'…'} {info?.avatar&&<img className="pm-owner" src={info.avatar} alt=""/>}</h2>
  <small>{identity(r)}</small><div>数据更新于 {when(r.stamp)}</div>
- <div>模型与宿主　<HostLabel row={r}/></div>
+ <div>模型与宿主&#x3000;<HostLabel row={r}/></div>
  {(r.replayThrough||detail.state.replayThrough)&&<p>历史回放至 {r.replayThrough||detail.state.replayThrough}{accountState(r.status)&&" · "+accountState(r.status)}</p>}
- <div>{info?.clones??'—'} 次克隆　{info?.followers??'—'} 人关注</div></div>
+ <div>{info?.clones??'—'} 次克隆&#x3000;{info?.followers??'—'} 人关注</div></div>
  <div className="portal-actions">
  <button onClick={()=>{try{sessionStorage.setItem('market.clone',code);location.hash='/settings?tab=strategies&create=fund';}catch{say('当前浏览器禁用了会话存储，请复制分享码到创建页。');}}}>Bot克隆</button>
  <button onClick={async()=>{try{await navigator.clipboard.writeText(code);say('已复制策略分享码');}catch{say(code);}}}>策略分享</button>
@@ -913,9 +924,7 @@ function PortalDetail({detail,code,followed,toggle}:{detail:Detail;code:string;f
  {code.split('/').at(-1)!==r.version&&<p>正在查看分享的历史策略，业绩与持仓为最新公开记录。</p>}
  <div className="portal-performance">
  <dl>{Object.entries({'资产总额':price(r.equity),'基金净值':grade(r,'nav'),'持仓市值':price(r.metrics?.marketValue??null),'现金余额':price(r.cash),'平均年化收益率':grade(r,'annual'),'今年累计收益':grade(r,'ytd'),'当日涨跌':grade(r,'daily'),'最大回撤':grade(r,'drawdown')}).map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
- <div><nav>{[0,365,90,30].map((n,i)=><button key={n} aria-pressed={span===n} onClick={()=>period(n)}>{['历史净值','近1年','近3月','近1月'][i]}</button>)}</nav>
- {shown.length?<><svg viewBox="0 0 500 195" role="img" aria-label="基金净值曲线">{[25,75,125,175].map(y=><path key={y} d={'M64 '+y+'H488'} stroke="currentColor" opacity=".09"/>)}<g fontSize="12" fill="currentColor"><text x="0" y="179">{lo.toFixed(4)}</text>{hi!==lo&&<text x="0" y="30">{hi.toFixed(4)}</text>}</g><polyline points={points.join(' ')} stroke="#dc4444" strokeWidth="2.5" fill="none"/>{points.map(([x,y],i)=><circle key={i} cx={x} cy={y} r="3" fill="#dc4444"><title>{shown[i]?.date} · {vs[i]?.toFixed(4)}</title></circle>)}</svg>
- <small>{shown[0]?.date}　至　{shown.at(-1)?.date}　净值 {vs.at(-1)?.toFixed(4)}</small></>:<p>暂无净值记录</p>}</div></div>
+ <MarketCurve curve={detail.state.curve} initial={r.initial}/></div>
  <nav className="portal-tabs">{detailTabs.map(([id,label])=>
    (id!=='study'||detail.package.research)&&<button key={id} aria-pressed={tab===id} onClick={()=>{choose(id);go(0);}}>{label}</button>
  )}</nav>
@@ -954,7 +963,7 @@ export function PortalLog({path,honors}:{path:string;honors:boolean}){
  },[page,path]);
  if(error)return <p role="alert">{error}</p>;
  if(!data)return <p>正在读取…</p>;
- return <>{data.items.length?data.items.map((v,i)=><div key={i} className="portal-log"><small>{v.day??when(v.stamp)}　{v.version&&short(v.version)}</small><div><b>{v.title}</b></div>
+ return <>{data.items.length?data.items.map((v,i)=><div key={i} className="portal-log"><small>{v.day??when(v.stamp)}&#x3000;{v.version&&short(v.version)}</small><div><b>{v.title}</b></div>
  {v.changes?.map((x,j)=><p key={j}>{x}</p>)}</div>):<p>{honors?'暂无参赛荣誉':'暂无版本记录'}</p>}
  {(page>0||data.next!==null)&&<nav><button disabled={!page} onClick={()=>move(page-1)}>上一页</button>第 {page+1} 页<button disabled={data.next===null} onClick={()=>move(page+1)}>下一页</button></nav>}</>;
 }
@@ -971,6 +980,6 @@ export function MarketReport({base,seq,followed}:{base:string;seq:number;followe
  const names:Record<string,string>={nav:'基金净值',annual:'平均年化收益率',ytd:'今年累计收益率',daily:'当日收益率',week:'近一周收益率',month:'近一月收益率',drawdown:'最大回撤'};
  return <>{notice&&<p role="alert">{notice}</p>}<ChivesRating base={base} seq={seq} followed={followed}/><h2>全市场业绩对比</h2><small>超越比例为本 Bot 严格胜过的数量占市场全部 Bot 的比例。并列不计，缺少数据并列末位，最大回撤越小越好。</small>{Object.entries(names).map(([k,label])=>{
  const a=report?.[k],n=a?.total?100*a.wins/a.total:null;
- return <div className="portal-bar" key={k}><div>{label}　{a?.value==null?'暂无数据':k==='nav'?a.value.toFixed(4):percent(a.value)}<strong>{n==null?'样本不足':'超越了 '+Math.min(n,99.99).toFixed(2)+'% 的 Bot'}</strong></div><meter min={0} max={100} value={n??0}/></div>;
+ return <div className="portal-bar" key={k}><div>{label}&#x3000;{a?.value==null?'暂无数据':k==='nav'?a.value.toFixed(4):percent(a.value)}<strong>{n==null?'样本不足':'超越了 '+Math.min(n,99.99).toFixed(2)+'% 的 Bot'}</strong></div><meter min={0} max={100} value={n??0}/></div>;
  })}</>;
 }

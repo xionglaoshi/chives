@@ -145,9 +145,9 @@ function LegacyDesk({back}:{back:()=>void}){
         const matches=draft.claims.filter(b=>b.kind===a.kind&&b.role===a.role);
         const state=matches.some(b=>a.quote===b.quote)?'原句保留':!matches.length?'本次未涉及':
           matches.some(b=>/不再|撤回|取消|作废/.test(b.quote))?'可能撤回，需核对':'同类表述有变化，请核对是否矛盾';
-        return <p key={i}><b>{state}</b>　{a.quote}</p>;
+        return <p key={i}><b>{state}</b>&#x3000;{a.quote}</p>;
       })}
-      {draft.claims.filter(b=>!other.claims.some(a=>a.quote===b.quote)).map((c,i)=><p key={i}><b>新增表述</b>　{c.quote}</p>)}
+      {draft.claims.filter(b=>!other.claims.some(a=>a.quote===b.quote)).map((c,i)=><p key={i}><b>新增表述</b>&#x3000;{c.quote}</p>)}
       <button onClick={()=>void perform('read',{id:other.id,revision:other.revision})}>单独查看对照版本</button>
      </>}
     </details>}

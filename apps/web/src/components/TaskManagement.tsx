@@ -185,6 +185,12 @@ function TaskEditor({ task, close, save, busy, error }: {
   </dialog>;
 }
 
+function taskCondition(task:ManagedTaskDto) {
+  return task.kind === 'routine' ? task.scheduleText + (task.tradingDaysOnly ? ' · 仅交易日' : '')
+        : task.kind==='archive' || task.kind==='fund-review' || task.kind==='advisor-service' ? task.conditionText : task.kind==='technical' ? [task.code,task.sources.join('、'),task.conditionText,task.enabled?task.state:'已暂停'].join(' · ')
+        : [task.conditionText, task.giveUpText, task.repeat ? '可重复触发' : '仅触发一次'].filter(Boolean).join(' · ');
+}
+
 export function TaskManagement({onSaved}: {onSaved?: () => void} = {}) {
   const focusedBot = new URLSearchParams(window.location.hash.split('?')[1]).get('bot');
   const firstHighlighted = useRef<HTMLLIElement>(null);
@@ -211,7 +217,14 @@ export function TaskManagement({onSaved}: {onSaved?: () => void} = {}) {
     if (params.has('task')) window.history.replaceState(null, '', '#/settings?tab=tasks');
   }, [rows]);
 
-  const firstMatch = focusedBot ? rows?.find(task => task.botId === focusedBot) : undefined;
+  const [query,search]=useState('');
+  const [filter,select]=useState<'all'|'on'|'off'>('all');
+  const term=query.trim().toLowerCase();
+  const found=(rows??[]).filter(task=>!term||
+    [task.botName,task.title,taskCondition(task)].join(' ').toLowerCase().includes(term));
+  const countOn=found.filter(task=>task.enabled).length;
+  const filtered=filter==='all'?found:found.filter(task=>task.enabled===(filter==='on'));
+  const firstMatch = focusedBot ? filtered.find(task => task.botId === focusedBot) : undefined;
   useEffect(() => {
     if (firstMatch) firstHighlighted.current?.scrollIntoView({ block: 'nearest' });
   }, [firstMatch?.id, focusedBot]);
@@ -234,14 +247,21 @@ export function TaskManagement({onSaved}: {onSaved?: () => void} = {}) {
     }}>重试读取</button></p>}
     {!rows && !error && <p role="status">正在读取任务…</p>}
     {focusedBot && rows && <p className="routine-manager__highlight-note" role="status">
-      {firstMatch ? `已高亮${firstMatch.botName}的任务` : '该 Bot 暂无任务'}
+      {firstMatch ? `已高亮${firstMatch.botName}的任务` : term||filter!=='all'?'筛选中没有该 Bot 的任务':'该 Bot 暂无任务'}
       {' · '}<a href="#/settings?tab=tasks">清除定位</a>
     </p>}
-    {rows && (rows.length ? <ul aria-label="所有任务" className="routine-manager__list">{rows.map(task => {
+    {!!rows?.length&&<div className="routine-filters">
+      <input type="search" aria-label="搜索任务" placeholder="搜索 Bot、任务或触发条件" value={query} onChange={e=>search(e.target.value)}/>
+      <div role="group" aria-label="任务开关状态">
+        {([['all','全部',found.length],['on','已开启',countOn],['off','已关闭',found.length-countOn]] as const)
+          .map(([key,label,count])=><button type="button" key={key} aria-pressed={filter===key} onClick={()=>select(key)}>
+            {label} <span>{count}</span>
+          </button>)}
+      </div>
+    </div>}
+    {rows && (filtered.length ? <ul aria-label="所有任务" className="routine-manager__list">{filtered.map(task => {
       const title = `${task.botName}：${task.title}`;
-      const condition = task.kind === 'routine' ? task.scheduleText + (task.tradingDaysOnly ? ' · 仅交易日' : '')
-        : task.kind==='archive' || task.kind==='fund-review' || task.kind==='advisor-service' ? task.conditionText : task.kind==='technical' ? [task.code,task.sources.join('、'),task.conditionText,task.enabled?task.state:'已暂停'].join(' · ')
-        : [task.conditionText, task.giveUpText, task.repeat ? '可重复触发' : '仅触发一次'].filter(Boolean).join(' · ');
+      const condition = taskCondition(task);
       return <li key={`${task.kind}:${task.id}`}
         className={task.botId === focusedBot ? 'routine-manager__highlighted' : undefined}
         ref={task === firstMatch ? firstHighlighted : undefined}>
@@ -258,7 +278,7 @@ export function TaskManagement({onSaved}: {onSaved?: () => void} = {}) {
           </button>
         </div>
       </li>;
-    })}</ul> : <p>还没有任务。</p>)}
+    })}</ul> : rows.length?<p role="status">没有匹配的任务。 <button type="button" onClick={()=>{search('');select('all');}}>清空筛选</button></p>:<p>还没有任务。</p>)}
     {editing && <TaskEditor key={`${editing.kind}:${editing.id}`} task={editing} busy={pending} error={error}
       close={() => {setEditing(null);setError('');}} save={patch => void change(editing, patch)}/>}
   </div>;

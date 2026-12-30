@@ -26,8 +26,8 @@ function Versions({id}:{id:string}){
   return <>
     {data.scheduled&&<p>待生效 · {clock(data.scheduled.at)} 已批准，下一交易日应用。</p>}
     {data.history.slice().reverse().map(item=><article className="fd-entry" key={item.index}>
-      <strong>修订 {item.index}　{item.release}　{sources[item.source]??'策略调整'}</strong>
-      <small>{clock(item.at)} {item.day&&' · '+item.day+' 生效'}　{item.base.slice(0,8)} → {item.digest.slice(0,8)}</small>
+      <strong>修订 {item.index}&#x3000;{item.release}&#x3000;{sources[item.source]??'策略调整'}</strong>
+      <small>{clock(item.at)} {item.day&&' · '+item.day+' 生效'}&#x3000;{item.base.slice(0,8)} → {item.digest.slice(0,8)}</small>
       <p>{item.reason}</p></article>)}
     <article className="fd-entry"><strong>初版 · 创建本机 Bot</strong><small>{clock(data.date)}</small></article>
   </>;
@@ -42,7 +42,7 @@ function Study({id}:{id:string}){
   const {data,waiting}=useDeskView<{research:FundStudy|null;experiments:StudyReview[]}>('bot-research?botId='+encodeURIComponent(id));
   if(!data)return waiting;
   if(data.research)return <FundResearch study={data.research} reviews={data.experiments}/>;
-  return <>{!data.experiments.length&&<p>尚无研究记录。</p>}{data.experiments.map((item,i)=><p key={i}>{item.date}　{item.stage}　{item.result}</p>)}</>;
+  return <>{!data.experiments.length&&<p>尚无研究记录。</p>}{data.experiments.map((item,i)=><p key={i}>{item.date}&#x3000;{item.stage}&#x3000;{item.result}</p>)}</>;
 }
 function Assessments({id}:{id:string}){
   const [date,choose]=useState('');
@@ -64,7 +64,7 @@ function Analysis({id,version}:{id:string;version:string|undefined}){
     {r?<><p>最近十次结算中有效复盘 {r.eligible} 次。完成五日对照 {r.completed} 次，跑赢沪深300 {r.leading} 次。</p>
       {r.entries.slice().reverse().map(x=><article className="fd-entry" key={x.date}>
         <b>{x.date} · {x.status}</b><p>{x.hypothesis} {x.signals}</p>
-        <small>计划 {x.plans} 项　未入选 {x.omitted} 项　未成交 {x.failed} 项　超额收益 {x.excess==null?'—':(100*x.excess).toFixed(2)+'%'}</small>
+        <small>计划 {x.plans} 项&#x3000;未入选 {x.omitted} 项&#x3000;未成交 {x.failed} 项&#x3000;超额收益 {x.excess==null?'—':(100*x.excess).toFixed(2)+'%'}</small>
         {x.questions.map((q,i)=><p key={i}>{q}</p>)}</article>)}</>:<p>暂无新的研究记录。</p>}
   </>;
 }
@@ -81,7 +81,7 @@ function Reviews({id,pulse}:{id:string;pulse:Pulse}){
     {data===undefined?waiting:!data?.lines.length&&!details?<p>该日暂无复盘。</p>:<>
       {data?.lines.map((line,i)=><p key={i}><StockTextLinks text={line}/></p>)}
       {details?.checks.map(r=><article className="fd-entry" key={r.label}><b>{r.label} · {r.state}</b><p>{r.detail}</p></article>)}
-      {details?.focus&&<><h3>{details.focus.title}</h3>{details.focus.observations.map(stock=><p key={stock.code}>{stock.name} {stock.code}　{Object.entries(stock.metrics).map(([k,v])=>k+' '+(v??'—')).join('　')}</p>)}</>}
+      {details?.focus&&<><h3>{details.focus.title}</h3>{details.focus.observations.map(stock=><p key={stock.code}>{stock.name} {stock.code}&#x3000;{Object.entries(stock.metrics).map(([k,v])=>k+' '+(v??'—')).join('　')}</p>)}</>}
     </>}
   </>;
 }
@@ -126,7 +126,7 @@ function LocalArchive({bot,close}:{bot:BotSummary;close:()=>void}){
     title={info?.uploadable?'立即更新市场公开档案，不上传私人会话':'仅限本人未归档的公开 Bot'} onClick={()=>void upload()}>{busy?'正在上传…':'档案上传'}</button>}>
     <header className="fd-profile"><img width="62" height="62" alt="" src={botPortraitUrl(bot.portraitId??'man-01')}/>
       <div><h2>{bot.name} <em>本机档案</em></h2>
-        <span className="fd-muted">{id}　{info?.release}　{pulse?.last?.date}</span></div>
+        <span className="fd-muted">{id}&#x3000;{info?.release}&#x3000;{pulse?.last?.date}</span></div>
       {!info?archive.waiting:<div role="status" className="fd-muted">
         {feedback&&<b>{feedback==='已排队，等待服务器确认'&&!pending&&sync?.ack?'服务器已确认 · 第 '+sync.ack+' 次同步':feedback}</b>}
         {sync?(pending?'公开档案待同步':sync.stamp?'最近同步 '+clock(sync.stamp):'等待首次同步'):'仅本机可见'}

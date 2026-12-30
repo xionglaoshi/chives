@@ -1,0 +1,154 @@
+/* Settings and studio are loaded with their route. Shared navigation also covers the mobile sheet. */
+.app .desk-settings { background:var(--ui-canvas); --desk-soft:var(--ui-soft); }
+.desk-settings .desk-nav { padding:0 16px 30px; background:var(--color-nav); scroll-padding-top:148px; }
+.desk-nav .desk-nav-head { position:sticky; top:0; padding:20px 4px 12px; background:var(--color-nav); z-index:2; }
+.desk-nav .desk-nav-head h1 { font-size:23px; letter-spacing:-.02em; margin:10px 0; }
+.desk-nav .desk-nav-head input { border-radius:10px; background:var(--color-card); }
+.desk-nav .desk-nav-head input:focus { border-color:var(--ui-accent); }
+.desk-nav section { margin:10px 0 16px; }
+.desk-nav section .desk-nav-item { padding:9px 11px; border-radius:10px; }
+.desk-nav section .desk-group { margin-bottom:3px; font-size:12px; color:var(--color-text-muted); font-weight:550; }
+.desk-nav section .desk-nav-item[aria-current=page] { background:var(--ui-tint); color:var(--ui-accent); }
+.app .desk-settings .desk-content .desk-page {
+  padding:13px var(--ui-gutter) max(48px,env(safe-area-inset-bottom,0px));
+  width:100%; max-width:960px; margin-inline:auto; overflow-wrap:anywhere;
+}
+.app .desk-settings .desk-content:is([data-page=history],[data-page=billing],[data-page=capabilities],[data-page=strategies],[data-page=kernels]) .desk-page { max-width:1210px; }
+.app .desk-settings .desk-header { margin:0 0 18px; }
+.desk-nav section:has([aria-current=page]) .desk-group { color:var(--ui-accent); }
+.app .desk-header h2,.app .ud-head h2 { font-size:25px; line-height:1.4; letter-spacing:-.02em; margin:4px 0; }
+.app .desk-header p { font-size:14px; margin:4px 0; max-width:68ch; }
+.desk-settings .desk-page :is(.desk-row,.settings__row,.desk-integration,.desk-kernel) {
+  gap:16px; border-color:var(--ui-rule); padding-block:16px; min-width:0;
+}
+.desk-settings .desk-page :is(.desk-row,.settings__row,.desk-integration,.desk-kernel):last-child { border-bottom:0; }
+.desk-settings .desk-page :is(.settings__row-label,.desk-row strong,.desk-integration strong) { font-size:14px; font-weight:580; }
+.desk-settings .desk-page :is(.settings__row-hint,.desk-row p,.desk-integration p) { font-size:13px; color:var(--color-text-muted); line-height:1.6; }
+.desk-settings .desk-content :is(input[type=search],input[type=text],input[type=url],select,textarea):not(.composer__input) {
+  border-radius:9px; background:var(--color-card); min-height:37px; line-height:1.5;
+}
+.desk-settings .desk-page :is(.desk-profile,.desk-card,.desk-backup-rows,.transfer-guide,.host-current,.sync-card details,
+  .user-portrait .portrait-comment,.portrait-fields,.bill-stats,.bill-chart,.bill-roles,.mcp-capability-group,
+  .desk-update-card,.desk-update-history,.settings__section,.manual-index details,.pe-state,.ud-card,.ud-reader,.ud-directory,
+  .bm-card,.limits-panel) {
+  border-radius:var(--ui-radius); border:1px solid var(--color-line); background:var(--color-card); min-width:0;
+}
+.desk-settings .desk-page :is(.settings__section,.desk-backup-rows,.bill-roles,.manual-index details,.limits-panel) {
+  padding:var(--ui-inset); margin:0 0 var(--ui-gap);
+}
+.desk-settings .desk-page .settings__section-title { padding:0; font-size:16px; font-weight:640; }
+.desk-page .settings__section .settings__row:last-child { padding-bottom:2px; }
+.desk-content:is([data-page=account],[data-page=permissions],[data-page=chat],[data-page=messages],[data-page=channels],[data-page=kernels],[data-page=appearance]) .desk-page > :is(form,.desk-row,.desk-integration,.desk-kernel) {
+  padding-inline:var(--ui-inset); background:var(--color-card);
+  border:1px solid var(--color-line); border-radius:var(--ui-radius); margin-bottom:10px;
+}
+.desk-content .desk-page > form { padding-block:4px; }
+.desk-settings .desk-page > form .desk-actions { margin:12px 0 16px; }
+.desk-settings .portrait-fields { padding:6px var(--ui-inset); }
+.desk-settings .portrait-field { min-width:0; }
+.desk-settings .portrait-range input { max-width:100%; }
+.desk-settings .portrait-save { background:var(--color-card); border:1px solid var(--color-line); border-radius:13px; padding:12px 16px; box-shadow:var(--shadow-soft); }
+.desk-settings .portrait-comment { padding:var(--ui-inset); }
+.desk-settings .desk-page .public-id { color:var(--color-text-secondary); }
+.desk-settings .host-desk .host-current { gap:12px; padding:var(--ui-inset); }
+.desk-settings .host-grid button.host-option { background:var(--color-card); border-radius:12px; font-weight:550; color:var(--color-text); padding:14px; }
+.desk-settings .host-grid button.host-option[aria-pressed=true] { border-color:var(--ui-accent); background:var(--ui-tint); color:var(--ui-accent); }
+.desk-settings .host-desk details:not(.bm details) { background:var(--color-card); border-radius:12px; }
+.desk-settings .desk-page .desk-restart { background:var(--color-card); color:var(--color-text); border-color:var(--color-line); }
+.desk-settings .desk-page .desk-restart--force,.desk-settings .task-editor button.task-editor__delete { color:var(--ui-danger); }
+.desk-settings .desk-page :is(.host-current > button,.portrait-save button[type=submit],.desk-actions button.desk-primary,.desk-update-card .desk-primary,.task-editor button[type=submit]) {
+  color:var(--ui-on-action); background:var(--ui-action); border:1px solid var(--ui-action); border-radius:9px; padding:8px 16px; font-weight:580;
+}
+.desk-settings .desk-page .desk-upload,.desk-settings .desk-page .desk-download-link { background:var(--color-card); border-radius:9px; }
+.desk-settings .desk-save-status span { background:var(--ui-action); color:var(--ui-on-action); border-radius:10px; box-shadow:var(--shadow-pop); }
+.desk-settings .desk-page :is(.mcp-toolbar,.bm-bar,.bill-tools,.routine-filters) {
+  background:var(--color-card); border:1px solid var(--color-line); border-radius:var(--ui-radius); padding:12px; gap:10px;
+}
+.desk-settings .bill-chart .bill-bars button { border-radius:4px; }
+.desk-settings .bill-stats strong { line-height:1.5; font-weight:660; }
+.desk-settings .routine-filters { display:flex; flex-wrap:wrap; align-items:center; margin-bottom:var(--ui-gap); }
+.desk-settings .routine-filters input { flex:1 1 230px; }
+.routine-filters [role=group],.usage-bill .bill-segment { display:flex; gap:2px; border-radius:10px; padding:3px; background:var(--ui-soft); flex-wrap:wrap; }
+.desk-settings .desk-content :is(.routine-filters,.bill-segment) button { background:transparent; color:var(--color-text-secondary); padding:6px 10px; border:0; border-radius:8px; }
+.desk-settings .desk-content :is(.routine-filters,.bill-segment) button[aria-pressed=true] { color:var(--ui-accent); background:var(--color-card); box-shadow:0 1px 4px #00000010; font-weight:600; }
+.routine-filters span { font-size:12px; }
+.routine-manager__list li { background:var(--color-card); border-radius:14px; }
+.routine-manager__list li.routine-manager__highlighted { background:var(--ui-tint); border-color:var(--ui-accent); }
+.routine-manager__controls { flex-direction:row; gap:12px; }
+.routine-manager__task strong { font-weight:600; }
+.desk-settings .manual-index input { width:100%; margin-bottom:var(--ui-gap); }
+.desk-settings .manual-index summary { font-size:16px; margin:0; }
+.desk-settings .manual-index a { border-radius:9px; opacity:1; color:var(--color-text-secondary); margin-top:6px; }
+.desk-settings .manual-index a:hover { color:var(--ui-accent); background:var(--ui-tint); text-decoration:none; }
+.desk-settings .public-entry :is(fieldset,.pe-state) { background:var(--color-card); border:1px solid var(--color-line); border-radius:var(--ui-radius); padding:var(--ui-inset); }
+.desk-settings .public-entry :is(code,pre,a) { overflow-wrap:anywhere; white-space:pre-wrap; }
+.desk-settings .desk-update-card h3 { font-size:18px; }
+.desk-settings :is(.desk-row,.settings__row,.desk-integration) > :where(div,span) { min-width:0; }
+.desk-settings .desk-page :is(.bm,.cs) {
+  --paper:var(--color-card); --line:var(--color-line); --accent:var(--ui-accent); --tint:var(--ui-soft); --red:var(--ui-danger);
+}
+.desk-settings .desk-content .bm.bm .bm-tabs button[aria-pressed=true] { border-color:var(--ui-accent); color:var(--ui-accent); }
+.desk-settings .bm-grid { gap:var(--ui-gap); }
+.desk-settings .bm-card .bm-kpi { background:var(--ui-soft); border-radius:10px; }
+.app .desk-fund-studio .desk-content[data-page=strategies] .desk-page { max-width:1340px; padding-block:10px 16px; }
+.desk-fund-studio .cs-toolbar { margin-bottom:12px; }
+.desk-fund-studio .cs-toolbar>b { font-size:21px; letter-spacing:-.02em; }
+.desk-fund-studio .cs-layout { gap:var(--ui-gap); }
+.cs .cs-conversation { height:max(460px,calc(100dvh - 144px)); }
+.cs .cs-top { background:var(--color-card); padding:16px; }
+.cs .cs-progress li[data-status=done] { color:var(--ui-accent); }
+.cs .cs-progress li[data-status=active] { font-weight:650; }
+.cs .cs-progress li[data-status=done] i { color:var(--color-card); }
+.cs .cs-log { font-size:15px; }
+.cs .cs-start { width:min(100%,515px); gap:12px; }
+.desk-settings .desk-content .cs.bm .cs-start button {
+  border-radius:14px; padding:16px; gap:14px; grid-template-columns:42px 1fr 20px;
+  background:var(--color-card); color:var(--color-text); align-items:center;
+}
+.desk-settings .desk-content .cs.bm .cs-start button:is(:hover,:focus-visible) { border-color:var(--ui-accent); background:var(--ui-tint); }
+.cs .cs-start svg { width:42px; height:42px; padding:10px; background:var(--ui-tint); color:var(--ui-accent); border-radius:12px; }
+.cs .cs-start button b { font-size:16px; font-weight:620; }
+.cs .cs-start button small { font-size:13px; font-weight:400; }
+.cs .cs-start button>span:last-child { color:var(--color-text-muted); }
+.cs .cs-report { padding:16px; }
+.cs .cs-version[data-selected=true] { background:var(--ui-tint); border-color:var(--ui-accent); }
+.cs .cs-approve { border-radius:var(--ui-radius); box-shadow:0 3px 10px #101f1a08; }
+@container botbox (max-width:740px) {
+  .cs .cs-conversation { height:max(410px,calc(100dvh - 196px)); }
+  .cs .cs-toolbar>b { font-size:17px; text-align:center; }
+  .cs .cs-start { gap:9px; }
+  .desk-settings .desk-content .cs.bm .cs-start button { grid-template-columns:34px 1fr 16px; padding:11px; gap:9px; }
+  .cs .cs-start svg { width:34px; height:34px; padding:6px; }
+  .cs .cs-start button b { font-size:15px; }
+}
+@media(max-width:900px) {
+  .desk-settings .desk-page :is(.settings__row,.desk-row,.desk-integration) { gap:12px; flex-wrap:wrap; }
+  .desk-settings .desk-page .desk-row:has(>input[role=switch]) { flex-wrap:nowrap; }
+  .routine-manager__controls { flex-direction:column; gap:6px; }
+  .desk-settings .desk-page .desk-backup-rows .desk-row { flex-direction:column; align-items:stretch; }
+  .desk-settings .routine-filters [role=group] { width:100%; }
+  .desk-settings .routine-filters [role=group] button { flex:1; padding-inline:6px; }
+}
+@media(max-width:720px) {
+  .desk-settings .desk-nav-head { padding:0 0 10px; }
+  .desk-settings .desk-page :is(.desk-profile,.desk-kernel-heading,.settings__actions) { flex-wrap:wrap; }
+  .desk-settings .desk-page :is(.settings__row,.desk-row,.desk-integration) > select { max-width:100%; }
+  .desk-settings .desk-page .desk-row > :is(select,input[type=text]) { width:100%; }
+}
+[data-density=compact] .desk-settings .desk-page :is(.settings__row,.desk-row,.desk-integration,.desk-kernel) { padding-block:9px; }
+
+.desk-content[data-page=channels] .desk-list { background:var(--color-card); border:1px solid var(--color-line); border-radius:var(--ui-radius); padding:0 var(--ui-inset); }
+.desk-content .desk-integration .desk-disconnect { color:var(--ui-danger); }
+.desk-content .desk-page > form .desk-profile { padding:14px 0; border:0; border-bottom:1px solid var(--ui-rule); border-radius:0; margin-bottom:0; }
+.desk-content .desk-page .desk-profile .desk-upload { border:1px solid var(--color-line); }
+.desk-settings .desk-page .cs-progress li:not(:last-child)::after { translate:none; transform:none; right:0; }
+.desk-settings .desk-page .cs-progress li { padding-inline:5px; }
+.cs .cs-progress li:not(:last-child)::after { font-size:11px; }
+@container botbox (max-width:460px) {
+  .desk-settings .desk-page .cs-progress li { padding-inline:0; }
+  .desk-settings .desk-page .cs-progress li:not(:last-child)::after { right:0; }
+  .cs .cs-toolbar { grid-template-columns:auto minmax(0,1fr) auto; gap:4px; }
+  .cs .cs-toolbar>b { font-size:16px; }
+  .cs .cs-conversation:has(.cs-start) { height:auto; min-height:calc(100dvh - 196px); }
+  .cs .cs-log:has(.cs-start) { overflow:visible; }
+}

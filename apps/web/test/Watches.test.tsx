@@ -1,22 +1,11 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { MessageDto, NotificationDto } from '@chives/server/protocol';
+import type { MessageDto } from '@chives/server/protocol';
 
 import { BotList } from '../src/components/BotList';
 import { WatchCard, watchFromMessage } from '../src/components/WatchCard';
 import { makeBot } from './testUtils';
-
-const notice: NotificationDto = {
-  id: 'n1',
-  botId: 'expert',
-  taskId: 't1',
-  title: '柳工放量',
-  body: '现价 8.62，量比 2.1，10:31',
-  level: 'important',
-  createdAt: '2026-11-17T02:31:00.000Z',
-  readAt: null
-};
 
 function watchMessage(): MessageDto {
   return {

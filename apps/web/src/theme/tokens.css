@@ -1,40 +1,54 @@
-/*
- * Chives "乌金" dark theme. Every colour in the app comes from this file;
- * components use the custom properties below instead of literal values.
- */
+/* Shared palette for the workbench, conversations and content pages. */
 :root {
   color-scheme: dark;
 
+  /* Structure and emphasis are independent from the user's price colours. */
+  --ui-canvas: color-mix(in srgb, #7c9e96 6%, var(--color-bg));
+  --ui-soft: color-mix(in srgb, var(--color-text) 4%, var(--color-card));
+  --ui-rule: color-mix(in srgb, var(--color-line) 75%, transparent);
+  --ui-accent: var(--color-gold);
+  --ui-tint: color-mix(in srgb, #08ad78 10%, var(--color-card));
+  --ui-action: #edf5f2;
+  --ui-on-action: #111d19;
+  --ui-benchmark: #88aaff;
+  --ui-danger: #ff9287;
+  --ui-radius: 17px;
+  --ui-gap: 14px;
+  --ui-inset: clamp(14px, 1.55vw, 23px);
+  --ui-gutter: clamp(14px, 2.4vw, 40px);
+  --ui-bar-height: 62px;
+  --ui-focus: 0 0 0 3px color-mix(in srgb, var(--ui-accent) 16%, transparent);
+
   /* Ground, panels and lines */
-  --color-bg: #0c0b0a;
-  --color-nav: #090807;
-  --color-panel: #151311;
-  --color-card: #131110;
-  --color-raised: #1e1b18;
-  --color-bubble: #24201c;
-  --color-line: #2a2622;
-  --color-line-strong: #3a352f;
+  --color-bg: #101514;
+  --color-nav: #121817;
+  --color-panel: #18201f;
+  --color-card: #1b2221;
+  --color-raised: #27312f;
+  --color-bubble: #26332f;
+  --color-line: #313c39;
+  --color-line-strong: #475652;
   --color-overlay: rgba(0, 0, 0, 0.4);
 
-  --dock-count-surface: radial-gradient(circle at 32% 23%, #44454a, #222326 42%, #101012 85%);
+  --dock-count-surface: radial-gradient(circle at 32% 23%, #44454a, #191f1d 42%, #101012 85%);
 
   /* Text */
-  --color-text: #ede8df;
-  --color-text-secondary: #b5aea2;
-  --color-text-muted: #948d82;
+  --color-text: #eff3f2;
+  --color-text-secondary: #c0cbc8;
+  --color-text-muted: #9caca8;
   --color-white: #ffffff;
 
   /* Brand and market direction */
-  --color-gold: #c8a96a;
-  --color-gold-highlight: #e0c58c;
+  --color-gold: #73d9b6;
+  --color-gold-highlight: #a4efd7;
   --color-value-in-range: var(--color-text);
   --color-outlook-neutral: #e5ba54;
   --color-up: #e0685e;
   --color-down: #5db28a;
   --color-price-up: var(--color-up);
   --color-price-down: var(--color-down);
-  --color-stone: #5a544b;
-  --color-stone-deep: #4a453e;
+  --color-stone: #64746e;
+  --color-stone-deep: #50625b;
 
   /* Avatar tones (ids match the server manifest: gold/silver/bronze/jade/ink) */
   --color-avatar-gold: #c8a96a;
@@ -141,25 +155,29 @@
   color-scheme: light;
 
   --color-bg: #ffffff;
-  --color-nav: #f7f7f8;
+  --ui-action: #151917;
+  --ui-on-action: white;
+  --ui-benchmark: #5279dc;
+  --ui-danger: #ae352c;
+  --color-nav: #f6f8f7;
   --search-mark-bg: #e1e2e4;
-  --anchor-highlight-bg: #f2f2f3;
+  --anchor-highlight-bg: #f1f4f3;
   --anchor-highlight-border: #cecfd2;
   --color-panel: #ffffff;
   --color-card: #ffffff;
-  --color-raised: #ededee;
-  --color-bubble: #f2f2f3;
-  --color-line: #e1e1e3;
-  --color-line-strong: #bfc0c3;
+  --color-raised: #e9eeec;
+  --color-bubble: #f1f4f3;
+  --color-line: #e0e6e3;
+  --color-line-strong: #b9c4bf;
   --color-overlay: rgba(24, 24, 27, 0.24);
 
-  --color-text: #222326;
-  --color-text-secondary: #505156;
-  --color-text-muted: #67686e;
+  --color-text: #191f1d;
+  --color-text-secondary: #4d5854;
+  --color-text-muted: #64706c;
   --color-white: #ffffff;
 
-  --color-gold: #414247;
-  --color-gold-highlight: #25262a;
+  --color-gold: #087958;
+  --color-gold-highlight: #095b46;
   --color-value-in-range: #000;
   --color-outlook-neutral: #946600;
   --color-up: #c23b32;
@@ -167,10 +185,10 @@
   --color-stone: #999a9d;
   --color-stone-deep: #76777b;
 
-  --color-avatar-gold-foreground: #222326;
-  --color-avatar-silver-foreground: #222326;
-  --color-avatar-bronze-foreground: #222326;
-  --color-avatar-jade-foreground: #222326;
+  --color-avatar-gold-foreground: #191f1d;
+  --color-avatar-silver-foreground: #191f1d;
+  --color-avatar-bronze-foreground: #191f1d;
+  --color-avatar-jade-foreground: #191f1d;
   --color-avatar-ink-foreground: #ffffff;
 
   --shadow-soft: 0 12px 32px rgba(24, 24, 27, 0.08);

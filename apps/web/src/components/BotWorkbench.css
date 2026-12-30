@@ -13,30 +13,28 @@
   display:flex;
   align-items:center;
   justify-content:space-between;
-  padding: 5px 14px 7px;
-  flex: none;
-  font-size: var(--text-sm);
+  gap:8px;
+  padding:8px 14px;
+  flex:none;
+  min-height:var(--ui-bar-height);
+  font-size:var(--text-sm);
+  background:var(--ui-canvas);
+  container:workbar / inline-size;
 }
-
-.bot-workbench__dock {
-  position: absolute;
-  inset: 0 0 auto;
-  z-index: 19;
-  min-width: 0;
-  pointer-events: none;
+.bot-workbench__bar > :is(strong,button) { flex:none; }
+.bot-workbench__dock { flex:1; z-index:19; min-width:0; }
+.bot-workbench__dock .chat-header { display:flex; position:relative; justify-content:center; padding:0; }
+.bot-workbench__dock .chat-header__dock { max-width:100%; margin:0; justify-content:center; }
+.bot-workbench__dock .chat-header__panel { width:min(420px,100%); inset-inline:0; }
+@container toolbar (max-width: 380px) {
+  .chat-header__dock .chat-header__icon > span:not(.chat-header__count) { display:none; }
+  .chat-header__dock .chat-header__icon { padding-inline:4px; }
 }
-.bot-workbench__dock .chat-header {
-  display: flex;
-  position: relative;
-  justify-content: center;
-  padding-inline: 8px;
-}
-.bot-workbench__dock .chat-header__dock { max-width: 100%; }
-@container toolbar (max-width: 440px) {
-  .bot-workbench__dock .chat-header__dock:has(.dock-initialization) .chat-header__icon > span:not(.chat-header__count) { display: none; }
-}
-@container toolbar (max-width: 320px) {
-  .bot-workbench__dock .chat-header__icon > span:not(.chat-header__count) { display: none; }
+@container workbar (max-width: 350px) {
+  .bot-workbench__bar:has(.bot-workbench__dock) > strong {
+    position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%);
+  }
+  .bot-workbench__dock .chat-header__icon { min-width:27px; gap:2px; padding-inline:1px; }
 }
 .bot-workbench__grip {
   position: absolute;
@@ -98,9 +96,11 @@
     border-inline-end: 0;
     border-bottom: 1px solid var(--color-line);
   }
-  .bot-workbench__dock { position: relative; inset: auto; flex: none; }
-  .bot-workbench__dock .chat-header {
-    padding-inline: calc(var(--mobile-nav-left) + var(--mobile-nav-width) + 4px);
+  .bot-workbench__bar {
+    padding:calc(6px + env(safe-area-inset-top,0px)) 8px 6px calc(var(--mobile-nav-width) + var(--mobile-nav-left) + 6px);
+  }
+  .bot-workbench__dock .chat-header__panel {
+    width:min(420px,calc(100vw - 24px)); inset-inline:auto -34px;
   }
   .bot-workbench__grip {
     inset: auto 0 -5px;

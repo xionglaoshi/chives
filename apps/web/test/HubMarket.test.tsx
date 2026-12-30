@@ -63,7 +63,7 @@ it('全榜可追加后页，按作品收藏，保存条件仅归当前用户',as
  expect(screen.queryByText('已保存 · 1')).toBeNull();
 });
 it('自建策略按实际执行规则分类，按百分数提交区间下限',async()=>{
- const request=vi.fn(async(_url:string)=>Response.json({...list,rows:[{...mk(11),strategy:'private',family:'ma'}]}));
+ const request=vi.fn<(url:string)=>Promise<Response>>(async()=>Response.json({...list,rows:[{...mk(11),strategy:'private',family:'ma'}]}));
  vi.stubGlobal('fetch',request);
  render(<HubMarket initial={list} groups={[...groups,{label:'趋势跟随',strategies:new Set(['ma'])}]} onEnter={()=>{}}/>);
  fireEvent.click(screen.getByText('趋势跟随'));

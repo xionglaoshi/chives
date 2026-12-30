@@ -1,0 +1,125 @@
+/* Portfolio, idea validation and market data are independent scrollports. */
+.main > :is(.investment-watchlist,.idea-portal,.data-market,.market-board) { background:var(--ui-canvas); }
+.app .main > .market-board,.main .investment-watchlist__content,.main > .idea-portal,.main .data-market__body {
+  padding:15px var(--ui-gutter) max(48px,env(safe-area-inset-bottom,0px)); scroll-padding-top:16px;
+}
+.main > .market-board { max-width:1570px; margin-inline:auto; }
+.main .data-market__body { max-width:1270px; }
+.main .data-market__header,.main .investment-watchlist__header,.app .main > .market-board .mb-title { margin-bottom:18px; padding:0; border:0; }
+.main :is(.investment-watchlist__header,.idea-portal,.data-market__header,.mb-title) h1 { font-size:25px; letter-spacing:-.02em; font-weight:670; }
+.investment-watchlist .investment-watchlist__content > :is(.holdings,.watchlist),
+.main .data-market__card,.market-board .mb-panel,.main .idea-columns>:is(form,section) {
+  border:1px solid var(--color-line); background:var(--color-card); border-radius:var(--ui-radius);
+  padding:var(--ui-inset); min-width:0;
+}
+.investment-watchlist .watchlist { margin-top:var(--ui-gap); }
+.investment-watchlist :is(.holdings,.watchlist) :is(button,input) { border-color:var(--color-line); border-radius:9px; min-height:34px; }
+.investment-watchlist .investment-section-header h2,.main .data-market h2,.market-board .mb-panel h2 { font-size:16px; font-weight:630; }
+.investment-watchlist .holdings .holdings-totals { border-radius:12px; background:var(--ui-soft); margin:14px 0; padding:18px; }
+.investment-watchlist .holdings-totals span { opacity:1; color:var(--color-text-secondary); font-size:12px; }
+.investment-watchlist .holdings-totals strong { font-size:clamp(18px,1.6vw,24px); font-weight:650; line-height:1.35; overflow-wrap:anywhere; }
+.investment-watchlist .holdings-totals .holdings-actions button { background:var(--color-card); }
+.investment-watchlist .holdings-actions button[aria-pressed=true] { color:var(--ui-accent); border-color:currentColor; }
+.investment-watchlist .holdings-table :is(th,td), .investment-watchlist :is(.watchlist-heading,.watchlist-row) { border-color:var(--ui-rule); font-size:13px; }
+.investment-watchlist .holdings-table th,.investment-watchlist .watchlist-heading { font-size:12px; font-weight:500; color:var(--color-text-secondary); }
+.investment-watchlist :is(.watchlist-row,.holdings-table tbody tr):hover { background:var(--ui-soft); }
+.investment-watchlist :is(.watchlist-actions,.investment-section-actions) { gap:8px; }
+.investment-watchlist :is(.holdings form,.watchlist-search) { background:var(--ui-soft); padding:16px; border-radius:12px; }
+.investment-watchlist :is(.holding-form-row input,.watchlist-search input) { background:var(--color-card); }
+.app .main :is(.investment-section-actions .holdings-primary,.watchlist-actions .investment-primary,.idea-portal .idea-primary,.data-market .data-market__primary,.hs-actions button) {
+  background:var(--ui-action); border-color:var(--ui-action); color:var(--ui-on-action); font-weight:580; border-radius:9px;
+}
+.main .idea-portal { container:ideas / inline-size; }
+.main .idea-portal header { margin-bottom:6px; }
+.main .idea-portal .idea-lead { color:var(--color-text-secondary); }
+.main .idea-portal .idea-columns { margin-top:20px; gap:var(--ui-gap); }
+.main .idea-portal :is(input,textarea) { border-color:var(--color-line); padding:12px 14px; border-radius:10px; background:var(--ui-soft); }
+.main .idea-portal :is(input,textarea):focus { border-color:var(--ui-accent); outline:none; box-shadow:var(--ui-focus); background:var(--color-card); }
+.main .idea-portal form { gap:11px; }
+.main .idea-portal .idea-probe[role=status],.main .idea-history strong > span { color:var(--ui-accent); }
+.main .idea-portal .idea-history { padding:16px 8px; }
+.main .idea-history div { gap:12px 28px; }
+.main .idea-history div b { display:block; font-size:21px; font-weight:650; margin-top:3px; }
+.idea-history [data-trend=up] { color:var(--color-price-up); }
+.idea-history [data-trend=down] { color:var(--color-price-down); }
+.main .idea-portal .idea-history:hover { background:var(--ui-soft); }
+.main .idea-empty svg { color:var(--ui-accent); }
+@container ideas (max-width:735px) {
+  .main .idea-portal .idea-columns { grid-template-columns:minmax(0,1fr); }
+}
+.main .data-market__filters { display:flex; flex-wrap:wrap; gap:6px; }
+.main .data-market__filters button { background:var(--color-card); border-color:var(--color-line); border-radius:10px; padding:7px 12px; }
+.main .data-market__filters button[aria-pressed=true],.main .data-market__card .data-market__add.is-added {
+  color:var(--ui-accent); background:var(--ui-tint); border-color:transparent;
+}
+.main .data-market__filters button[aria-pressed=true] small { color:inherit; }
+.main .data-market__grid { gap:var(--ui-gap); }
+.main .data-market__card:hover { border-color:var(--color-line-strong); }
+.main .data-market__card .data-market__add { min-width:32px; min-height:32px; }
+.main .data-market__heading input { background:var(--color-card); border-radius:10px; min-height:38px; }
+.data-market__dialog,.app .task-editor,.app .global-search { border:1px solid var(--color-line); border-radius:var(--ui-radius); background:var(--color-card); color:var(--color-text); box-shadow:var(--shadow-pop); }
+.app .bot-workbench__scroll:has(.hotspots) { background:var(--ui-canvas); }
+.bot-workbench .hotspots .mb-title { align-items:center; margin-bottom:14px; gap:8px; }
+.bot-workbench .hotspots .hs-actions { width:auto; }
+.bot-workbench .hotspots .mb-title h1 { font-size:20px; font-weight:650; }
+.market-board.hotspots .hs-actions button { font-size:13px; padding:7px 12px; border-radius:9px; }
+.market-board .mb-panel :is(.hs-ask,.mb-ask) { border-radius:8px; background:var(--ui-tint); color:var(--ui-accent); padding:5px 9px; font-size:12px; }
+.market-board .mb-panel :is(.hs-ask,.mb-ask):hover { box-shadow:inset 0 0 0 1px var(--ui-accent); }
+.market-board .mb-panel :is(th,td) { font-size:13px; padding-block:10px; border-color:var(--ui-rule); }
+.market-board .mb-panel th { font-size:12px; opacity:1; color:var(--color-text-muted); }
+.market-board .mb-panel tbody tr:hover { background:var(--ui-soft); }
+.market-board :is(.mb-stat,.hs-rule,.wave-meta) { font-size:13px; }
+.market-board .mb-grid { gap:var(--ui-gap); }
+.market-board .mb-tabs { background:var(--ui-soft); border-radius:9px; padding:3px; }
+.market-board .mb-tabs button[aria-pressed=true] { color:var(--ui-accent); background:var(--color-card); box-shadow:0 1px 4px #10171a10; }
+.market-board .mb-tabs button { padding:5px 9px; border-radius:7px; }
+.mb-market-overview .expert-sidebar__index { border-bottom:1px solid var(--ui-rule); padding:10px 0; }
+.mb-market-overview .expert-sidebar__index :is(.expert-sidebar__index-name,.expert-sidebar__index-price,.expert-sidebar__index-change) { font-size:13px; }
+.market-board .mb-bot-message { padding:12px 6px; }
+.market-board .mb-bot-message--unread::before { background:var(--ui-accent); }
+.market-board.wave .wave-list { gap:10px; }
+.market-board.wave .wave-list button { border:1px solid var(--color-line); border-radius:12px; background:var(--color-card); }
+.market-board.wave .wave-list button[aria-pressed=true] { color:var(--ui-accent); border-color:var(--ui-accent); background:var(--ui-tint); }
+.market-board.wave .wave-row { border-color:var(--ui-rule); padding-block:12px; }
+.market-board.wave :is(.wave-tools,.wave-meta) { margin-block:12px; }
+.market-board.wave .wave-diagnosis { padding:var(--ui-inset); background:var(--color-card); border:1px solid var(--color-line); border-radius:var(--ui-radius); }
+.fund-study .fs-kpis>div { background:var(--ui-soft); border-color:var(--ui-rule); border-radius:12px; }
+.fund-study .fs-controls button[aria-pressed=true],.fund-study .fs-events { background:var(--ui-tint); color:var(--ui-accent); border-color:transparent; }
+.fund-study .fs-table th { background:var(--ui-soft); font-size:12px; color:var(--color-text-secondary); }
+.fund-study .fs-range { padding:10px 0; }
+.cr { --jade:var(--ui-accent); }
+.cr .cr-list>section { background:var(--color-card); border-radius:var(--ui-radius); }
+@container (max-width:345px) {
+  .market-board .hs-panel { padding:12px; }
+  .market-board .hs-panel :is(td,th) { font-size:12px; white-space:normal; overflow-wrap:anywhere; }
+  .market-board .hs-panel td small { display:block; margin:0; }
+}
+@media(max-width:720px) {
+  .investment-watchlist .holdings-table tbody tr,.investment-watchlist .watchlist-row { background:var(--ui-soft); padding:12px; border-radius:12px; }
+  .investment-watchlist .holdings-table td { min-width:0; overflow-wrap:anywhere; }
+  .main .data-market__card { padding:14px; }
+}
+[data-density=compact] .market-board .mb-panel :is(th,td) { padding-block:6px; }
+
+.app .market-board.strategy-board .strategy-market__head h1 { font-size:23px; }
+.market-board.strategy-board .strategy-actions :is(button,select),.market-board.strategy-board .strategy-board__row-actions button {
+  background:var(--color-card); color:var(--color-text); border:1px solid var(--color-line); border-radius:9px;
+}
+.market-board.strategy-board .strategy-actions button[aria-pressed=true] { color:var(--ui-accent); background:var(--ui-tint); }
+.market-board.strategy-board .strategy-board__cards button { background:var(--color-card); border:1px solid var(--color-line); border-radius:13px; }
+.market-board.strategy-board .strategy-board__cards button[aria-pressed=true] { background:var(--ui-tint); color:var(--ui-accent); box-shadow:none; border-color:var(--ui-accent); }
+.market-board.strategy-board .strategy-board__cards button:is([data-stage=qualified],[data-stage=planned],[data-stage=holding]) strong,
+.market-board .strategy-board__signal:is([data-stage=qualified],[data-stage=planned],[data-stage=holding]) { color:var(--ui-accent); }
+.market-board .strategy-board__cards button[data-stage=risk] strong,.market-board .strategy-board__signal[data-stage=risk] { color:var(--color-up); }
+.market-board.strategy-board .strategy-board__table { background:var(--color-card); padding:10px; border-radius:var(--ui-radius); border:1px solid var(--color-line); }
+@media(max-width:720px) {
+  .investment-watchlist .holdings-totals .holdings-actions { grid-column:1/-1; justify-content:start; display:flex; flex-direction:row; flex-wrap:wrap; gap:8px; }
+  .investment-watchlist .holdings-totals { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .market-board.strategy-board .strategy-board__table { padding:6px; }
+  .market-board.strategy-board .strategy-board__table table { table-layout:auto; min-width:545px; }
+}
+.app .fund-study .fs-kpis > div:first-child { color:var(--ui-accent); background:var(--ui-tint); }
+@media (max-width:365px) {
+  .investment-watchlist .holdings .holdings-totals { grid-template-columns:minmax(0,1fr); gap:10px; padding:12px; }
+  .investment-watchlist .holdings-totals > div:not(.holdings-actions) { display:flex; align-items:baseline; justify-content:space-between; flex-wrap:wrap; gap:4px; }
+}

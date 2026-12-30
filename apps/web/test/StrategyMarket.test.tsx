@@ -85,7 +85,6 @@ it('shows the full fund workbench and keeps the official catalog out of Bot mana
   fireEvent.click(guide);
   const marketGuide=await screen.findByRole('dialog',{name:'策略详解'});
   await within(marketGuide).findByRole('heading',{name:'参考来源'});
-  const marketText=marketGuide.textContent;
   market.unmount();
 
   const settings=render(<StrategyManagement/>);

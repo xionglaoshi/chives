@@ -91,7 +91,7 @@ export function IdeaPortal({legacy}:{legacy:(item?:Old)=>void}){
        <b>还没有研究看板</b><p>完成一次验证后，随时可以回来查看结果，或沿用策略创建 Bot。</p>
      </div>:reports.map(r=><button className="idea-history" key={r.id} onClick={()=>show(r.id)}>
        <strong>{r.title}<span>→</span></strong><small>{r.origin} · {new Date(r.created).toLocaleDateString('zh-CN')}</small>
-       <div><span>三年累计 <b>{pct(r.total)}</b></span><span>最大回撤 <b>{pct(r.dd)}</b></span></div>
+       <div><span>三年累计 <b data-trend={r.total==null||r.total===0?undefined:r.total>0?'up':'down'}>{pct(r.total)}</b></span><span>最大回撤 <b>{pct(r.dd)}</b></span></div>
      </button>)}
      {!!old.length&&<h3>早期研究</h3>}{old.map(item=><button className="idea-history" key={item.id} onClick={()=>legacy(item)}>{item.title} · v{item.revision}</button>)}
     </section>

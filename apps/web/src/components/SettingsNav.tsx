@@ -22,8 +22,16 @@ export function DeskIcon({id}:{id:string}){return <svg width="18" height="18" vi
 export function SettingsNav({page,go,english=false}:{page:string;english?:boolean;go:(id:string)=>void}){
  const [query,setQuery]=useState('');
  const groups=sections.map(g=>({...g,items:g.items.filter(x=>(g.label+groupNames[g.label]+x.join('')+settingsEnglish[x[0]!]?.join('')).toLowerCase().includes(query.trim().toLowerCase()))}));
- return <nav className="desk-nav" aria-label="设置分区"><a className="desk-back" href="#/bot/advisor">‹　{english?'Workbench':'返回工作台'}</a><h1>{english?'Settings':'设置'}</h1>
- <input aria-label="搜索设置" type="search" placeholder={english?'Search settings':'搜索设置'} value={query} onChange={e=>setQuery(e.target.value)}/>
+ return <nav className="desk-nav" aria-label="设置分区"><div className="desk-nav-head"><a className="desk-back" href="#/bot/advisor">‹&#x3000;{english?'Workbench':'返回工作台'}</a><h1>{english?'Settings':'设置'}</h1>
+ <input aria-label="搜索设置" type="search" placeholder={english?'Search settings':'搜索设置'} value={query} onChange={e=>setQuery(e.target.value)}
+   onKeyDown={event=>{
+     if(event.nativeEvent.isComposing)return;
+     if(event.key==='Escape'&&query){
+       event.preventDefault();event.stopPropagation();setQuery('');
+     }
+     const id=groups.find(g=>g.items.length)?.items[0]?.[0];
+     if(event.key==='Enter'&&query.trim()&&id){event.preventDefault();go(id);}
+   }}/></div>
  {groups.filter(g=>g.items.length).map(g=><section key={g.label}><button className="desk-group" onClick={()=>go(g.items[0]![0]!)}>{english?(groupNames[g.label]??g.label):g.label}</button>{g.items.map(([id,title])=><button key={id} aria-current={page===id?'page':undefined} className="desk-nav-item" onClick={()=>go(id!)}><DeskIcon id={id!}/>{english?(settingsEnglish[id!]?.[0]??title):title}</button>)}</section>)}
- {groups.every(g=>!g.items.length)&&<p>没有匹配的设置</p>}</nav>;
+ {groups.every(g=>!g.items.length)&&<p role="status">{english?'No matching settings':'没有匹配的设置'}</p>}</nav>;
 }

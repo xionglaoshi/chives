@@ -39,7 +39,7 @@ export function IdeaWatches({trial}:{trial?:string}){
   <button disabled={busy} onClick={()=>{if(window.confirm('删除观察任务及其提醒记录？历史试算仍会保留。'))void send('unfollow',{watch:w.watch});}}>删除</button></p>
   <p>固定条件 · {describeRule(w)}</p>
   <button disabled={busy} onClick={()=>void send('watchList')}>刷新跟踪记录</button>
-  {w.notes.map((n,i)=><p key={i}>{n.day}　{n.code}　<b>{n.kind}</b>　{noteText(n,w.rule)}</p>)}
+  {w.notes.map((n,i)=><p key={i}>{n.day}&#x3000;{n.code}&#x3000;<b>{n.kind}</b>&#x3000;{noteText(n,w.rule)}</p>)}
  </details>)}
  </section>;
 }

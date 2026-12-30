@@ -768,27 +768,17 @@ html[data-density="compact"] .ud :is(.ud-collection-row, .ud-file-row, .ud-item,
   }
 }
 
-.desk-settings .ud button:not(.ud-head > .desk-primary) {
-  background: #fff;
-  color: #171a21;
-  border-color: #d5d9df;
-}
-
-.desk-settings .ud button:not(.ud-head > .desk-primary):hover:not(:disabled) {
-  background: #f5f6f8;
-}
-
-.desk-settings .ud button:not(.ud-head > .desk-primary):is([aria-current="page"], [aria-pressed="true"]) {
-  border-color: #545c69;
-  font-weight: 600;
+.desk-settings .ud .ud-tabs button[aria-current="page"] {
+  color: var(--ui-accent);
+  border-bottom-color: currentColor;
 }
 
 .desk-settings .ud .ud-head > .desk-primary {
-  background: #171a21;
-  color: #fff;
-  border-color: #171a21;
+  background: var(--ui-action);
+  color: var(--ui-on-action);
+  border-color: var(--ui-action);
 }
 
 .desk-settings .ud .ud-head > .desk-primary:hover:not(:disabled) {
-  background: #30343d;
+  background: color-mix(in srgb, var(--ui-action) 88%, var(--color-card));
 }

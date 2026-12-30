@@ -116,7 +116,7 @@ function FundOmissions({path,last,select}:{path:string;last:Fund['last'];select:
       onChange={next=>{setDate(next===currentDate?'':next);setHistory(undefined);}}/>
     {error&&<p role="alert">{error}</p>}
     {records?.map((record,index)=><div className="fund-record" key={record.code+':'+index}>
-      <StockQuoteLink code={record.code} name={record.name??record.code} inline/>　<StockTextLinks text={record.reason} names={record.symbols}/>
+      <StockQuoteLink code={record.code} name={record.name??record.code} inline/>&#x3000;<StockTextLinks text={record.reason} names={record.symbols}/>
       {select&&<button type="button" className="fund-record__reference" aria-label={'引用评估 '+record.code}
         onClick={()=>select([date||last?.date,record.name,record.code,'为什么没买',record.reason].filter(Boolean).join(' '))}>引用</button>}
     </div>)}
@@ -288,13 +288,13 @@ export function FundView({bot,enter,select,workbench=false,roster}:{
             </div>
             {!trades.length && <p>暂无{tradeSide}调仓记录。</p>}
             {trades.map((t,index)=><div className="fund-record" key={t.date+t.code+t.side+index}>
-              {t.date}　{t.side} <StockQuoteLink code={t.code} name={t.name} inline/>　{t.status}
+              {t.date}&#x3000;{t.side} <StockQuoteLink code={t.code} name={t.name} inline/>&#x3000;{t.status}
               {select&&<button type="button" className="fund-record__reference" aria-label={'引用调仓 '+t.name}
                 onClick={()=>select([t.date,t.name,t.code,t.side,t.status,'信号日',t.signal,t.reason].join(' '))}>引用</button>}
               <FundOrderExplanation order={t}/>
               <Decision value={t.matching?.draw??t.draw}/>
-              {t.price!==null && <small>{t.shares} 股 × {t.price.toLocaleString('zh-CN',{maximumFractionDigits:4})} 元　费用 {t.cost} 元</small>}
-              {t.matching&&<small>申报 {t.matching.requestedShares} 股　参考价 {money(t.matching.referencePrice)} 元　滑点 {t.matching.slippageBps} 基点
+              {t.price!==null && <small>{t.shares} 股 × {t.price.toLocaleString('zh-CN',{maximumFractionDigits:4})} 元&#x3000;费用 {t.cost} 元</small>}
+              {t.matching&&<small>申报 {t.matching.requestedShares} 股&#x3000;参考价 {money(t.matching.referencePrice)} 元&#x3000;滑点 {t.matching.slippageBps} 基点
                 {t.remainder?'　'+t.remainder:''}</small>}
             </div>)}
           </details>
@@ -303,7 +303,7 @@ export function FundView({bot,enter,select,workbench=false,roster}:{
             {!!fund.reservedBuyBudget&&<p>已预留买入预算 {money(fund.reservedBuyBudget)} 元</p>}
             {!last?.pending.length && <p>{fund.plannedOpening?'本轮核对暂无合格委托。':'暂无次日计划。'}</p>}
             {last?.pending.map(p=><div className="fund-record" key={p.code}>
-              {p.side}　<StockQuoteLink code={p.code} name={p.name} inline/>{p.budget ? `　${money(p.budget)} 元` : ''}
+              {p.side}&#x3000;<StockQuoteLink code={p.code} name={p.name} inline/>{p.budget ? `\u3000${money(p.budget)} 元` : ''}
               {select&&<button type="button" className="fund-record__reference" aria-label={'引用计划 '+p.name}
                 onClick={()=>select([p.signal,p.name,p.code,'计划'+p.side,p.reason].join(' '))}>为什么</button>}
               <FundOrderExplanation order={p}/>

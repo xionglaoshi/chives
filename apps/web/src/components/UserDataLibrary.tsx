@@ -6,7 +6,7 @@ import {openCeoTask} from '../appPath';
 import {UserHistory} from './DeskPanels';
 import {Modal,DataReader} from './UserDataReader';
 import {UserDataSection,type ArticleFilter} from './UserDataSections';
-import {downloadFile,groupNames,size,time,type DataFile,type DataTask,type Group,type Library,type OpenFile} from './userLibraryModel';
+import {downloadFile,groupNames,size,time,type DataTask,type Group,type Library,type OpenFile} from './userLibraryModel';
 import './UserDataLibrary.css';
 
 const categories:Group[]=['attributes','portfolio','wiki','preferences','meetings','sources'];

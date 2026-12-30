@@ -185,7 +185,7 @@
 .bot-info__revisions dl { margin: 0; }
 .bot-info__revisions dt { font-weight: 600; margin-top: 8px; }
 .bot-info__revisions dd { margin: 4px 0 0; overflow-wrap: anywhere; }
-.bot-info__revisions pre { margin: 0; padding: 8px; white-space: pre-wrap; background: var(--color-surface-muted, #f5f5f5); border-radius: 6px; }
+.bot-info__revisions pre { margin: 0; padding: 8px; white-space: pre-wrap; background: var(--ui-soft); border-radius: 6px; }
 .bot-info__export-preview { max-height: min(360px, 42vh); overflow: auto; overflow-wrap: anywhere; }
 .bot-info__revisions > .bot-info__tasks { justify-self: start; }
 .bot-info__revisions table { width: 100%; border-collapse: collapse; font-size: 13px; }

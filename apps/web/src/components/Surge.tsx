@@ -177,23 +177,23 @@ function Candles({ detail, stock }: { detail: Detail; stock: WaveStock }) {
           />
         ))}
       </svg>
-      <small>金 MA5　蓝 MA10　紫 MA20　● 策略事件　虚线为关键价位</small>
+      <small>金 MA5&#x3000;蓝 MA10&#x3000;紫 MA20&#x3000;● 策略事件&#x3000;虚线为关键价位</small>
       <p>
-        {active.date}　开 {price(active.open)}　高 {price(active.high)}　低 {price(active.low)}　收{' '}
-        {price(active.close)}　
+        {active.date}&#x3000;开 {price(active.open)}&#x3000;高 {price(active.high)}&#x3000;低 {price(active.low)}&#x3000;收{' '}
+        {price(active.close)}&#x3000;
         {detail.events
           .filter((e) => e.date === active.date)
           .map((e) => e.event)
           .join('、')}
       </p>
       <p>
-        首板 {detail.round.F}　黄金坑 {price(detail.round.G)}　首板低点 {price(detail.round.L_F)}
+        首板 {detail.round.F}&#x3000;黄金坑 {price(detail.round.G)}&#x3000;首板低点 {price(detail.round.L_F)}
       </p>
-      {all.length>=10&&<p>10日线 {price(all.slice(-10).reduce((sum,b)=>sum+b.close,0)/10)}　收盘偏离 {pct(all.at(-1)!.close*10/all.slice(-10).reduce((sum,b)=>sum+b.close,0)-1)}</p>}
+      {all.length>=10&&<p>10日线 {price(all.slice(-10).reduce((sum,b)=>sum+b.close,0)/10)}&#x3000;收盘偏离 {pct(all.at(-1)!.close*10/all.slice(-10).reduce((sum,b)=>sum+b.close,0)-1)}</p>}
     <ol>
         {detail.events.map((e, i) => (
           <li key={i}>
-            {e.date}　{e.event}
+            {e.date}&#x3000;{e.event}
           </li>
         ))}
       </ol>

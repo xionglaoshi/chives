@@ -25,16 +25,16 @@ export function CollaborationToday({close,owner}:{close:()=>void;owner?:string})
   <p>接单的 Bot 负责最终答复。它会按问题邀请其他岗位独立研究，读回原文后采纳、追问或退回，并说明参与岗位、共识和不同意见。协助岗位不单独向您汇报。</p>
   {error?<p role="alert">读取失败，稍后自动重试</p>:!data?<p>读取中…</p>:<>
    <h4>今日协作</h4>
-   {data.roles.filter(r=>!owner||r.id===owner).map(r=><div key={r.id} style={{display:'flex',justifyContent:'space-between',padding:'5px 0'}}><b>{r.name}</b><span>发起 {r.sent}　协助 {r.received}</span></div>)}
+   {data.roles.filter(r=>!owner||r.id===owner).map(r=><div key={r.id} style={{display:'flex',justifyContent:'space-between',padding:'5px 0'}}><b>{r.name}</b><span>发起 {r.sent}&#x3000;协助 {r.received}</span></div>)}
    <h4>任务与验收 · 含跨日进行中的任务</h4>
    {!items.length&&<p>暂无协作任务</p>}
    {items.map(x=><details key={x.id}><summary><b>{owner?(owner===x.owner?"主责 · ":"协助 · "):""}{name(x.owner)} → {name(x.helper)}</b><span>{new Date(x.started).toLocaleTimeString('zh-CN',{timeZone:'Asia/Shanghai'})} · {x.decision?labels[x.decision]:x.readAt?'已读回，待验收':labels[x.status]}</span></summary>
     <b>{x.title}</b><p>{x.brief}</p>
-    <small>工具 {x.tools.length} 次　{x.calls??'—'} 次模型调用　{x.tokens===null?'用量待同步':x.tokens+' Tokens · '+(x.tokens/100000).toFixed(3)+' 韭菜币'}{x.missing?'（部分未结算）':''}</small>
+    <small>工具 {x.tools.length} 次&#x3000;{x.calls??'—'} 次模型调用&#x3000;{x.tokens===null?'用量待同步':x.tokens+' Tokens · '+(x.tokens/100000).toFixed(3)+' 韭菜币'}{x.missing?'（部分未结算）':''}</small>
     {x.tools.map((t,i)=><small key={i}>{t.name} · {t.status}</small>)}
     {x.reply&&<><h4>协助方成果</h4><p>{x.reply}</p></>}
     {x.readAt&&<small>主代理已读回 · {new Date(x.readAt).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'})}</small>}
-    {x.quote&&<p>原文引句　{x.quote}</p>}{x.reason&&<p>处理理由　{x.reason}</p>}{x.error&&<p>异常　{x.error}</p>}
+    {x.quote&&<p>原文引句&#x3000;{x.quote}</p>}{x.reason&&<p>处理理由&#x3000;{x.reason}</p>}{x.error&&<p>异常&#x3000;{x.error}</p>}
    </details>)}
   </>}
  </dialog>;

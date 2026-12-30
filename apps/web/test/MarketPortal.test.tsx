@@ -30,6 +30,9 @@ it('keeps filter values across all boards and changes the score shown in each ca
  const {container}=render(<PublicMarket race={false} enter={vi.fn()}/>);
  await screen.findByText(/^风向标@/);
  expect(screen.queryByText(/更多工具/)).toBeNull();
+ expect(container.querySelector('.pm-metrics')?.textContent).toContain('基金净值1.2000');
+ expect(container.querySelector('.pm-card')?.textContent).not.toContain('120.00%');
+ expect(screen.getAllByText('25.00%')).toHaveLength(1);
  fireEvent.change(screen.getByLabelText('全部模型'),{target:{value:'chatgpt'}});
  const grades=['25.00%','1.2000','5.00%','6.00%','3个','10.00%','12次','9次'];
  const tabs=container.querySelectorAll('.portal-tabs button');
@@ -37,9 +40,13 @@ it('keeps filter values across all boards and changes the score shown in each ca
  for(const [i,t] of Array.from(tabs).entries()){
    fireEvent.click(t);
    await waitFor(()=>expect(container.querySelector('.portal-grade b')?.textContent).toBe(grades[i]));
+   expect(container.querySelector('.portal-grade b')?.getAttribute('data-tone')).toBe([0,2,3].includes(i)?'rise':null);
    expect(String(request.mock.lastCall?.[0])).toContain('limit=100');
    expect(String(request.mock.lastCall?.[0])).toContain('family=chatgpt');
  }
+ fireEvent.click(screen.getByRole('button',{name:'清空筛选'}));
+ expect((screen.getByLabelText('全部模型') as HTMLSelectElement).value).toBe('');
+ await waitFor(()=>expect(String(request.mock.lastCall?.[0])).not.toContain('family='));
  fireEvent.click(screen.getByRole('button',{name:'我的'}));
  await waitFor(()=>expect(String(request.mock.lastCall?.[0])).toContain('author='+uid));
  expect(String(request.mock.lastCall?.[0])).toContain('limit=20');

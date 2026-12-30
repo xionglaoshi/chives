@@ -172,7 +172,8 @@ export const Markdown=memo(function Markdown({
 }: MarkdownProps): ReactElement {
   const components: Components = {
     th: ({ children: head }) => <th>{head}</th>,
-    td: ({ children: cells, node: _node, ...props }) => {
+    td: ({ children: cells, ...props }) => {
+      delete props.node;
       const numeric = isNumericText(textOf(cells));
       return <td {...props} className={numeric ? 'md-num' : undefined}>{colorizePercents(cells)}</td>;
     },

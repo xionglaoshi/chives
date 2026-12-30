@@ -26,7 +26,7 @@ export function HubHistory({versions}:{versions:ReleaseEntry[]}){
    {v.changes?.length?<ul>{v.changes.map(c=>{
     const key=c.key.split('.').at(-1)!;
     const label=c.key.startsWith('nativeParameters.')?labels[v.executor??'']?.[key]?.label:undefined;
-    return <li key={c.key}>{label??c.key}　{show(c.before)} → {show(c.after)}</li>;
+    return <li key={c.key}>{label??c.key}&#x3000;{show(c.before)} → {show(c.after)}</li>;
    })}</ul>:<p>{i===versions.length-1?'首个可见发行版本':'交易规则和参数未变化'}</p>}
    {v.study?<Comparison study={v.study}/>:<small>暂无公开的同区间回测对照</small>}
   </article>)}

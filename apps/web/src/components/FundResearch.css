@@ -1,12 +1,12 @@
 .study-dialog.bot-info__modal {width:min(1000px,95vw);max-height:92dvh;overflow:auto;text-align:left}
-.study-dialog>header {position:sticky;top:-18px;z-index:2;background:var(--color-surface,#fff);padding:10px 0}
+.study-dialog>header {position:sticky;top:-18px;z-index:2;background:var(--color-card);padding:10px 0}
 .fund-study {font-size:13px;line-height:1.55;min-width:0;max-width:100%;font-variant-numeric:tabular-nums;white-space:normal;text-align:left;container-type:inline-size}
 .fund-study .fs-heading,.fund-study .fs-controls,.fund-study .fs-range{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap;margin:12px 0}
 .fund-study .fs-heading strong{font-size:16px}
 .fund-study select,.fund-study input[type=search],.fund-study button{font:inherit;border:1px solid var(--color-line);background:transparent;color:inherit;padding:5px 10px;border-radius:7px;width:auto;min-height:28px;cursor:pointer}
 .fund-study button[aria-pressed=true]{color:white;background:#087b6d;border-color:#087b6d}
 .fund-study button:disabled{opacity:.5;cursor:default}
-.fund-study select{margin-left:auto;background:var(--color-surface,#fff)}
+.fund-study select{margin-left:auto;background:var(--color-card)}
 .fs-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px}
 .fs-kpis>div{padding:12px 16px;border:1px solid var(--color-line);border-radius:10px;background:rgba(116,141,158,.05)}
 .fs-kpis b{display:block;font-size:clamp(20px,3cqw,28px);letter-spacing:-.04em}

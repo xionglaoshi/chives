@@ -126,7 +126,7 @@ export function StyleAssessment({interviewReturn='settings',ceoPortraitId='man-0
     </dialog>}
     {!mode&&result?.version!==4&&gaps}
     {!mode&&result?.report&&result.overview&&<StyleReport onAskExpert={onAskExpert} updated={result.updated} report={result.report} overview={result.overview}/>}
-    {!mode&&result?.version===1&&<section><h3>上次评估 · 旧版问卷</h3><p>Chives 研究参考 C{result.grade}。重新评测后可查看风格解读与人物匹配。</p>{Object.entries(labels).map(([k,label])=><p key={k}><strong>{label}</strong>　{result.summary[k as Insight]}</p>)}</section>}
+    {!mode&&result?.version===1&&<section><h3>上次评估 · 旧版问卷</h3><p>Chives 研究参考 C{result.grade}。重新评测后可查看风格解读与人物匹配。</p>{Object.entries(labels).map(([k,label])=><p key={k}><strong>{label}</strong>&#x3000;{result.summary[k as Insight]}</p>)}</section>}
     {!mode&&data?.styleCards&&!result?.report?.styleCards&&<article className="investor-report"><PersonalStyleCards cards={data.styleCards}/></article>}
   </div>;
 }

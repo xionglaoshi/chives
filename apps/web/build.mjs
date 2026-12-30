@@ -1,6 +1,7 @@
 // Vite parses # and ? in absolute asset paths as URL delimiters. Build
 // from a short-lived source view, reusing the installed dependency tree.
 import {cpSync,existsSync,mkdirSync,mkdtempSync,realpathSync,rmSync,symlinkSync} from 'node:fs';
+import process from 'node:process';
 import {tmpdir} from 'node:os';
 import {dirname,join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';

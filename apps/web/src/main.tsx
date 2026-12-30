@@ -5,7 +5,11 @@ import { createRoot } from 'react-dom/client';
 
 import './theme/tokens.css';
 import './styles/global.css';
-import { App } from './index';
+import { App } from './App';
+import './styles/market.css';
+import './styles/shell.css';
+import './styles/conversation.css';
+import './styles/workspace.css';
 import {appPath} from './appPath';
 import { loadAndApplyAppearance } from './theme/appearance';
 import { syncBrowserState } from './utils/browserState';

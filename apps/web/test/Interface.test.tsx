@@ -1,0 +1,72 @@
+import {cleanup, fireEvent, render, screen} from '@testing-library/react';
+import {afterEach, expect, it, vi} from 'vitest';
+import {SettingsNav} from '../src/components/SettingsNav';
+import {MarketCurve} from '../src/components/MarketCurve';
+import {TaskManagement} from '../src/components/TaskManagement';
+import {HelpDesk} from '../src/components/DeskPanels';
+import {jsonResponse} from './testUtils';
+
+afterEach(()=>{cleanup();vi.unstubAllGlobals();});
+
+it('uses calendar periods for market NAV and reads sparse data with the keyboard',()=>{
+  const curve=[
+    {date:'2024-12-31',equity:90},{date:'2025-01-01',equity:null},
+    {date:'2025-02-28',equity:105},{date:'2025-08-31',equity:110}
+  ];
+  const {container}=render(<MarketCurve curve={curve} initial={100}/>);
+  const plot=screen.getByRole('img',{name:'基金净值曲线'});
+  expect(plot.querySelectorAll('circle')).toHaveLength(1);
+  const text=()=>container.querySelector('.market-readout span')?.textContent;
+  fireEvent.keyDown(plot,{key:'Home'});
+  expect(text()).toContain('0.9000');
+  fireEvent.keyDown(plot,{key:'ArrowRight'});
+  expect(text()).toContain('1.0500');
+  fireEvent.click(screen.getByText('近半年'));
+  expect(text()).toContain('1.1000');
+  fireEvent.keyDown(plot,{key:'Home'});
+  expect(text()).toContain('2025-02-28');
+  fireEvent.keyDown(plot,{key:'Escape'});
+  expect(text()).toContain('2025-08-31');
+});
+it('does not invent a curve without a principal or a usable quote',()=>{
+  const {rerender}=render(<MarketCurve initial={0} curve={[{date:'2026-01-01',equity:100}]}/>);
+  expect(screen.queryByRole('img')).toBeNull();
+  rerender(<MarketCurve initial={100} curve={[{date:'2026-01-01',equity:null}]}/>);
+  expect(screen.getByText('暂无净值记录')).toBeTruthy();
+});
+it('navigates to the first filtered setting after composition and clears on Escape',()=>{
+  const go=vi.fn();
+  render(<SettingsNav page="account" go={go}/>);
+  const field=screen.getByLabelText('搜索设置') as HTMLInputElement;
+  fireEvent.change(field,{target:{value:'任务管理'}});
+  fireEvent.keyDown(field,{key:'Enter',isComposing:true});
+  expect(go).not.toHaveBeenCalled();
+  fireEvent.keyDown(field,{key:'Enter'});
+  expect(go).toHaveBeenCalledWith('tasks');
+  fireEvent.keyDown(field,{key:'Escape'});
+  expect(field.value).toBe('');
+});
+it('filters by the task switch and condition without changing the schedule or making a second request',async()=>{
+  const base={kind:'routine',botId:'expert',botName:'研究员',canEnable:true};
+  const request=vi.fn(async(input:RequestInfo|URL)=>jsonResponse(String(input).includes('/settings/tasks')?[
+    {...base,id:'first',title:'盘前检查',enabled:true,scheduleText:'开市前'},
+    {...base,id:'second',title:'复盘',enabled:false,scheduleText:'每周五'}
+  ]:[]));
+  vi.stubGlobal('fetch',request);
+  render(<TaskManagement/>);
+  fireEvent.click(await screen.findByRole('button',{name:/已关闭/}));
+  expect(screen.queryByText(/盘前检查/)).toBeNull();
+  expect(screen.getByText('每周五')).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('搜索任务'),{target:{value:'开市前'}});
+  fireEvent.click(screen.getByText('清空筛选'));
+  expect(screen.getAllByRole('switch')).toHaveLength(2);
+  expect(request.mock.calls.filter(([url])=>String(url).includes('/settings/tasks'))).toHaveLength(1);
+});
+it('keeps manual anchors intact after searching question titles',async()=>{
+  vi.stubGlobal('fetch',async()=>new Response('<section><h2>设置</h2><article id="help-1"><h3>绑定</h3></article><article id="help-2"><h3>备份</h3></article></section>'));
+  render(<HelpDesk/>);
+  await screen.findByText('备份');
+  fireEvent.change(screen.getByRole('searchbox'),{target:{value:'绑定'}});
+  expect(screen.queryByText('备份')).toBeNull();
+  expect(screen.getByText('绑定').getAttribute('href')).toContain('manual.html#help-1');
+});

@@ -120,7 +120,7 @@ export function IdeaTrial({id,revision,claims,setup,missing=[],pinned,partner,co
     <button type="button" className="idea-item" key={i} onClick={()=>{if(confirm('按当前公式建立独立研究？\n基础：'+claims[claim]?.quote+'\n筛选：'+c.quote+'\n'+describeRule({rule})))combine(claim,i,rule);}}>用作筛选 · {c.quote}</button>)}
  </details>}
  <input aria-label="历史股票池" placeholder="股票代码，用逗号隔开，如 600519.SH,000001.SZ" value={codes} onChange={e=>symbols(e.target.value)}/>
- <div>从 <input type="date" aria-label="开始" value={start} onChange={e=>from(e.target.value)}/> 到 <input type="date" aria-label="截止" value={end} onChange={e=>to(e.target.value)}/>　观察
+ <div>从 <input type="date" aria-label="开始" value={start} onChange={e=>from(e.target.value)}/> 到 <input type="date" aria-label="截止" value={end} onChange={e=>to(e.target.value)}/>&#x3000;观察
  <select aria-label="观察交易日" value={window} onChange={e=>period(+e.target.value)}>{[1,5,10,20].map(v=><option key={v} value={v}>{v} 天</option>)}</select></div>
  <label><input type="checkbox" checked={blind} onChange={e=>hold(e.target.checked)}/> 作为独立留出期（与已揭晓区间不得重叠）</label>
  <button className="idea-primary" disabled={!start||!end||!codes.trim()} onClick={run}>确认实验设定并试算</button>
@@ -132,7 +132,7 @@ export function IdeaTrial({id,revision,claims,setup,missing=[],pinned,partner,co
  {!report&&<small>按上面的条件判断，选一个样本揭晓全部结果。比较符号表示规则要求。</small>}
  {quiz.samples.map((a,i)=><button className="idea-item" disabled={busy||!!report} key={i} onClick={()=>{pick(a.index);void perform(()=>load(quiz.trial,'reveal'));}}>
  样本 {i+1} {picked===a.index?'· 你的选择':''}{evidence(a,rule,vote)}
- {report&&<b>{report.events[a.index]?.code}　{report.events[a.index]?.selected==null?'缺数':report.events[a.index]?.selected?'入选':'未入选'}　{pct(report.events[a.index]?.change??null)}</b>}</button>)}
+ {report&&<b>{report.events[a.index]?.code}&#x3000;{report.events[a.index]?.selected==null?'缺数':report.events[a.index]?.selected?'入选':'未入选'}&#x3000;{pct(report.events[a.index]?.change??null)}</b>}</button>)}
  {!report&&<button disabled={busy} onClick={()=>void perform(()=>load(quiz.trial,'reveal'))}>{quiz.samples.length?'跳过练习，揭晓结果':'无新信号，查看覆盖'}</button>}</div>}
  {report&&s&&<><h2>第 {report.revision} 版 · {s.start} 至 {s.end}</h2>
  {setup&&<p>{setup.snapshot===report.snapshot?'本机复算与公开版本的逐日证据和结果一致。':'数据或条件有变化，结果不能直接比较。'}</p>}
@@ -144,8 +144,8 @@ export function IdeaTrial({id,revision,claims,setup,missing=[],pinned,partner,co
  {report.quality&&<details className="idea-quality"><summary>样本覆盖 · {report.checked-report.quality.unknown} / {report.checked} 个标的日可判断基础信号</summary>
  <p>仅限指定的 {report.quality.symbols} 只股票。没有重建当时的全市场名单，不可据此推断全市场表现。</p>
  <p>基础信号无法判定 {report.quality.unknown} 个标的日，其中 {report.quality.gaps} 个缺少有效行情（其中档案确认停牌 {report.quality.suspended} 个，其余可能未上市、已退市或缺数）。连续或窗口内重复 {report.quality.repeats} 次。</p>
- {report.quality.unquoted.length>0&&<p>全段无有效报价　{report.quality.unquoted.join('、')}</p>}
- <p>退市档案补入 {report.quality.archived} 个标的日　{report.quality.recovered.join('、')}。仅在普通日线整段为空且截止时已有匹配档案时采用。只用历史量价，不把后来退市作为选股条件。</p>
+ {report.quality.unquoted.length>0&&<p>全段无有效报价&#x3000;{report.quality.unquoted.join('、')}</p>}
+ <p>退市档案补入 {report.quality.archived} 个标的日&#x3000;{report.quality.recovered.join('、')}。仅在普通日线整段为空且截止时已有匹配档案时采用。只用历史量价，不把后来退市作为选股条件。</p>
  <p>未到期 {report.quality.immature} 次，窗口报价缺失 {report.quality.missingWindow} 次，均不进入涨跌统计。按交易日历计时，不用后一笔报价替补。</p>
  <p>日线按当日价格乘复权因子，成交量用原值。没有用当前行业名单或修订后的财报补算。</p>
  {Object.entries(report.quality.groups).map(([k,g])=>g.days>0&&<p key={k}>{groups[k]} · 下四分位 {pct(g.lower)}，上四分位 {pct(g.upper)}，最差 {pct(g.worst)}。按信号日等权 {pct(g.equalDay)}（{g.days} 日，同日先取均值）。</p>)}
@@ -154,7 +154,7 @@ export function IdeaTrial({id,revision,claims,setup,missing=[],pinned,partner,co
  {report.summary.included?.average!=null&&report.summary.all?.average!=null&&report.summary.excluded?.valid?
  <b>与全部基础信号相比，入选组平均变化相差 {(report.summary.included.average-report.summary.all.average).toFixed(2)} 个百分点。</b>:<b>没有足够的有效分组，暂不能比较。</b>}
  {report.summary.included?.average!=null&&report.summary.excluded?.average!=null&&<p>与未通过组相比，入选组平均变化相差 {(report.summary.included.average-report.summary.excluded.average).toFixed(2)} 个百分点。</p>}
- <div className="idea-compare">{Object.entries(report.summary).map(([k,g])=><div key={k} className="idea-group"><b>{groups[k]} · {g.count} 次</b><strong>{pct(g.average)}</strong>平均变化 · 中位数 {pct(g.median)}<br/><small>{g.stocks} 只 / {g.days} 日　有效 {g.valid}　上涨 {g.up} {g.valid?'（'+pct(g.up/g.valid*100)+'）':''}</small></div>)}</div>
+ <div className="idea-compare">{Object.entries(report.summary).map(([k,g])=><div key={k} className="idea-group"><b>{groups[k]} · {g.count} 次</b><strong>{pct(g.average)}</strong>平均变化 · 中位数 {pct(g.median)}<br/><small>{g.stocks} 只 / {g.days} 日&#x3000;有效 {g.valid}&#x3000;上涨 {g.up} {g.valid?'（'+pct(g.up/g.valid*100)+'）':''}</small></div>)}</div>
  <small>样本可能集中或重叠，不能由此推断未来。合计尝试 {past.length} 次。摘要 {report.digest.slice(0,12)}</small>
  <footer><button disabled={busy||!report.inputDigest||baseline?.trial===report.trial} onClick={()=>pin(report)}>设为对照</button>
  {baseline&&<button disabled={busy} onClick={()=>pin(undefined)}>取消对照</button>}</footer>
@@ -180,7 +180,7 @@ export function IdeaTrial({id,revision,claims,setup,missing=[],pinned,partner,co
    await call('bookmark',{trial:report.trial,code,date,save});
    result({...report,marks:save?[...report.marks,{code,date}]:report.marks.filter(m=>m.date!==date||m.code!==code)});
  })}>{report.marks.some(m=>m.code===audit.code&&m.date===audit.date)?'取消收藏':'收藏此案例'}</button></aside>}
- <div>{report.events.slice(page*20,page*20+20).map(e=><button key={e.date+e.code} disabled={busy} className="idea-item" onClick={()=>inspect(e.code,e.date)}>{e.date}　{e.code}　{e.selected===null?'不确定':e.selected?'入选':'落选'}　{e.status}　{pct(e.change)}</button>)}</div>
+ <div>{report.events.slice(page*20,page*20+20).map(e=><button key={e.date+e.code} disabled={busy} className="idea-item" onClick={()=>inspect(e.code,e.date)}>{e.date}&#x3000;{e.code}&#x3000;{e.selected===null?'不确定':e.selected?'入选':'落选'}&#x3000;{e.status}&#x3000;{pct(e.change)}</button>)}</div>
  {report.events.length>20&&<footer><button disabled={!page} onClick={()=>flip(page-1)}>上一页</button><button disabled={20*(page+1)>=report.events.length} onClick={()=>flip(page+1)}>下一页</button></footer>}</>}
  <details><summary>历史试算 · {past.length}</summary>{past.map(p=><button disabled={busy} className="idea-item" key={p.trial} onClick={()=>{clear();void perform(()=>load(p.trial,'reveal'));}}>第 {p.revision} 版 · {new Date(p.created).toLocaleString()} · {p.revealed?'回看':'揭晓'}</button>)}</details>
  </article>;
@@ -247,7 +247,7 @@ function Changes({id,before,after}:{id:string;before:Report;after:Report}){
    <p>同一行情与窗口 · 新增入选 {added} 次 · 不再入选 {removed} 次 · 其他变化 {rows.length-added-removed} 次</p>
    <p>入选组平均变化 {pct(before.summary.included?.average??null)} → {pct(after.summary.included?.average??null)}</p>
    {rows.slice(page*10,page*10+10).map(k=><div key={k}>
-     <button className="idea-item" disabled={busy} onClick={()=>void compare(k)}>{k}　{state(a.get(k))} → {state(b.get(k))}　{pct((b.get(k)??a.get(k))!.change)}</button>
+     <button className="idea-item" disabled={busy} onClick={()=>void compare(k)}>{k}&#x3000;{state(a.get(k))} → {state(b.get(k))}&#x3000;{pct((b.get(k)??a.get(k))!.change)}</button>
      {selected===k&&<div role="status">{busy?'核对中…':error}
        {pair.map((v,i)=>{const s=(i?after:before).settings;return <div key={i}><b>{i?'本次':'对照'} · {v.reason}</b>{evidence(v,s.rule,s.vote)}</div>;})}
      </div>}

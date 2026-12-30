@@ -24,7 +24,7 @@ it('starts blank with no authorization, persists a new meeting, and restarts exp
 });
 it('only authorizes the explicitly accepted version and locks while delivering',async()=>{
  sessionStorage.setItem(key,'test');
- const sent:any[]=[];
+ const sent:unknown[]=[];
  const version={key:'P1',group:1,round:1,total:104,annual:24,dd:16,score:16,base:'P0',gain:4,overall:4,warning:true,
    target:120,reference:200,gaps:['回撤高出 1 个百分点'],label:'试验版'};
  const base={...session,group:1,round:1,stages:[0,1,2,3],stage:3,ended:true,pending:[],

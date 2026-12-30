@@ -95,7 +95,7 @@ it('requires an eligible replay receipt before sending approval for a future cyc
 });
 
 it('edits native fields without losing the other thresholds or historical cases',async()=>{
-  const changes:any[]=[];
+  const changes:unknown[]=[];
   const strategy={executor:'zhushenglang',nativeParameters:{minimumEntryVolumeRatio:1.5,minimumTrendScore:55}};
   const active={digest:'base',revisions:[],strategy,ruleTemplate:strategy,historyCases:{format:1}};
   vi.stubGlobal('fetch',vi.fn(async(_input,init?:RequestInit)=>{

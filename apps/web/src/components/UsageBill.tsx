@@ -15,7 +15,7 @@ const today=()=>iso(new Date(Date.now()+8*3600000));
 function offset(date:string,days:number,months=0){const t=new Date(date+'T00:00:00Z');t.setUTCMonth(t.getUTCMonth()+months);t.setUTCDate(t.getUTCDate()+days);return iso(t);}
 function start(s:Scope,d:string){return s==='day'?d:s==='month'?d.slice(0,7)+'-01':offset(d,-((new Date(d+'T00:00:00Z').getUTCDay()+6)%7));}
 function shift(s:Scope,d:string,n:number){return s==='month'?offset(d,0,n):offset(d,n*(s==='day'?1:7));}
-const palette=['#566eb2','#c48537','#428b7b','#9568ad','#bd6176','#547e98','#8c7946','#738e4b'];
+const palette=['#3877a0','#c48537','#6778a4','#9568ad','#557bd3','#527692','#8c7946','#459c98'];
 function colors(models:string[]){const used=new Set<number>();return Object.fromEntries(models.map(m=>{let i=[...m].reduce((h,c)=>(h*31+c.charCodeAt(0))>>>0,7)%palette.length;
   while(used.size<palette.length&&used.has(i))i=(i+1)%palette.length;used.add(i);return [m,palette[i]];}));}
 export function UsageBill(){

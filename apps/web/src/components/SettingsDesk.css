@@ -1,4 +1,4 @@
-.desk-settings{--desk-ink:var(--color-text);--desk-line:var(--color-line);--desk-soft:color-mix(in srgb,var(--color-text) 4%,var(--color-bg));display:grid;grid-template-columns:230px minmax(0,1fr);height:100%;min-height:0;color:var(--desk-ink);background:var(--color-bg);font-size:14px}
+.desk-settings{--desk-ink:var(--color-text);--desk-line:var(--color-line);--desk-soft:color-mix(in srgb,var(--color-text) 4%,var(--color-bg));display:grid;grid-template-columns:clamp(208px,20vw,var(--size-sidebar)) minmax(0,1fr);height:100%;min-height:0;color:var(--desk-ink);background:var(--color-bg);font-size:14px}
 .desk-nav{overflow-y:auto;border-right:1px solid var(--desk-line);padding:25px 18px;background:var(--desk-soft)}
 .desk-back{color:var(--color-text-muted);text-decoration:none;font-size:12px}.desk-nav h1{margin:15px 8px 12px;font-size:24px;letter-spacing:-.06em}.desk-nav input{width:100%}
 .desk-nav section{margin-top:15px}.desk-settings button,.desk-settings a,.desk-settings input,.desk-settings select,.desk-settings textarea{transition:background .12s,border-color .12s}
@@ -14,7 +14,6 @@
 .desk-settings .settings__section{background:transparent;padding:0;border:0}.desk-settings .settings__section-title{font-size:15px;padding-top:15px}.desk-settings .settings__row{padding:15px 0}.desk-settings .settings__row-hint{font-size:12px}
 .desk-platform{width:38px;height:38px;border-radius:9px;object-fit:contain;padding:5px;background:#fff;border:1px solid #e5e5e5}.desk-kernel .settings__row-text,.desk-integration>div:nth-child(2){flex:1}.desk-platform{font-size:18px;font-weight:bold}
 .desk-modal-layer{position:fixed;inset:0;background:#0006;z-index:20;display:grid;place-items:center;padding:16px}.desk-modal{position:relative;max-height:88vh;overflow-y:auto;padding:24px;width:min(490px,100%);border-radius:14px;background:var(--color-bg);box-shadow:0 18px 80px #0003}.desk-modal h2{font-size:21px;margin:0 30px 16px 0}.desk-close{position:absolute;right:16px;top:14px}.desk-choice{display:grid;gap:8px}.desk-choice button{text-align:left;padding:12px}.desk-choice p{margin-bottom:0}.desk-qr{display:block;width:218px;height:218px;margin:12px auto}.desk-fields{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-html[data-font-size=large] #root{zoom:1.1;height:90.91vh}html[data-font-size=small] #root{zoom:.94;height:106.38vh}html[data-font-size=large] .app,html[data-font-size=small] .app{height:100%}html[data-density=compact] :is(.desk-row,.desk-integration,.desk-kernel,.settings__row){padding-top:8px;padding-bottom:8px}html[data-density=compact] .bot-list__button{padding-block:4px}html[data-show-tools=false] :is(.task-progress,.task-step,.delegation__tools){display:none}html[data-show-process=false] .desk-thought{display:none}.desk-thought{margin:14px auto;width:min(92%,760px);color:var(--color-text-muted);white-space:pre-wrap}
 @media(max-width:650px){.desk-settings{grid-template-columns:128px minmax(0,1fr)}.desk-nav{padding:12px 5px}.desk-nav .desk-nav-item{gap:5px;padding:7px 5px;font-size:12px}.desk-page{padding:18px 12px 60px}.desk-header h2{font-size:24px}.desk-row,.desk-integration,.desk-kernel{flex-wrap:wrap;gap:7px}.desk-fields{grid-template-columns:1fr}.desk-profile{align-items:flex-start;flex-direction:column}.desk-row input{width:100%}.desk-settings .desk-nav input{font-size:12px}.desk-settings .settings__row{gap:6px}}
 
 .style-assessment .style-actions{display:flex;gap:8px;flex-wrap:wrap}
@@ -128,25 +127,13 @@ html[data-font-size=large] #root{zoom:1.1;height:90.91vh}html[data-font-size=sma
 .desk-settings .desk-restart:disabled{opacity:.65}
 
 .desk-settings {
-  --settings-action: #18181a;
-  --settings-action-hover: #303034;
-  --settings-green: #235d49;
+  --settings-green: var(--ui-accent);
 }
 .desk-settings input[type="checkbox"][role="switch"] {
-  --switch-on: var(--settings-green);
+  --switch-on: #087958;
   --switch-off: #858589;
   width: 44px;
 }
-.desk-settings .desk-content :is(button:not(.runtime-card__face, .bill-bars button), .desk-download-link, .desk-upload) {
-  background: var(--settings-action);
-  color: #fff;
-  border-color: var(--settings-action);
-  border-radius: 7px;
-}
-.desk-settings .desk-content :is(button:not(.runtime-card__face, .bill-bars button), .desk-download-link, .desk-upload):hover:not(:disabled) {
-  background: var(--settings-action-hover);
-}
-.desk-settings .desk-content button:not(.runtime-card__face, .bill-bars button) :is(small, code, strong) { color: inherit; }
 .desk-settings .desk-content button:disabled:not(.runtime-card__face, .bill-bars button) { opacity: .55; }
 .desk-settings .desk-content select { font: inherit; }
 .desk-save-status {

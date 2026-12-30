@@ -91,6 +91,7 @@ export function BotInfoPanel({bot,onDismissDetails,onUpdate,onOpenDeliverable,on
   useEffect(()=>{
     if(onDismissDetails&&!management.current?.open)openManagement('identity');
   },[bot.id,!!onDismissDetails]);
+  const [showIntro,toggleIntro]=useState(false);
   const manageFund=bot.id!=='advisor'&&fund;
   const tabs=[...pages,...(manageFund?[['manage','Bot管理'] as const]:marketTasks?[['tasks','现有任务'] as const]:[])];
   const actions=<div className="bot-info__actions">
@@ -105,8 +106,10 @@ export function BotInfoPanel({bot,onDismissDetails,onUpdate,onOpenDeliverable,on
     <div className="bot-info__identity">
       <img alt="" src={botPortraitUrl(bot.portraitId??'man-01')}/>
       <strong>{bot.name}</strong>
+      <button type="button" className="bot-info__more" aria-expanded={showIntro}
+        onClick={()=>toggleIntro(!showIntro)}>{showIntro?'收起简介':'展开简介'}</button>
     </div>
-    <div className={introduction?'bot-info__description bot-info__description--introduction':'bot-info__description'}>
+    <div data-expanded={showIntro} className={introduction?'bot-info__description bot-info__description--introduction':'bot-info__description'}>
       <p>{introduction??(role||bot.role)}</p>
     </div>
     <div className="bot-info__media">

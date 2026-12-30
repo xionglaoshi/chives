@@ -17,6 +17,11 @@ const aliyunRamDocs='https://help.aliyun.com/zh/user-center/developer-reference/
 function hasAliyunBilling(baseURL:string){
  return /^https:\/\/(?:coding(?:-intl)?\.dashscope|dashscope(?:-intl)?)\.aliyuncs\.com$/.test(URL.parse(baseURL)?.origin??'');
 }
+function without<T extends object,K extends keyof T>(value:T,...keys:K[]):Omit<T,K>{
+ const next={...value};
+ for(const key of keys)delete next[key];
+ return next;
+}
 function tuningOf(c:ModelTuning):ModelTuning {
  return {...(c.reasoningEffort?{reasoningEffort:c.reasoningEffort}:{}),...(c.fastMode?{fastMode:true}:{})};
 }
@@ -61,7 +66,7 @@ export function ModelsDesk({initialize=false,onInitialized,onSaved}:{initialize?
  },[]);
  const [capabilities,setCapabilities]=useState<Record<string,ModelCapabilities>>({});
  function changeModel(patch:Partial<Config>){
-   edit(({reasoningEffort,fastMode,...rest})=>({...rest,...patch}));
+   edit(previous=>({...without(previous,'reasoningEffort','fastMode'),...patch}));
  }
  const caps:ModelCapabilities = config.api==='openai-codex-subscription'
    ? capabilities[config.model]??{efforts:[],fast:false}
@@ -75,7 +80,8 @@ export function ModelsDesk({initialize=false,onInitialized,onSaved}:{initialize?
   }
   wait(true);note('');
   try {
-    const {id:entryId,active:_,keyConfigured:__,reasoningEffort,fastMode,...saved}=existing;
+    const entryId=existing.id;
+    const saved=without(existing,'id','active','keyConfigured','reasoningEffort','fastMode');
     const body=kind==='tune'
       ? {action:'tune',id:entryId,reasoningEffort:next.reasoningEffort,fastMode:next.fastMode}
       : {action:'save',id:entryId,config:kind==='model'?{...saved,model:next.model}:{
@@ -90,7 +96,7 @@ export function ModelsDesk({initialize=false,onInitialized,onSaved}:{initialize?
  }
  const controls=<div className="desk-fields model-tuning">
   {caps.efforts.length>0&&<label>思考强度<select aria-label="思考强度" disabled={busy} value={config.reasoningEffort??''} onChange={e=>{
-    const {reasoningEffort,...rest}=config;
+    const rest=without(config,'reasoningEffort');
     void saveModelPreference(e.target.value?{...rest,reasoningEffort:e.target.value as ReasoningEffort}:rest,'tune');
   }}><option value="">跟随模型</option>{caps.efforts.map(level=><option key={level} value={level}>{effortNames[level]}（{level}）</option>)}</select></label>}
   {caps.fast&&<label>处理速度<select aria-label="处理速度" disabled={busy} aria-describedby="fast-mode-usage" value={config.fastMode?'fast':'standard'} onChange={e=>void saveModelPreference({...config,fastMode:e.target.value==='fast'},'tune')}>
@@ -149,7 +155,7 @@ export function ModelsDesk({initialize=false,onInitialized,onSaved}:{initialize?
   onChange={e=>{if(k==='baseURL'){clearRam();changeModel({baseURL:e.target.value});list([]);}else if(k==='model'){changeModel({model:e.target.value});}else edit({...config,[k]:e.target.value});}}/></label>;
  const countField=(k:'contextWindow'|'maxTokens',label:string,example:string)=><label>{label}<input type="number" min={1}
   value={config[k]??''} placeholder={example} onChange={e=>{
-   const {[k]:previous,...rest}=config;
+   const rest=without(config,k);
    edit(e.target.value?{...rest,[k]:Number(e.target.value)}:rest);
   }}/></label>;
  const protocol=<label>API 协议<select required value={config.api} onChange={e=>{changeModel({api:e.target.value});list([]);}}>
@@ -317,12 +323,12 @@ export function ModelsDesk({initialize=false,onInitialized,onSaved}:{initialize?
  {mode==='import'&&<><button disabled={busy} onClick={()=>start(undefined,initialize?'initialize':'manual')}>返回自定义模型</button><p>请选择自己的模型配置 JSON、.env 或 Claude 的 settings.json。支持 OpenAI、Anthropic、DeepSeek 的 API Key，以及含 baseURL、apiKey 的兼容配置。</p><input aria-label="模型配置文件" type="file" onChange={e=>void importJson(e.target.files?.[0])}/>{imports.map(i=><button key={i.displayName} onClick={()=>useImport(i)}>导入 {i.displayName}</button>)}</>}
  {mode==='auth'&&<><div className="model-identity"><ModelLogo id="openai"/><h3>OpenAI · Codex 订阅</h3></div>
  {authorized?<><p>已获得 ChatGPT 账户授权。</p><div className="model-picker"><label>GPT 模型<select aria-label="GPT 模型" disabled={busy} value={config.model} onChange={e=>{
-   const {reasoningEffort,fastMode,...rest}=config;
+   const rest=without(config,'reasoningEffort','fastMode');
    void saveModelPreference({...rest,model:e.target.value},'model');
  }}>{models.map(m=><option key={m}>{m}</option>)}</select></label></div>{controls}
  <div className="desk-end"><button disabled={busy} onClick={()=>void act('probe')}>验证订阅连接</button><button className="desk-primary" disabled={busy} onClick={()=>void act('save')}>保存模型</button></div></>:
  <><p>用购买套餐的 ChatGPT 账户登录，授权后即可为 Chives 选择 GPT 模型。</p>
- {grant?<p><a href={grant.url} target="_blank" rel="noreferrer">前往 OpenAI 完成授权 ↗</a>{grant.code&&<>　一次性设备码 <strong>{grant.code}</strong></>}</p>:<button className="desk-primary" disabled={busy} onClick={()=>void login()}>使用 ChatGPT 登录</button>}
+ {grant?<p><a href={grant.url} target="_blank" rel="noreferrer">前往 OpenAI 完成授权 ↗</a>{grant.code&&<>&#x3000;一次性设备码 <strong>{grant.code}</strong></>}</p>:<button className="desk-primary" disabled={busy} onClick={()=>void login()}>使用 ChatGPT 登录</button>}
  {grant&&!grant.code&&<button disabled={busy} onClick={()=>void login(true)}>改用设备码授权</button>}</>}
  <button onClick={()=>start()}>返回供应商</button></>}
  {mode==='remove'&&<><p>将移除这条连接和它在 Chives 中保存的密钥。</p><button disabled={busy} onClick={()=>void act('delete')}>确认删除</button></>}
@@ -346,7 +352,7 @@ export function ModelsDesk({initialize=false,onInitialized,onSaved}:{initialize?
    {countField('maxTokens','最大输出（Token）','8192')}
   </div>
   {config.api==='openai-completions'&&<label className="model-checkbox"><input type="checkbox" role="switch" disabled={busy} checked={config.deepseekThinking} onChange={e=>{
-   const {reasoningEffort,fastMode,...rest}=config;
+   const rest=without(config,'reasoningEffort','fastMode');
    void saveModelPreference({...rest,deepseekThinking:e.target.checked},'thinking');
  }}/> 启用 DeepSeek 思考参数</label>}
   {controls}</details>

@@ -79,7 +79,7 @@ export function MarketIdea({author,bot,version,strategy}:{strategy:{execution?:u
   {c&&<>
    <p>{c.start} 至 {c.end} · 次日开盘至第 {c.window} 个交易日收盘 · 历史信号，未计费用。用户上报，独立于模拟账户。</p>
    {!visible?<><p>加入筛选后，平均涨跌幅提高了吗？</p>{['提高','降低','差不多'].map(v=><button key={v} onClick={()=>{notice('你的判断 · '+v);reveal(true);}}>{v}</button>)}</>:
-   <><p>全部　{stats(c.all)}</p><p>通过　{stats(c.included)}</p><p>未通过　{stats(c.excluded)}</p>
+   <><p>全部&#x3000;{stats(c.all)}</p><p>通过&#x3000;{stats(c.included)}</p><p>未通过&#x3000;{stats(c.excluded)}</p>
    <small style={{overflowWrap:'anywhere'}}>{c.mode==='strict'?'盘口回放':'日线估算'} · 版本 {c.digest}</small></>}
    {visible&&!preview&&c.snapshot&&<button disabled={busy} onClick={()=>void fork()}>复制条件到本机复算</button>}
    {preview&&<><p>只发送上述统计、区间、窗口、模式及版本摘要，与本 Bot 的公开版本永久关联。原始材料和聊天记录留在本机。确认后如遇断网，本机将每五分钟重试，可停止补传。</p>

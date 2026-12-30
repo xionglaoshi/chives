@@ -128,7 +128,7 @@ export function Curve({bot,data,inspect}:{bot:BotSummary;data:Pulse;inspect:(dat
       {(['b','f'] as const).map(k=>current[k]!=null&&<i className="fd-dot" key={k} style={{left:current.x*100+'%',top:y(current[k])+'%',background:k==='f'?'var(--rise)':'var(--ref)'}}/>)}
       {hovered&&<div className="fd-marker" style={{left:current.x*100+'%'}}>
         <div className={current.x>.5?'fd-tooltip fd-before':'fd-tooltip'} role="status"><strong>{current.row[0]}</strong>
-          <span>{bot.name}　{pct(current.f)}</span><span>沪深300　{pct(current.b)}</span>
+          <span>{bot.name}&#x3000;{pct(current.f)}</span><span>沪深300&#x3000;{pct(current.b)}</span>
           <span>仓位 {current.row[3]??'—'}% · {current.row[4]} 只</span>
         </div></div>}
       {data.changes.map(date=>{const p=points.find(v=>v.row[0]>=date);
@@ -156,7 +156,7 @@ export function Holdings({day,pulse,inspect,select}:{day:Day;pulse?:Pulse;inspec
       <div>持仓市值（元）<b>{amount(value)}</b></div><div>现金余额（元）<b>{amount(day.cash)}</b></div><div>资产总额（元）<b>{amount(estate)}</b></div>
     </div>
     {pulse?.last?.receivable?<p className="fd-muted">另有应收分红 {amount(pulse.last.receivable)} 元</p>:null}
-    {!!day.gaps.length&&<p role="status">待补估值　{day.gaps.join('、')}</p>}
+    {!!day.gaps.length&&<p role="status">待补估值&#x3000;{day.gaps.join('、')}</p>}
     {positions.length>0&&<div className="fd-scroll"><table className="fd-table">
       <thead><tr><th>股票</th><th>仓位 / 股数</th><th>现价 / 成本</th><th>浮动盈亏</th><th>持仓状态</th></tr></thead>
       <tbody>{positions.map(p=>{
@@ -193,7 +193,7 @@ export function FundWelcome({id,name,brief,draft,ask}:{id:string;name:string;bri
   ];
   return <div className="fd fd-welcome">
     <div className="fd-brief">
-      <header>{today?.date}　{today?.live?'盘中速览':'经营速览'}</header>
+      <header>{today?.date}&#x3000;{today?.live?'盘中速览':'经营速览'}</header>
       <h3>{name}</h3>
       {today&&n?<><p>{today.positions?'当前持有 '+today.positions+' 只股票。':'已连续 '+today.absent+' 个估值日空仓。'}
         {n.sell?'有 '+n.sell+' 只股票等待卖出或减仓。':''}</p>
@@ -208,9 +208,9 @@ const reasons={research:'达到策略观察条件，含持仓跟踪及重新观�
   sell:'已触发退出或减仓、尚待执行的持仓。',exits:'已清仓股票，盈亏按历次卖出合计，包含交易费用。',trades:'从首次模拟到最新经营，含部分成交和未成交记录。'};
 function Deal({trade:t}:{trade:Trade&{realizedPnl?:number}}){
   return <article className="fd-entry">
-    <b>{t.date}　{t.name}　{t.side} · {t.status}</b>
-    {t.price!=null&&<p>{amount(t.shares,0)} 股 × {amount(t.price,4)} 元　费用 {amount(t.cost)} 元
-      {t.realizedPnl!=null&&<strong className={tone(t.realizedPnl)}>　已实现 {amount(t.realizedPnl)} 元</strong>}</p>}
+    <b>{t.date}&#x3000;{t.name}&#x3000;{t.side} · {t.status}</b>
+    {t.price!=null&&<p>{amount(t.shares,0)} 股 × {amount(t.price,4)} 元&#x3000;费用 {amount(t.cost)} 元
+      {t.realizedPnl!=null&&<strong className={tone(t.realizedPnl)}>&#x3000;已实现 {amount(t.realizedPnl)} 元</strong>}</p>}
     <FundOrderExplanation order={t}/>
     {t.remainder&&<p>{t.remainder}</p>}
     {t.matching&&<small>申请 {t.matching.requestedShares} 股 · 参考价 {t.matching.referencePrice} 元 · 滑点 {t.matching.slippageBps} 基点</small>}
@@ -325,7 +325,7 @@ function Distributions({id}:{id:string}){
   const labels={confirmed:'已确认应收',paid:'已到账','shares-pending':'送转待上市','shares-credited':'送转已到账'};
   return data.length?<>{data.map((r,i)=><article className="fd-entry" key={i}>
     <b>{r.date} · {r.action.code} · {labels[r.stage]}</b>
-    <p>{r.shares} 股　税前红利 {amount(r.amount)} 元　{r.action.source}</p>
+    <p>{r.shares} 股&#x3000;税前红利 {amount(r.amount)} 元&#x3000;{r.action.source}</p>
   </article>)}</>:<p className="fd-muted">暂无权益分派记录。</p>;
 }
 type DashboardProps={bot:BotSummary;select:Quote|undefined;diagnostics:ReactNode;
@@ -380,9 +380,9 @@ export function FundDashboard({bot,select,diagnostics,report,enter,roster}:Dashb
     <section className="fd-card">
       <h3>更多信息</h3><Tabs label="更多信息" value={tab} options={extra} onChange={switchTab}/>
       {tab==='次日计划'&&(day?.pending.length?<>{day.next&&<p>{day.next} 开盘</p>}{day.pending.map((o,i)=>
-        <article className="fd-entry" key={i}><b>{o.side} · {o.name} {o.code}</b>{select&&<button className="fd-link" aria-label={'引用'+o.name+'计划'} onClick={()=>select(o.name+' '+o.code+' · '+o.reason)}>　引用计划</button>}<FundOrderExplanation order={o}/></article>)}</>
+        <article className="fd-entry" key={i}><b>{o.side} · {o.name} {o.code}</b>{select&&<button className="fd-link" aria-label={'引用'+o.name+'计划'} onClick={()=>select(o.name+' '+o.code+' · '+o.reason)}>&#x3000;引用计划</button>}<FundOrderExplanation order={o}/></article>)}</>
         :<p className="fd-muted">暂无待执行委托。</p>)}
-      {tab==='运行信息'&&data&&<p className="fd-muted">{data.note}　{data.days} 个估值日　今年累计收益 {pct(data.ytd)}　调仓 {data.trades} 笔　策略变更 {data.changes.length} 次</p>}
+      {tab==='运行信息'&&data&&<p className="fd-muted">{data.note}&#x3000;{data.days} 个估值日&#x3000;今年累计收益 {pct(data.ytd)}&#x3000;调仓 {data.trades} 笔&#x3000;策略变更 {data.changes.length} 次</p>}
       {tab==='权益分派'&&<Distributions id={bot.id}/>}
       {tab==='历史选股与诊断'&&<div className="fund-strategy-detail">{diagnostics}</div>}
     </section>

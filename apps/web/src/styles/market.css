@@ -1,0 +1,128 @@
+.main > .public-market {
+  container: marketplace / inline-size;
+  width: 100%;
+  max-width: 1600px;
+  margin-inline: auto;
+  padding: 15px var(--ui-gutter) 52px;
+  scroll-padding-block: 14px;
+}
+.public-market > header { justify-content: flex-end; gap: 8px; }
+.public-market > header > div:first-child { margin-right:auto; }
+.public-market > header h1 { font-size: 25px; line-height:1.4; }
+.public-market > .pm-note { margin: 6px 0 14px; font-size:13px; }
+.public-market :is(button,input,select) { background:var(--color-card); border-radius:9px; }
+.public-market > nav, .public-market .portal-tabs, .public-market .pm-details > nav {
+  gap: 6px 20px;
+  margin: 14px 0;
+  border-bottom: 1px solid var(--color-line);
+  padding: 0;
+}
+.public-market :is(nav.portal-tabs,nav:not([aria-label])) > button[aria-pressed] {
+  position:relative;
+  background: transparent;
+  color:var(--color-text-secondary);
+  border:0;
+  padding:9px 1px 11px;
+  font-size:14px;
+  font-weight:550;
+}
+.public-market nav:not([aria-label]) > button:is([aria-pressed=true],:hover) { color:var(--ui-accent); }
+.public-market nav:not([aria-label]) > button[aria-pressed=true]::after {
+  content:""; position:absolute; inset:auto 0 -1px; height:3px; border-radius:4px; background:var(--ui-accent);
+}
+.public-market .pm-toolbar {
+  margin:0 0 var(--ui-gap); gap:8px; padding:12px 14px; background:var(--color-card); border-radius:var(--ui-radius);
+}
+.public-market .pm-toolbar input { flex:1 1 200px; min-width:0; background:var(--ui-soft); }
+.public-market .pm-toolbar :is(input,select) { min-height:37px; }
+.public-market .pm-toolbar select:has(option:checked:not([value=""])) { color:var(--ui-accent); border-color:currentColor; }
+.public-market .pm-toolbar .link-button { color:var(--ui-accent); padding:5px; }
+.public-market .pm-toolbar small { font-size:12px; padding-inline:4px; }
+.public-market nav[aria-label="市场分页"] { justify-content:center; font-size:13px; gap:16px; border:0; }
+.public-market .pm-grid { grid-template-columns:repeat(auto-fill,minmax(min(305px,100%),1fr)); }
+.public-market .pm-grid:has(> :nth-child(3):last-child) { grid-template-columns:repeat(auto-fit,minmax(min(305px,100%),1fr)); }
+.pm-grid .pm-entry {
+  background: var(--color-card); border:1px solid var(--color-line); border-radius:var(--ui-radius); gap:0;
+  transition: border-color .16s, box-shadow .16s;
+}
+.pm-grid .pm-entry:is(:hover,:focus-within) { border-color:color-mix(in srgb,var(--ui-accent) 50%,var(--color-line)); box-shadow:var(--shadow-soft); }
+.public-market .pm-entry .pm-card {
+  display:flex; flex-direction:column; gap:8px; text-align:left; align-items:stretch; padding:18px;
+  border:0; background:transparent; border-radius:var(--ui-radius); line-height:1.5; overflow-wrap:anywhere;
+}
+.pm-identity { display:flex; align-items:center; gap:10px; }
+.pm-identity > img { flex:none; border-radius:10px; background:var(--ui-soft); }
+.pm-identity > span { min-width:0; }
+.pm-identity strong { font-size:16px; font-weight:650; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; overflow-wrap:anywhere; }
+.pm-identity small { display:flex; align-items:center; flex-wrap:wrap; gap:5px; margin-top:4px; }
+.pm-card .pm-owner { width:18px; height:18px; border-radius:50%; background:var(--ui-tint); object-fit:cover; font-style:normal; display:grid; place-items:center; }
+.pm-card .portal-grade { display:flex; align-items:center; justify-content:space-between; font-size:13px; color:var(--color-text-secondary); gap:8px; margin-top:6px; }
+.portal-grade b { color:var(--color-text); font-size:26px; font-weight:680; letter-spacing:-.02em; }
+.pm-card [data-tone=rise] { color:var(--color-price-up); }
+.pm-card [data-tone=fall] { color:var(--color-price-down); }
+.pm-card .pm-metrics {
+  display:grid; grid-auto-flow:column; grid-auto-columns:1fr; align-items:start; gap:6px;
+  padding:10px 0; border-block:1px solid var(--ui-rule); margin-bottom:4px;
+}
+.pm-card .pm-metrics b { font-size:15px; margin-top:2px; font-weight:620; }
+.pm-card .pm-method { color:var(--color-text-secondary); font-weight:550; }
+.pm-card .pm-activity { margin-top:auto; padding-top:6px; font-size:13px; }
+.pm-entry .portal-controls { padding:12px 18px; border-top:1px solid var(--ui-rule); }
+.public-market .portal-controls button { min-height:32px; padding-inline:12px; }
+.public-market .portal-controls a:hover { color:var(--ui-accent); }
+.pm-rules { margin:8px 0; font-size:13px; color:var(--color-text-secondary); }
+.pm-score { padding:12px 18px; background:var(--ui-soft); border-radius:var(--ui-radius) var(--ui-radius) 0 0; }
+.pm-score b { color:var(--ui-accent); }
+.public-market :is(.pm-report,.pm-facts>div,.pm-rule,.pm-local,.pm-details,.portal-detail) {
+  background:var(--color-card); border:1px solid var(--color-line); padding:var(--ui-inset); border-radius:var(--ui-radius);
+}
+.public-market :is(.pm-report,.portal-detail,.pm-details) { margin:var(--ui-gap) 0; }
+.pm-report thead,.pm-market-table thead { background:var(--ui-soft); }
+.pm-report .pm-gap { color:var(--ui-accent); }
+.portal-head { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:18px; align-items:center; font-size:13px; color:var(--color-text-secondary); }
+.portal-head:not(:has(>img)) { grid-template-columns:1fr auto; }
+.portal-head h2 { color:var(--color-text); }
+.portal-head p { margin:0; }
+.portal-head > img { background:var(--ui-soft); border-radius:18px; }
+.portal-head .portal-actions { gap:8px; }
+.public-market .portal-actions button { padding:8px 16px; font-weight:550; }
+.public-market .portal-detail > p { font-size:14px; color:var(--color-text-secondary); }
+.portal-performance { display:grid; align-items:center; grid-template-columns:1fr 1.35fr; gap:24px; padding:20px 0; border-top:1px solid var(--ui-rule); }
+.portal-performance dl { margin:0; gap:16px 12px; }
+.portal-performance dd { font-size:clamp(16px,2.1cqi,23px); letter-spacing:-.015em; }
+.market-curve { min-width:0; }
+.market-curve svg { color:var(--color-price-up); cursor:crosshair; touch-action:pan-y; }
+.public-market .market-curve nav {
+  background:var(--ui-soft); border-radius:10px; display:flex; margin:0 0 12px; gap:2px;
+  width:fit-content; max-width:100%; padding:3px; border-bottom:0;
+}
+.public-market .market-curve nav button {
+  padding:5px 9px; font-size:12px; border:0; background:transparent; color:var(--color-text-secondary); border-radius:7px;
+}
+.public-market .market-curve nav button[aria-pressed=true] { color:var(--color-text); background:var(--color-card); box-shadow:0 1px 4px #102c1a13; }
+.market-readout { display:flex; align-items:baseline; justify-content:space-between; flex-wrap:wrap; gap:5px; font-size:13px; }
+.market-readout b { font-size:16px; }
+.public-market .portal-detail .cr,.public-market .portal-detail .fund-research { min-width:0; }
+.public-market .portal-detail .cr-overview { border-radius:14px; background:var(--ui-soft); }
+@container marketplace (max-width:900px) {
+  .portal-performance { grid-template-columns:minmax(0,1fr); gap:16px; }
+  .portal-performance dl { grid-template-columns:repeat(4,minmax(0,1fr)); }
+  .portal-head { grid-template-columns:auto 1fr; }
+  .portal-actions { grid-column:1/-1; grid-template-columns:repeat(4,minmax(0,1fr)); }
+}
+@container marketplace (max-width:640px) {
+  .public-market > header h1 { font-size:22px; }
+  .public-market > header button { padding:7px 10px; }
+  .public-market .pm-toolbar input { flex:1 1 100%; }
+  .public-market .pm-toolbar select { flex:1 1 38%; }
+  .public-market .portal-tabs,.public-market > nav { gap:2px 14px; }
+  .portal-performance dl,.portal-actions { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .portal-head { align-items:start; gap:10px; }
+  .portal-head > img { width:52px; height:52px; }
+  .public-market .portal-head h2 { font-size:18px; }
+  .public-market .market-curve nav button { padding:6px; }
+}
+@container marketplace (max-width:340px) {
+  .public-market > header:has(.primary) { justify-content:flex-start; }
+  .public-market > header:has(.primary) > div:first-child { flex-basis:100%; }
+}

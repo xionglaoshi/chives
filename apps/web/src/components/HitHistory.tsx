@@ -62,15 +62,15 @@ export function HitHistory({hits,trades,dates,score}:{hits?:Print[]|undefined;tr
  const selected=window?rows.filter(x=>window.includes(x.date)):rows;
  return <section aria-label="涨停记录">
    <h2>{window?'本轮涨停记录':'历次涨停记录'}</h2>
-   {window&&<p>{window[0]} 至 {window[4]}　榜单计入 {score==null?'待核':score+' 只'}</p>}
+   {window&&<p>{window[0]} 至 {window[4]}&#x3000;榜单计入 {score==null?'待核':score+' 只'}</p>}
    <p className="pm-note">北京时间，按客户端上报的触板时刻与模拟成交核对。相同时间的买入不计入此前持仓。同一股票多次触板只计一只，触板不代表收盘封板。</p>
    {!selected.length&&<p>{hits?'暂无触板记录。':'此版本未上报触板数据。'}</p>}
    {selected.slice(0,limit).map((x,i)=>{
      const clock=x.invalid?'':display(x.time).slice(11,19);
      const outside=clock<'09:25:00'||clock>'15:00:00'||(clock>'11:30:00'&&clock<'13:00:00');
      return <article key={i}><strong>{x.name} · {x.code}</strong>
-       {x.invalid?<p>{x.date}　时间待核</p>:<>
-         <p>触板 {display(x.time)}　{outside?'计分时段外':x.shares>0?'此前持有 '+x.shares+' 股':'没有更早的有效持仓'}</p>
+       {x.invalid?<p>{x.date}&#x3000;时间待核</p>:<>
+         <p>触板 {display(x.time)}&#x3000;{outside?'计分时段外':x.shares>0?'此前持有 '+x.shares+' 股':'没有更早的有效持仓'}</p>
          {x.buy!=null&&<p>此前最近买入 {display(x.buy)}</p>}
          {x.sale!=null&&<p>触板时或之后首次卖出 {display(x.sale)}</p>}
        </>}

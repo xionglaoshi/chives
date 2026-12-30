@@ -1,5 +1,5 @@
 .public-market{height:100%;overflow:auto;scroll-padding-top:80px;min-width:0;width:min(100%,1140px);margin:auto;padding:80px clamp(16px,4vw,60px) 60px;box-sizing:border-box;color:var(--color-text);font-size:14px;line-height:1.65}
-.public-market header,.public-market .pm-toolbar,.public-market .pm-card>div,.public-market .pm-actions,.public-market nav{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.public-market header,.public-market .pm-toolbar,.public-market .pm-actions,.public-market nav{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .public-market header,.public-market .pm-toolbar{justify-content:space-between}
 .public-market h1{font-size:27px;margin:0;letter-spacing:-.03em}.public-market h2{font-size:18px;margin:22px 0 6px}
 .public-market input,.public-market button,.public-market select{font:inherit;font-size:13px;padding:7px 14px;border:1px solid var(--color-line);color:inherit;background:var(--color-bg);border-radius:8px;max-width:100%}
@@ -10,12 +10,12 @@
 .public-market .pm-toolbar,.public-market nav{margin:20px 0 14px}.public-market .pm-toolbar input{min-width:min(270px,100%)}
 .public-market nav{padding-bottom:16px;border-bottom:1px solid var(--color-line)}
 .pm-grid,.pm-facts{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(min(285px,100%),1fr))}
-.public-market button.pm-card,.pm-facts>div,.public-market form{display:grid;gap:8px;border:1px solid var(--color-line);padding:18px;text-align:left;border-radius:12px}
+.pm-facts>div,.public-market form{display:grid;gap:8px;border:1px solid var(--color-line);padding:18px;text-align:left;border-radius:12px}
 .public-market button.pm-card{font-size:14px}
-.pm-card strong{font-size:18px}.pm-card span{margin-left:auto;font-weight:600}.pm-card small{font-size:12px}
+.pm-card strong{font-size:18px}.pm-card small{font-size:12px}
 .public-market .pm-id,.public-market pre,.public-market p{overflow-wrap:anywhere;white-space:pre-wrap}
 .public-market form{margin-top:20px;background:color-mix(in srgb,var(--color-text) 3%,transparent)}
-.public-market [role=alert]{color:#c35532}.public-market form input{margin-left:12px}
+.public-market [role=alert]{color:#c35532}.public-market form input{margin-left:0}
 .pm-facts{grid-template-columns:repeat(auto-fit,minmax(min(165px,100%),1fr))}.pm-facts strong{font-size:18px;font-variant-numeric:tabular-nums}
 @media(max-width:650px){.public-market{padding-top:105px;scroll-padding-top:105px}.public-market h1{font-size:24px}.public-market nav{gap:6px}.public-market nav button{padding:6px 9px}.public-market .pm-facts{grid-template-columns:1fr 1fr}.pm-facts>div{padding:12px}.pm-facts strong{font-size:15px}.public-market form input{margin-left:0}}
 
@@ -52,8 +52,6 @@
 .public-market .pm-local a{display:block;padding:10px 0;border-top:1px solid var(--color-line);overflow-wrap:anywhere}
 .public-market .pm-local a,.public-market .pm-actions a{color:var(--color-text);text-underline-offset:3px}
 
-.pm-card .pm-owner{width:26px;height:26px;border-radius:50%;object-fit:cover;display:grid;place-items:center;background:var(--color-bg-secondary);font-style:normal}
-.public-market .pm-card>div.pm-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border-block:1px solid var(--color-border);padding:10px 0;gap:8px}
 .pm-metrics b{display:block;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .pm-card strong{overflow-wrap:anywhere}
 
@@ -68,20 +66,10 @@
 .pm-comparison-chart canvas{display:block;width:100%;height:auto}
 .pm-comparison-chart figcaption{display:flex;flex-wrap:wrap;gap:8px 18px}
 
-.public-market .portal-tabs{gap:4px;margin:18px 0 14px;padding:6px 0;border-bottom:1px solid var(--color-line)}
-.public-market .portal-tabs button{border:0;padding:8px 10px;font-weight:550}
-.public-market .portal-grade{justify-content:space-between;width:100%;font-size:12px;color:var(--color-text-muted)}
-.portal-grade span{margin-left:auto;text-align:right}
-.portal-grade b{display:block;font-size:21px;color:var(--color-text);font-variant-numeric:tabular-nums}
 .portal-detail{overflow-wrap:anywhere;line-height:1.85}
-.portal-head,.portal-performance{display:grid;align-items:center;gap:24px;padding:24px 0}
-.portal-head{grid-template-columns:auto minmax(0,1fr) auto}
 .public-market .portal-head h2{font-size:24px;margin:0}
 .portal-head small,.portal-performance dt,.portal-detail small{color:var(--color-text-muted)}
 .portal-actions,.portal-performance dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-.public-market .portal-actions button{border-radius:22px;color:white;background:#17191c;padding:10px 20px}
-.public-market .portal-actions button:hover{background:#34373a}
-.portal-performance{grid-template-columns:1fr 1.35fr;border-block:1px solid var(--color-line)}
 .portal-performance dt{font-size:12px}
 .portal-performance dd{font-size:18px;font-weight:600;margin:0;font-variant-numeric:tabular-nums}
 .portal-performance svg,.portal-detail img:not([width]):not(.pm-owner){max-width:100%}
@@ -90,8 +78,6 @@
 .portal-bar strong{float:right}
 .portal-bar meter{width:100%;height:20px;accent-color:#138767}
 .portal-log{border-left:2px solid var(--color-line);padding:10px 18px}
-@media(max-width:1100px){.portal-head{grid-template-columns:auto 1fr}.portal-actions{grid-column:1/-1}.portal-performance{grid-template-columns:1fr}}
-@media(max-width:540px){.portal-head{grid-template-columns:1fr;gap:10px}.portal-performance dd{font-size:15px}}
 .portal-intro{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;line-height:1.65}
 .public-market .pm-toolbar:has(select) input{flex:1;min-width:min(200px,100%)}
 .public-market .pm-toolbar:has(select) select{padding-inline:8px}
@@ -102,7 +88,5 @@
 .portal-controls{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .portal-controls a{font-size:12px;margin-left:auto;color:var(--color-text-muted)}
 .public-market .portal-controls button{padding:5px 10px;font-size:12px}
-.public-market .pm-entry:has(.portal-controls) .pm-card{transition:border-color .15s,box-shadow .15s}
-.public-market .pm-entry:has(.portal-controls) .pm-card:hover{box-shadow:0 5px 20px #0000000b;border-color:var(--color-text-muted)}
 
 .public-market--portal{width:100%;margin:0}

@@ -42,6 +42,7 @@ import './SettingsDesk.css';
 import { applyAppearance, DEFAULT_APPEARANCE, watchSystemTheme } from '../theme/appearance';
 import { formatFileSize } from '../utils/deliverables';
 import './Settings.css';
+import '../styles/settings.css';
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : '未知错误';
@@ -72,7 +73,7 @@ export interface SettingsProps {
   onLayoutSaved?:(unified:boolean)=>void;
 }
 
-export function Settings({ creatingFund=false, ceoPortraitId='man-01',onPortraitSaved,initializeModel=false,onModelInitialized,onBrowserTest,onProactiveSaved,onLayoutSaved }: SettingsProps): ReactElement {
+export function Settings({ creatingFund=false, ceoPortraitId='man-01',onPortraitSaved,onBrowserTest,onProactiveSaved,onLayoutSaved }: SettingsProps): ReactElement {
   const fromHash=()=>new URLSearchParams(window.location.hash.split('?')[1]).get('tab') ?? 'account';
   const [page,select]=useState(fromHash),[prefs,setPrefs]=useState<Preferences|null>(null),[deskError,deskErr]=useState('');
   const [savedNotice, setSavedNotice] = useState(0);
@@ -268,13 +269,14 @@ export function Settings({ creatingFund=false, ceoPortraitId='man-01',onPortrait
     {!creatingFund && <ResponsiveNavigation label={english ? 'Settings navigation' : '设置目录'} shortLabel={english ? 'Menu' : '目录'} closeLabel={english ? 'Close menu' : '关闭目录'}>
       {close => <SettingsNav page={page} english={english} go={id => { close(); go(id); }}/>}
     </ResponsiveNavigation>}
-    <section className="desk-content" key={page}><div className="desk-page">{page!=='history'&&<header className="desk-header">{page === 'kernels' ? <div className="desk-kernel-heading">
+    <section className="desk-content" key={page} data-page={page}><div className="desk-page">{page!=='history'&&<header className="desk-header">
+      {page === 'kernels' ? <div className="desk-kernel-heading">
       <h2>{english?(settingsEnglish[item[0]!]?.[0]??item[1]):item[1]}</h2>
       <div className="desk-kernel-actions">
       <button type="button" className="desk-restart" disabled={creatingLink} onClick={()=>void createShortcut()}>
         {creatingLink?(english?'Creating…':'正在创建…'):(english?'Create desktop shortcut':'创建桌面快捷方式')}
       </button>
-      {runtime?.canRestartWorkbench && <button type="button" className="desk-restart" disabled={restarting}
+      {runtime?.canRestartWorkbench && <button type="button" className="desk-restart desk-restart--force" disabled={restarting}
         onClick={() => void forceRestart()}>
         {restarting ? (english ? 'Restarting…' : '正在重启…') : (english ? 'Force restart' : '强制重启')}
       </button>}
@@ -290,7 +292,7 @@ export function Settings({ creatingFund=false, ceoPortraitId='man-01',onPortrait
     {page==='strategies'&&<StrategyManagement footer={<details className="host-desk limits-panel"><summary>Bot 自动运行与调用上限</summary><Automation/></details>}/>}
     {page==='models'&&<HostDesk/>}
     {page==='help'&&<HelpDesk/>}
-    {page==='updates'&&<div className="desk-updates"><Updates auto={prefs?.autoUpdateOnCheck} save={save}/></div>}
+    {page==='updates'&&<div className="desk-updates"><Updates/></div>}
     {(page==='chat'||page==='permissions')&&prefs&&<Behavior p={prefs} save={save} page={page}/>}
     {page==='permissions'&&<>
       <Row title="允许Bot开启自动分析" hint="行情、盯盘或定时任务可自动调用模型，每日不限次数。关闭后仍可手动发起分析。">

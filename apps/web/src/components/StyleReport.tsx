@@ -23,7 +23,7 @@ export function StyleCardGrid({items,interviewOnly=false}:{items:StyleCard[];int
  return <div className="ir-grid">{items.map(card=><div className="ir-dimension" key={card.id}>
    <h5>{card.title}</h5>
    {card.review&&<p>{card.review.text}</p>}
-   {card.reading&&<p>{card.review&&<strong>百题评测　</strong>}{card.reading}</p>}
+   {card.reading&&<p>{card.review&&<strong>百题评测&#x3000;</strong>}{card.reading}</p>}
    {card.id==='C13'&&<InvestorSurveyComparison/>}
    {!interviewOnly&&<PositionBar position={card.position}/>}
    {!!card.notes?.length&&<p className="ir-interview-note"><strong>档案记录</strong>{card.notes.map(note=><span key={note}>{note}</span>)}</p>}
@@ -106,7 +106,7 @@ export function StyleReport({report,overview,example=false,updated,onAskExpert}:
       {risk.flags.map(f=><p key={f}>{f}</p>)}<a href={official} target="_blank" rel="noreferrer">中基协《基金募集机构投资者适当性管理实施指引（试行）》 ↗</a>
     </details><div>投资风格：{report.investmentStyle??'无明确风格'}</div></div>
     {overviewParagraphs(overview).map((p,i)=><p key={i}>{p}</p>)}</section>
-    <section>{heading('您像谁')}<p>{match.reason}</p>{match.people.filter(p=>p.reason).map(p=><p key={p.id}><strong>{p.name}</strong>　{p.reason}</p>)}{match.people.map(p=><div key={p.id} className="ir-person">
+    <section>{heading('您像谁')}<p>{match.reason}</p>{match.people.filter(p=>p.reason).map(p=><p key={p.id}><strong>{p.name}</strong>&#x3000;{p.reason}</p>)}{match.people.map(p=><div key={p.id} className="ir-person">
       {p.portrait&&<a className="ir-portrait" href={p.portraitSource} target="_blank" rel="noreferrer"
         aria-label={p.name+'头像来源：'+p.portraitCredit+' · '+p.portraitLicense}
         title={[p.portraitCredit,p.portraitLicense,p.portraitModification].join(' · ')}>

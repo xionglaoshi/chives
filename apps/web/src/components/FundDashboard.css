@@ -1,13 +1,13 @@
 .fd {
-  --rise: #e14132;
-  --ref: #5279dc;
+  --rise: var(--color-price-up);
+  --ref: var(--ui-benchmark);
   --ink: var(--color-text);
   --muted: var(--color-text-secondary);
   --surface: var(--color-card);
-  --soft: color-mix(in srgb, var(--color-text) 4%, var(--surface));
-  --sea: color-mix(in srgb, #00956b 73%, var(--ink));
-  --tint: color-mix(in srgb, #08ad78 10%, var(--surface));
-  --rule: color-mix(in srgb, var(--color-line) 75%, transparent);
+  --soft: var(--ui-soft);
+  --sea: var(--ui-accent);
+  --tint: var(--ui-tint);
+  --rule: var(--ui-rule);
   color:var(--ink);
   font-variant-numeric:tabular-nums;
   font-size:14px;
@@ -32,7 +32,7 @@
 .fd .fd-fine {margin:10px 0 0}
 .fd .fd-empty {text-align:center;padding:14px 0 4px}
 .fd .fd-up {color:var(--rise)}
-.fd .fd-down {color:var(--sea)}
+.fd .fd-down {color:var(--color-price-down)}
 .fd em {display:inline-block;font-size:12px;font-weight:520;font-style:normal;vertical-align:middle;color:var(--sea);background:var(--tint);border-radius:6px;padding:2px 7px;white-space:nowrap}
 .fd .fd-row,.fd .fd-bar,.fd .fd-filter,.fd-legend,.fd-legend>div,.fd-pager,.fd-profile {display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .fd .fd-identity {margin:0 2px 14px}

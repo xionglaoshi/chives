@@ -87,7 +87,7 @@ function Chart({days}:{days:Day[]}){
      <circle cx={x(active)} cy={y(values[active]!)} r="4" fill="currentColor"/>
    </svg>
    <input type="range" min={0} max={rows.length-1} value={active} aria-label="交易日" onChange={e=>point(+e.target.value)}/>
-   <b>{d.date}　{pct(values[active]!)}　净值 {(d.equity!/1e6).toFixed(4)}</b>
+   <b>{d.date}&#x3000;{pct(values[active]!)}&#x3000;净值 {(d.equity!/1e6).toFixed(4)}</b>
    {d.holdings!==undefined&&<small>持仓 {d.holdings} 只 · 待买 {d.selected?.join('、')||'无'} · 成交 {d.fills?.join('、')||'无'}</small>}
    <small>{[...annual].map(([year,v])=>{const ret=v/prior-1;prior=v;return year+' 年 '+pct(ret*100);}).join('　')}</small>
  </div>;
@@ -98,7 +98,7 @@ function Source({report:r}:{report:NonNullable<Session['sourceReport']>}){
    {r.through&&<small>历史模拟截至 {r.through}，此后为上线模拟。{r.concentration!==undefined?'最新最大单票占比 '+pct(r.concentration):''}</small>}
    <details><summary>选股与交易规则</summary><p>{r.rules}</p><small>{r.code}</small></details>
    <Chart days={r.points}/>
-   <details><summary>公开成交样本 · {r.trades.length} 笔</summary>{r.trades.map((t,i)=><p key={i}>{t.date}　{t.name}　{t.side} {t.shares} 股 × {t.price}</p>)}</details>
+   <details><summary>公开成交样本 · {r.trades.length} 笔</summary>{r.trades.map((t,i)=><p key={i}>{t.date}&#x3000;{t.name}&#x3000;{t.side} {t.shares} 股 × {t.price}</p>)}</details>
    <small>公开曲线可能跨越多个策略版本。微调时将按相同条件重跑原版。</small>
    <p>{r.analysis}</p>
  </section>;
@@ -112,12 +112,12 @@ function VersionCard({v,s,choose,disabled}:{v:Version;s:Session;choose:()=>void;
      .then(x=>setDays(x.trial.daily)).catch(e=>fail(errorText(e)));
  },[s.id,v.key,expanded,days]);
  return <div className="cs-version" data-selected={v.key===s.selected}>
-   <strong>{v.key}　{v.label}{s.recommended===v.key?' · 总顾问推荐':''}</strong>
+   <strong>{v.key}&#x3000;{v.label}{s.recommended===v.key?' · 总顾问推荐':''}</strong>
    <small>{v.from} 至 {v.through} · {v.days} 个结算日 · {v.trades} 笔成交 · 数据受限 {v.exclusions??0} 次</small>
    <div className="cs-numbers"><span>累计收益<b>{pct(v.total)}</b></span><span>复合年化<b>{pct(v.annual)}</b></span><span>最大回撤<b>{pct(v.dd)}</b></span></div>
    {v.outcome&&v.outcome.trades>0&&<small>{v.outcome.trades} 笔卖出，{v.outcome.losses} 笔亏损。卖出后 20 个交易日内更高价买回 {v.outcome.earlyExits} 次。</small>}
    {v.stress&&<details><summary>不同市场与风险压力</summary>
-     <p>等长三段收益　{v.stress.segments.map(pct).join(' / ')||'样本不足'} · 空仓 {v.stress.empty} 日</p>
+     <p>等长三段收益&#x3000;{v.stress.segments.map(pct).join(' / ')||'样本不足'} · 空仓 {v.stress.empty} 日</p>
      <p>剔除贡献最大的单票后 {pct(v.stress.withoutBestPct)} · 费用翻倍后 {pct(v.stress.doubledCostPct)}。两项均按原成交估算。</p>
      {v.market&&<p>按沪深300每20个交易日涨跌超过3%分段，涨 {v.market.up}、跌 {v.market.down}、震荡 {v.market.flat}、缺数据 {v.market.missing} 段。下跌段策略累计收益 {v.market.weakPct===null?'暂无数据':pct(v.market.weakPct)}。</p>}
    </details>}
@@ -134,11 +134,11 @@ function Round({n,s,pick,disabled}:{n:number;s:Session;pick:(k:string)=>void;dis
  if(!vs.length)return null;
  const first=vs[0]!;
  return <section className="cs-report">
-   <strong>第 {n} 轮　逐日回放</strong>
+   <strong>第 {n} 轮&#x3000;逐日回放</strong>
    <small>最高收益 {[...vs].sort((a,b)=>b.total-a.total)[0]?.key} · 最低回撤 {[...vs].sort((a,b)=>a.dd-b.dd)[0]?.key}</small>
    <p>研究参考 {pct(first.reference)} · 收益目标 {first.target===null?'待设定':pct(first.target)}</p>
    <details><summary>事后研究 · 仅供比较</summary>
-     {s.research.filter(r=>r.round===n).map((r,i)=><div key={i}><p>{r.label}　{r.total===null?r.reason:pct(r.total)}</p>
+     {s.research.filter(r=>r.round===n).map((r,i)=><div key={i}><p>{r.label}&#x3000;{r.total===null?r.reason:pct(r.total)}</p>
        {r.study?.map(g=><small key={g.label}>{g.label} · 有后续价格 {g.priced}/{g.signals} · 平均涨跌 {g.meanPct===null?'待评':pct(g.meanPct)} · 上涨比例 {g.winPct===null?'待评':pct(g.winPct)}</small>)}</div>)}
      <small>参考值取首轮研究与初始对照的最高累计收益，同组固定。信号后续涨跌仅供研究。选版后从头逐日核验，历史调参仍有过拟合风险。</small></details>
    {vs.map(v=><VersionCard key={v.key} v={v} s={s} disabled={disabled} choose={()=>pick(v.key)}/>)}
@@ -226,7 +226,7 @@ export function BotStudio({data}:{data:Data}){
      !error&&!s?.problem&&s?.capability?.canDraft?log.current.querySelector('.cs-capability'):null;
    // Scroll only the transcript. Moving the outer settings scroller can put the title under the global toolbar.
    if(target)log.current.scrollTop+=target.getBoundingClientRect().top-log.current.getBoundingClientRect().top-12;
-   else if(s?.sourceReport&&s.messages.length===1)log.current.scrollTop=0;
+   else if(!s||(s.sourceReport&&s.messages.length===1))log.current.scrollTop=0;
    else log.current.scrollTop=log.current.scrollHeight;},[s?.messages.length,s?.revision,error,s?.sourceReport?.code,s?.report?.id,s?.busy]);
  async function send(action:string,extra:Record<string,unknown>={}){
    if(busy)return;
@@ -328,7 +328,7 @@ export function BotStudio({data}:{data:Data}){
           {minute&&<span>{minute.compiled?'已编译':'待确认'} · 研究模拟</span>}</header>
         {minute&&<>
           <ul>{minute.checks.map(([label,status])=><li key={label}><span>{label}</span><small>{status}</small></li>)}</ul>
-          {minute.days>0?<div><p>{minute.from} 至 {minute.through}　{minute.available} / {minute.days} 个交易日</p>
+          {minute.days>0?<div><p>{minute.from} 至 {minute.through}&#x3000;{minute.available} / {minute.days} 个交易日</p>
             <progress max={minute.days} value={minute.available} aria-label="分钟数据覆盖"/></div>:<p>{minute.issue||'本机尚未导入一分钟行情，原稿已保留。'}</p>}
           {minute.days>0&&minute.issue&&<small>{minute.issue}</small>}
           {minute.firstGap&&<small>首个缺失交易日为 {minute.firstGap}，补齐后可重新检查。</small>}

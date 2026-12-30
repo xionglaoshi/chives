@@ -116,7 +116,7 @@ function Study({study:s,reviews=[]}:{study:FundStudy;reviews?:StudyReview[]|unde
     <div className="fs-range">{s.dates[0]}<input type="range" aria-label="历史交易日" min="0" max={end} value={day} onChange={e=>move(+e.target.value)}/>{s.dates[end]}</div>
     <details className="fs-events" open={trades.length>0}>
       <summary>{s.dates[day]} · 当日资产 {yuan(selected.nav[day]!)} 元 · {trades.length?trades.length+' 笔成交':'无成交'}</summary>
-      {trades.map(([,i,r,q,p],k)=><div key={k}>{symbol(i)}　{q>0?'买入':'卖出'} {yuan(Math.abs(q))} 股 × {yuan(p)} 元　{r}</div>)}
+      {trades.map(([,i,r,q,p],k)=><div key={k}>{symbol(i)}&#x3000;{q>0?'买入':'卖出'} {yuan(Math.abs(q))} 股 × {yuan(p)} 元&#x3000;{r}</div>)}
     </details>
     <p>绿点买入，橙点卖出。初始 100 万元 · {s.trials.length} 套逐日方案 · {s.checks.length} 项复测 · {yuan(count)} 组参数。采用 {s.primary}，样本内筛选有过拟合风险。{s.benchmark.some(n=>!n)?'基准行情不全，已隐藏沪深300。':''}历史模拟与后续账户的成交环境可能不同。</p>
     <div className="fs-controls">{tabs.map((l,i)=><button type="button" key={l} aria-pressed={tab===i} onClick={()=>changeTab(i)}>{l}</button>)}</div>

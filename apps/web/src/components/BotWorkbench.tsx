@@ -123,13 +123,14 @@ export function BotWorkbench({ dock, children, chatCollapsed=false, onChatCollap
         // End provides the same explicit fold action when the resize reaches the readable limit.
         applySplit(share+(event.key===grow?2:-2),span);
       }} />
-    {dock && <div className="bot-workbench__dock">{dock}</div>}
-    <header className="bot-workbench__bar"><strong>Bot工作台</strong>
+    <div className="bot-workbench__bar">
+      <strong>Bot工作台</strong>
+      {dock && <div className="bot-workbench__dock">{dock}</div>}
       {!chatCollapsed&&onChatCollapsed&&<button type="button" className="sidebar__toggle" onClick={()=>onChatCollapsed(true)}
         title="折叠 Bot资料与会话区" aria-label="折叠 Bot资料与会话区" aria-expanded="true">
         <SidebarToggleIcon collapsed={false} right />
       </button>}
-    </header>
+    </div>
     <div className="bot-workbench__content">
       {children ? <div className="bot-workbench__scroll bot-workbench__custom">
         {props.bot.id==='advisor' && props.bot.runningTaskId && <button type="button" className="advisor-running-task"

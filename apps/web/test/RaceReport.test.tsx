@@ -24,7 +24,9 @@ it('compares one server snapshot, not the current sort order or a private ledger
  expect(base.inspect).toHaveBeenCalledWith(second,['same@a','same@b']);
 });
 it('distinguishes missing observations from zero and suppresses a false comparison',()=>{
- const {return5Rank,hitsRank,...missing}=insufficient;
+ const missing={...insufficient};
+ Reflect.deleteProperty(missing,'return5Rank');
+ Reflect.deleteProperty(missing,'hitsRank');
  render(<RaceReport {...base} bots={[first,missing]} dates={dates.slice(1)}/>);
  expect(screen.getByText('样本不足')).toBeTruthy();
  expect(screen.getByText('待核')).toBeTruthy();

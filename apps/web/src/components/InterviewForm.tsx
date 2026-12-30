@@ -90,7 +90,7 @@ function InterviewForm({data}:{data:Interview}){
  <progress max={questions.length} value={count} aria-label="答题进度"/>
  {question?<section key={question.id}><small>{question.chapter}</small>
  <h1 ref={title} tabIndex={-1}>{question.title}</h1>
- <p className="exam-why"><em>为什么问　{question.why}</em></p>
+ <p className="exam-why"><em>为什么问&#x3000;{question.why}</em></p>
  <div className="exam-options">{question.options.map((label,i)=><label key={label}>
    <input type="radio" name={question.id} checked={answer?.choice===i} onChange={()=>respond({...answer,choice:i})}/>{label}
  </label>)}</div>

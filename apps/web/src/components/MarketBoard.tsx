@@ -7,7 +7,8 @@ import type {AskExpert} from './askExpert';
 import {appPath} from '../appPath';
 import {useExpertSidebarData} from './ExpertSidebarData';
 import {ExpertSidebarMarket,MarketIndexRows} from './ExpertSidebarMarket';
-import {formatPercent,formatPrice,priceDirection,SESSION_TEXT} from './ExpertSidebarFormat';
+import {formatPercent,priceDirection,SESSION_TEXT} from './ExpertSidebarFormat';
+import './ExpertSidebar.css';
 import './market-board.css';
 import {MarketNews} from './MarketNews';
 
@@ -116,6 +117,7 @@ export function MarketBoard({onAskExpert, messages}:{onAskExpert:AskExpert; mess
   const status=(error?:boolean)=>error?'暂时取不到，稍后自动重试':'正在读取行情…';
   const ratio = m?.breadth.upRatioPct;
   return <article className="market-board dynamic-board" aria-label="动态看板">
+    <header className="mb-title"><h1>动态看板</h1></header>
     <div className="dynamic-board-grid">
     <div className="dynamic-board-column">
       {messages}

@@ -18,7 +18,7 @@
   background: #303034;
 }
 .strategy-actions button[aria-pressed=true] {background:var(--color-line)}
-.strategy-detail {box-sizing:border-box;width:min(640px,calc(100% - 28px));max-height:calc(100dvh - 28px);padding:clamp(14px,4vw,24px);overflow:auto;border:1px solid var(--color-line);border-radius:13px;color:inherit;background:var(--color-surface,#fff)}
+.strategy-detail {box-sizing:border-box;width:min(640px,calc(100% - 28px));max-height:calc(100dvh - 28px);padding:clamp(14px,4vw,24px);overflow:auto;border:1px solid var(--color-line);border-radius:13px;color:inherit;background:var(--color-card)}
 .strategy-detail footer {margin-top:20px}
 .strategy-detail::backdrop {background:#0005}
 .fund-market.strategy-market--directory {width:min(100%,1160px)}
@@ -101,7 +101,7 @@
   z-index:1;
   display:block;
   padding:16px 0 12px;
-  background:var(--color-surface,#fff);
+  background:var(--color-card);
   border-bottom:1px solid var(--color-line);
 }
 .strategy-guide__title {display:flex;align-items:center;justify-content:space-between;gap:10px}

@@ -12,8 +12,8 @@
 .watchlist small { display: block; color: var(--color-text-secondary); }
 .watchlist-row > * { min-width: 0; overflow-wrap: anywhere; }
 .watchlist .watchlist-mobile-label { display: none; }
-.watchlist-up { color: var(--color-up); }
-.watchlist-down { color: var(--color-down); }
+.watchlist-up { color: var(--color-price-up); }
+.watchlist-down { color: var(--color-price-down); }
 @media (max-width: 760px) {
   .watchlist { padding-top: calc(62px + env(safe-area-inset-top, 0px)); }
   .watchlist-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; }

@@ -42,6 +42,7 @@ export function Behavior({p,save,page}:{p:Preferences;save:Save;page:string}){
  {check('thirdPartyMcp','调用第三方连接','关闭后，Bot 的下一轮任务不再挂载数据市场和手动接入的 MCP。')}</>;
 }
 export function HelpDesk(){
+ const [query,search]=useState('');
  const [groups,set]=useState<{title:string;items:{id:string;title:string}[]}[]>([]);
  const [error,fail]=useState(false);
  const url=appPath('/manual.html');
@@ -61,7 +62,13 @@ export function HelpDesk(){
    }).catch(()=>{if(!controller.signal.aborted)fail(true);});
    return ()=>controller.abort();
  },[url]);
- return <div className="manual-index">{error?<p role="alert">无法读取本机说明书，请刷新重试。</p>:groups.map(group=>
+ const term=query.trim().toLowerCase();
+ const visible=groups.map(group=>({...group,items:group.items.filter(item=>
+   (group.title+' '+item.title).toLowerCase().includes(term))})).filter(group=>group.items.length);
+ return <div className="manual-index">
+   <input type="search" aria-label="检索技术文档" placeholder="搜索章节或问题" value={query} onChange={e=>search(e.target.value)}/>
+   {term&&!!groups.length&&!visible.length&&<p role="status">没有匹配的章节或问题，试试其他关键词。</p>}
+   {error?<p role="alert">无法读取本机说明书，请刷新重试。</p>:visible.map(group=>
    <details open key={group.title}><summary>{group.title}</summary>
      {group.items.map(item=><a key={item.id} href={url+'#'+encodeURIComponent(item.id)} target="_blank" rel="noopener">{item.title}</a>)}
    </details>)}</div>;
@@ -157,7 +164,7 @@ export function Backup(){
  </>;
 }
 
-export function Updates(_props:{auto:boolean|undefined;save:Save}){
+export function Updates(){
  const [busy,wait]=useState(false),[message,show]=useState(''),[problem,fail]=useState('');
  async function check(){
   wait(true);show('');fail('');
