@@ -20,7 +20,7 @@ const position={name,code,bought:date,close:2,cost:250,shares:100,trend:'持有'
 describe('workbench signals, independently of order authorization',()=>{
   it('compiles the same templates for clones, changing the digest with the rule',()=>{
     const value=JSON.parse(planText(spec));
-    expect(value.plans.match).toBe('any');
+    expect(value.plans.match).toBe('all');
     expect(value.plans.signals).toHaveLength(5);
     expect(value.sell.signals).toHaveLength(2);
     expect(planText({...spec,id:'other'})).toBe(planText(spec));
@@ -30,19 +30,19 @@ describe('workbench signals, independently of order authorization',()=>{
     changed.mechanical!.buy=[];
     expect(()=>planText(changed)).toThrow('工作台');
   });
-  it('tracks one of five, never mistakes observation, incomplete evidence or an account gate for a purchase',()=>{
+  it('keeps partial evidence in research and lists only five of five even with an account restriction',()=>{
     for(const [px,n] of [[null,0],[2,0],[2.5,1],[7,5]] as const){
       const s=stock(px);
       const out=projectSelection({...base,running:false},publicScreen([s,s]),[s],[],[],[]);
       expect(out.research).toHaveLength(1);
       expect(out.research[0]?.proof).toMatchObject({hits:n,total:5,order:'尚未下单'});
-      expect(out.plans).toHaveLength(n>0?1:0);
-      if(n)expect(out.plans[0]?.proof.next).toContain('模拟账户');
+      expect(out.plans).toHaveLength(n===5?1:0);
+      if(n===5)expect(out.plans[0]?.proof.next).toContain('模拟账户');
       if(px===null)expect(out.research[0]!.proof.checks[1]?.passed).toBeNull();
     }
   });
   it('exports the full workbench order including blocked plans, without checks or private notes',()=>{
-    const stocks=Array.from({length:26},(_,i)=>({...stock(i===0?2:2.5),code:String(600001+i)+'.SH',reason:'本机笔记'}));
+    const stocks=Array.from({length:26},(_,i)=>({...stock(i===0?2.5:7),code:String(600001+i)+'.SH',reason:'本机笔记'}));
     const report={id:'clone',version:'v1',last:{date,snapshot:undefined,positions:[],pending:[],evidence:stocks},trades:[]};
     const reader=()=>({date,stocks:publicScreen(stocks)});
     const context={...base,running:false};
@@ -52,8 +52,38 @@ describe('workbench signals, independently of order authorization',()=>{
       expect(data[group].map(x=>x.code)).toEqual(pages.map(x=>x.code));
     }
     expect(data.plans).toHaveLength(25);
-    expect(data.plans[0]).toMatchObject({hits:1,total:5,category:'买入受限',price:2.5});
+    expect(data.plans[0]).toMatchObject({hits:5,total:5,category:'买入受限',price:7});
     expect(JSON.stringify(data)).not.toMatch(/proof|checks|reason|本机笔记/);
+  });
+  it('does not replace missing or failing checks with a confirmed event or a pending order',()=>{
+    const o={name,code,side:'买入',signal:date,reason:'已委托'} as const;
+    const run=(px:number|null)=>{
+      const s={...stock(px),events:['可买入']};
+      return projectSelection(base,publicScreen([s]),[s],[],[o],[]);
+    };
+    expect(run(null).plans).toHaveLength(0);
+    expect(run(6).plans).toHaveLength(0);
+    expect(run(7).plans[0]).toMatchObject({category:'待执行',proof:{hits:5,total:5}});
+  });
+  it('uses real native checks and requires each enabled wave filter and each composite vote',()=>{
+    const check=(label:string,passed:boolean|null)=>({stage:'买入' as const,label,passed,actual:null,threshold:null});
+    const native={...spec,mechanical:undefined,executor:'example'} as unknown as FundStrategy;
+    const run=(strategy:FundStrategy,entryChecks:WaveStock['entryChecks'])=>{
+      const s:WaveStock={...stock(10),events:['启动','可买入'],entryChecks:entryChecks??[]};
+      return projectSelection({...base,spec:strategy},publicScreen([s]),[s],[],[],[]).plans;
+    };
+    expect(run(native,[])).toHaveLength(0);
+    expect(run(native,[check('A',true),check('B',null)])).toHaveLength(0);
+    expect(run(native,[check('A',true),check('B',true),check('C',true)])).toHaveLength(1);
+    const wave={...native,executor:'zhushenglang',nativeParameters:{minimumTrendScore:80}};
+    expect(run(wave,[])).toHaveLength(0);
+    expect(run(wave,[check('主升浪趋势评分',true)])).toHaveLength(1);
+    const combined={...native,composite:{components:[{label:'甲'},{label:'乙'}]}} as unknown as FundStrategy;
+    const votes=[check('甲 · 入场有效票（50 分）',true),check('乙 · 入场有效票（50 分）',true)];
+    expect(run(combined,votes.slice(0,1))).toHaveLength(0);
+    expect(run(combined,votes)).toHaveLength(1);
+    votes[1]!.passed=false;
+    expect(run(combined,votes)).toHaveLength(0);
   });
   it('includes partial exits only while held, combines an order once, and removes closed positions',()=>{
     const o={name,code,side:'卖出',signal:date,reason:'仓位调整'} as const;
@@ -73,10 +103,15 @@ describe('workbench signals, independently of order authorization',()=>{
   it('daily touch evidence cannot masquerade as a timely minute, and excluded boards remain research only',()=>{
     const minute={date:'2026-01-12',minute:580,stocks:new Map([[code,{price:10.9,gain:9,quote:1}]])};
     const ctx={...base,live:{...day,date:minute.date},minute,
-      spec:{...spec,intraday:{version:'morning-v1',limitDays:5,start:576,last:599,gainAbove:8}} as FundStrategy};
+      spec:{...spec,intraday:{version:'morning-v1',limitDays:5,start:576,last:599,gainAbove:8,volumePct:10,minRatio:1,pullPct:1,devPct:2,minScore:.5}} as FundStrategy};
     const watch={code,name,date,category:'主板观察',price:10,reason:'触板',evidence:{mechanicalMetrics:{touchCount:1,limitPrice:11}}};
     const read=(source:SignalSource,category='主板观察')=>projectSelection(source,[],[],[{...watch,category}],[],[]);
-    expect(read(ctx).plans[0]).toMatchObject({price:10.9,proof:{hits:1,total:7}});
+    expect(read(ctx).research[0]?.proof).toMatchObject({hits:1,total:7});
+    expect(read(ctx).plans).toHaveLength(0);
+    const full={...ctx,minute:{...minute,stocks:new Map([[code,{price:10.9,gain:9,index:1,volume:12,ratio:1,pull:.3,dev:1,support:1,seal:.7}]])}};
+    expect(read(full).plans[0]).toMatchObject({price:10.9,proof:{hits:7,total:7}});
+    expect(read({...full,now:new Date('2026-01-12T09:42:00+08:00')}).plans).toHaveLength(0);
+    expect(read(full,'范围外').plans).toHaveLength(0);
     expect(read({...ctx,now:new Date('2026-01-12T10:01:00+08:00')}).plans).toHaveLength(0);
     expect(read({...ctx,live:undefined}).plans).toHaveLength(0);
     expect(read(ctx,'范围外').plans).toHaveLength(0);
@@ -147,8 +182,14 @@ describe('workbench signals, independently of order authorization',()=>{
     s.evidence={adjusted:10,target:16,mechanicalMetrics:{growth:.6,room:.6,event_day:20260108,w17_ready:1,regime:1,cold:1,
       event_age:1,avg:9,prev:11,previous5:12,relative10:-.1}};
     const out=projectSelection(ctx,publicScreen([s]),[s],[],[],[]);
-    expect(out.plans[0]?.proof).toMatchObject({hits:1,total:4,order:'尚未下单'});
-    expect(out.plans[0]?.proof.next).toContain('市场环境');
+    expect(out.research[0]?.proof).toMatchObject({hits:1,total:4,order:'尚未下单'});
+    expect(out.plans).toHaveLength(0);
+    s.evidence.adjusted=12;
+    expect(projectSelection(ctx,publicScreen([s]),[s],[],[],[]).plans).toHaveLength(0);
+    s.evidence.mechanicalMetrics!.relative10=0;
+    const full=projectSelection(ctx,publicScreen([s]),[s],[],[],[]);
+    expect(full.plans[0]).toMatchObject({category:'买入受限',proof:{hits:4,total:4}});
+    expect(full.plans[0]?.proof.next).toContain('市场环境');
     s.evidence.adjusted=17;
     expect(projectSelection(ctx,publicScreen([s]),[s],[],[],[]).research).toHaveLength(0);
   });

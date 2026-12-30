@@ -20,10 +20,14 @@ export function selectionPlan(s:FundStrategy){
     rule?'观察条件同时满足。'+rule.observe.map(formula).join('，'):s.composite?
       '按子策略的有效期和权重汇总。'+s.composite.components.map(x=>x.label+' '+x.weight+'%').join('，'):
       [s.principle,s.rules,parameters.length?'生效参数为'+parameters.join('、')+'。':''].filter(Boolean).join('');
+  const wave=['阶段事件'];
+  if((s.nativeParameters?.minimumEntryVolumeRatio??0)>0)wave.push('当日成交量相对前五日均量');
+  if((s.nativeParameters?.minimumTrendScore??0)>0)wave.push('主升浪趋势评分');
   const buy=morning?['当日涨幅','相对强度','累计成交量','量比','创高后回踩','均价支撑','封板评分']:
     annual?['市净率行业分位','距一年高点回落','近 60 日涨跌幅']:
     kind==='surprise'?['站上 20 日均线','高于昨收','突破前五日收盘高点','十日相对强度']:
-    rule?rule.buy.map(formula):s.composite?s.composite.components.map(x=>x.label+' 买入票'):[s.reviewFocus.title+'的买入检查','策略确认买点'];
+    rule?rule.buy.map(formula):s.composite?s.composite.components.map(x=>x.label+' 买入票'):
+    nativeKey==='zhushenglang'?wave:[s.reviewFocus.title+'的逐项买入检查'];
   const sell=morning?['次日浮盈减半','弱势退出','止损','到时退出','延迟余仓']:
     annual?['估值兑现','保护线回撤','长期落后','市场减仓','仓位上限']:
     kind==='surprise'?['风险退出','仓位上限','估值兑现','估值上沿','利润保护','到期']:
@@ -39,9 +43,9 @@ export function selectionPlan(s:FundStrategy){
     update:morning?'收盘后滚动触板池，交易窗口按实际观测的分钟更新。':
       annual?'月末更新财务筛选，每日收盘复核价格。':'按策略周期更新筛选，账户变更后刷新持仓与委托。',
     research:{watch,source:morning?'交易日历、日线和已观测分钟':annual?'年报、行业估值和日线':'策略快照与模拟账本'},
-    plans:{match:kind==='turnaround'?'all':'any',signals:buy,scope:kind==='turnaround'?
+    plans:{match:'all',signals:buy,scope:kind==='turnaround'?
       '三项估值和价格条件全部满足才列入。旧年报仅供跟踪，缺少新财报资格时标为买入受限。':
-      '调研范围内有买入信号，或已有有效买单。仅满足股票池、时间或风控条件不入列。'},
+      '全部买入条件满足才列入计划。能否下单还要核对交易限制。'},
     sell:{match:'any',signals:sell,scope:'仅限仍持有的股票。出现退出、减仓信号或卖单。'},
     evidence:['来源和时点','入列原因','当前值','策略条件','判断','尚缺条件与限制','委托状态','会话引用'],
     limits:inputs};

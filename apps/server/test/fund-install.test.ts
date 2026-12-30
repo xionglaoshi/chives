@@ -116,7 +116,7 @@ it('initializes same-source clones separately and reopens each account on disk',
       expect(readInstalledFund(root,identity.id).revisions.active()).toEqual(pkg);
       const workbench=join(paths.strategy,'workbench.json');
       const original=readFileSync(workbench,'utf8');
-      expect(JSON.parse(original)).toMatchObject({schema:1,plans:{match:'any'},sell:{match:'any'}});
+      expect(JSON.parse(original)).toMatchObject({schema:1,plans:{match:'all'},sell:{match:'any'}});
       writeFileSync(workbench,'{}');
       readInstalledFund(root,identity.id);
       expect(readFileSync(workbench,'utf8')).toBe(original);

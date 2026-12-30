@@ -48,6 +48,12 @@ export function marketScreenReader(){
   };
 }
 
+// Older adapters do not provide a projection. Never treat an observation,
+// a qualification tag or an order as a complete set of recorded buy checks.
+function recordedBuy(stock?:WaveStock){
+  const checks=stock?.entryChecks?.filter(c=>c.stage==='买入');
+  return !!checks?.length&&checks.every(c=>c.passed===true);
+}
 export function publicSelection(report:Report,source?:ScreenSource){
   const day=report.last;
   if(!source||!day)return;
@@ -62,7 +68,7 @@ export function publicSelection(report:Report,source?:ScreenSource){
   for(const item of entries){
     const {code,name,qualified}=item;
     const last=lastFill.get(code);
-    if(item.detail.evidence?.mechanicalMetrics?.reviewOnly||excluded.has(code)||last?.side==='卖出'&&(last.date>=day.date||!qualified))continue;
+    if(!recordedBuy(item.detail)||item.detail.evidence?.mechanicalMetrics?.reviewOnly||excluded.has(code)||last?.side==='卖出'&&(last.date>=day.date||!qualified))continue;
     plans.push({code,name,category:qualified?'已达买点':'等待买点'});
   }
   const complete=!!screen&&screen.date===day.date;
@@ -114,6 +120,7 @@ export function workbenchRows(report:Report,reader:ScreenSource,query:URLSearchP
     .map(r=>({name:r.name,code:r.code,category:'退出信号',signal:day?.date,reason:r.reason??'触发退出条件，尚未下单'}));
   const entries=new Map(view?.entries.map(x=>[x.code,x]));
   const plans=new Map(view?.plans.map(x=>[x.code,x]));
+  const plannedBuys=buys.filter(o=>recordedBuy(entries.get(o.code)?.detail));
   const reduced=new Map<string,{code:string;name:string;date:string;reason:string;profit:number|null;basis:number;times:number;closed:boolean}>();
   for(const t of report.trades){
     if(t.price===null||t.shares<=0)continue;
@@ -129,7 +136,7 @@ export function workbenchRows(report:Report,reader:ScreenSource,query:URLSearchP
   const qualified=(view?.plans??[]).filter(r=>r.category==='已达买点').length;
   // The prior morning's pool can contain names that have just rolled out at the close.
   const research=observation?.touch?observation.codes.length:new Set([...entries.keys(),...(observation?.codes??[])]).size;
-  const counts={research,plans:plans.size+buys.length,sell:sells.size+signals.length,
+  const counts={research,plans:plans.size+plannedBuys.length,sell:sells.size+signals.length,
     exits:exits.length,trades:report.trades.length,qualified,ordered:buys.length};
   type Item={code:string;name:string;category:string;date?:string;reason?:string|undefined};
   const candidate=(code:string,category:string):Item=>{
@@ -156,7 +163,7 @@ export function workbenchRows(report:Report,reader:ScreenSource,query:URLSearchP
     });
     rows.push(...tracked.values());
   }
-  else if(group==='plans')rows=[...buys.map(o=>({...o,category:'待执行'})),...[...plans.values()].sort((a,b)=>
+  else if(group==='plans')rows=[...plannedBuys.map(o=>({...o,category:'待执行'})),...[...plans.values()].sort((a,b)=>
     Number(b.category==='已达买点')-Number(a.category==='已达买点')).map(r=>candidate(r.code,r.category))];
   else if(group==='sell')rows=[...sells.values(),...signals];
   else if(group==='exits')rows=exits.map(r=>({...r,category:r.profit===null?'待核':r.profit>0?'盈利':r.profit<0?'亏损':'持平'}));

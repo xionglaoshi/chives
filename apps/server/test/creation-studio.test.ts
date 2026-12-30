@@ -125,7 +125,7 @@ it('injects the three active standards and tests signal, execution and local alt
    expect(chosen.duties).toContain('## 复盘与纠偏');
    expect(chosen.persona).toContain('## 与用户沟通');
    expect(chosen.workbench).toMatchObject({schema:1,research:{watch:expect.any(String)},
-     plans:{match:'any'},sell:{match:'any'},evidence:expect.arrayContaining(['会话引用','当前值'])});
+     plans:{match:'all'},sell:{match:'any'},evidence:expect.arrayContaining(['会话引用','当前值'])});
    expect(calls.filter(row=>row[5])).toHaveLength(1);
    expect(calls.at(-1)![0].requestId).not.toBe(calls[0]![0].requestId);
    const invalid=await f.step('select',{key:'P1'});
@@ -140,7 +140,7 @@ it('blocks confirmation from any client if its accepted workbench has been inval
    await f.design();
    await f.step('select',{key:'P2'});
    const accepted=await f.step('accept',{key:'P2'});
-   expect(accepted.workbench?.plans.match).toBe('any');
+   expect(accepted.workbench?.plans.match).toBe('all');
    const file=join(f.dir,'creation-sessions',accepted.id+'.json');
    const stored=JSON.parse(readFileSync(file,'utf8'));
    expect(stored.workbenchDigest).toHaveLength(64);

@@ -26,7 +26,7 @@ export type Grid=ReturnType<typeof evidence>;
 
 export function recordedChecks(g:Grid,stock:WaveStock,exit:boolean,plan:SelectionPlan){
   const rule=plan.limits.mechanical,m=stock.evidence?.mechanicalMetrics;
-  const composite=plan.kind==='composite';
+  const composite=plan.kind==='composite',wave=plan.limits.executor==='zhushenglang';
   if(!composite&&rule&&plan.kind==='mechanical'&&m){
     const keys=exit?['sell'] as const:['observe','buy'] as const;
     for(const k of keys)for(const [i,r] of rule[k].entries()){
@@ -46,7 +46,7 @@ export function recordedChecks(g:Grid,stock:WaveStock,exit:boolean,plan:Selectio
     if(composite&&exit)continue;
     const stage=gate?'限制':exit?'卖出':c.stage==='买入'&&(!composite||c.label.includes('入场有效票'))?'买入':
       c.stage==='观察'?'调研':'限制';
-    if(plan.limits.executor==='zhushenglang'&&c.threshold===0)continue;
+    if(wave&&c.threshold===0)continue;
     const actual=c.operator?show(c.actual):c.passed==null?'待核':c.passed?'是':'否';
     g.test(stage,c.label,actual,c.operator?ops[c.operator]+' '+show(c.threshold):'是',c.passed,
       stage==='限制'?'资格与调仓约束，单独满足不产生交易信号。':stage==='调研'?'用于筛选需要跟踪的企业。':
@@ -54,9 +54,11 @@ export function recordedChecks(g:Grid,stock:WaveStock,exit:boolean,plan:Selectio
   }
   if(composite&&exit&&m)
     plan.limits.composite?.components.forEach((part,i)=>g.check('卖出',part.label+' 退出票',m['__exit_'+i],'eq',1,'单票出现即可跟踪，最终卖出遵循组合投票。'));
-  if(!exit&&plan.limits.executor==='zhushenglang'){
+  if(!exit&&wave){
     const signals=stock.events.filter(e=>/^(启动|优先级[一二]确定)$/.test(e));
     g.test('买入','阶段事件',signals.join('、')||'未启动','启动或整理确认',signals.length>0,'只有策略确认的阶段事件才构成入场信号。');
+    for(const label of plan.plans.signals)if(!g.rows.some(c=>c.stage==='买入'&&c.label===label))
+      g.test('买入',label,'未留存','达到策略阈值',null,'本次筛选缺少已启用的入场检查。');
   }
 }
 

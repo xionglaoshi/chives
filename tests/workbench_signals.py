@@ -9,7 +9,7 @@ from unittest.mock import patch
 from urllib import request
 
 client = run_path(str(Path(__file__).resolve().parents[1] / 'packages/chives-data/src/chives_data/workbench_tools.py'))
-preview = dict(schema=1, research={'watch': '观察价格未跟上的公司'}, plans={'match': 'any'},
+preview = dict(schema=1, research={'watch': '观察价格未跟上的公司'}, plans={'match': 'all'},
                sell={'match': 'any'}, evidence=['当前值', '会话引用'])
 with TemporaryDirectory() as tmp, patch.dict(os.environ, CHIVES_MCP_STUDIO_LOCAL='1'):
     root = Path(tmp) / 'runtime'
