@@ -1,8 +1,8 @@
 import {useEffect,useState} from 'react';
 import type {BotSummary,FundStudy,StudyReview} from '@chives/server/protocol';
 import {appPath} from '../appPath';
-import {botPortraitUrl} from './BotPortraitPicker';
-import {Curve,DayPicker,Figures,funds,History,Holdings,Ledger,Overlay,type Pulse,Tabs,useDeskView} from './FundDashboard';
+import {BotDetailsAvatar} from './BotPortraitPicker';
+import {Curve,DayPicker,Figures,funds,History,Holdings,Ledger,Overlay,type Pulse,Tabs,TrendScope,useDeskView,useTrend} from './FundDashboard';
 import {FundResearch} from './FundResearch';
 import {FundLabView} from './FundLabView';
 import type {Fund} from './FundView';
@@ -70,7 +70,7 @@ function Analysis({id,version}:{id:string;version:string|undefined}){
 }
 function Reviews({id,pulse}:{id:string;pulse:Pulse}){
   const [day,choose]=useState('');
-  const series=useDeskView<Pick<Pulse,'series'>>(funds(id,'trend'));
+  const series=useTrend();
   const days=series.data?.series.map(r=>r[0]).filter(d=>!pulse.liveAsOf||pulse.last?.date!==d)??[];
   const date=day||days.at(-1);
   const {data,waiting}=useDeskView<Fund['reviews'][number]|null>(date?funds(id,'review&date='+date):'');
@@ -95,12 +95,13 @@ function Research({id,pulse}:{id:string;pulse:Pulse}){
     {tab==='每日复盘'&&<Reviews id={id} pulse={pulse}/>}
   </>;
 }
-export function ArchiveButton({bot}:{bot:BotSummary}){
+type ArchiveProps={bot:BotSummary;onDetails:()=>void};
+export function ArchiveButton({bot,onDetails}:ArchiveProps){
   const [open,show]=useState(false);
   return <><button className="bot-info__guide" type="button" aria-haspopup="dialog" onClick={()=>show(true)}>Bot档案</button>
-    {open&&<LocalArchive bot={bot} close={()=>show(false)}/>}</>;
+    {open&&<LocalArchive bot={bot} onDetails={onDetails} close={()=>show(false)}/>}</>;
 }
-function LocalArchive({bot,close}:{bot:BotSummary;close:()=>void}){
+function LocalArchive({bot,close,onDetails}:ArchiveProps&{close:()=>void}){
   const {id}=bot;
   const [tab,choose]=useState<typeof tabs[number]>(tabs[0]);
   const [date,inspect]=useState(''),[busy,uploading]=useState(false),[feedback,notify]=useState('');
@@ -124,7 +125,7 @@ function LocalArchive({bot,close}:{bot:BotSummary;close:()=>void}){
   }
   return <Overlay title="Bot档案" close={close} wide actions={<button className="fd-black" disabled={busy||!info?.uploadable}
     title={info?.uploadable?'立即更新市场公开档案，不上传私人会话':'仅限本人未归档的公开 Bot'} onClick={()=>void upload()}>{busy?'正在上传…':'档案上传'}</button>}>
-    <header className="fd-profile"><img width="62" height="62" alt="" src={botPortraitUrl(bot.portraitId??'man-01')}/>
+    <header className="fd-profile"><BotDetailsAvatar name={bot.name} portrait={bot.portraitId} onOpen={onDetails}/>
       <div><h2>{bot.name} <em>本机档案</em></h2>
         <span className="fd-muted">{id}&#x3000;{info?.release}&#x3000;{pulse?.last?.date}</span></div>
       {!info?archive.waiting:<div role="status" className="fd-muted">
@@ -134,20 +135,25 @@ function LocalArchive({bot,close}:{bot:BotSummary;close:()=>void}){
       </div>}</header>
     {bot.fundIntroduction&&<p>{bot.fundIntroduction}</p>}
     {pulse?.minutePending&&<p className="fd-muted">该账户已暂停，可在工作台恢复分钟模拟。</p>}
-    {pulse&&<Figures data={pulse}/>}
+    <TrendScope id={id} pulse={pulse}>
+    <section className="fd-overview" aria-label="业绩预览">
+      {pulse?<><Figures data={pulse}/>
+        <div className="fd-archive-trend"><Curve bot={bot} data={pulse} inspect={inspect}/></div>
+      </>:waiting}
+    </section>
     <Tabs label="档案分区" value={tab} options={tabs} onChange={choose}/>
     <section className="fd-section" key={tab}>
-      {tab==='当前持仓'&&(!pulse?waiting:pulse.last?<><Holdings day={pulse.last} pulse={pulse} inspect={inspect}/>
-        <div className="fd-archive-trend"><Curve bot={bot} data={pulse} inspect={inspect}/></div></>:<p>尚无持仓记录。</p>)}
+      {tab==='当前持仓'&&pulse&&(pulse.last?<Holdings day={pulse.last} pulse={pulse} inspect={inspect}/>:<p>尚无持仓记录。</p>)}
       {tab==='计划买入'&&<Ledger id={id} group="plans"/>}
       {tab==='正在调研'&&<Ledger id={id} group="research"/>}
       {tab==='交易历史'&&<Ledger id={id} group="trades"/>}
       {tab==='策略详解'&&<Guide id={id}/>}
-      {tab==='研究看板'&&(pulse?<Research id={id} pulse={pulse}/>:waiting)}
+      {tab==='研究看板'&&pulse&&<Research id={id} pulse={pulse}/>}
       {tab==='版本迭代'&&<Versions id={id}/>}
       {(tab==='参赛荣誉'||tab==='评测报告')&&(!info?archive.waiting:!base||!sync?.ack?<p>暂无已同步的服务器档案。</p>:
         tab==='参赛荣誉'?<PortalLog path={'site-honors/'+base} honors/>:<MarketReport base={base} seq={sync.ack} followed={false}/>)}
     </section>
     {date&&pulse&&<History id={id} pulse={pulse} start={date} close={()=>inspect('')}/>}
+    </TrendScope>
   </Overlay>;
 }

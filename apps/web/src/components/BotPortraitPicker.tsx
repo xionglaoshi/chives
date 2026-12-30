@@ -7,6 +7,15 @@ export function botPortraitUrl(id: string): string {
   return appPath(`/bot-portraits/${encodeURIComponent(id)}.webp`);
 }
 
+export function BotDetailsAvatar({name,portrait,onOpen,disabled=false}:{
+  name:string; portrait:string|undefined; onOpen:()=>void; disabled?:boolean;
+}){
+  return <button type="button" className="bot-details-avatar" aria-haspopup="dialog"
+    aria-label={'查看'+name+'的 Bot 详情'} title="点击头像查看 Bot 详情" disabled={disabled} onClick={onOpen}>
+    <img src={botPortraitUrl(portrait??'man-01')} alt=""/>
+  </button>;
+}
+
 type Group = BotPortraitDto['group'];
 const sections: readonly [Group, string][] = [
   ['man', '男'], ['woman', '女'],

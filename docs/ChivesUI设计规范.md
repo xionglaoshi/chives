@@ -151,8 +151,8 @@
 |---|---|---|---|
 | 主导航和全局工具 | 品牌、当前入口、岗位与状态 | 搜索、通知、盯盘和添加工具就近打开，关闭后回到当前任务 | [外框样式](../apps/web/src/styles/shell.css) |
 | Bot 市场和比赛 | 当前榜单、对象身份、该榜的核心成绩 | 同卡给其他可比指标与状态。规则、对比、完整资料和版本按需看 | [市场](../apps/web/src/components/PublicMarket.tsx) |
-| 基金工作台和档案 | 先看业绩与持仓，再看调研、等买、等卖和退出 | 历史回看、调仓明细、策略、研究与版本各归其位。标清本机账本与市场公开数据 | [工作台](../apps/web/src/components/FundDashboard.tsx) · [档案](../apps/web/src/components/FundArchive.tsx) |
-| 总顾问和 Bot 会话 | 明确对话对象，保留最新回答与输入区 | 资料卡紧凑，长简介在窄屏可收起。思考过程、引用、附件与工具独立查看，不挤占正文 | [会话样式](../apps/web/src/styles/conversation.css) |
+| 基金工作台和档案 | 先看业绩与持仓，再看调研、等买、等卖和退出 | 本机档案用弹窗，分区上方左数右图，窄屏先数后图。净值最醒目，切换分区保留曲线区间。标清本机账本与市场公开数据 | [工作台](../apps/web/src/components/FundDashboard.tsx) · [档案](../apps/web/src/components/FundArchive.tsx) |
+| 总顾问和 Bot 会话 | 明确对话对象，保留最新回答与输入区 | 资料卡左侧点头像看详情，下方只放「创建Bot」或「Bot档案」。右侧中文名加粗，比简介大一级。窄屏保留简介开头，支持展开全文。思考过程、引用、附件与工具独立查看 | [会话样式](../apps/web/src/styles/conversation.css) |
 | 会议室 | 当前议题、参会者、谁在发言、输入框 | 按轮次查看问题、意见、投票和归纳。纪要与历史分开，不让参会名单盖住讨论 | [会议室](../apps/web/src/components/MeetingRoom.tsx) |
 | 创建和验证 | 首次使用给出明确入口。开始后围绕当前阶段和对话组织 | 计划、资料、待确认项在工作区。纯验证阶段不提前展示无关建档表单。交付前保留原有确认门槛 | [创建工作室](../apps/web/src/components/BotStudio.tsx) |
 | 自选、持仓、机会和数据接入 | 先看持仓变化、入选结果或连接状态 | 条件筛选、数据来源、估值时间及明细贴近相应对象，历史单独加载 | [工作区样式](../apps/web/src/styles/workspace.css) |

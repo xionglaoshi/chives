@@ -77,14 +77,15 @@ it('shows the full fund workbench and keeps the official catalog out of Bot mana
   expect(within(account).getByText('+2.00%')).toBeTruthy();
 
   const info=within(screen.getByRole('region',{name:'Bot资料区'}));
-  expect(document.querySelector('.bot-info__identity')?.closest('button')).toBeNull();
-  const video=info.getByRole('button',{name:'Bot详情',exact:true});
-  const guide=info.getByRole('button',{name:'策略详解',exact:true});
-  expect(video.nextElementSibling).toBe(guide);
+  const avatar=info.getByRole('button',{name:'查看'+bot.name+'的 Bot 详情'});
+  const openArchive=info.getByRole('button',{name:'Bot档案'});
+  expect(avatar.nextElementSibling).toBe(openArchive);
+  expect(info.queryByRole('button',{name:'Bot详情'})).toBeNull();
   expect(screen.queryByText('策略使用：')).toBeNull();
-  fireEvent.click(guide);
-  const marketGuide=await screen.findByRole('dialog',{name:'策略详解'});
-  await within(marketGuide).findByRole('heading',{name:'参考来源'});
+  fireEvent.click(openArchive);
+  const archive=await screen.findByRole('dialog',{name:'Bot档案'});
+  fireEvent.click(within(archive).getByRole('button',{name:'策略详解'}));
+  await within(archive).findByRole('heading',{name:'参考来源'});
   market.unmount();
 
   const settings=render(<StrategyManagement/>);
@@ -97,7 +98,7 @@ it('shows the full fund workbench and keeps the official catalog out of Bot mana
   render(<BotInfoPanel bot={bot} onUpdate={()=>{}} onOpenDeliverable={()=>{}}/>);
   const conversationInfo=within(screen.getByRole('region',{name:'Bot资料区'}));
   const conversationGuide=await conversationInfo.findByRole('button',{name:'Bot档案',exact:true});
-  expect(conversationInfo.getByRole('button',{name:'Bot详情',exact:true}).nextElementSibling).toBe(conversationGuide);
+  expect(conversationInfo.getByRole('button',{name:'查看'+bot.name+'的 Bot 详情'}).nextElementSibling).toBe(conversationGuide);
   expect(conversationInfo.queryByRole('button',{name:'策略详解'})).toBeNull();
   fireEvent.click(conversationGuide);
   fireEvent.click(await screen.findByRole('button',{name:'策略详解'}));
@@ -114,6 +115,7 @@ it('uses the installed Bot introduction and its own strategy guide after cloning
       introduction:'我用周线确认趋势，用日线定位买点。',
       strategyGuide:{id:'confirmation_fund2',title:'双线潮的投资规则',markdown:'## 买入\n\n按组合权重进行确认。'},
     });
+    if(url.searchParams.get('view')==='pulse')return jsonResponse({series:[]});
     return jsonResponse([]);
   }));
   render(<BotInfoPanel bot={bot} onUpdate={()=>{}} onOpenDeliverable={()=>{}}/>);
@@ -139,7 +141,7 @@ it('distinguishes missing daily data from a completed empty screen',async()=>{
   expect(screen.queryByText(/本机尚无/)).toBeNull();
 });
 
-it('opens workbench details and the local strategy from adjacent management buttons',async()=>{
+it('opens details from the management portrait and the local strategy from the footer',async()=>{
  const bot=makeBot({id:'demo_fund',name:'示例盘',type:'fund',hired:true});
  vi.stubGlobal('fetch',async(input:string)=>{
    if(String(input).includes('bot-management'))return jsonResponse({bots:[{...bot,portrait:'man-01',status:'running',title:'趋势',intro:'示例',equity:100,initial:100,holdings:0}],pool:[]});
@@ -147,9 +149,10 @@ it('opens workbench details and the local strategy from adjacent management butt
    return jsonResponse({bot,canDelegateTo:[],tools:{code:"none"},memory:{items:[]},workspace:{path:""},mcp:[],skills:[],routines:[],watches:[],entries:[],files:[],role:'示例职责',strategyGuide:{id:bot.id,title:'本机投资规则',markdown:'## 买入\n\n按组合权重进行确认。'}});
  });
  render(<BotDetailsContext.Provider value={{bots:[bot],onUpdate:()=>{},onOpenDeliverable:()=>{}}}><StrategyManagement/></BotDetailsContext.Provider>);
- const details=await screen.findByRole('button',{name:'Bot详情'});
+ const details=await screen.findByRole('button',{name:'查看示例盘的 Bot 详情'});
  const guide=screen.getByRole('button',{name:'策略详解'});
- expect(details.nextElementSibling).toBe(guide);
+ expect(details.closest('header')).toBeTruthy();
+ expect(screen.queryByRole('button',{name:'Bot详情'})).toBeNull();
  fireEvent.click(details);
  expect(await screen.findByText('示例盘的人格')).toBeTruthy();
  expect(screen.queryByRole('button',{name:'更换头像'})).toBeNull();
@@ -235,4 +238,18 @@ it('marks retained research, opens the original signal date and shows completed 
   expect(await screen.findByText('估值兑现')).toBeTruthy();
   expect(screen.getByText('10.12 元')).toBeTruthy();
   expect(screen.getByRole('textbox',{name:'证券代码或名称'})).toHaveProperty('value','');
+});
+
+it('opens the advisor dialog from the portrait above the creation shortcut',async()=>{
+  const bot=makeBot({id:'advisor',name:'总顾问'});
+  vi.stubGlobal('fetch',async()=>jsonResponse({role:'总顾问',persona:'顾问职责',bot,canDelegateTo:[],tools:{code:'none'},memory:{items:[]},workspace:{path:''},mcp:[],skills:[],routines:[],watches:[],entries:[],files:[]}));
+  render(<BotInfoPanel bot={bot} onUpdate={()=>{}} onOpenDeliverable={()=>{}}/>);
+  const info=within(screen.getByRole('region',{name:'Bot资料区'}));
+  const avatar=info.getByRole('button',{name:'查看总顾问的 Bot 详情'});
+  expect(avatar.nextElementSibling).toBe(info.getByRole('button',{name:'创建Bot'}));
+  expect(info.getAllByRole('button')).toHaveLength(2);
+  expect(info.getByRole('heading',{name:'总顾问'}).parentElement?.nextElementSibling?.tagName).toBe('P');
+  fireEvent.click(avatar);
+  expect(await info.findByRole('dialog',{name:'总顾问'})).toBeTruthy();
+  expect(await info.findByText('顾问职责')).toBeTruthy();
 });

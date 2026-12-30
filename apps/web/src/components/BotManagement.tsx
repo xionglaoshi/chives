@@ -4,7 +4,7 @@ import {useContext,useEffect,useState,type ReactNode} from 'react';
 import {createPortal} from 'react-dom';
 import {StrategyGuideDialog} from './StrategyGuide';
 import {desk} from './deskApi';
-import {botPortraitUrl} from './BotPortraitPicker';
+import {BotDetailsAvatar} from './BotPortraitPicker';
 import {FundBotInstall} from './FundBotInstall';
 import './BotManagement.css';
 
@@ -61,14 +61,13 @@ export function BotManagement({footer}:{footer?:ReactNode}){
    <div className="bm-grid">{rows.map(bot=>{
      const action=(key:string,label:string)=><button type="button" disabled={busy} className={key==='trash'?'bm-danger':''} onClick={()=>void change(bot,key)}>{label}</button>;
      return <article key={bot.id} className="bm-card">
-       <header><img alt="" src={botPortraitUrl(bot.portrait)}/><div><h3>{bot.name}</h3><small>{bot.id}</small></div>
+       <header><BotDetailsAvatar name={bot.name} portrait={bot.portrait} disabled={busy}
+         onOpen={()=>{if(context?.bots.some(b=>b.id===bot.id)){fail('');selectDetails(bot.id);}else fail('暂时无法读取 Bot 详情，请刷新后重试。');}}/><div><h3>{bot.name}</h3><small>{bot.id}</small></div>
        <span data-running={bot.status==='running'}>{states[bot.status]}</span></header>
        <b>{bot.composite?'复合':'单一'}策略 · {bot.title}</b><p>{bot.intro}</p>
        <small>{bot.execution?'单票 '+bot.execution.maxSinglePct+'% · 总仓 '+bot.execution.maxTotalPct+'% · 最多 '+bot.execution.maxPositions+' 只':'沿用原规则 · 可在 Bot 资料的「编辑交易规则」补设仓位'}</small>
        <div className="bm-kpi"><div>模拟净值<strong>{bot.equity==null?'待核':(bot.equity/bot.initial).toFixed(4)}</strong></div><div>持仓<strong>{bot.holdings} 只</strong></div></div>
-       <footer><button type="button" className="bm-main" aria-haspopup="dialog" disabled={busy}
-         onClick={()=>{if(context?.bots.some(b=>b.id===bot.id)){fail('');selectDetails(bot.id);}else fail('暂时无法读取 Bot 详情，请刷新后重试。');}}>Bot详情</button>
-         <button type="button" className="bm-main" aria-haspopup="dialog" disabled={busy||!!reading}
+       <footer><button type="button" className="bm-main" aria-haspopup="dialog" disabled={busy||!!reading}
          onClick={()=>void preview(bot)}>{reading===bot.id?'读取中…':'策略详解'}</button>
          {tab===0&&<><a href={'#/bot/'+bot.id}>工作台</a>{bot.status==='paused'?action('resume','继续'):action('pause','暂停')}{action('archive','归档')}</>}
          {tab===1&&<><a href={'#/bots/market/'+bot.id}>查看账户</a>{action('restore','恢复运行')}</>}

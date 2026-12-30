@@ -25,6 +25,7 @@ function mock(){
     }
     if(view==='trend')return jsonResponse({series:pulse.series});
     if(view==='pulse')return jsonResponse(pulse);
+    if(view==='review')return jsonResponse(null);
     if(view==='day')return jsonResponse({...day,trades:[]});
     if(view==='selection')return jsonResponse({date,complete:true,counts:{research:1,plans:1,sell:0,exits:0,trades:0,ordered:0,qualified:0},
       rows:[{code:'600519.SH',name:'样本股',category:'等待买点',price:55}],total:1});
@@ -56,7 +57,7 @@ it('loads only current cards until a date or a historical screen is requested',a
 });
 it('shows all nine archive areas and never treats queued uploads as accepted',async()=>{
   dialog();const requests=mock();
-  render(<ArchiveButton bot={bot}/>);
+  render(<ArchiveButton bot={bot} onDetails={()=>{}}/>);
   expect(requests).toHaveLength(0);
   fireEvent.click(screen.getByRole('button',{name:'Bot档案'}));
   const tabs=await screen.findByRole('navigation',{name:'档案分区'});
@@ -65,4 +66,50 @@ it('shows all nine archive areas and never treats queued uploads as accepted',as
   fireEvent.click(screen.getByRole('button',{name:'档案上传'}));
   expect(await screen.findByText('等待服务器确认')).toBeTruthy();
   expect(screen.queryByText(/服务器已确认/)).toBeNull();
+});
+
+it('keeps a single interactive performance preview above all archive tabs',async()=>{
+  dialog();const requests=mock(),details=vi.fn();
+  render(<ArchiveButton bot={bot} onDetails={details}/>);
+  fireEvent.click(screen.getByRole('button',{name:'Bot档案'}));
+  fireEvent.click(screen.getByRole('button',{name:'查看测试基金的 Bot 详情'}));
+  expect(details).toHaveBeenCalledOnce();
+  const preview=screen.getByRole('region',{name:'业绩预览'});
+  const tabs=screen.getByRole('navigation',{name:'档案分区'});
+  await within(preview).findByText('1.0100');
+  expect(preview.nextElementSibling).toBe(tabs);
+  expect(requests).not.toContain('trend');
+  const period=within(preview).getByRole('button',{name:'近半年'});
+  fireEvent.click(period);
+  const chart=await within(preview).findByRole('img',{name:/区间累计收益/});
+  fireEvent.click(within(tabs).getByRole('button',{name:'策略详解'}));
+  expect(await screen.findByText('尚无策略说明。')).toBeTruthy();
+  expect(screen.getByRole('img',{name:/区间累计收益/})).toBe(chart);
+  expect(period.getAttribute('aria-pressed')).toBe('true');
+  const plot=within(preview).getByRole('button',{name:/移动查看收益/});
+  fireEvent.keyDown(plot,{key:'Home'});
+  expect(within(preview).getByRole('status').textContent).toContain('2026-12-25');
+  fireEvent.keyDown(plot,{key:'Enter'});
+  const history=await screen.findByRole('dialog',{name:'历史回看'});
+  await within(history).findByText('当日持仓');
+  fireEvent.click(within(history).getByRole('button',{name:/关闭/}));
+  expect(within(tabs).getByRole('button',{name:'策略详解'}).getAttribute('aria-pressed')).toBe('true');
+  expect(period.getAttribute('aria-pressed')).toBe('true');
+  fireEvent.click(within(tabs).getByRole('button',{name:'研究看板'}));
+  fireEvent.click(screen.getByRole('button',{name:'每日复盘'}));
+  expect(await screen.findByText('该日暂无复盘。')).toBeTruthy();
+  expect(requests.filter(path=>path==='trend')).toHaveLength(1);
+});
+
+it('uses the tapped date even when the browser clears hover before click',async()=>{
+  dialog();mock();
+  render(<ArchiveButton bot={bot} onDetails={()=>{}}/>);
+  fireEvent.click(screen.getByRole('button',{name:'Bot档案'}));
+  const plot=await screen.findByRole('button',{name:/移动查看收益/});
+  vi.spyOn(plot,'getBoundingClientRect').mockReturnValue(new DOMRect(50,0,200,110));
+  fireEvent.pointerEnter(plot);
+  fireEvent.pointerLeave(plot);
+  fireEvent.click(plot,{clientX:60,detail:1});
+  const picker=await screen.findByRole('combobox',{name:'选择日期'});
+  expect((picker as HTMLSelectElement).value).toBe('2026-12-25');
 });

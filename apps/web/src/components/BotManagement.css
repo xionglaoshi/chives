@@ -22,6 +22,7 @@
 .bm .bm-card,.bm-empty,.bm .bm-studio>*,.bm-preview,.bm .bm-studio aside>*{padding:19px;border:1px solid var(--line);border-radius:16px}
 .bm-card{display:flex;flex-direction:column;gap:10px}
 .bm :is(header,.bm-person) img,.bm-face img{width:46px;height:46px;border-radius:50%;object-fit:cover;background:var(--tint)}
+.desk-settings .desk-content .bm.bm .bm-card button.bot-details-avatar {width:46px;height:46px;padding:0;border:0;border-radius:50%}
 .bm header{margin-bottom:8px;flex-wrap:nowrap}
 .bm header>div{flex:1}
 .bm header h3{font-size:17px;line-height:1.45}

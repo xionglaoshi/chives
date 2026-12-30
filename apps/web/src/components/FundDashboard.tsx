@@ -1,4 +1,4 @@
-import {useEffect,useId,useRef,useState,type CSSProperties,type ReactNode} from 'react';
+import {createContext,useCallback,useContext,useEffect,useId,useLayoutEffect,useRef,useState,type CSSProperties,type ReactNode} from 'react';
 import {createPortal} from 'react-dom';
 import type {BotSummary,WaveStock} from '@chives/server/protocol';
 import {formatStrategyComparison} from './strategyChecks';
@@ -42,7 +42,8 @@ export function useDeskView<T>(path:string,tick=0){
 }
 export function Overlay({title,close,children,actions,wide=false}:{title:string;close:()=>void;children:ReactNode;actions?:ReactNode;wide?:boolean}){
   const dialog=useRef<HTMLDialogElement>(null);
-  useEffect(()=>{
+  // Close before React detaches the dialog so the browser restores focus to its opener.
+  useLayoutEffect(()=>{
     const el=dialog.current!;
     el.showModal();
     return ()=>{el.close?.();};
@@ -68,13 +69,30 @@ export function Figures({data}:{data:Pulse}){
     <div>最大回撤<b>{data.drawdown==null?'—':amount(data.drawdown*100)+'%'}</b></div>
   </div>;
 }
+// One lazy daily series per open account view. The compact pulse stays sufficient until interaction.
+type Trend=ReturnType<typeof useDeskView<Pick<Pulse,'series'>>>&{request:()=>void};
+const TrendContext=createContext<Trend|null>(null);
+export function TrendScope({id,pulse,children}:{id:string;pulse:Pulse|undefined;children:ReactNode}){
+  const [loadedFor,load]=useState('');
+  const request=useCallback(()=>load(id),[id]);
+  const trend=useDeskView<Pick<Pulse,'series'>>(pulse&&loadedFor===id?funds(id,'trend'):'',
+    pulse?.liveAsOf?Date.parse(pulse.liveAsOf):pulse?.days);
+  return <TrendContext.Provider value={{...trend,request}}>{children}</TrendContext.Provider>;
+}
+export function useTrend(needed=true){
+  const trend=useContext(TrendContext);
+  const request=trend?.request;
+  useEffect(()=>{if(needed)request?.();},[needed,request]);
+  if(!trend)throw new Error('业绩数据需要在当前账户范围内读取');
+  return trend;
+}
+
 export function Curve({bot,data,inspect}:{bot:BotSummary;data:Pulse;inspect:(date:string)=>void}){
   const fill=useId();
   const period=bot.fundCards?.performancePeriod;
   const [range,change]=useState<typeof periods[number]>(!period||period==='今年以来'?'历史以来':period);
-  const [expanded,expand]=useState(false);
   const [cursor,move]=useState<number>();
-  const {data:full,waiting}=useDeskView<{series:Point[]}>(expanded||range!=='历史以来'?funds(bot.id,'trend'):'',data.liveAsOf?Date.parse(data.liveAsOf):data.days);
+  const {data:full,waiting,request}=useTrend(range!=='历史以来');
   const all=full?.series??data.series;
   const end=all.at(-1);
   if(!end)return <p className="fd-muted">首次估值后显示业绩曲线。</p>;
@@ -94,7 +112,12 @@ export function Curve({bot,data,inspect}:{bot:BotSummary;data:Pulse;inspect:(dat
   const coord=(i:number)=>points[i]!.x*800;
   const line=(key:'b'|'f')=>points.map((p,i)=>p[key]==null?'':(points[i-1]?.[key]==null?'M':'L')+coord(i)+','+y(p[key])).join('');
   const endPoint=points.at(-1)!;
-  const hovered=cursor===undefined?undefined:points.reduce((p,v)=>Math.abs(cursor-v.x)<Math.abs(cursor-p.x)?v:p);
+  const nearest=(x:number)=>points.reduce((p,v)=>Math.abs(x-v.x)<Math.abs(x-p.x)?v:p);
+  const fraction=(event:{currentTarget:HTMLDivElement;clientX:number})=>{
+    const box=event.currentTarget.getBoundingClientRect();
+    return box.width?Math.min(1,Math.max(0,(event.clientX-box.left)/box.width)):1;
+  };
+  const hovered=cursor===undefined?undefined:nearest(cursor);
   const current=hovered??endPoint;
   const target=()=>inspect(current.row[0]);
   return <>
@@ -105,8 +128,8 @@ export function Curve({bot,data,inspect}:{bot:BotSummary;data:Pulse;inspect:(dat
     </div>
     {range!=='历史以来'&&!full?waiting:
     <div className="fd-plot" tabIndex={0} role="button" aria-label="移动查看收益，左右键切换日期，回车回看当日"
-      onPointerEnter={()=>expand(true)} onFocus={()=>expand(true)}
-      onPointerMove={e=>{const box=e.currentTarget.getBoundingClientRect();move(Math.min(1,Math.max(0,(e.clientX-box.left)/box.width)));}}
+      onPointerEnter={request} onFocus={request}
+      onPointerMove={e=>move(fraction(e))}
       onPointerLeave={()=>move(undefined)} onBlur={()=>move(undefined)}
       onKeyDown={e=>{
         if(e.key==='Enter'||e.key===' '){e.preventDefault();target();}
@@ -116,7 +139,11 @@ export function Curve({bot,data,inspect}:{bot:BotSummary;data:Pulse;inspect:(dat
           e.preventDefault();const i=points.indexOf(current)+(e.key==='ArrowLeft'?-1:1);
           move(points[Math.min(points.length-1,Math.max(0,i))]!.x);
         }
-      }} onClick={target}>
+      }} onClick={e=>{
+        // A tap may leave the plot before click, clearing the hover cursor.
+        if(e.detail===0)target();
+        else inspect(nearest(fraction(e)).row[0]);
+      }}>
       {Array.from({length:high-low+1},(_,i)=>i+low).map(n=><span key={n} style={{top:y(n*step)+'%'}} className={'fd-grid'+(n===0?' fd-zero':'')}>
         <small>{Number((100*n*step).toFixed(step<.01?2:1))}%</small></span>)}
       <svg viewBox="0 0 800 100" preserveAspectRatio="none" role="img" aria-label={bot.name+'与沪深300区间累计收益'}>
@@ -301,7 +328,7 @@ export function DayPicker({days,date,choose}:{days:string[];date:string;choose:(
 }
 export function History({id,pulse,start,close}:{id:string;pulse:Pulse;start:string;close:()=>void}){
   const [date,choose]=useState(start);
-  const list=useDeskView<{series:Point[]}>(funds(id,'trend'));
+  const list=useTrend();
   const {data,waiting}=useDeskView<Day&{trades:Trade[]}>(funds(id,'day&date='+date));
   const dates=list.data?.series.map(r=>r[0])??[date];
   return <Overlay title="历史回看" close={close}>
@@ -369,14 +396,14 @@ export function FundDashboard({bot,select,diagnostics,report,enter,roster}:Dashb
     <header className="fd-row fd-identity"><h2>{bot.name}</h2>{data&&<em>{status[data.status]}</em>}
       <span className="fd-muted">{day?.date} {data?.liveAsOf?new Date(data.liveAsOf).toLocaleTimeString('zh-CN',{hour12:false,timeZone:'Asia/Shanghai'}):day?'收盘':''}</span>
       {day&&<button className="fd-btn" onClick={()=>inspect(day.date)}>历史回看 ↗</button>}</header>
-    {!data?waiting:<>
+    {!data?waiting:<TrendScope key={bot.id} id={bot.id} pulse={data}>
       {enter&&<Operations bot={bot} data={data} enter={enter} roster={roster} refresh={()=>refresh(v=>v+1)}/>}
       {data.minuteIssue&&<p className="fd-muted" role="status">{data.minuteIssue}，系统将重试，缺少依据时不成交。</p>}
       {data.status!=='running'&&data.note&&<p className="fd-muted">{data.minutePending?'点击恢复运行即可开始分钟模拟。':data.note}</p>}
       <section className="fd-card fd-main" aria-label="业绩曲线"><Figures data={data}/><Curve bot={bot} data={data} inspect={inspect}/></section>
       {day&&<section className="fd-card"><Holdings day={day} pulse={data} inspect={inspect} select={select}/></section>}
       {date&&<History id={bot.id} pulse={data} start={date} close={()=>inspect('')}/>}
-    </>}
+    </TrendScope>}
     <SelectionCard id={bot.id} tick={tick} select={select} pulse={data} report={report}/>
     <section className="fd-card">
       <h3>更多信息</h3><Tabs label="更多信息" value={tab} options={extra} onChange={switchTab}/>

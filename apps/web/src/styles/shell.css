@@ -45,11 +45,11 @@ dialog::backdrop, .desk-settings .desk-modal-layer, .search-layer .search-layer_
 .global-search .global-search__result { padding:14px; border-radius:12px; text-align:left; }
 .global-search :is(.global-search__detail,.global-search__results) { min-width:0; overscroll-behavior:contain; }
 .app :is(.public-market .primary,.portal-actions button:first-child,.desk-settings .desk-primary,
-.bot-info .bot-info__media .bot-info__guide:last-child,.bot-profile__button--primary,.composer__send:not(:disabled),
+.bot-profile__button--primary,.composer__send:not(:disabled),
 .idea-portal button.idea-primary,.meeting-room button.meeting-primary,.approval-card__allow) {
   background:var(--ui-action); border-color:var(--ui-action); color:var(--ui-on-action); font-weight:600;
 }
-.app :is(.primary,.desk-primary,.bot-info__guide:last-child,.composer__send,.approval-card__allow):not(:disabled):hover { filter:brightness(1.15); }
+.app :is(.primary,.desk-primary,.composer__send,.approval-card__allow):not(:disabled):hover { filter:brightness(1.15); }
 .app button:disabled { cursor:not-allowed; }
 .app :is(button,a,summary,input,select,textarea,[tabindex]):focus-visible {
   outline:2px solid var(--ui-accent); outline-offset:2px;
@@ -63,7 +63,7 @@ dialog::backdrop, .desk-settings .desk-modal-layer, .search-layer .search-layer_
 .app > .chat-header { margin-inline:auto; width:100%; }
 @media (pointer:coarse) {
   .app :is(.public-market,.idea-portal,.desk-settings,.meeting-room,.bm-studio) :is(input:not([type=checkbox],[type=radio],[type=range]),select,textarea) { font-size:16px; }
-  .app :is(.public-market,.desk-nav,.idea-portal,.meeting-tools,.bot-info__media) button:not(.shortcut-pin) { min-height:40px; }
+  .app :is(.public-market,.desk-nav,.idea-portal,.meeting-tools) button:not(.shortcut-pin) { min-height:40px; }
 }
 @media (prefers-reduced-motion:reduce) {
   *, *::before, *::after { scroll-behavior:auto !important; transition-duration:0s !important; animation-duration:.01ms !important; animation-iteration-count:1 !important; }
