@@ -194,15 +194,15 @@ Windows PowerShell 可用 `iex (irm https://raw.githubusercontent.com/xionglaosh
 
 <!-- chives:versions:start -->
 
-<p align="center">AI 模拟炒股平台 · 本地版 0.72.4</p>
+<p align="center">AI 模拟炒股平台 · 本地版 0.72.5</p>
 
 ## 最近更新
 
+- `0.72.5` · 2026-12-30 · 精简「向好友推荐 Chives」的分享文案，单列官网地址和可直接发给 AI 工具的安装指令
 - `0.72.4` · 2026-12-30 · 修复本机档案研究看板的复合年化白字，统一各 Bot 在档案和市场的四张业绩卡片配色
 - `0.72.3` · 2026-12-30 · 基金 Bot 统一历史最大回撤和业绩区间名称，简化空仓、选股提示，历史日期只列有对应记录的日子
-- `0.72.2` · 2026-12-30 · 设置页的 Bot 卡片统一显示当前持仓，底部保留 Bot详情、Bot档案和 Bot管理。管理菜单可立即上传档案，显示服务器确认结果，导入表单按需加载
 
-[查看全部 122 条版本记录](CHANGELOG.md)
+[查看全部 123 条版本记录](CHANGELOG.md)
 
 <!-- chives:versions:end -->
 

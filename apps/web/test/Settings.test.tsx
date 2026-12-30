@@ -245,7 +245,7 @@ describe('Settings', () => {
     expect(fetchMock.mock.calls.some(([url])=>String(url)==='/api/settings/keys')).toBe(false);
   });
 
-  it('orders the four account actions and keeps investment shortcuts in the sidebar', () => {
+  function renderSidebar() {
     const onOpenSettings = vi.fn();
     const onTool = vi.fn();
     render(
@@ -262,6 +262,31 @@ describe('Settings', () => {
         onOpenSettings={onOpenSettings}
       />
     );
+    return { onOpenSettings, onTool };
+  }
+
+  it('shares a self-contained AI installation prompt even when the clipboard is unavailable', async () => {
+    const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error('Clipboard unavailable'));
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    renderSidebar();
+    const copy = screen.getByText('一键复制推荐信息');
+    fireEvent.click(copy);
+    await screen.findByText('已复制推荐信息');
+    const text = writeText.mock.calls[0][0];
+    const url = 'https://github.com/xionglaoshi/chives';
+    const [intro, website, setup] = text.split('\n\n');
+    expect(intro).toMatch(/Chives 老韭菜.*AI Agent.*A 股.*模拟交易 Bot.*Bot 市场.*克隆.*比赛/);
+    expect(website).toBe('官网地址\n' + url);
+    expect(setup.split('\n')[1]).toContain(url);
+    expect(setup.split('\n')[1]).toMatch(/安装 Chives.*依赖.*启动.*确认.*工作台.*AI Agent/);
+    expect(text).not.toMatch(/curl |PowerShell|iex /);
+    fireEvent.click(copy);
+    expect((await screen.findByRole<HTMLTextAreaElement>('textbox', { hidden: true })).value).toBe(text);
+  });
+
+  it('orders the account actions and keeps investment shortcuts in the sidebar', () => {
+    const { onOpenSettings, onTool } = renderSidebar();
     const menu=screen.getByLabelText('用户菜单');
     expect(Array.from(menu.querySelectorAll('button, a'), item => item.textContent)).toEqual([
       '向好友推荐 Chives', '帮助', '数据接入', '用量账单正在查询…', '设置'

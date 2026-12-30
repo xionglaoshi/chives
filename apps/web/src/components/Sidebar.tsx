@@ -74,20 +74,14 @@ function Shortcuts({market,battle,tool,showMarket,showBattle,open}:{
  </section>;
 }
 
-const recommendation = `推荐你试试 Chives 老韭菜。连接自己的 AI Agent，就能在本机做 A 股研究、创建模拟交易 Bot，也能在市场查看策略、克隆改造并参与比赛。仅模拟交易，公开 Bot 的策略和模拟记录会同步到市场。模型和数据服务由你自行选择。
+const chivesUrl = 'https://github.com/xionglaoshi/chives';
+const recommendation = `推荐你试试 Chives 老韭菜。接入自己的 AI Agent，就能在本机研究 A 股、创建模拟交易 Bot。你还可以在 Bot 市场查看别人的策略，克隆喜欢的 Bot，按自己的想法调整后参加模拟交易比赛。
 
-官网地址：
-https://github.com/xionglaoshi/chives
+官网地址
+${chivesUrl}
 
-一键安装：
-
-（1）Linux、macOS、WSL2（在终端中输入）
-
-curl -fsSL https://raw.githubusercontent.com/xionglaoshi/chives/main/deploy/installer.sh | bash
-
-（2）Windows （在PowerShell中输入）
-
-iex (irm https://raw.githubusercontent.com/xionglaoshi/chives/main/deploy/installer.ps1)`;
+简易安装方法（把下面这段话复制给你的 AI 工具）
+请按 ${chivesUrl} 的安装说明，帮我在电脑上安装 Chives 和所需依赖。装好后请启动 Chives，确认工作台能正常打开、AI Agent 能正常连接，再告诉我访问地址。`;
 
 const widthKey = 'chives.sidebar.width';
 const defaultWidth = 264;
