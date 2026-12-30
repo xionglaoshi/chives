@@ -1,50 +1,69 @@
-import {existsSync,readFileSync,writeFileSync,renameSync} from 'node:fs';
+import {existsSync,readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {minuteExecution,type MorningRule} from '../api/intraday.js';
 import type {ExecutionPolicy} from '../api/execution.js';
 import type {FundDay} from './fund.js';
 import type {Tick} from './fund-execution.js';
 import {verifiedBook} from './fund-execution.js';
-import {initialAccount,type MinuteAccount} from './minute-engine.js';
-import {cashCalendar,readTape,sha,type TapeRow} from './minute-tape.js';
+import {type MinuteAccount} from './minute-engine.js';
+import {cashCalendar,readTape,sha,minuteRoot,inventory,type TapeRow} from './minute-tape.js';
 import {checkFactors} from './morning-factors.js';
 import {advanceShadow} from './minute-shadow.js';
 import {minuteNames} from './minute-archive.js';
 import {auditMinuteMatches,settleMinute} from './minute-ledger.js';
 
+import {liveSession,minuteSlot} from './minute-session.js';
+import type {GatewayOptions} from '../dashboard/gateway.js';
 type LiveInput={row:TapeRow;minute:number;morning:unknown;books:Tick[];indexClose?:number};
-type Observation={version:string;day:FundDay;end:MinuteAccount;clock:string};
+
 const hash=(x:unknown)=>sha(JSON.stringify(x));
-function previous(file:string,version:string,date:string):Observation|undefined{
-  if(!existsSync(file))return;
-  const {body,digest}=JSON.parse(readFileSync(file,'utf8')) as {body:Observation;digest:string};
-  if(hash(body)!==digest||body.version!==version||body.day.date!==date||body.end.last!==date||
-    body.end.cash!==body.day.cash||!auditMinuteMatches(body.day))throw Error('上一交易日影子核验记录不符');
-  return body;
-}
-export function overnightPair(a:FundDay,b:FundDay){
-  const held=a.positions[0];
-  if(!held||a.positions.length!==1||held.bought!==a.date||a.date>=b.date||b.previous!==hash(a)||
-    a.trades.some(t=>t.evidenceGap)||b.trades.some(t=>t.evidenceGap)||!auditMinuteMatches(a)||!auditMinuteMatches(b))return false;
-  const fills=(d:FundDay,side:string)=>d.trades.filter(t=>t.side===side&&t.code===held.code&&t.shares>0&&
-    t.draw?.model==='depth-imbalance-v1'&&t.draw.filled).reduce((n,t)=>n+t.shares,0);
-  return fills(a,'买入')===held.shares&&fills(b,'卖出')===held.shares&&!b.positions.some(x=>x.code===held.code);
+async function startingAccount(repo:string,last:FundDay,carry?:MinuteAccount){
+  const held=last.positions[0];
+  if(carry){
+    const h=held&&carry.positions[held.code];
+    if(carry.last!==last.date||carry.cash!==last.cash||Object.keys(carry.positions).length!==last.positions.length||
+       held&&(!h||h.shares!==held.shares||h.mark!==held.close||h.date!==held.bought))
+      throw Error('上一交易日分钟余额、持仓或买入日期不符');
+    return carry;
+  }
+  const result:MinuteAccount={cash:last.cash,last:last.date,positions:{}};
+  if(held){
+    if(last.positions.length!==1||!held.entryPrice)throw Error('分钟期末持仓不完整');
+    const dir=minuteRoot(repo),row=inventory(dir).get(last.date);
+    if(!row||row.estimated||row.sha!==last.minuteMatch?.market)throw Error('期末持仓缺少原始收盘记录');
+    const quote=(await readTape(dir,row)).stocks.find(s=>s.code===held.code);
+    if(!quote?.mark||quote.mark!==held.close)throw Error('期末持仓收盘估值不符');
+    result.positions[held.code]={code:held.code,shares:held.shares,mark:held.close,cost:held.cost,date:held.bought,
+      entryPrice:held.entryPrice,volumes:{},delayed:held.bought<last.date,sealed:quote.mark===quote.up};
+  }
+  return result;
 }
 
-// This path has no date, clock, external ledger or success flag supplied by an API.
-// All verification trades remain in a separate account. Trading starts at the next open.
+// The only clock is the service clock. Never transfer a research or verification account.
 export async function observeMinute(input:{repo:string;directory:string;accountId:string;calendar:readonly string[];
-  rule:MorningRule;limits:ExecutionPolicy;pending:boolean;last:FundDay;opening?:MinuteAccount;accepted?:string}){
-  const {repo,directory,accountId,calendar,rule,pending,last}=input;
+  rule:MorningRule;limits:ExecutionPolicy;last:FundDay;opening?:MinuteAccount;gateway:GatewayOptions;
+  enabled:()=>boolean;liveDate?:string}){
+  const {repo,directory,accountId,calendar,rule,last,gateway,enabled}=input;
   const root=join(repo,'runtime','intraday-live'),file=join(root,'index.json');
-  if(!existsSync(file))return;
-  const stamp=new Date(Date.now()+28800000).toISOString(),date=stamp.slice(0,10);
-  const at=Number(stamp.slice(11,13))*60+Number(stamp.slice(14,16)),i=calendar.indexOf(date);
-  if(i<1||date<=last.date||date===input.accepted||!(at>=570&&at<=690||at>780&&at<=897||at===900))return;
-  const {row,minute,morning,books,indexClose}=JSON.parse(readFileSync(file,'utf8')) as LiveInput;
-  if(row.date!==date||minute!==at)return;
-  const tape=await readTape(root,row);
+  const slot=minuteSlot(new Date());
+  // Recover only the day actually observed. A power-off is not a licence to
+  // replay unobserved signals, orders or whole sessions into the account.
+  const recovery=!!input.liveDate&&input.liveDate<slot.date;
+  const date=recovery?input.liveDate!:slot.date,at=recovery?900:slot.at,i=calendar.indexOf(date);
+  if(at===null||i<1||date<=last.date||!enabled())return;
+  if(input.liveDate&&input.liveDate!==date)throw Error('交易时钟早于当前模拟账户');
   const limits=minuteExecution(input.limits,rule);
+  const version=hash([accountId,rule,limits]),base=join(directory,'minute-clock',version,'simulation'),dir=join(base,date);
+  const opening=await startingAccount(repo,last,input.opening);
+  // If a separately supplied real-time stream started the day, never switch
+  // its evidence source mid-session. A stale index cannot disable native quotes.
+  const adapter=existsSync(file)?JSON.parse(readFileSync(file,'utf8')) as LiveInput:undefined;
+  const external=existsSync(join(dir,'minute-shadow.json'))||
+    (adapter?.row.date===date&&adapter.minute===570&&at===570&&!existsSync(join(dir,'session.json')));
+  if(!external)return liveSession({repo,base,calendar,date,at,rule,limits,last,opening,enabled,gateway,recovery});
+  if(!adapter||adapter.row.date!==date||adapter.minute!==at)throw Error('独立分钟源尚未更新');
+  const {row,morning,books,indexClose}=adapter;
+  const tape=await readTape(root,row);
   if(tape.benchmark!=='csi300'||!tape.benchmarkSha||!Array.isArray(books)||tape.estimated||!tape.stocks.length)
     throw Error('未取得合格的同步分钟截面');
   tape.morning=checkFactors(morning,tape,calendar,at);
@@ -58,25 +77,14 @@ export async function observeMinute(input:{repo:string;directory:string;accountI
     if(depth.has(k)||!verifiedBook(tick)||m<571||m>at||m>690&&m<781)throw Error('实时盘口时钟、有效性或唯一性不符');
     depth.set(k,tick);
   }
-  const version=hash([accountId,rule,limits]),prior=calendar[i-1]!;
-  const base=join(directory,'minute-clock',version,pending?'verification':'simulation'),dir=join(base,date);
-  const yesterday=pending?previous(join(base,prior,'close.json'),version,prior):undefined;
-  const basis=pending?yesterday?.day:last;
-  if(!pending&&last.positions.length&&(!input.opening||last.date!==prior))throw Error('跨日持仓缺少上日核验，禁止自动补单');
-  const opening=pending?yesterday?.end??initialAccount():input.opening??{cash:last.cash,last:last.date,positions:{}};
+  if(!enabled())return;
   const {checkpoint}=advanceShadow(dir,tape,at,depth,calendar,rule,limits,new Date(),opening);
   if(checkpoint.events.some(e=>e.gap))throw Error('实时盘口缺口，保持待核');
   if(at!==900)return;
   if(!indexClose||!Number.isFinite(indexClose)||indexClose<=0)throw Error('缺少沪深300真实收盘点位');
   const end=checkpoint.account;
   const equity=Math.round(100*(end.cash+Object.values(end.positions).reduce((s,p)=>s+p.shares*p.mark,0)))/100;
-  const {day,frame}=settleMinute(tape,depth,rule,limits,minuteNames(repo),basis,checkpoint.events,end,equity,indexClose);
+  const {day,frame}=settleMinute(tape,depth,rule,limits,minuteNames(repo),last,checkpoint.events,end,equity,Math.round(indexClose*100));
   if(!auditMinuteMatches(day))throw Error('实时逐笔匹配失败');
-  const body={version,day,end,clock:checkpoint.key},digest=hash(body);
-  const target=join(dir,'close.json');
-  writeFileSync(target+'.tmp',JSON.stringify({body,digest}),{mode:0o600,flush:true});
-  renameSync(target+'.tmp',target);
-  if(!pending)return {day,frame,end};
-  if(!yesterday||!overnightPair(yesterday.day,day)||last.positions.length||last.pending.length)return;
-  return {acceptance:{buy:prior,sell:date,digest:hash([yesterday,body])}};
+  return {day,frame,end,note:date+' 分钟模拟已结算',live:false};
 }

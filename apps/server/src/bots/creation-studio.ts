@@ -554,7 +554,7 @@ export class CreationStudio{
     s.delivery=value;
     say(s,'已选 '+v.key+' · '+pkg.strategy.title+'。'+(v.gaps.length?'你已接受 '+v.gaps.join('，')+'。':'')+
       (minute?'历史结算至 '+v.trial.through+'，'+minute.draws+' 次盘口判定，假设成交 '+minute.assumed+' 次。'+minute.paths+
-        ' 条路径净值中位数 '+minute.median.toFixed(4)+'。仅建档，经营待验收。实时跨日验收通过后自动启用模拟及每周复盘。':
+        ' 条路径净值中位数 '+minute.median.toFixed(4)+'。创建后立即启用分钟模拟及每周复盘，错过的时段不补单。':
         '将按最后一个结算日的现金、持仓、待执行计划和选股记录继续模拟，启用每周策略复盘。')+
       '完整策略、研究摘要和模拟历史将公开。自动运行会使用宿主额度。就用这版创建吗？');
     stage(s,3,'等待同意创建');
@@ -615,7 +615,7 @@ export class CreationStudio{
     const id=d.id;
     if(action!=='cancel'&&action!=='end'&&!d.created&&s.policy?.digest!==policy?.digest){
       // Explicit re-compilation discards earlier approvals. No trial or receipt migrates.
-      const recompile=action==='morningDraft'&&input.archiveOnly&&input.morning&&input.comparisons&&input.allocation&&
+      const recompile=action==='morningDraft'&&input.morning&&input.comparisons&&input.allocation&&
         d.ready?.package.strategy.intraday?.version==='morning-v1'&&d.revision===input.revision&&
         input.digest===digest(d.ready.package)&&!s.intake&&!s.versions.length&&!s.delivery&&!s.committing&&!s.busy;
       if(policy&&recompile){s.policy=policy;invalidate(s);}
@@ -653,7 +653,7 @@ export class CreationStudio{
     if(d.created&&action==='confirm'){
       this.record(s,c);c.verify(d.created,d.trialResult!);
       if(c.sync&&!s.marketConfirmed)s.marketConfirmed=await c.sync(d.created);
-      delete s.problem;delete s.committing;s.status=d.trialResult?.minuteArchive?'本机建档通过，经营待验收':'本机验收通过';this.save(s);return state(s,c);
+      delete s.problem;delete s.committing;s.status='本机验收通过';this.save(s);return state(s,c);
     }
     if(model&&s.model&&s.model!==model&&s.versions.length)throw Error('创建模型已变化，请恢复原模型或重新开始。');
     if(model)s.model=model;
@@ -665,9 +665,10 @@ export class CreationStudio{
       try{
         if(input.profile&&['chat','preview'].includes(action))s.manual=profileSchema.parse({...s.manual,...input.profile,introduction:''});
         if(action==='morningDraft'){
+          const formal=!!input.comparisons||input.archiveOnly;
           if(!input.morning||!input.allocation||!c.minute||d.mode!=='new'||s.intake||d.source||d.seed||
-             s.delivery||s.committing||!input.archiveOnly&&(s.versions.length||s.round))throw Error('需要明确的独立早盘规则和仓位');
-          if(input.archiveOnly&&(!input.comparisons?.length||input.years!==3||!d.ready||
+             s.delivery||s.committing||!formal&&(s.versions.length||s.round))throw Error('需要明确的独立早盘规则和仓位');
+          if(formal&&(!input.comparisons?.length||input.years!==3||!d.ready||
              d.ready.package.strategy.intraday?.version!=='morning-v1'||input.digest!==digest(d.ready.package)))
             throw Error('请核对原稿摘要并提供三年比较方案');
           const rule=input.morning,limits=minuteExecution(input.allocation,rule);
@@ -676,9 +677,9 @@ export class CreationStudio{
           next.profile={...next.profile,introduction:'捕捉近期触板股票早盘新高回落后的隔夜动量。结合量价、行业强弱与历史封板特征分档控仓，次日分批离场。'};
           profile(next,s,c);researchDraft(next,rule,limits);
           s.draft=next;invalidate(s);s.goals.blocked='';s.goals.years=input.years??3;
-          if(input.archiveOnly){
+          if(formal){
             s.archivePlans=input.comparisons!;s.ended=false;delete s.selected;
-            say(s,'历史建档与经营验收分开。所有比较方案须有完整盘口，缺口保留在研究阶段。');
+            say(s,'定稿建档后自动开始分钟模拟。所有比较方案须有完整盘口，缺口保留在研究阶段。');
           }else delete s.archivePlans;
           say(s,'已按输入参数登记早盘隔夜规则。'+Object.values(next.answers).join('\n\n'));
           stage(s,1,'早盘规则已核对，等待三年回放');
@@ -704,7 +705,7 @@ export class CreationStudio{
           const created=await c.install(s.delivery,signal,d.idea,d.source,v.trial,carry);
           d.created=created.id;this.save(s);
           this.record(s,c);c.verify(created.id,v.trial);
-          s.status=v.trial.minuteArchive?'本机建档通过，经营待验收':'本机验收通过';delete s.committing;
+          s.status='本机验收通过';delete s.committing;
           if(c.sync)s.marketConfirmed=await c.sync(created.id);
         }else if(action==='simulate'){
           if(!d.ready||input.digest!==digest(d.ready.package))throw Error('请先核对当前策略。');

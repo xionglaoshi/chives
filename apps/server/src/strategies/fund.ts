@@ -814,33 +814,34 @@ export class WaveFund {
       return review.date+' 选股数据不足，未完成全市场考察';
   }
   get minutePending(){return !!this.state?.minutePending;}
-  async minuteClock(calendar:readonly string[],enabled:()=>boolean){
+  async minuteClock(calendar:readonly string[],enabled:()=>boolean,gateway:import('../dashboard/gateway.js').GatewayOptions){
     const s=this.state,r=this.config?.intraday,limits=this.config?.execution;
-    if(!s||r?.version!=='morning-v1'||!limits||!this.active||this.trashed||!enabled()||
-       !(s.minutePending&&s.status==='paused'||this.running&&s.minuteAccepted))return;
+    const active=()=>this.state===s&&this.running&&enabled();
+    if(!s||r?.version!=='morning-v1'||!limits||!active())return;
     this.checkLedger();
     const last=s.days.at(-1);
-    if(!last)throw Error('无已核验的分钟期末记录');
+    if(!last?.minuteMatch)throw Error('无已核验的分钟期末记录');
     const {observeMinute}=await import('./minute-operation.js');
     const result=await observeMinute({repo:this.root,directory:this.directory,accountId:s.id,calendar,
-      rule:r,limits,pending:!!s.minutePending,last,...(s.minuteEnd?{opening:s.minuteEnd}:{}),
-      ...(s.minuteAccepted?{accepted:s.minuteAccepted.sell}:{})});
-    if(!result||s!==this.state||!enabled())return;
+      rule:r,limits,last,gateway,enabled:active,...(s.minuteEnd?{opening:s.minuteEnd}:{}),
+      ...(s.live?{liveDate:s.live.date}:{})});
+    if(!result||!active())return;
     this.checkLedger();
-    const next={...s,revision:s.revision+1,changed:new Date().toISOString()};
-    if(result.acceptance&&s.minutePending){
-      delete next.minutePending;next.minuteAccepted=result.acceptance;next.status='running';
-      next.note='实时跨日验收通过，下一交易日起按分钟模拟';
-      this.save(next,this.publishSignals?[this.signal(next,'fund.lifecycle',String(next.revision),next.changed,
-        {action:'resume',status:next.status})]:[]);
-    }else if(result.day&&this.running){
-      const {day,end,frame}=result;
-      if(day.date<=last.date||!auditOpeningBalances(day,s.days).complete)throw Error('实时结算日期或现金核对失败');
+    const {day,end,frame,live,note}=result;
+    if(day.date<=last.date||!auditMinuteMatches(day)||!auditOpeningBalances(day,s.days).complete||
+       s.live&&s.live.trades.some((trade,i)=>!day.trades[i]||digest(trade)!==digest(day.trades[i])))
+      throw Error('实时分钟成交、交易日期或资金核对失败');
+    const next={...s,revision:s.revision+1,changed:new Date().toISOString(),note};
+    const signals=this.publishSignals?this.executionSignals(next,day,s.live?.trades.length??0):[];
+    if(live)next.live=day;
+    else{
+      delete next.live;
       day.minuteSelection=frame;
-      next.days=[...s.days,day];next.minuteEnd=end;next.note=day.date+' 分钟模拟已结算';
+      next.days=[...s.days,day];next.minuteEnd=end;
       this.selectionArchive=undefined;
-      this.save(next,this.publishSignals?[...this.executionSignals(next,day,0),...this.settlementSignals(next,day)]:[]);
+      if(this.publishSignals)signals.push(...this.settlementSignals(next,day));
     }
+    this.save(next,signals);
     return true;
   }
   get running(){return this.active&&!this.minutePending&&this.state?.status==='running'&&!this.trashed;}
@@ -904,26 +905,30 @@ export class WaveFund {
         entry.note='历史模拟期末结转，等待下一交易日';
       }
       if(this.config?.intraday){
-        if(!history?.length||history.some(d=>!d.minuteMatch||!auditMinuteMatches(d)))throw Error('分钟账户缺少定稿成交依据');
-        entry.status='paused';entry.minutePending=true;
-        entry.note='经营待验收 · 模拟结算至 '+entry.replayThrough+'，实时跨日验收通过后自动启用';
+        if(this.config.intraday.version!=='morning-v1'||!this.config.execution||!history?.length||history.some(d=>!d.minuteMatch||!auditMinuteMatches(d)))throw Error('分钟账户缺少定稿成交依据');
+        entry.note='分钟模拟已启用，按交易时段接收新信号';
       }
       this.save(entry,this.publishSignals?[this.signal(entry,'fund.lifecycle','1',entry.created,{action,status:entry.status})]:[]);
       return;
     }
-    if(s?.minutePending&&action==='resume')throw new AppError(409,'fund_state','等待真实行情跨日验收，暂不能恢复交易');
     if(!s||!(action==='pause'&&s.status==='running'||action==='resume'&&s.status==='paused'||
       action==='archive'&&s.status!=='archived'||action==='restore'&&s.status==='archived'&&!s.trashedAt||
       action==='trash'&&!s.trashedAt||action==='untrash'&&s.status==='archived'&&!!s.trashedAt))
       throw new AppError(409,'fund_state','账户状态已变化，请刷新后重试');
     const next=structuredClone(s);
     next.status=action==='pause'?'paused':['archive','trash','untrash'].includes(String(action))?'archived':'running';
-    if(next.minutePending&&action==='restore')next.status='paused';
+    // Only an explicit resume/restore can activate an old archive. Never change a
+    // manual pause (or an archived/trashed account) during a read or restart.
+    if(next.minutePending&&next.status==='running'){
+      if(this.config?.intraday?.version!=='morning-v1'||!this.config.execution||!next.days.length||
+         next.days.some(d=>!d.minuteMatch||!auditMinuteMatches(d)))
+        throw new AppError(409,'fund_state','分钟账户缺少定稿成交依据');
+      delete next.minutePending;
+    }
     if(action==='trash')next.trashedAt=now.toISOString();
     if(action==='untrash')delete next.trashedAt;
     next.revision++;next.changed=now.toISOString();
     next.note=next.trashedAt?'已停止，位于本机回收站':next.status==='running'?'已恢复，等待新信号':next.status==='paused'?'已暂停交易':'已归档';
-    if(next.minutePending&&next.status==='paused')next.note='经营待验收 · 模拟结算至 '+next.replayThrough+'，实时跨日验收通过后自动启用';
     this.save(next,this.publishSignals?[this.signal(next,'fund.lifecycle',String(next.revision),next.changed,{action,status:next.status})]:[]);
   }
   performanceEvidence(){
@@ -1085,7 +1090,9 @@ export class WaveFund {
         }
       }
       activeCount+=d.trades.length;
-      return [d.date,value,d.benchmark??null,weight,d.positions.length,i] as const;
+      // The signed minute ledger uses hundredths of a point, like pack-csi300.py.
+      const points=d.benchmark==null?null:d.minuteMatch?d.benchmark/100:d.benchmark;
+      return [d.date,value,points,weight,d.positions.length,i] as const;
     });
     const indices=new Set<number>();
     if(!full&&days.length>240){
@@ -1098,8 +1105,8 @@ export class WaveFund {
           }
           if((d.equity??Infinity)<(days[lo]!.equity??Infinity))lo=j;
           if((d.equity??0)>(days[hi]!.equity??0))hi=j;
-          const base=days[i]!.benchmark??0;
-          if(Math.abs((d.benchmark??base)-base)>Math.abs((days[ref]!.benchmark??base)-base))ref=j;
+          const base=compact[i]![2]??0;
+          if(Math.abs((compact[j]![2]??base)-base)>Math.abs((compact[ref]![2]??base)-base))ref=j;
         }
         indices.add(lo);indices.add(hi);indices.add(ref);
       }
@@ -1188,10 +1195,14 @@ export class WaveFund {
     const relevant=(r:{code:string})=>codes.some(code=>r.code.startsWith(code));
     const state=this.state,days=(state?.days??[]).map(day=>withValuation(day,state?.valuations));
     const withBasis = orderBasisReader(state?.live ? [...days, state.live] : days, state?.opening);
-    const trim=({decision,earlierOpeningDecisions,...d}:FundDay)=>({...d,...(decision?{decisionId:decision.id}:{}),
-      evidence:d.evidence.filter(relevant).slice(0,8),omissions:d.omissions.filter(relevant),
-      pending:d.pending.map(withBasis),
-      trades:d.trades.filter(t=>!codes.length||relevant(t)).map(withBasis)});
+    const trim=({decision,...d}:FundDay)=>{
+      // Keep the archived order books and compressed selections out of conversational context.
+      delete d.earlierOpeningDecisions;delete d.minuteMatch;delete d.minuteSelection;
+      return {...d,...(decision?{decisionId:decision.id}:{}),
+        evidence:d.evidence.filter(relevant).slice(0,8),omissions:d.omissions.filter(relevant),
+        pending:d.pending.map(withBasis),
+        trades:d.trades.filter(t=>!codes.length||relevant(t)).map(withBasis)};
+    };
     let last=state?.live??days.at(-1);
     if(last&&!state?.live&&state?.opening?.closeRetry&&state.opening.revision===state.revision){
       last=structuredClone(last);

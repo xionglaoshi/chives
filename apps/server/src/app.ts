@@ -27,7 +27,6 @@ import {liveBriefs} from './inspiration/inputs.js';
 import {readWatchInbox,watchInboxPage,watchInboxUnread} from './watches/inbox.js';
 import {publishMeetingMinutes} from './meetings/report.js';
 import {MeetingRooms} from './meetings/room.js';
-import {type Seat} from './api/meeting.js';
 import { UserDataDesk } from './settings/user-data-desk.js';
 import { prepareForwardedReply } from './bots/forward-reply.js';
 import {normalizeSymbolCode} from './symbols.js';
@@ -39,7 +38,7 @@ import type {Bar} from './watches/indicators.js';
 import { RadarQuotes, type RadarQuote } from './watches/quotes.js';
 import {Handoffs,authorizedThresholds} from './delegations/handoffs.js';
 import { listBotActivity, markBotReplyRead } from './bots/activity.js';
-import { HOLDINGS_READER_IDS, INVESTMENT_DIRECTOR_ID, WATCH_REFERRAL, WATCH_TRADER_ID } from './bots/types.js';
+import { INVESTMENT_DIRECTOR_ID, WATCH_REFERRAL, WATCH_TRADER_ID } from './bots/types.js';
 import { runStyleReportTurn, sampleReportSegment } from './settings/style-report-turn.js';
 import {BillingService} from './settings/billing.js';
 import {z, ZodError} from 'zod';
@@ -384,8 +383,6 @@ function parseInteger(
   }
   return value;
 }
-
-const DISPLAY_NAME_MAX = 12;
 
 function botDefinitionReadOnly(): never {
   throw new AppError(403, 'bot_definition_read_only', 'Bot 配置由开发者维护。');
@@ -948,7 +945,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
     const usage=fundUsage.publication(fund.identity.instanceId);
     let model=usage.model;
     if(host.name==='Codex'&&(!model||model==='Codex')){
-      try{model=readFileSync(joinPath(homedir(),'.codex','config.toml'),'utf8').match(/^model\s*=\s*"([a-zA-Z0-9._-]+)"/m)?.[1]??null;}catch{}
+      try{model=readFileSync(joinPath(homedir(),'.codex','config.toml'),'utf8').match(/^model\s*=\s*"([a-zA-Z0-9._-]+)"/m)?.[1]??null;}catch{/* Keep the last reported model when the local config is unavailable. */}
     }
     const display=displayFor(fund.identity.id);
     const portrait=store.settings.get<string>('bot.portrait/'+fund.identity.id);
@@ -1819,7 +1816,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
 
   let checkingMinutes=false;
   async function observeMinuteAccounts(){
-    if(checkingMinutes||!existsSync(joinPath(config.repoRoot,'runtime','intraday-live','index.json')))return;
+    if(checkingMinutes)return;
     checkingMinutes=true;
     try{
       for(const [id,fund] of localFunds){
@@ -1829,10 +1826,11 @@ export function createApp(options: CreateAppOptions): ChivesApp {
         try{
           const enabled=()=>accounts.get(id)===account&&localFunds.get(id)===fund&&registry.isHired(id)&&
             automaticEnabled(fund.strategy)&&center.active().strategies.includes(fund.strategy.id);
-          if(await account.minuteClock(desk.dates,enabled)){
+          if(!account.running||!enabled())continue;
+          if(await account.minuteClock(desk.dates,enabled,{baseUrl:config.gatewayUrl,timeoutMs:6500})){
             fundStatus.delete(id);market?.capture(id);persistFundMemory(id);
           }
-        }catch(e){fundStatus.set(id,e instanceof Error?e.message:'分钟核验待检查');}
+        }catch(e){fundStatus.set(id,e instanceof Error?e.message:'分钟行情暂缺，将自动重试');}
       }
     }finally{checkingMinutes=false;}
   }
@@ -4085,7 +4083,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
                   const fund=readInstalledFund(root,identity.id);
                   const account=new WaveFund(config.repoRoot,root,identity.id,fund.strategy.id,true,fund.strategy,identity.accountId,fund.paths.fund);
                   const report=account.report(),last=carry.historicalClose.at(-1)!;
-                  const ready=fund.strategy.intraday?account.minutePending&&!account.running&&report.status==='paused':account.running;
+                  const ready=account.running&&report.status==='running';
                   if(!ready||report.replayThrough!==last.date||report.last?.equity!==last.equity||
                     report.last?.cash!==last.cash||report.days!==carry.historicalClose.length||
                     report.trades.length!==carry.historicalClose.reduce((n,d)=>n+d.trades.length,0)||
@@ -4111,8 +4109,8 @@ export function createApp(options: CreateAppOptions): ChivesApp {
               },
               verify:(id,trial)=>{
                 const fund=localFunds.get(id),account=accounts.get(id),report=account?.report();
-                const ready=trial.minuteArchive?fund&&account?.minutePending&&!account.running&&report?.status==='paused'&&reviewConfigured(fund):
-                  fund&&account?.running&&reviewEnabled(fund);
+                const ready=fund&&account?.running&&report?.status==='running'&&reviewEnabled(fund)&&
+                  center.active().strategies.includes(fund.strategy.id);
                 if(!fund||!account||!ready||!localFundCards.has(id)||
                   !report||account.strategySelectionHistory()?.dates.length!==trial.days||report.replayThrough!==trial.through||report.days<trial.days||
                   report.last?.date===trial.through&&report.last.equity!==trial.equity)
@@ -4545,7 +4543,8 @@ export function createApp(options: CreateAppOptions): ChivesApp {
             if(view==='pulse'||view==='trend'){
               const data=account.workbenchOverview(view==='trend');
               if(view==='pulse'){
-                sendJson(response,200,data);return;
+                const issue=localFunds.get(id)?.strategy.intraday&&account.running?fundStatus.get(id):undefined;
+                sendJson(response,200,issue?{...data,minuteIssue:issue}:data);return;
               }
               const rows=data.series.map(row=>[...row]);
               // Only request missing prices on explicit inspection. Preserve unsettled gaps.
@@ -4967,7 +4966,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
         else if(section==='supplement-submit'&&method==='POST'){
           if(!canReview()||!preferences(store).attachmentsRead)throw new AppError(403,'archive_permissions','请先开启用户数据库读取、记忆写入和附件读取。');
           const {revision,attachments:input}=z.object({revision:z.iso.datetime(),attachments:z.array(z.object({
-            name:z.string().min(1).max(160).regex(/^[^/\\\x00-\x1f]+$/u),path:z.string().min(1)
+            name:z.string().min(1).max(160).refine(name=>![...name].some(c=>c<' '||c==='/'||c==='\\')),path:z.string().min(1)
           })).min(1).max(8)}).parse(await readJsonObject(request));
           const workspace=botWorkspace(config.dataDir,'advisor');
           const attachments=validateMessageAttachments(workspace,input);

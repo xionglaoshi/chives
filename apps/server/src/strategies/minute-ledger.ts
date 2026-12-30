@@ -37,9 +37,10 @@ export function auditMinuteMatches(day:FundDay){
 // Reconcile instructions, the first visible book, actual bar capacity and cash separately
 // from the minute reducer. No curve, stock list or trade can be supplied by the caller.
 export function settleMinute(t:Tape,books:ReadonlyMap<string,Tick>,rule:MorningRule,limits:ExecutionPolicy,
-  nameOf:(code:string,date:string)=>string,prior:FundDay|undefined,events:MinuteEvent[],end:MinuteAccount,equity:number,benchmark:number){
+  nameOf:(code:string,date:string)=>string,prior:FundDay|undefined,events:MinuteEvent[],end:MinuteAccount,equity:number,benchmark:number,
+  live?:{at:number;complete:boolean}){
   const {date}=t;
-  if(t.estimated||!t.morning||!t.benchmarkSha||end.last!==date||prior&&prior.date>=date)throw Error('分钟证据或时钟不完整 '+date);
+  if(t.estimated||!t.morning||!t.benchmarkSha||(!live||live.at===900)&&end.last!==date||prior&&prior.date>=date)throw Error('分钟证据或时钟不完整 '+date);
   const name=(code:string)=>nameOf(code,date)||code;
   const signalSet=morningSignals(t,rule,limits,900);
   const picks=new Map<string,WaveStock>();
@@ -57,10 +58,11 @@ export function settleMinute(t:Tape,books:ReadonlyMap<string,Tick>,rule:MorningR
     picks.set(s.code,{code:s.code,name:name(s.code),round:0,events:['观察'],waveEntryAllowed:false,price:o.open,
       change:100*(o.open/s.prev-1),gap:null,volumeRatio:null,reason:'近 '+s.hit+' 日触板，开盘市值和高开幅度入围，未满足全部分钟信号'});
   }
-  const generated=date+'T15:00:00+08:00',stocks=[...picks.values()];
-  const board:WaveDay={date,generated,version:'morning-v1',coverage:{status:'complete',valid:signalSet.eligible,expected:signalSet.eligible},stocks,picks:[]};
+  const generated=date+'T'+clock(live?.at??900)+':00+08:00',stocks=[...picks.values()];
+  const board:WaveDay={date,generated,version:'morning-v1',coverage:{status:live&&!live.complete?'partial':'complete',valid:signalSet.eligible,expected:signalSet.eligible},stocks,picks:[]};
   const corporateActions:NonNullable<FundDay['corporateActions']>=[];
-  const trades:FundDay['trades']=[],inputs:Attempt[]=[];
+  const trades:FundDay['trades']=[],inputs:Attempt[]=[],omissions:FundDay['omissions']=[];
+  if(live&&!live.complete)omissions.push({code:'',reason:'本次仅观察了部分交易时段，未追补信号或成交'});
   let cash=prior?.cash??1e6,held:Position|undefined=prior?.positions[0]?structuredClone(prior.positions[0]):undefined;
   let order:MinuteEvent|undefined,quantity=0;
   for(const e of events){
@@ -74,6 +76,9 @@ export function settleMinute(t:Tape,books:ReadonlyMap<string,Tick>,rule:MorningR
       cash=money(cash+amount);
       corporateActions.push({action,shares,date,amount,stage:'confirmed'},{action,shares,date,amount,stage:'paid'});
       continue;
+    }
+    if(live&&e.action==='miss'&&e.gap&&!e.shares&&order&&order.code===code&&order.time===e.order){
+      omissions.push({code,reason:clock(time)+' '+e.gap+'，未模拟成交'});continue;
     }
     if(e.gap||e.action==='hold')throw Error('分派、延迟持有或成交依据须另核 '+date+' '+code+' '+(e.gap??e.action));
     if(e.action==='signal'||e.action==='exit'){
@@ -124,14 +129,17 @@ export function settleMinute(t:Tape,books:ReadonlyMap<string,Tick>,rule:MorningR
   }
   const positions:Position[]=[];
   if(held){
-    const pos=end.positions[held.code],close=t.stocks.find(x=>x.code===held!.code)?.mark;
+    const pos=end.positions[held.code],close=live&&live.at<900?pos?.mark:t.stocks.find(x=>x.code===held!.code)?.mark;
     if(!pos||pos.shares!==held.shares||!close||pos.mark!==close||pos.date!==held.bought)throw Error('分钟持仓数量、日期或估值不符 '+date);
     held.close=close;positions.push(held);
   }
   if(Object.keys(end.positions).length!==positions.length||cash!==end.cash||money(cash+(held?held.close*held.shares:0))!==equity)
     throw Error('分钟现金与持仓核对失败 '+date);
-  const day:FundDay={date,generated,cash,equity,positions,trades,benchmark,...(corporateActions.length?{corporateActions}:{}),omissions:[],review:[],evidence:[],
-    pending:held&&held.bought<date?[{code:held.code,name:held.name,signal:date,side:'卖出',reason:'退出受阻，次日继续'}]:[],
+  const day:FundDay={date,generated,cash,equity,positions,trades,benchmark,...(corporateActions.length?{corporateActions}:{}),omissions,review:[],evidence:[],
+    pending:live&&live.at<900?(order?.action==='signal'&&order.time===live.at?
+      [{code:order.code,name:name(order.code),signal:date,side:'买入',reason:order.reason,budget:quantity}]:
+      held&&order?.action==='exit'&&quantity>0?[{code:held.code,name:held.name,signal:date,side:'卖出',reason:order.reason}]:[]):
+      held&&held.bought<date?[{code:held.code,name:held.name,signal:date,side:'卖出',reason:'退出受阻，次日继续'}]:[],
     previous:prior?hash(prior):'',snapshot:hash(board),gaps:[]};
   const market=t.sha,model=t.morning.sha,index=t.benchmarkSha;
   day.minuteMatch={inputs,events,market,model,index,hash:hash([inputs,events,market,model,index]),output:output(day)};

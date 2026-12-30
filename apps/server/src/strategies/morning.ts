@@ -59,6 +59,7 @@ export function morningSignals(t:Tape,r:MorningRule,p:ExecutionPolicy,until:numb
       if(m&&b.price<vwap-1e-7)bad=b.t;
       if(b.high>high){high=b.high;highAt=b.t;}
       if(b.t<r.start||highAt>=b.t||b.price>=high||bad>=highAt||b.price>=s.up)continue;
+      if(t.observed&&!t.observed[s.code]?.includes(b.t))continue;
       const gain=(b.price/s.prev-1)*100,cap=b.price*s.total/1e8,idx=market.get(b.t),vol=V/history[0],ratio=V*240/(m*s.adv);
       const pull=(1-b.price/high)*100,dev=(b.price/vwap-1)*100;
       if(idx==null||idx<r.indexMin||gain<idx||gain<=r.gainAbove+1e-7||cap<r.capMin||cap>r.capMax||
@@ -109,6 +110,9 @@ export function morningDay(t:Tape,r:MorningRule,p:ExecutionPolicy,prior:MinuteAc
     for(const b of bars(t,s,until)){
       if(!b.volume||!b.price)continue;
       opening||=b.open||b.price;
+      if(t.observed&&!t.observed[code]?.includes(b.t)){
+        h.mark=b.price;vol+=b.volume;amount+=average(b)*b.volume;continue;
+      }
       if(pending&&b.t>sent&&b.t<=896&&b.t!==780){
         const audit:MatchEvidence={};
         const deal=fill(s,b,r,true,pending,depth,t.date,audit);
@@ -116,7 +120,7 @@ export function morningDay(t:Tape,r:MorningRule,p:ExecutionPolicy,prior:MinuteAc
           const {price,gross,cost,shares}=deal;
           h.shares-=shares;pending-=shares;account.cash=money(account.cash+gross-cost);
           events.push({...audit,action:'sell',code,time:b.t,price,cost,shares,order:sent,reason:h.shares?'分笔卖出':'完成退出'});
-        }else events.push({...audit,action:'miss',code,time:b.t,order:sent,reason:'卖单受阻，保留余量'});
+        }else events.push({...audit,...(t.observed&&!audit.draw&&!audit.gap?{gap:'委托后未取得有效分钟成交'}:{}),action:'miss',code,time:b.t,order:sent,reason:'卖单受阻，保留余量'});
       }
       if(!h.shares){delete account.positions[code];release=b.t;break;}
       h.mark=b.price;vol+=b.volume;amount+=average(b)*b.volume;
@@ -135,11 +139,11 @@ export function morningDay(t:Tape,r:MorningRule,p:ExecutionPolicy,prior:MinuteAc
       const {s,time,weight,details}=signal,code=s.code;
       events.push({action:'signal',code,time,details,reason:'回踩确认，预算 '+Math.round(100*weight)+'%，封板评分 '+details.seal!.toFixed(4)});
       if(time+1<=until){
-        const series=bars(t,s,until),bar=series.find(b=>b.t===time+1);
+        const series=bars(t,s,until),bar=series.find(b=>b.t===time+1&&(!t.observed||t.observed[code]?.includes(b.t)));
         const budget=money(account.cash*Math.min(weight,p.maxSinglePct/100,p.maxTotalPct/100));
         const audit:MatchEvidence={};
         const deal=bar&&fill(s,bar,r,false,budget,depth,t.date,audit);
-        if(!deal)events.push({...audit,action:'miss',code,time:time+1,order:time,reason:'下一分钟无可核实的成交或盘口判定未通过'});
+        if(!deal)events.push({...audit,...(t.observed&&!audit.draw&&!audit.gap?{gap:'委托后未取得有效分钟成交'}:{}),action:'miss',code,time:time+1,order:time,reason:'下一分钟无可核实的成交或盘口判定未通过'});
         else{
           const {shares,price,gross,cost}=deal;
           account.cash=money(account.cash-gross-cost);

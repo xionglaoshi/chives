@@ -45,6 +45,8 @@ state.valuation.day 是交易日，phase 为 live 时 close 是盘中标记价�
 - 验证结束从 report.id 取编号。reports 列出私有历史，report 带 reportId 取本地文件和研究看板，end 带 id、revision 关闭验证会话。用户要求继续创建才用 fork 加 reportId，接续时用返回的新 id 和 revision，从策略调整开始，重新模拟。看板不能直接建账。
 - 从头创建和克隆分别用 mode=new 或 adapt，克隆可在 message 传分享码。chat 只追问缺失规则。后续带 id，修改须带 revision。busy 时用 read 查询，避免重复启动。仅在用户同意试算后用 simulate，digest 取 proposal.digest。可用 detail 查看方案，按用户选择 select 对应 key。研究参考只用于比较。须展示未达标项并得到明确接受，才用 accept 同一 key。展示公开范围、拟用身份和回放结论，再取得用户明确的创建与公开同意后，用 authorization 的 digest、receipt 执行 confirm。接受差距与正式同意是两个动作。取消清除草稿需用户明确要求。新工具不可见时用 node scripts/fund-bot-create.mjs --workshop 请求.json，沿用同一会话。用 --review-status Bot英文ID 核对每周策略复盘，区分已排期和已生效。
 
-### 早盘隔夜分开验收
+### 正式创建后立即模拟
 
-用户明确要求先建档、实时验收通过后启用时，按 docs/盘中事件研究.md 的早盘分开验收步骤操作。工具没有 morningDraft 字段时，使用同一工作室的 --workshop 文件请求。核对原提案摘要，提交完整比较方案。只有重新生成的 candidate 才能选版，delivery 必须重新运行并验证主路径、成交证据与账户。交付时说明实际截止日、参与率敏感性、默认概率使用次数、同窗选参限制及公开范围。等用户同意公开此次定稿后才 confirm。分别核对本机档案、市场回执和每周任务的 configured、enabled、minutePending，经营待验收不得报告为已启用。
+按 docs/盘中事件研究.md 执行早盘独立核账。在原会话核对提案摘要，morningDraft 提交完整 morning、allocation、原 digest、years=3 及 comparisons。工具缺少这些字段时仍使用同一工作室的 --workshop 文件请求。只有重新生成的 candidate 才能选版，delivery 必须重跑并验证主路径、成交依据与账户。交付前说明实际截止日、参与率敏感性、假设概率使用次数、同窗选参限制和公开范围。等本人同意公开该版后才能 confirm。
+
+正式新建和克隆成功就要运行实盘模拟。核对 --status、--review-status、公开市场回执，确认账户 running、每周复盘 enabled，未标记 minutePending。跨日成交单独记录，不再作为启动条件。仅在用户要求恢复时用 --resume 指定原暂停实例。行情缺失、信号未到、委托未成交和主动暂停须分别说明，禁止手改账本、补造交易或用研究成绩当作实时成交。

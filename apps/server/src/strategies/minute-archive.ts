@@ -83,9 +83,10 @@ export async function runMinuteArchive(input:{repo:string;root:string;binding:st
       history.push(day);selections.push(frame);
     }});
   if(!replay)throw Error('未形成独立分钟回放');
-  const {minute,receipt:_,...base}=replay;
+  const base:Omit<TrialSummary,'receipt'>&{receipt?:string}={...replay};
+  delete base.minute;delete base.receipt;
   const summary={...base,phase,policy,minuteArchive:describe(replay,asOf),stress:riskStudy(history),
-    reason:'逐分钟历史核验，经营待验收。历史截至 '+range.through+'，未补造后续净值。'};
+    reason:'已逐分钟核验，正式创建后自动开始模拟。历史截至 '+range.through+'，未补造后续净值。'};
   const data={binding,spec,dates,summary,replay,history,selections};
   check(data,asOf);
   signal.throwIfAborted();

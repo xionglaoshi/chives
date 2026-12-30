@@ -11,7 +11,9 @@ export type MinuteStock={code:string;prev:number;up:number;lo:number;total:numbe
   age:number|null;hit:number|null;eligible:boolean;off:number;count:number;mark:number|null};
 export type TapeHeader={cashActions?:CashAction[];morning?:import('./morning-factors.js').MorningFactors;benchmark?:IntradayRule['benchmark'];benchmarkSha?:string;schema:number;date:string;source:string;estimated:boolean;universe:number;touched:number;
   sealed:number;uncertain:number;market:[number,number,number][];stocks:MinuteStock[];audit:Record<string,number>};
-export type Tape=TapeHeader&{bytes:Buffer;sha:string};
+// Native paper trading may start mid-session. Backfilled bars can inform a
+// calculation, but only a minute actually observed while enabled may issue an order.
+export type Tape=TapeHeader&{bytes:Buffer;sha:string;observed?:Record<string,number[]>};
 export type TapeRow={date:string;sha:string;estimated:boolean;rows:number;stocks:number};
 export const minuteRoot=(root:string)=>join(root,'runtime','intraday');
 export const sha=(v:Buffer|string)=>createHash('sha256').update(v).digest('hex');

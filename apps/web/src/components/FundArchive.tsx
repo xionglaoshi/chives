@@ -133,7 +133,7 @@ function LocalArchive({bot,close}:{bot:BotSummary;close:()=>void}){
         {pending&&sync?.problem&&<p>{sync.problem}</p>}
       </div>}</header>
     {bot.fundIntroduction&&<p>{bot.fundIntroduction}</p>}
-    {pulse?.minutePending&&<p className="fd-muted">{pulse.note}</p>}
+    {pulse?.minutePending&&<p className="fd-muted">该账户已暂停，可在工作台恢复分钟模拟。</p>}
     {pulse&&<Figures data={pulse}/>}
     <Tabs label="档案分区" value={tab} options={tabs} onChange={choose}/>
     <section className="fd-section" key={tab}>

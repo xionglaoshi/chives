@@ -164,7 +164,7 @@ export function BotStudio({data}:{data:Data}){
  const changed=!!s?.manual&&(['name','id','portrait'] as const).some(k=>profile[k]!==s.manual[k]);
  const minute=s?.capability;
  const approved=!!s?.authorization&&!changed&&!s.problem&&!busy&&!delivery;
- const reason=validate?testReason:approved?(picked?.minuteArchive?'将公开策略、研究摘要和模拟历史。先建档，实时跨日验收通过后自动启用。':'将公开策略、研究摘要及模拟历史'):minute?.compiled&&!picked?.minuteArchive?'研究看板不能直接建账。早盘方案须重新核验盘口和完整账本。':busy?'总顾问正在处理，请稍候':changed?'保存资料并核对定稿':s?.problem||
+ const reason=validate?testReason:approved?(picked?.minuteArchive?'将公开策略、研究摘要和模拟历史。创建后立即开始分钟模拟。':'将公开策略、研究摘要及模拟历史'):minute?.compiled&&!picked?.minuteArchive?'研究看板不能直接建账。早盘方案须重新核验盘口和完整账本。':busy?'总顾问正在处理，请稍候':changed?'保存资料并核对定稿':s?.problem||
    (!s?.proposal?'请与总顾问补齐策略规则，完成历史模拟':!s.ended?'请先完成历史模拟':picked?.gaps.length&&s.accepted!==picked.key?'请先明确接受未达标项':'请在对话中选用已测试的版本并核对工作台');
  function apply(next:Session,restoreForm=false){
    set(next);
