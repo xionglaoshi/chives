@@ -208,7 +208,7 @@ function FundDisplayForm({bot,introduction,onUpdate}:{bot:BotSummary;introductio
     <label>英文名 · Bot ID（不可修改）<input readOnly value={bot.id}/></label>
     <label>中文名<input value={name} disabled={busy} onChange={e=>{setName(e.target.value);notify('');}} placeholder="3～10 个汉字"/></label>
     <label>详细介绍 · {count}/100<textarea rows={4} disabled={busy} value={intro} onChange={e=>{setDraft(e.target.value);notify('');}}/></label>
-    <small>中文名、详细介绍和头像会在 Bot 市场公开。</small>
+    <small>中文名、详细介绍和头像会在 Bot 市场公开。新版简介用第一人称写 90～100 字，讲清收益机会、选股和买卖时机。</small>
     <div><button className="bot-info__tasks" disabled={busy} type="submit">{busy?'保存中…':'保存资料'}</button> <span role="status">{message}</span></div>
   </form>;
 }

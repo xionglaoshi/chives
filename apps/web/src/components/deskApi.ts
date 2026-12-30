@@ -13,11 +13,13 @@ export async function reviewFetch(url:string,init:RequestInit){
  headers.set('X-Chives-Simulate',years);
  const response=await fetch(url,{...init,headers});
  if(!response.ok)return response;
- const result=(await response.clone().json()).historyReview;
+ const {historyReview:result,publication}=await response.clone().json();
  if(!result)return response;
  const info=result.from+' 至 '+result.through+'，结算 '+result.days+'/'+result.expected+' 天，成交 '+result.trades+' 笔，末次估值 '+(result.equity??'待核')+' 元。'+result.reason+'。记录编号 '+result.id;
  if(!result.allowed)throw Error(info);
- if(!window.confirm(info+'。保留并接续该账户？取消可返回修改后重测。'))throw Error('未创建，历史记录已保存');
+ const approved=publication?await (await import('./FundPublicationReview')).reviewPublication(info,publication):
+   window.confirm(info+'。保留并接续该账户？取消可返回修改后重测。');
+ if(!approved)throw Error('未创建，历史记录已保存');
  headers.delete('X-Chives-Simulate');
  headers.set('X-Chives-Reviewed',result.receipt);
  return fetch(url,{...init,headers});

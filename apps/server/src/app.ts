@@ -96,7 +96,8 @@ import {
 } from './bots/index.js';
 import { discardWorkshopReservation, applyScheduledFundRules, approveInstalledFundRules, bindFundOwner, installFundPackage, installedFundIds, previewFundPackage, readBotGuide, readInstalledFund, verifyInstallHistoryCases } from './bots/fund-install.js';
 import {prepareFundInstanceFiles, readFundCards} from './bots/fund-instance-files.js';
-import { canExportFund, fundFullId, fundPackageSchema, fundPackageDigest } from './bots/fund-package.js';
+import {bindPublication,checkIntroduction,verifyPublication,writePublication,type PublicationReceipt} from './bots/strategy-publication.js';
+import { canExportFund, fundFullId, fundPackageSchema, fundPackageDigest, type FundPackage } from './bots/fund-package.js';
 import { fundInstallationRoot } from './bots/fund-paths.js';
 import { fundVideoBounds,prepareFundIntroVideo,readFundIntroVideo } from './bots/fund-intro-video.js';
 import { fundCreationLimits } from './api/protocol.js';
@@ -1453,7 +1454,15 @@ export function createApp(options: CreateAppOptions): ChivesApp {
       });
     }finally{evidence.close();trialRemove(temp,{recursive:true,force:true});}
   }
-  const reviews=new Map<string,import('./strategies/creation-history.js').TrialSummary>();
+  type Publication=Pick<FundPackage,'guide'|'introduction'>;
+  const reviews=new Map<string,{trial:import('./strategies/creation-history.js').TrialSummary;copy?:Publication;proof?:PublicationReceipt}>();
+  function readBackCopy(fund:ReturnType<typeof readInstalledFund>,expected:Publication){
+    const active=fund.revisions.active();
+    if(active.introduction!==expected.introduction||active.guide!==expected.guide||
+       !readBotGuide(fund).endsWith(expected.guide)||fund.introduction!==expected.introduction||
+       readFileSync(joinPath(fund.paths.root,'introduction.md'),'utf8')!==expected.introduction)
+      throw Error('本机简介或策略详解与已核验的交付稿不一致。');
+  }
   async function reviewedInstall(req:IncomingMessage,response:ServerResponse,raw:unknown,ownership:Parameters<typeof fundInstallContext>[0]){
     const prepared=await verifyCreationContext(raw,ownership).then(context=>prepareFundInstall(raw,context))
       .catch((e:unknown)=>{throw new AppError(400,'fund_install',e instanceof Error?e.message:'创建预检失败');});
@@ -1461,12 +1470,20 @@ export function createApp(options: CreateAppOptions): ChivesApp {
     if(existing)return installRequestedFund(raw,ownership);
     const route=host?.selected?creationModel(host.selected,effectiveModel().model):undefined;
     const binding=JSON.stringify([owner,request.requestId,id,name,digest,route??effectiveModel().model,creationPolicy().digest,'delivery']);
+    // A read-only licensed distribution is installed verbatim, never rewritten as a new work.
+    const author=prepared.market?.rights.modify===false?undefined:host;
     const approval=req.headers['x-chives-reviewed'];
     if(typeof approval==='string'){
-      const result=reviews.get(approval);
-      if(!result)throw Error('历史模拟确认已过期');
+      const approved=reviews.get(approval);
+      if(!approved)throw Error('历史模拟确认已过期');
+      const {trial:result,copy,proof}=approved;
+      if(author){
+        if(!copy)throw Error('缺少定稿资料，请重新核验。');
+        verifyPublication({...pkg,...copy},result.receipt,creationPolicy().digest,proof);
+      }
       const history=verifiedCreation(joinPath(config.dataDir,'creation-history'),binding,result,desk.closedDates(now(),desk.dates.length).at(-1)??'','delivery');
-      const identity=await installRequestedFund(raw,ownership,undefined,history);
+      const identity=await installRequestedFund(raw,ownership,undefined,history,copy);
+      if(copy)readBackCopy(localFunds.get(identity.id)!,copy);
       reviews.delete(approval);
       return identity;
     }
@@ -1474,18 +1491,34 @@ export function createApp(options: CreateAppOptions): ChivesApp {
     if(typeof years!=='string'||! /^[1-5]$/.test(years))throw new AppError(409,'history_required','请先进行历史模拟并查看结果');
     const simulate=(signal:AbortSignal)=>runCreationTrial(installedStrategy(pkg,id,name),binding,Number(years),signal,'delivery');
     const result=await connectedTrial(response,signal=>route?creationRoute.run(route,()=>simulate(signal)):simulate(signal));
+    let copy:Publication|undefined;
     if(result.allowed){
+      let proof:PublicationReceipt|undefined;
+      if(author){
+        if(!route)throw new AppError(409,'host_required','请先连接创建模型完成文案验收。');
+        if(result.equity==null||result.drawdown==null)throw Error('缺少定稿模拟指标');
+        const policy=creationPolicy();
+        const data={from:result.from,through:result.through,primary:'定稿',rows:[
+          {id:'定稿',gain:(result.equity-1e6)/1e4,dd:result.drawdown*100}]};
+        copy=await connectedTrial(response,signal=>creationRoute.run(route,()=>writePublication({
+          pkg,name,data,...(prepared.provenance?{origin:{name:pkg.name,release:pkg.release}}:{}),context:{days:result.days,trades:result.trades,stress:result.stress,origin:prepared.provenance?.parent.id}},
+          (prompt,abort)=>author.workshopTurn(prompt+'\n'+policy.instructions,abort),signal)));
+        const released=fundPackageSchema.parse({...pkg,...copy});
+        checkPublicRules(released);
+        proof=bindPublication(released,result.receipt,policy.digest);
+        verifyPublication(released,result.receipt,policy.digest,proof);
+      }
       if(reviews.size>=100)reviews.delete(reviews.keys().next().value!);
-      reviews.set(result.receipt,result);
+      reviews.set(result.receipt,{trial:result,...(copy&&proof?{copy,proof}:{})});
     }
-    return {historyReview:result};
+    return {historyReview:result,...(copy?{publication:copy}:{})};
   }
-  async function installRequestedFund(requestBody:unknown, ownership:Parameters<typeof fundInstallContext>[0],signal?:AbortSignal,carry?:ReturnType<typeof verifiedCreation>) {
+  async function installRequestedFund(requestBody:unknown, ownership:Parameters<typeof fundInstallContext>[0],signal?:AbortSignal,carry?:ReturnType<typeof verifiedCreation>,publication?:Publication) {
     let identity:ReturnType<typeof installFundPackage>;
     try {
       const context=await verifyCreationContext(requestBody,ownership);
       signal?.throwIfAborted();
-      identity=installFundPackage(requestBody,carry?{...context,...carry}:context);
+      identity=installFundPackage(requestBody,carry?{...context,...carry,...(publication?{publication}:{})}:context);
     }catch(error){
       throw new AppError(400,'fund_install',error instanceof Error?error.message:String(error));
     }
@@ -4081,6 +4114,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
                 try{
                   const identity=installFundPackage(value,{...context,installationRoot:root,...carry});
                   const fund=readInstalledFund(root,identity.id);
+                  readBackCopy(fund,value.package);
                   const account=new WaveFund(config.repoRoot,root,identity.id,fund.strategy.id,true,fund.strategy,identity.accountId,fund.paths.fund);
                   const report=account.report(),last=carry.historicalClose.at(-1)!;
                   const ready=account.running&&report.status==='running';
@@ -4107,8 +4141,9 @@ export function createApp(options: CreateAppOptions): ChivesApp {
                   return !!row&&typeof row.seq==='number'&&row.seq>0&&row.ack===row.seq;
                 }catch{return false;}
               },
-              verify:(id,trial)=>{
+              verify:(id,trial,expected)=>{
                 const fund=localFunds.get(id),account=accounts.get(id),report=account?.report();
+                if(fund)readBackCopy(fund,expected);
                 const ready=fund&&account?.running&&report?.status==='running'&&reviewEnabled(fund)&&
                   center.active().strategies.includes(fund.strategy.id);
                 if(!fund||!account||!ready||!localFundCards.has(id)||
@@ -4237,6 +4272,10 @@ export function createApp(options: CreateAppOptions): ChivesApp {
               else{
                 const draft=fund.revisions.approve(body.id,now());
                 const updated=readInstalledFund(fundRoot,id);
+                if(updated.introduction!==fund.introduction){
+                  const display=displayFor(id);
+                  if(display)store.settings.set('fund.display/'+id,{...display,introduction:updated.introduction});
+                }
                 registry.updateFundPersona(id,fundPersona(updated));
                 installedStrategies[installedStrategies.findIndex(spec=>spec.botId===id)]=updated.strategy;
                 catalog[catalog.findIndex(spec=>spec.botId===id)]=updated.strategy;
@@ -4673,6 +4712,10 @@ export function createApp(options: CreateAppOptions): ChivesApp {
           if(!input.success||!/^\p{Script=Han}{3,10}$/u.test(input.data.name))
             throw new AppError(400,'invalid_name','中文名须为 3～10 个汉字，英文名和 ID 不可修改。');
           const {name,introduction}=input.data;
+          const managed=localFunds.get(id)!;
+          if(managed.guide.includes('## 创建历史与方案比较')&&introduction!==managed.introduction){
+            try{checkIntroduction(introduction);}catch(e){throw new AppError(400,'invalid_intro',(e as Error).message);}
+          }
           if(!introduction||Array.from(introduction).length>100)
             throw new AppError(400,'invalid_intro','详细介绍须为 1～100 字。');
           if(registry.list().some(other=>other.id!==id&&other.name===name))

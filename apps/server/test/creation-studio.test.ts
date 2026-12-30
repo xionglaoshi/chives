@@ -1,3 +1,4 @@
+import {publicationReply,profileText} from './fixtures/publication.js';
 import {expect,it,vi} from 'vitest';
 import {randomUUID} from 'node:crypto';
 import {mkdtempSync,rmSync,writeFileSync,existsSync} from 'node:fs';
@@ -5,7 +6,8 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {CreationStudio} from '../src/bots/creation-studio.js';
 import {questions} from '../src/bots/workshop.js';
-import {grade,smallGain} from '../src/bots/studio-results.js';
+import type {TrialSummary} from '../src/strategies/creation-history.js';
+import {grade,smallGain,type Version,type Carry,type Goals,type Ready} from '../src/bots/studio-results.js';
 import {selectionFrame} from '../src/strategies/selection-history.js';
 import {creationModel,creationRoute} from '../src/harness/creation-model.js';
 import {previewFundPackage} from '../src/bots/fund-install.js';
@@ -18,9 +20,9 @@ const from='2023-12-25',through='2026-12-25';
 function fixture(goal=0){
  const dir=mkdtempSync(join(tmpdir(),'studio-')),studio=new CreationStudio(dir);
  const payload={reply:'设计完成',answers,plan,suggestion,estimate:42,test:{returnPct:goal}};
- const ask=vi.fn(async (message:string)=>message.includes('为以下已定稿')?'本策略依据财务改善和估值复核信号。':
-   message.startsWith('作为研究员')?'{"ideas":[]}':message.startsWith('用中文')?'分析与建议':JSON.stringify(payload));
- const install=vi.fn(async()=>({id:suggestion.id}));
+ const ask=vi.fn(async (message:string)=>publicationReply(message)??(
+   message.startsWith('作为研究员')?'{"ideas":[]}':message.startsWith('用中文')?'分析与建议':JSON.stringify(payload)));
+ const install=vi.fn(async(value:Ready)=>({id:value.package.id}));
  let active=0,peak=0;
  const formal=new Set<string>();
  const c:Parameters<CreationStudio['handle']>[1]={ask,install,owner:'local',used:[],portraits:['man-01','woman-01'],through,
@@ -34,12 +36,13 @@ function fixture(goal=0){
        daily:[from,through].map((date,i)=>({date,equity:i?equity:1e6,holdings:0,cash:1e6,fills:[],selected:[]}))};
    }),load:(_v,t)=>{
      expect(formal.has(t.id)).toBe(true);
-     return {historicalClose:[from,through].map((date,i)=>({date,equity:i?t.equity:1e6,cash:1e6,positions:[],pending:[],trades:[]} as any)),
+     return {historicalClose:[from,through].map((date,i)=>({date,equity:i?t.equity:1e6,cash:1e6,positions:[],pending:[],trades:[]} as Carry['historicalClose'][number])),
        selections:[from,through].map(date=>selectionFrame({date,generated:date,version:'case',picks:[],stocks:[],coverage:{status:'complete',valid:1,expected:1}}))};
    },benchmark:async()=>new Map(),verify:vi.fn(),discard:vi.fn()};
- let d:any;
+ type StudioState=Extract<Awaited<ReturnType<CreationStudio['handle']>>,{revision:number}>;
+ let d:StudioState;
  async function step(action:string,extra:object={}){
-   d=await studio.handle({id:d?.id,revision:d?.revision,action,...extra},c);return d;
+   d=await studio.handle({id:d?.id,revision:d?.revision,action,...extra},c) as StudioState;return d;
  }
  const design=async()=>{
    await step('start');
@@ -57,19 +60,22 @@ it('separates hindsight, runs at most three adjustments, records acceptance and 
  try{
    let d=await f.design();
    expect(d.round).toBe(4);expect(d.reference).toBeCloseTo(110);
-   expect(d.versions.find((v:any)=>v.warning&&v.gain===4)).toMatchObject({gain:4,base:'P1'});
-   const resumed:any=await new CreationStudio(f.dir).handle({action:'read',id:d.id},f.c);
+   expect(d.versions.find(v=>v.warning&&v.gain===4)).toMatchObject({gain:4,base:'P1'});
+   const resumed=await new CreationStudio(f.dir).handle({action:'read',id:d.id},f.c) as typeof d;
    expect(resumed.round).toBe(4);
    await expect(new CreationStudio(f.dir).handle({action:'read',id:d.id},{...f.c,owner:'other'})).rejects.toThrow('此用户');
    d=await f.step('select',{key:'P2'});expect(d.authorization).toBeUndefined();
    d=await f.step('confirm',{digest:d.proposal.digest});expect(f.install).not.toHaveBeenCalled();
    d=await f.step('accept',{key:'P2'});
    expect(d.problem).toBeFalsy();expect(d.board).toHaveLength(3);expect(d.authorization.study).toBeGreaterThan(1);
+   expect(d.publishedGuide).toContain('## 创建历史与方案比较');
+   expect(d.publishedGuide).toContain('## 参考文献与延伸阅读');
+   expect(d.profile.introduction).toBe(profileText);
    const approved=d.authorization;
    d=await f.step('confirm',{...approved,receipt:'research'});expect(f.install).not.toHaveBeenCalled();
    d=await f.step('confirm',approved);expect(d.created).toBe(suggestion.id);
    await f.step('confirm',approved);expect(f.install).toHaveBeenCalledTimes(1);
-   expect((f.install.mock.calls[0] as any)[0].package.research.primary).toBe('P2');
+   expect(f.install.mock.calls[0]![0].package.research?.primary).toBe('P2');
  }finally{f.clear();}
 });
 it('keeps receipts on an explanation, resets them on a rule change and deletes a restarted session',async()=>{
@@ -86,11 +92,11 @@ it('keeps receipts on an explanation, resets them on a rule change and deletes a
  }finally{f.clear();}
 });
 it('keeps the five point boundary and does not waive missing evidence or nonpositive targets',()=>{
- expect(smallGain({gain:5,trial:{years:3}} as any)).toBe(false);
- expect(smallGain({gain:4.9,trial:{years:2}} as any)).toBe(false);
- const t={allowed:true,from,through,equity:1e6,drawdown:.15,days:2,expected:2} as any;
- expect(grade(t,{returnPct:null,drawdown:15} as any,0).target).toBeNull();
- expect(()=>grade({...t,allowed:false},{} as any,100)).toThrow();
+ expect(smallGain({gain:5,trial:{years:3}} as Version)).toBe(false);
+ expect(smallGain({gain:4.9,trial:{years:2}} as Version)).toBe(false);
+ const t={allowed:true,from,through,equity:1e6,drawdown:.15,days:2,expected:2} as TrialSummary;
+ expect(grade(t,{returnPct:null,drawdown:15} as Goals,0).target).toBeNull();
+ expect(()=>grade({...t,allowed:false},{} as Goals,100)).toThrow();
 });
 it('uses the highest ranked visible capable model inside one async creation context only',async()=>{
  const f=fixture();
@@ -106,12 +112,12 @@ it('injects the three active standards and tests signal, execution and local alt
  const f=fixture();
  try{
    const d=await f.design();
-   expect(d.policy.sources.map((x:any)=>x.name)).toEqual(['基金型Bot创建规范.md','策略开发规范.md','基金型Bot验收规范.md']);
+   expect(d.policy.sources.map(x=>x.name)).toEqual(['基金型Bot创建规范.md','策略开发规范.md','基金型Bot验收规范.md']);
    for(const [prompt] of f.ask.mock.calls)for(const source of d.policy.sources)expect(prompt).toContain(source.name);
    const calls=vi.mocked(f.c.run).mock.calls;
    expect(calls.filter(row=>row[3])).toHaveLength(1);
    expect(calls.some(row=>row[0].package.strategy.nativeParameters?.minimumScore===9)).toBe(true);
-   expect(d.versions.some((v:any)=>v.label.includes('邻域'))).toBe(true);
+   expect(d.versions.some(v=>v.label.includes('邻域'))).toBe(true);
    expect(d.verified).toBeUndefined();
    expect(calls.some(row=>row[5])).toBe(false);
    const chosen=await f.step('select',{key:d.recommended});
@@ -127,7 +133,7 @@ it('injects the three active standards and tests signal, execution and local alt
 it('refuses to use a candidate account a second time as a delivery',async()=>{
  const f=fixture();
  try{
-   const d=await f.design();
+   await f.design();
    const run=vi.mocked(f.c.run);
    const t=await run.mock.results.find((_,i)=>!run.mock.calls[i]![3])!.value;
    run.mockResolvedValueOnce({...t,phase:'delivery'});
@@ -153,7 +159,7 @@ it('turns materials into a private verified report and forks only into a new, un
    const reportId=result.report.id;
    await f.step('end');
    const studio=new CreationStudio(f.dir);
-   const read=(action:string,owner='local')=>studio.handle({action,reportId},{...f.c,owner}) as Promise<any>;
+   const read=(action:string,owner='local')=>studio.handle({action,reportId},{...f.c,owner}) as Promise<{items:unknown[];path:string;html:string;stage:number;mode:string;id:string;authorization?:unknown;versions:unknown[]}>;
    await expect(read('report','other')).rejects.toThrow('找不到');
    await expect(read('fork','other')).rejects.toThrow('找不到');
    expect((await read('reports','other')).items).toHaveLength(0);
@@ -226,5 +232,22 @@ it('keeps the original intraday brief and waits for complete data without starti
    expect(draft.capability.ready).toBe(false);expect(draft.authorization).toBeUndefined();
    expect(draft.status).toContain('等待分钟行情');
    expect(f.c.run).not.toHaveBeenCalled();expect(f.install).not.toHaveBeenCalled();
+ }finally{f.clear();}
+});
+
+it('retains the trial without authorizing an unreviewed profile or publishing it',async()=>{
+ const f=fixture();
+ try{
+   await f.design();
+   f.ask.mockImplementation(async q=>q.startsWith('独立审校')?'{"approved":false,"issues":["卖点与定稿不一致"]}':publicationReply(q)??'');
+   const denied=await f.step('select',{key:'P1'});
+   expect(denied.problem).toContain('卖点与定稿不一致');
+   expect(denied.authorization).toBeUndefined();
+   expect(denied.publishedGuide).toBeUndefined();
+   expect(f.install).not.toHaveBeenCalled();
+   f.ask.mockImplementation(async q=>publicationReply(q)??'');
+   const fixed=await f.step('select',{key:'P1'});
+   expect(fixed.authorization).toBeTruthy();
+   expect(fixed.profile.introduction).toBe(profileText);
  }finally{f.clear();}
 });

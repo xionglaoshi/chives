@@ -61,7 +61,7 @@ const components:Components={
     if(code?.type==='element'&&code.tagName==='code'&&String(code.properties.className).includes('language-svg')){
       const svg=plain(code).trim();
       if(/^<svg[\s>]/i.test(svg)&&/<\/svg>$/i.test(svg))
-        return <figure><img alt="文档示意图" src={'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg)}/></figure>;
+        return <figure><img alt={svg.match(/<title>([^<>]{1,512})<\/title>/u)?.[1]||'文档示意图'} src={'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg)}/></figure>;
     }
     return <pre className="md-pre">{children}</pre>;
   }

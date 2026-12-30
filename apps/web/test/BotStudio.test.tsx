@@ -34,7 +34,8 @@ it('only authorizes the explicitly accepted version and locks while delivering',
  vi.stubGlobal('fetch',vi.fn(async(_url,init)=>{
    const request=JSON.parse(init.body);sent.push(request);
    return jsonResponse({...base,selected:request.action==='read'?undefined:'P1',verified:request.action==='read'?undefined:version,revision:sent.length,
-     ...(request.action==='accept'?{authorization:auth,accepted:'P1',board:[]}:{}),
+     ...(request.action==='accept'?{authorization:auth,accepted:'P1',board:[],
+       profile:{...blank,introduction:'我调研盈利改善的企业。'},publishedGuide:'## 买入时机与策略\n\n等待量价确认。'}:{}),
      ...(request.action==='confirm'?{stage:5,busy:true,committing:true}:{})});
  }));
  render(<BotStudio data={{portraits:[],questions:{}}}/>);
@@ -45,6 +46,9 @@ it('only authorizes the explicitly accepted version and locks while delivering',
  expect((screen.getByText('同意创建') as HTMLButtonElement).disabled).toBe(true);
  fireEvent.click(accept);
  await waitFor(()=>expect((screen.getByText('同意创建') as HTMLButtonElement).disabled).toBe(false));
+ expect(screen.getByText('我调研盈利改善的企业。')).toBeTruthy();
+ fireEvent.click(screen.getByText('预览将公开的策略详解与图表'));
+ expect(screen.getByText('等待量价确认。')).toBeTruthy();
  fireEvent.click(screen.getByText('同意创建'));
  await screen.findByText('Bot正在创建及验收测试中');
  expect(sent.at(-1)).toMatchObject({...auth,action:'confirm',revision:3});

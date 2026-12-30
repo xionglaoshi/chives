@@ -40,6 +40,7 @@ const ownerClaimSchema=z.strictObject({
 });
 
 export interface FundInstallContext {
+  publication?:Pick<FundPackage,'guide'|'introduction'>;
   historicalClose?:import('../strategies/fund.js').FundDay[];
   selections?:SelectionFrame[];
   workshopSource?:{pkg:FundPackage;publisherId:string};
@@ -62,7 +63,7 @@ export interface FundInstallContext {
   now: Date;
 }
 
-// These two working files follow the verified instance history, never the source catalog.
+// These working files follow the verified instance history, never the source catalog.
 function publishStrategyFile(directory:string,name:string,content:string){
   const file=join(directory,name);
   const stat=lstatSync(file,{throwIfNoEntry:false});
@@ -115,7 +116,7 @@ export function readInstalledFund(installationRoot: string, id: string) {
   const parameters={execution:strategy.execution,nativeParameters:strategy.nativeParameters,
     mechanical:strategy.mechanical,composite:strategy.composite,...(strategy.intraday?{intraday:strategy.intraday}:{})};
   const method=strategy.assessment;
-  const methodGuide=method?[
+  const methodGuide=method&&(changed||!activePackage.guide.includes('## 创建历史与方案比较'))?[
     '## 本版投资判断',method.thesis,'### 放行与观望',method.entry,'### 判断失效',method.invalidation,
     '### 本版执行条件',...(strategy.executor==='fscore'?['九项评分入场下限 '+strategy.nativeParameters?.minimumScore+' 分。']:[]),
     '模型只能放行或否决，固定目标仓位 '+strategy.execution?.fixedAllocationPct+'%。交易上限另行检查。',
@@ -123,6 +124,7 @@ export function readInstalledFund(installationRoot: string, id: string) {
   ].join('\n\n')+'\n\n':'';
   const guide=changed?['## 当前生效的交易规则','本机策略已换版。以下参数优先于原说明中的示例和阈值。',
     '```json\n'+JSON.stringify(parameters,null,2)+'\n```','## 策略说明',activePackage.guide].join('\n\n'):activePackage.guide;
+  if(!identity.legacy)publishStrategyFile(paths.root,'introduction.md',activePackage.introduction);
   publishStrategyFile(paths.strategy,'strategy.json',rules);
   publishStrategyFile(paths.strategy,'strategy.md',methodGuide+guide);
   return {identity,strategy,manifest,persona:activePackage.persona,introduction:activePackage.introduction,
@@ -438,8 +440,15 @@ function commitFundInstall(prepared:ReturnType<typeof prepareFundInstall>,contex
     write('duties.md',pkg.duties);
     write('review.md',pkg.review);
     if(strategy.reviewFocus.thinking)write('thinking.yaml',stringify(strategy.reviewFocus.thinking));
-    write('introduction.md',pkg.introduction);
-    write('strategy/strategy.md',pkg.guide);
+    // Keep the original signed package intact on direct clones. The first
+    // version of the public text is installed atomically with the account.
+    if(context.publication&&(pkg.guide!==context.publication.guide||pkg.introduction!==context.publication.introduction)){
+      const revisions=new FundRevisionStore(join(staging,'versions'),pkg);
+      const draft=revisions.propose({base:digest,reason:'按定稿模拟结果撰写策略详解和简介',changes:context.publication},context.now);
+      revisions.approve(draft.id,context.now);
+    }
+    write('introduction.md',context.publication?.introduction??pkg.introduction);
+    write('strategy/strategy.md',context.publication?.guide??pkg.guide);
     if(pkg.introVideo)prepareFundIntroVideo(staging,pkg.introVideo);
     write('strategy/strategy.json',JSON.stringify(strategy,null,2)+'\n');
     const scenarios=pkg.ruleCases??pkg.historyCases;

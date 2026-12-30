@@ -29,7 +29,7 @@ type Session={report?:ReportInfo;parentReport?:string;hasBrief?:boolean;id:strin
   policy?:{digest:string;sources:{name:string;sha256:string}[]};recommended?:string;verified?:Version;
   versions:Version[];selected?:string;accepted?:string;ended?:boolean;created?:string;committing?:boolean;marketConfirmed?:boolean;
   board?:{id:string;label:string;count:number;examples:string[]}[];
-  authorization?:{digest:string;receipt:string;study:number};research:{round:number;label:string;total:number|null;reason:string;study?:{label:string;signals:number;priced:number;meanPct:number|null;winPct:number|null}[]}[]};
+  publishedGuide?:string;authorization?:{digest:string;receipt:string;study:number};research:{round:number;label:string;total:number|null;reason:string;study?:{label:string;signals:number;priced:number;meanPct:number|null;winPct:number|null}[]}[]};
 type Data={questions:Record<string,string>;portraits:{id:string;name:string}[]};
 const blank={name:'',id:'',portrait:'',introduction:''};
 const key='chives.workshop.current';
@@ -365,7 +365,9 @@ export function BotStudio({data}:{data:Data}){
       </section>}
       {s?.ended&&picked&&picked.gaps.length>0&&s.accepted!==picked.key&&!delivery&&<button disabled={busy} onClick={()=>void send('accept',{key:picked.key})}>接受 {picked.key} 的未达标项</button>}
       {s?.authorization&&<section className="cs-report"><b>交付预览 · {s.profile.name} · {s.selected}</b>
-        <p>{s.profile.introduction}</p><small>{s.profile.id} · 研究看板 {s.authorization.study} 套逐日结果</small>
+        <p>{s.profile.introduction}</p>
+        {s.publishedGuide&&<details><summary>预览将公开的策略详解与图表</summary><MarkdownDocument>{s.publishedGuide}</MarkdownDocument></details>}
+        <small>{s.profile.id} · 研究看板 {s.authorization.study} 套逐日结果</small>
         <div className="cs-board">{s.board?.map(b=><span key={b.id} title={b.examples.join('、')}>{b.label}<b>{b.count}</b></span>)}</div>
       </section>}
       {busy&&<p role="status" className="cs-working">{delivery?'正在核对交付条件':s?.busy?s.status:'正在处理…'}</p>}
