@@ -10,7 +10,8 @@ const morningKey = 'advisor.daily.brief';
 const reviewKey = 'advisor.daily.review';
 
 export class AdvisorDaily {
-  constructor(private store: Store, private now:()=>Date, private prepare:(at:Date)=>Promise<unknown>,private tradingDay:(day:string)=>boolean=()=>true) {}
+  constructor(private store: Store, private now:()=>Date, private prepare:(at:Date)=>Promise<unknown>,private tradingDay:(day:string)=>boolean=()=>true,
+    private report?:(key:string,title:string,body:string)=>void) {}
 
   async tick(allowed:(id:string)=>boolean=()=>true) {
     const at=this.now(), day=beijingDay(at), time=dateTime.format(at);
@@ -18,8 +19,9 @@ export class AdvisorDaily {
       const facts=await this.prepare(at);
       this.store.settings.set(morningKey,{day,at:at.toISOString(),facts});
       const counts=Object.values(facts??{}).map(group=>Array.isArray(group?.entries)?group.entries.length:0);
-      recordRun(this.store,'advisor-service','morning',{at:at.toISOString(),title:'盘前信息准备',
-        detail:'已读取公开市场资料，取得 '+counts.reduce((a,b)=>a+b,0)+' 条资讯。'});
+      const detail='已读取公开市场资料，取得 '+counts.reduce((a,b)=>a+b,0)+' 条资讯。';
+      recordRun(this.store,'advisor-service','morning',{at:at.toISOString(),title:'盘前信息准备',detail});
+      this.report?.('morning/'+day,day+' 盘前信息准备',detail);
     }
     const current=this.last(reviewKey);
     const final=time>='19:00';
@@ -33,8 +35,9 @@ export class AdvisorDaily {
     const expected=this.tradingDay(day)?advisorHours:[];
     const sent=slots.map(row=>Number(row.hour)).filter(hour=>expected.includes(hour));
     const unfilled=expected.filter(hour=>!sent.includes(hour));
-    recordRun(this.store,'advisor-service','review',{at:at.toISOString(),title:'服务复盘',
-      detail:'已提交时段 '+(sent.join('、')||'无')+'，未提交时段 '+(unfilled.join('、')||'无')+'。跟进事项 '+tracking.reduce((n,r)=>n+Number(r.count),0)+' 项。'});
+    const detail='已提交时段 '+(sent.join('、')||'无')+'，未提交时段 '+(unfilled.join('、')||'无')+'。跟进事项 '+tracking.reduce((n,r)=>n+Number(r.count),0)+' 项。';
+    recordRun(this.store,'advisor-service','review',{at:at.toISOString(),title:'服务复盘',detail});
+    this.report?.('review/'+day+'/'+detail,day+' 服务复盘',detail);
     this.store.settings.set(reviewKey,{day,at:at.toISOString(),sent,final,
       unfilled,tracking});
   }

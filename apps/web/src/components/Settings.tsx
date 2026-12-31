@@ -370,12 +370,9 @@ export function Settings({ creatingFund=false, ceoPortraitId='man-01',onPortrait
 
           <div className="settings__row">
             <span className="settings__row-text">
-              <span className="settings__row-label">通讯频道接收整点建议</span>
-              <span className="settings__row-hint">向已绑定并启用的私人频道同步总顾问的请示及建议。</span>
+              <span className="settings__row-label">任务汇报</span>
+              <span className="settings__row-hint">各 Bot 在自己的对话里汇报。总顾问的所有任务汇报（含盯盘）也会发到已启用的通讯频道。请在「通讯频道」管理接收会话。</span>
             </span>
-            <input type="checkbox" role="switch" aria-label="通讯频道接收整点建议"
-              checked={proactive?.channelAdvice ?? false} disabled={proactive === null}
-              onChange={event=>void saveProactive({channelAdvice:event.currentTarget.checked})}/>
           </div>
 
           {systemTestSubmitted&&<p role="status">已向系统提交通知，可在通知中心查看。</p>}

@@ -35,7 +35,6 @@ export interface NotificationServiceOptions {
   now: () => Date;
   hired?: (id:string)=>boolean;
   botName?: (botId: string) => string;
-  forward?: (botId:string, title:string, body:string)=>void;
   browserOpen?: () => boolean;
   platform?: NodeJS.Platform;
   /** Injected so tests can assert the exact osascript arguments. */
@@ -61,11 +60,9 @@ export class NotificationService {
 
   private readonly hired: NotificationServiceOptions['hired'];
   private readonly botName: NotificationServiceOptions['botName'];
-  private readonly forward: NotificationServiceOptions['forward'];
   private readonly browserOpen: NotificationServiceOptions['browserOpen'];
   constructor(options: NotificationServiceOptions) {
     this.hired=options.hired;
-    this.forward=options.forward;
     this.browserOpen=options.browserOpen;
     this.botName=options.botName;
     this.store = options.store;
@@ -150,7 +147,6 @@ export class NotificationService {
     if (input.localOnly) return { ok: true, notification };
     const foreground = this.isForegroundTask(input.taskId);
     const settings = readProactiveSettings(this.store);
-    if(!foreground && settings.enabled && (!settings.importantOnly || input.level!=='info'))this.forward?.(input.botId,title,body);
     if (
       !foreground &&
       settings.enabled && settings.systemNotify &&
@@ -205,8 +201,6 @@ export class NotificationService {
   publishCreated(notification: NotificationRecord): void {
     if(!notification.inboxKind)return;
     const settings=readProactiveSettings(this.store);
-    if(notification.inboxKind==='inspiration' && notification.botId==='advisor' && !notification.messageId?.startsWith('advisor-report:') && settings.enabled && settings.channelAdvice)
-      this.forward?.('advisor',notification.title,notification.body);
     if(settings.systemNotify && !(settings.browserNotify&&this.browserOpen?.()) && (notification.inboxKind==='system'||settings.enabled)
       && (!settings.importantOnly||notification.level!=='info')){
       void this.sendToSystem(notification.botId,notification.title,notification.body);

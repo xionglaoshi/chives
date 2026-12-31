@@ -5,6 +5,7 @@ import {beforeEach,afterEach,expect,it,vi} from 'vitest';
 import {Store} from '../src/store/index.js';
 import {SignalHub} from '../src/events/signals.js';
 import {EventBus} from '../src/events/index.js';
+import {TaskReports} from '../src/notifications/task-reports.js';
 import {NotificationService} from '../src/notifications/service.js';
 import {AdvisorReports,marketLines,planLine} from '../src/inspiration/advisor-reports.js';
 import {taskLogs,recordRun} from '../src/settings/task-logs.js';
@@ -21,7 +22,8 @@ const selection=()=>({date:prior,complete:true,counts:{plans:7,sell:0}});
 let dir:string,store:Store,at:Date,settled:boolean;
 function fixture(){
  const bus=new EventBus(),now=()=>at,forward=vi.fn();
- const notifications=new NotificationService({bus,store,now,forward});
+ const notifications=new NotificationService({bus,store,now});
+ const reports=new TaskReports(store,bus,{reportTargets:()=>[{id:'weixin',binding:'test'}],sendReport:forward.mockResolvedValue('sent')},now);
  const account=(rows:typeof trades)=>({
   running:true,usageIdentity:()=>({id:'local'}),
   workbenchDay:()=>({trades:rows}),workbenchSelection:()=>({replayThrough:prior}),
@@ -32,7 +34,7 @@ function fixture(){
  const service=new AdvisorReports({store,bus,notifications,now,calendar:()=>[prior,date],funds,market:async()=>snapshot,
   news:async()=>({domestic:{entries:[{title:'央行公开信息',day:date,url:'https://example.org/news',source:'测试'},
     {title:'隔日政策',day:'2027-01-01',url:'https://example.org/future'}]}})});
- return {service,hub:new SignalHub(store.db,now),forward,funds};
+ return {service,hub:new SignalHub(store.db,now),forward,funds,reports};
 }
 const logs=()=>taskLogs(store,dir,'advisor-service','suggestions');
 beforeEach(()=>{
@@ -75,9 +77,9 @@ it('supplements a missing closing snapshot once after the market recovers',async
  expect(logs()[0]?.title).toContain('盘后补报');
  expect(logs()[0]?.detail).toContain('方向分化');
 });
-it('delivers each committed fill once, including partial sells, without forwarding to hourly channels',()=>{
+it('delivers each committed fill once, including partial sells, with one channel report per fill',async()=>{
  at=clock('10:24');
- const {hub,service,forward}=fixture();
+ const {hub,service,forward,reports}=fixture();
  const signal={kind:'trade.execution' as const,subject:'alpha',source:'fund-ledger',key:'one',occurredAt:at.toISOString(),
    payload:{accountId:'local',date,trades}};
  hub.publishMany([{...signal,key:'wrong',payload:{...signal.payload,accountId:'different'}}]);service.consume(hub);
@@ -87,9 +89,11 @@ it('delivers each committed fill once, including partial sells, without forwardi
  expect(logs().map(x=>x.detail).join(' ')).toContain('已实现盈亏 +32.12 元');
  expect(logs().map(x=>x.detail).join(' ')).toContain('浮盈亏 -5.00 元');
  expect(listAdvice(store,'advisor',10,at).entries).toHaveLength(2);
- expect(forward).not.toHaveBeenCalled();
+ await reports.idle();expect(forward).toHaveBeenCalledTimes(2);
+ expect(forward.mock.calls[1]?.[3]).toContain('已实现盈亏 +32.12 元');
  hub.publishMany([{...signal,key:'settled'}]);fixture().service.consume(hub);
  expect(logs()).toHaveLength(2);
+ await reports.idle();expect(forward).toHaveBeenCalledTimes(2);
  expect(store.notifications.list({limit:10})).toHaveLength(2);
 });
 it('keeps separate bounded task histories and reads the actual routine result',()=>{

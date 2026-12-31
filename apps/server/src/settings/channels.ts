@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 import {execFile} from 'node:child_process';
-import {existsSync,readdirSync,readFileSync,rmSync} from 'node:fs';
+import {readFileSync,rmSync} from 'node:fs';
 import {join} from 'node:path';
 import {AppError} from '../errors.js';
 import {welcomeWeixin,type WeixinWelcomeState} from './weixin-welcome.js';
@@ -117,15 +117,21 @@ export class Channels {
   private signedMessage(botId:string, message:string){
     return `【${this.displayName(botId)}：】${message}`;
   }
-  deliver(botId:string,title:string,body:string){
-    this.broadcastReply(botId, title+'\n'+body);
-  }
-  broadcastReply(botId:string, text:string, except?:string){
-
-    const folder=join(this.data,'secrets','channels');if(!existsSync(folder))return;
-    for(const file of readdirSync(folder)){
-      const id=file.replace(/\.json$/,'');if(!ids.includes(id)||id===except)continue;
-      try{if(JSON.parse(readFileSync(join(folder,file),'utf8')).enabled)void this.run('send',{id,message:this.signedMessage(botId,text)}).catch(()=>{});}catch{continue;}
+  reportTargets(){
+    const targets:{id:string;binding:string}[]=[];
+    for(const id of ids){
+      try{
+        const c=JSON.parse(readFileSync(join(this.data,'secrets','channels',id+'.json'),'utf8'));
+        if(!c.enabled||!c.verified||!c.target||!c.key)continue;
+        if(id==='weixin'&&(!c.paired||!c.account||c.target!==(c.paired_target??c.target)))continue;
+        const binding=createHash('sha256').update(JSON.stringify([c.account??'',c.target,c.key])).digest('hex');
+        targets.push({id,binding});
+      }catch{continue;}
     }
+    return targets;
+  }
+  async sendReport(id:string,binding:string,deliveryId:string,text:string){
+    const r=await this.run('report',{id,binding,deliveryId,message:this.signedMessage('advisor',text)}) as {ok?:boolean;skipped?:boolean};
+    return r.ok?'sent':r.skipped?'skipped':'unknown';
   }
 }

@@ -73,6 +73,7 @@ import { ENGINE_NAMES } from './status.js';
 import { homedir } from 'node:os';
 import { marketSession } from './dashboard/market.js';
 import type { SystemProcessDto } from './api/protocol.js';
+import {TaskReports} from './notifications/task-reports.js';
 import {Channels} from './settings/channels.js';
 /** Wires storage, events, orchestrator, and the node:http API into one app. */
 
@@ -758,7 +759,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
   const boardSchedule=new BackgroundService(config.repoRoot,'opportunity-boards',60_000,async()=>opportunityBoards.start(true));
   const memory = new MemoryService({ dataDir: config.dataDir, now, bus });
   const sse = new SseHub(bus);
-  const notifications = new NotificationService({ store, bus, now, browserOpen:()=>sse.browserOpen, hired:id=>registry.isHired(id),botName: id => registry.nameFor(id), forward:(botId,title,body)=>channels.deliver(botId,title,body) });
+  const notifications = new NotificationService({ store, bus, now, browserOpen:()=>sse.browserOpen, hired:id=>registry.isHired(id),botName: id => registry.nameFor(id) });
   const dashboard =
     options.dashboard ??
     new DashboardService({
@@ -803,6 +804,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
       hasWelcomed: binding => store.settings.get<string>(weixinWelcomeKey)===binding,
       markWelcomed: binding => { store.settings.set(weixinWelcomeKey,binding); },
     });
+  const taskReports=new TaskReports(store,bus,channels,now);
   // Historical per-Bot preferences can remain in backups. Runtime always follows Chives.
   const effectiveModel = () => {
     const provider = modelProvider.dto();
@@ -1352,6 +1354,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
     data:config.dataDir,now,closedDay:at=>desk.closedDates(at).at(-1),
     autoAllowed:()=>{const p=readProactiveSettings(store);return !!archiveTask&&p.autoAnalysis&&!p.observeOnly;},
     onResult:row=>recordRun(store,'archive','ceo-daily',row),
+    onReport:(day,key,text)=>taskReports.post('advisor','estimates/'+day+'/'+key,day+' 持仓与自选股测算',text),
     permitted:kind=>registry.isHired(estimateRoles[kind])&&mayReadUser(estimateRoles[kind]),
     members:async()=>{
       const followed:Stock[]=watchlist.read().map(({code,name})=>({code,name}));
@@ -1895,7 +1898,11 @@ export function createApp(options: CreateAppOptions): ChivesApp {
       const key='fund.optimization/'+fund.identity.instanceId;
       const saveReview=(r:Parameters<typeof weeklyLog>[0])=>{
         store.settings.set(key,r);
-        if(r.status!=='started')recordRun(store,'fund-review',fund.identity.instanceId,weeklyLog(r));
+        if(r.status!=='started'){
+          const log=weeklyLog(r);
+          recordRun(store,'fund-review',fund.identity.instanceId,log);
+          taskReports.post(id,'weekly/'+fund.identity.instanceId+'/'+r.at,'每周策略复盘 · '+log.title,log.detail);
+        }
       };
       const prior=store.settings.get<{at:string;message?:string}>(key);
       if(!fundUsage.reviewDue(fund.identity.instanceId,now(),prior))continue;
@@ -2379,7 +2386,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
     }
     return {basis:'仅采用整理日期及之前有记录的真实活动。自选股变更表示关注行为。',liveTrades:trades,positionChanges,
       watchlistChanges:[...changes.values()]};
-  },now);
+  },now,(day,report)=>taskReports.post('advisor','archive/'+day,day+' 客户档案整理报告',report));
   for(const n of store.db.prepare("SELECT id,title,body,task_id,created_at FROM notifications WHERE inbox_kind='completion' AND task_id LIKE 'archive:%' AND message_id IS NULL").all()){
     const r=archiveReport(store,String(n.title),String(n.body),String(n.task_id).slice(8),String(n.created_at));
     store.db.prepare('UPDATE notifications SET task_id=?,message_id=? WHERE id=?').run(r.taskId,r.messageId,String(n.id));
@@ -2582,7 +2589,8 @@ export function createApp(options: CreateAppOptions): ChivesApp {
       portfolio:()=>preferences(store).portfolioAccess,ledger:liveLedger,watchlist:()=>watchlist.read(),news:marketNews,
       wave:()=>{if(!center.active().mcp.includes('strategy'))return undefined;const day=waves.dates().find(d=>d<=desk.closedDates(now()).at(-1)!);return day?waves.published(day):undefined;},
       boards:async()=>opportunityBoards.evidence()});
-  const advisorDaily = new AdvisorDaily(store,now,marketNews,day=>desk.dates.includes(day));
+  const advisorDaily = new AdvisorDaily(store,now,marketNews,day=>desk.dates.includes(day),
+    (key,title,text)=>taskReports.post('advisor',key,title,text));
   const advisorReports=new AdvisorReports({store,bus,notifications,now,calendar:()=>desk.dates,news:marketNews,
     market:async()=>{
       const response=await dashboard.market();
@@ -5739,8 +5747,8 @@ export function createApp(options: CreateAppOptions): ChivesApp {
         const auto=proactive.enabled&&proactive.autoAnalysis&&!proactive.observeOnly;
         const stats=inspiration.status();
         const advisorTasks=registry.get('advisor')?[
-          {id:'morning',title:'盘前信息准备',conditionText:'每日 08:30 · 静默准备公开市场与个股资料',lastRunAt:advisorDaily.last('advisor.daily.brief')?.at},
-          {id:'review',title:'服务复盘',conditionText:'每日 18:30 · 静默登记建议与待跟进状态',lastRunAt:advisorDaily.last('advisor.daily.review')?.at},
+          {id:'morning',title:'盘前信息准备',conditionText:'每日 08:30 · 整理公开市场与个股资料',lastRunAt:advisorDaily.last('advisor.daily.brief')?.at},
+          {id:'review',title:'服务复盘',conditionText:'每日 18:30 · 汇报建议与待跟进状态',lastRunAt:advisorDaily.last('advisor.daily.review')?.at},
         ].filter(task=>!controls.read(task.id).deleted).map(task=>({...task,...advisorIdentity,kind:'advisor-service',botId:'advisor',
           ...controls.read(task.id),enabled:controls.read(task.id).enabled!==false,
           conditionText:task.conditionText+(controls.read(task.id).weekdaysOnly?' · 仅周一至周五':'')+(auto?'':' · 主动服务已暂停'),createdAt:advisorDaily.last('advisor.daily.brief')?.at??new Date(0).toISOString()})):[];
@@ -6968,24 +6976,8 @@ export function createApp(options: CreateAppOptions): ChivesApp {
     });
   }
 
-  const mirroredReplies = new Set<string>();
-  const stopReplyMirror = bus.subscribe(event => {
-    if (event.type !== 'task.updated' || event.task.status !== 'done') return;
-    const task = store.tasks.get(event.task.id);
-    if (!task || task.botId!=='advisor' || task.delegated || task.origin!=='routine') return;
-    const entries = store.messages.listByTask(task.id);
-    if(entries.some(entry=>entry.meta?.source==='surge-review')&&!entries.some(entry=>entry.role==='user'))return;
-    const userIndex = entries.findLastIndex(entry => entry.role === 'user');
-    const replies = entries.slice(userIndex + 1)
-      .filter(entry => entry.role === 'bot' && entry.kind === 'text' && entry.content.trim());
-    const last = replies.at(-1);
-    if (!last || mirroredReplies.has(last.id)) return;
-    mirroredReplies.add(last.id);
-    if (mirroredReplies.size > 1024) mirroredReplies.delete(mirroredReplies.values().next().value!);
-    channels.broadcastReply('advisor', replies.map(reply => reply.content).join('\n\n'));
-  });
-
   server.once('listening', () => {
+    taskReports.resume();
     channels.startInboxes(async (id, text, signal, downloads) => {
       let message = store.messages.get(id);
       const workspace = botWorkspace(config.dataDir, 'advisor');
@@ -7075,7 +7067,6 @@ export function createApp(options: CreateAppOptions): ChivesApp {
     await connector?.close();
     await market?.close();
     meetings.shutdown();
-    stopReplyMirror();
     channels.stopInboxes();
     closingServices = true;
     publicEntries.stop();
@@ -7097,6 +7088,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
     await orchestrator.close();
     await billing.stop();
     await settings.close();
+    taskReports.stop();
     store.close();
   };
 

@@ -544,7 +544,7 @@ it('routes a private channel message to the same advisor and reuses its original
   const data=await mkdtemp(join(tmpdir(),'chives-advisor-channel-'));
   let answer:Parameters<Channels['startInboxes']>[0]|undefined;
   const start=vi.spyOn(Channels.prototype,'startInboxes').mockImplementation(handler=>{answer=handler;});
-  const outgoing=vi.spyOn(Channels.prototype,'broadcastReply').mockImplementation(()=>{});
+  const outgoing=vi.spyOn(Channels.prototype,'sendReport').mockResolvedValue('sent');
   const driver=new FakeDriver();
   const seen:string[]=[];
   driver.prompt=async(bot,_session,_prompt,sink)=>{

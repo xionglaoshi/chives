@@ -62,13 +62,13 @@ def pair(kind,status):
             return channel.pair_wecom(show)
     raise ValueError('pairing expired')
 
-def send_text(kind, config, text):
+def send_text(kind, config, text, delivery_id=None):
     limits = {'telegram': 1900, 'discord': 950, 'slack': 3500, 'feishu': 6000}
     limit = limits.get(kind, len(text) or 1)
     for start in range(0, len(text), limit):
-        connect(kind, config, text[start:start + limit])
+        connect(kind, config, text[start:start + limit], delivery_id)
 
-def connect(kind,cfg,message=None):
+def connect(kind,cfg,message=None,delivery_id=None):
     import httpx
     from urllib.parse import quote
     token=cfg.get('key',''); target=cfg.get('target',''); account=cfg.get('account','')
@@ -107,7 +107,7 @@ def connect(kind,cfg,message=None):
             inbox = read(STORE/'weixin.inbox')
             if inbox.get('binding') == weixin_binding(cfg):
                 context = inbox.get('context') or context
-            channel.send_weixin(cfg,message,context)
+            channel.send_weixin(cfg,message,context,delivery_id)
         elif not cfg.get('paired'):raise ValueError('请先扫码验证微信账号')
 
 def main():
@@ -220,6 +220,22 @@ def main():
     elif op=='delete':
         file.unlink(missing_ok=True);status.unlink(missing_ok=True)
         (STORE/(kind+'.delivery')).unlink(missing_ok=True)
+    elif op=='report':
+        # Re-read the recipient in this process so a queued private report cannot follow a rebind.
+        if not all(config.get(k) for k in ('enabled','verified','target','key')):
+            return {'ok':False,'skipped':True}
+        if kind=='weixin' and (not config.get('paired') or not config.get('account') or
+                               config['target']!=config.get('paired_target',config['target'])):
+            return {'ok':False,'skipped':True}
+        binding=weixin_binding({**config,'account':config.get('account') or ''})
+        if binding!=cfgin.get('binding'):
+            return {'ok':False,'skipped':True}
+        try:
+            send_text(kind,config,cfgin['message'],cfgin['deliveryId'])
+        except Exception:
+            save(STORE/(kind+'.delivery'), {'last':'投递未确认，请核对接收会话及网络'})
+            return {'ok':False}
+        save(STORE/(kind+'.delivery'), {'last':'投递成功'})
     elif op=='send' and config.get('enabled'):
         try:send_text(kind,config,cfgin['message']);last='投递成功'
         except Exception:last='投递失败，请核对权限和接收会话'

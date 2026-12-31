@@ -52,9 +52,10 @@ it('requires matching fresh closed quotes and disclosed financials; excludes lat
 
 it('waits for late closing data beyond three probes without spending model attempts, even after restart',async()=>{
  const receipts:{title:string;detail:string}[]=[];
+ const onReport=vi.fn();
  let ready=false,probes=0;
  const service=()=>new PortfolioEstimates({data:dir,now:()=>clock,closedDay:()=>day,
-  autoAllowed:()=>true,permitted:()=>true,members:async()=>members,onResult:r=>receipts.push(r),
+  autoAllowed:()=>true,permitted:()=>true,members:async()=>members,onResult:r=>receipts.push(r),onReport,
   calculate:async(s,k,d)=>{probes++;if(!ready)throw new AwaitingClose('收盘行情未到');return calc(s,k,d);}});
  const first=service();
  for(let i=0;i<4;i++){
@@ -62,10 +63,14 @@ it('waits for late closing data beyond three probes without spending model attem
    expect(first.view(code)?.value?.state).toBe('waiting');
    clock=new Date(+clock+15*60000);
  }
+ expect(onReport).not.toHaveBeenCalled();
  expect(probes).toBe(8);expect(calc).not.toHaveBeenCalled();
  expect(receipts.at(-1)?.title).toContain('等待收盘行情');
  const restart=service();ready=true;
  await restart.tick();await restart.idle();expect(calc).toHaveBeenCalledTimes(2);
  expect(restart.latestAutomatic().every(row=>row.detail.includes('第 1 次'))).toBe(true);
  expect(restart.view(code)?.outlook?.state).toBe('done');
+ expect(onReport).toHaveBeenCalledTimes(1);
+ expect(onReport.mock.calls[0]?.[2]).toContain('后市预测');
+ expect(onReport.mock.calls[0]?.[2]).toContain('合理股价');
 });

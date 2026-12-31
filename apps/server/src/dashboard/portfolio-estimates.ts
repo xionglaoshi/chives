@@ -24,6 +24,7 @@ type Ledger=z.infer<typeof ledger>;
 interface Options {
   data:string;now:()=>Date;closedDay:(at:Date)=>string|undefined;autoAllowed:()=>boolean;
   members:()=>Promise<Stock[]>;permitted:(kind:EstimateKind)=>boolean;
+  onReport?:(day:string,key:string,text:string)=>void;
   onResult?:(row:import('../api/protocol.js').TaskLogDto)=>void;
   calculate:(stock:Stock,kind:EstimateKind,day:string)=>Promise<unknown>;
 }
@@ -100,6 +101,20 @@ export class PortfolioEstimates {
       j.at=this.o.now().toISOString();this.save();
       if(j.automatic&&this.read().stocks[code]?.[k]===j){
         this.o.onResult?.(this.receipt(code,k,j));
+        // Emit one summary after both workers settle. Waiting for data is not a report.
+        if(this.o.onReport&&this.o.autoAllowed()&&estimateKinds.every(kind=>this.o.permitted(kind))){
+          const batch=Object.entries(this.read().stocks).flatMap(([symbol,items])=>estimateKinds.flatMap(kind=>{
+            const value=items[kind];
+            return value?.automatic&&value.day===j.day?[{symbol,kind,value}]:[];
+          }));
+          if(batch.length&&batch.every(({value:v})=>v.stage==='done'||v.stage==='error'&&!v.waitingClose&&v.attempts>=3)){
+            const body=batch.map(({symbol,kind,value:v})=>{
+              const entry=this.receipt(symbol,kind,v);
+              return entry.title+'\n'+(v.stage==='done'?entry.detail:'本次测算未完成，请在任务日志查看原因。');
+            }).join('\n\n');
+            this.o.onReport(j.day,JSON.stringify(batch.map(b=>[b.symbol,b.kind,b.value.at])),body);
+          }
+        }
       }
     }
   }
