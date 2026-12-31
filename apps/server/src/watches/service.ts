@@ -1,3 +1,4 @@
+import {recordRun} from '../settings/task-logs.js';
 import {normalizeSymbolCode} from '../symbols.js';
 import { botHasWatches, WATCH_REFERRAL } from '../bots/types.js';
 /** Watch lifecycle: local persistence, chives-radar sync, expiry, reconciliation and triggers. */
@@ -769,6 +770,11 @@ export class WatchService {
         if (!sync.ok) {
           this.store.watches.update(watch.id, { syncError: 'engine_unreachable' });
           continue;
+        }
+        if(state&&(state.state!==watch.engineState||state.last_price!==watch.lastPrice||watch.syncError)){
+          recordRun(this.store,'watch',watch.id,{at:now.toISOString(),title:'条件检查',
+            detail:[watch.code,typeof state.last_price==='number'?'最新价 '+state.last_price+' 元':'价格待核',
+              state.state==='triggered'?'达到触发条件':'已同步监测条件'].join(' · ')});
         }
         this.store.watches.update(watch.id, {
           engineState: state?.state ?? watch.engineState,

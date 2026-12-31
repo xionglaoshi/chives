@@ -1,3 +1,4 @@
+import {recordRun} from '../settings/task-logs.js';
 import {randomUUID} from "node:crypto";
 import type {Store} from '../store/index.js';
 import {transaction} from '../store/db.js';
@@ -15,7 +16,7 @@ export type ModelCall=(role:Role|'editor',instructions:string,input:unknown)=>Pr
 export type History={origin?:string;id:string;bot:string;title:string;body:string;subject:string;angle:string;claim?:string;facts:Fact[];at:string;slot?:number;schedule?:string};
 type Options={daily?:string;roster?:()=>{id:string,name:string,role:string}[];allowed?:(role:string,group:string,id:string)=>boolean;store:Store;repo:string;now:()=>Date;active:(role:Role)=>boolean;
   brief:(bot:Role,at:Date)=>Promise<Brief>; call:ModelCall;persona:(bot:Role)=>string;
-  notifications:NotificationService;bus:EventBus; dailyLimit?:number; advisorHourly?:boolean};
+  notifications:NotificationService;bus:EventBus; dailyLimit?:number; advisorHourly?:boolean;tradingDay?:(day:string)=>boolean};
 export const beijingDay=(at:Date)=>new Date(at.getTime()+8*3600000).toISOString().slice(0,10);
 import {ReasoningJournal} from '../reasoning/journal.js';
 import {ResearchTools} from '../reasoning/tools.js';
@@ -48,14 +49,16 @@ export class ThinkingEngine{
   if(this.busy)return;
   this.busy=true;
   try{await this.run();this.error='';}
-  catch(e){this.error='研究暂未完成，请检查行情快照、模型连接和审核记录。';throw e;}
+  catch(e){this.error='研究暂未完成，请检查行情快照、模型连接和审核记录。';if(this.opt.advisorHourly)recordRun(this.opt.store,'advisor-service','suggestions',
+    {at:this.opt.now().toISOString(),title:'整点研究未完成',detail:this.error});
+   throw e;}
   finally{this.busy=false;}
  }
  private async run(){
   const o=this.opt,now=o.now(),day=beijingDay(now),db=o.store.db;
   const hour=new Date(+now+28800000).getUTCHours(),due=[8,11,15].filter(h=>hour>=h).length;
   const hourly=o.advisorHourly===true;
-  if(hourly ? advisorHour(now)===undefined : !due)return;
+  if(hourly ? advisorHour(now,this.opt.tradingDay)===undefined : !due)return;
   const start=new Date(day+'T00:00:00+08:00').toISOString();
   transaction(db,()=>{
    for(const row of db.prepare("SELECT id FROM reasoning_cases WHERE phase='ready' AND updated<?").all(start))
@@ -102,7 +105,7 @@ export class ThinkingEngine{
     batch.push(...await worker.batch(owner,now,prior,!hourly&&slot>3?fresh:facts,{
       context:brief.context,feedback,preferences:o.store.settings.get('inspiration/preferences/'+owner),slot,
       ...(hourly?{focus:advisorFocus[hour-9],topics:advisorTopics}:{}),
-    },hourly?2:slot>3?1:5,()=>o.active(owner)&&beijingDay(o.now())===day&&(!hourly||advisorHour(o.now())===hour)));
+    },hourly?2:slot>3?1:5,()=>o.active(owner)&&beijingDay(o.now())===day&&(!hourly||advisorHour(o.now(),o.tradingDay)===hour)));
    }finally{tools.close();}
    }catch(error){failures.push(error);}
   }
@@ -124,7 +127,7 @@ export class ThinkingEngine{
    if(!o.active(row.owner))continue;
    if(!p||veto||beijingDay(o.now())!==day){this.journal.move(row.id,'ready','archived',o.now(),{reason:veto?.reason??reasons.get(row.id)??'已跨日'});continue;}
    if(hourly){
-    if(advisorHour(o.now())!==hour || !this.deliver(p,o.now(),hour)) {
+    if(advisorHour(o.now(),o.tradingDay)!==hour || !this.deliver(p,o.now(),hour)) {
      this.journal.move(p.id,'ready','archived',o.now(),{reason:'此时段已结束或已有建议'});
     }
     continue;
@@ -153,7 +156,7 @@ export class ThinkingEngine{
         const receipts=store.db.prepare("SELECT json_extract(record,'$.slot') slot,json_extract(record,'$.schedule') schedule FROM inspiration_log WHERE bot=? AND at>=? AND at<?")
           .all(d.bot,new Date(start).toISOString(),new Date(start+86400000).toISOString());
         if(this.opt.advisorHourly) {
-          if(d.bot!=='advisor'||advisorHour(now)!==slot||receipts.some(r=>r.slot===slot&&r.schedule===advisorSchedule))return;
+          if(d.bot!=='advisor'||advisorHour(now,this.opt.tradingDay)!==slot||receipts.some(r=>r.slot===slot&&r.schedule===advisorSchedule))return;
         } else if(receipts.length>=5||receipts.some(r=>r.slot===slot)||slot<=3&&receipts.length>=slot)return;
       }
       const task=store.tasks.create({botId:d.bot,startedAt:at,origin:'inspiration',title:d.title,brief:d.claim});

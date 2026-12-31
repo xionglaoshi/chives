@@ -1,7 +1,7 @@
 import './ValuationRange.css';
 
 export type EstimateKind = 'value'|'outlook';
-type ResultStatus={state:'queued'|'working'|'done'|'error';day:string;asOf?:string;basis?:string;error?:string};
+type ResultStatus={state:'queued'|'working'|'done'|'error'|'waiting';day:string;asOf?:string;basis?:string;error?:string};
 export type EstimateRange = {value?:ResultStatus|null;outlook?:ResultStatus|null;low:number|null;high:number|null;valuationKind?:string;score?:number|null};
 const format = new Intl.NumberFormat('zh-CN',{maximumFractionDigits:2});
 
@@ -67,7 +67,7 @@ export function EstimateCell({kind,estimate,price,unavailable}:{kind:EstimateKin
   const status=estimate?.[kind];
   const detail=[status?.asOf,status?.basis,status?.error].filter(Boolean).join(' · ');
   const lastInsufficient=status?.error?.startsWith('本期依据不足，保留上次结果。');
-  const state=unavailable||(status?.state==='queued'?'已排队':status?.state==='working'?'测算中…':
+  const state=unavailable||(status?.state==='waiting'?'等待收盘行情':status?.state==='queued'?'已排队':status?.state==='working'?'测算中…':
     status?.state==='error'?(lastInsufficient?insufficient:'测算失败，可重新测算'):null);
   return <div className="portfolio-estimate" title={detail||undefined}>
     {state??(kind==='value'?<ValuationRange estimate={estimate} price={price} showCurrency={false} showComparison/>:<ValuationOutlook estimate={estimate}/>)}

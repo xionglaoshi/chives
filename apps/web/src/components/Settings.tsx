@@ -321,7 +321,7 @@ export function Settings({ creatingFund=false, ceoPortraitId='man-01',onPortrait
           <div className="settings__row">
             <span className="settings__row-text">
               <span className="settings__row-label">允许 Bot 主动发消息</span>
-              <span className="settings__row-hint">盘前简报、盯盘提醒等。关掉后只在你提问时回复。</span>
+              <span className="settings__row-hint">关闭后暂停可选主动服务和消息弹窗。常驻任务仍在工作台保留汇报和日志。</span>
             </span>
             <input
               type="checkbox"

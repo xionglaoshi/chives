@@ -26,6 +26,8 @@ import {todayResearch} from './reasoning/today.js';
 import {PortfolioEstimates,estimateKinds,estimateRoles,type EstimateKind,type Stock} from './dashboard/portfolio-estimates.js';
 import {estimateEvidence,estimateInstructions} from './dashboard/portfolio-evidence.js';
 import {archiveReport,confirmAdvice,listAdvice} from './notifications/advice.js';
+import {AdvisorReports} from './inspiration/advisor-reports.js';
+import {taskLogs,recordRun,weeklyLog} from './settings/task-logs.js';
 import {AdvisorDaily} from './inspiration/advisor-daily.js';
 import {ResearchTools,researchTools} from './reasoning/tools.js';
 import {ThinkingEngine} from './inspiration/service.js';
@@ -931,8 +933,14 @@ export function createApp(options: CreateAppOptions): ChivesApp {
   const accounts=operating.accounts;
   // A fill can leave NAV unchanged. Notify the local display separately from market sync.
   function watchAccount(id:string,account:WaveFund){
-    account.onWorkbenchChanged=()=>queueMicrotask(()=>{
+    account.onWorkbenchChanged=events=>queueMicrotask(()=>{
       if(accounts.get(id)!==account)return;
+      const executions=events.filter(e=>e.kind==='trade.execution');
+      if(executions.length){
+        // The ledger outbox remains intact until normal flush. Its event keys are idempotent.
+        try{signals.publishMany(executions);advisorReports.consume(signals);}
+        catch{console.warn('[fund-notice] 成交回执待重试',id);}
+      }
       bus.publish({type:'fund.workbench',botId:id});
       // Yield the trading path before checking the committed event. A later
       // commit supersedes this one, and the independent timer covers missed events.
@@ -1342,7 +1350,8 @@ export function createApp(options: CreateAppOptions): ChivesApp {
   const controls=serviceControls(store,now);
   const portfolioEstimates=new PortfolioEstimates({
     data:config.dataDir,now,closedDay:at=>desk.closedDates(at).at(-1),
-    autoAllowed:()=>{const p=readProactiveSettings(store);return controls.allowed('estimates')&&p.enabled&&p.autoAnalysis&&!p.observeOnly;},
+    autoAllowed:()=>{const p=readProactiveSettings(store);return !!archiveTask&&p.autoAnalysis&&!p.observeOnly;},
+    onResult:row=>recordRun(store,'archive','ceo-daily',row),
     permitted:kind=>registry.isHired(estimateRoles[kind])&&mayReadUser(estimateRoles[kind]),
     members:async()=>{
       const followed:Stock[]=watchlist.read().map(({code,name})=>({code,name}));
@@ -1368,7 +1377,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
     const book=await holdings(config.repoRoot,config.dshHome,{action:'get'}) as {positions:Stock[]};
     if(!book.positions.some(s=>s.code===code))portfolioEstimates.forget(code);
   }
-  const estimateService=new BackgroundService(config.repoRoot,'portfolio-estimates',60_000,()=>portfolioEstimates.tick());
+
   const waves=new SurgeBoard(config.repoRoot,strategies,store,now);
   const trials=ideasEnabled?new Trials(store.db,config.repoRoot,waves.daily,()=>desk.closedDates(now(),desk.dates.length).at(-1)??'',openingEvidenceDir):undefined;
   const ideaWatches=ideasEnabled?new IdeaWatch(store.db,config.repoRoot,waves.daily,()=>desk.closedDates(now(),desk.dates.length)):undefined;
@@ -1884,6 +1893,10 @@ export function createApp(options: CreateAppOptions): ChivesApp {
       const {weekday}=reviewSettings(fund);
       if(weekday&&new Date(day+'T00:00:00Z').getUTCDay()!==weekday)continue;
       const key='fund.optimization/'+fund.identity.instanceId;
+      const saveReview=(r:Parameters<typeof weeklyLog>[0])=>{
+        store.settings.set(key,r);
+        if(r.status!=='started')recordRun(store,'fund-review',fund.identity.instanceId,weeklyLog(r));
+      };
       const prior=store.settings.get<{at:string;message?:string}>(key);
       if(!fundUsage.reviewDue(fund.identity.instanceId,now(),prior))continue;
       try{
@@ -1906,13 +1919,13 @@ export function createApp(options: CreateAppOptions): ChivesApp {
             beforeCall:()=>{
               beforeDispatch();
               usageId=fundUsage.reserveModel(usageContext(spec,taskId),now(),host?.name);
-              store.settings.set(key,{...attempt,status:'started'});
+              saveReview({...attempt,status:'started'});
             },
             onReceipt:receipt=>{if(usageId)fundUsage.finishModel(usageId,receipt);},
           });
           beforeDispatch();
           if(fund.activeDigest!==base||fund.revisions.scheduled()){
-            store.settings.set(key,{...attempt,status:'cancelled'});
+            saveReview({...attempt,status:'cancelled'});
             continue;
           }
           const changes=fund.identity.market?.rights.modify!==false&&reviewed.edits?fundOptimizationChanges(pkg,reviewed.edits):undefined;
@@ -1922,17 +1935,17 @@ export function createApp(options: CreateAppOptions): ChivesApp {
           const draft=existing??(changes&&digest!==base?fund.revisions.propose({
             base:fund.activeDigest,reason:reviewed.finding,changes,
           },now(),{kind:'settlement-review',from:evidence.from,through:evidence.through,evidence:evidence.evidence}):undefined);
-          store.settings.set(key,{...attempt,status:draft?'proposed':'reviewed',finding:reviewed.finding,...(draft?{proposal:draft.id}:{})});
+          saveReview({...attempt,status:draft?'proposed':'reviewed',finding:reviewed.finding,...(draft?{proposal:draft.id}:{})});
           if(pkg.research)recordStudy(fund.identity.instanceId,day,evidence.from,evidence.through,'每周复盘',draft?'已提案':'维持原版');
           if(draft&&evolutionTimer)runEvolution();
         }catch(error){
           // A refused reservation is not a weekly review. Let other funds proceed.
           if(error instanceof AppError&&error.code==='fund_dispatch_cancelled'){
-            if(usageId)store.settings.set(key,{...attempt,status:'cancelled'});
+            if(usageId)saveReview({...attempt,status:'cancelled'});
             continue;
           }
           if(!usageId&&error instanceof AppError&&error.code==='fund_usage_budget')continue;
-          store.settings.set(key,{...attempt,status:'failed',message:error instanceof AppError?error.code:'review_failed'});
+          saveReview({...attempt,status:'failed',message:error instanceof AppError?error.code:'review_failed'});
           if(pkg.research)recordStudy(fund.identity.instanceId,day,evidence.from,evidence.through,'每周复盘','未完成');
         }finally{if(usageId)fundUsage.finishModel(usageId);}
         return;
@@ -2092,15 +2105,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
    }));
    // First observation covers accounts with no new writes after a service restart.
    for(const [id,account] of accounts)if(!lastFundPerformance.has(id))publishPerformance(id,account);
-   signals.consume('fund-notifications.v1',['trade.execution'],event=>{
-      const {date,trades}=event.payload as {date:string;trades:{price:number|null;side:string;name:string;shares:number}[]};
-      const filled=trades.filter(trade=>trade.price!==null);
-      const spec=catalog.find(item=>item.botId===event.subject);
-      if(spec&&filled.length&&date===localTime(now()).slice(0,10)){
-        notifications.notifySystem('fund.notice.'+spec.botId,event.key,registry.nameFor(spec.botId)+' · 模拟调仓 '+date,
-          filled.map(trade=>trade.side+' '+trade.name+' '+trade.shares+'股').join('。'),'advisor');
-      }
-   });
+   advisorReports.consume(signals);
    await reviewFundSettlements();
   });
   const tradingWatch=process.env.CHIVES_TRADING_GUARD?new TradingWatch(process.env.CHIVES_TRADING_GUARD,{
@@ -2397,6 +2402,14 @@ export function createApp(options: CreateAppOptions): ChivesApp {
   }
   let memoryLaunch:ReturnType<typeof beginMemoryRefresh>|undefined;
   const archiveTask=registry.get('advisor')?.factory_tasks?.includes('customer_archive_daily');
+  // Keep the archive's two stages independent. A slow interview must not block the close queue.
+  const archiveEstimates=new BackgroundService(config.repoRoot,'portfolio-estimates',60_000,async()=>{
+    try{await portfolioEstimates.tick();}
+    catch(error){
+      recordRun(store,'archive','ceo-daily',{at:now().toISOString(),title:'测算队列未完成',detail:'未读到持仓、自选股或测算记录，等待重试。'});
+      throw error;
+    }
+  });
   reviewer.migrateStyleCards();
   if (options.startSchedulers ?? config.port !== 0) {
     routines.start();
@@ -2569,10 +2582,26 @@ export function createApp(options: CreateAppOptions): ChivesApp {
       portfolio:()=>preferences(store).portfolioAccess,ledger:liveLedger,watchlist:()=>watchlist.read(),news:marketNews,
       wave:()=>{if(!center.active().mcp.includes('strategy'))return undefined;const day=waves.dates().find(d=>d<=desk.closedDates(now()).at(-1)!);return day?waves.published(day):undefined;},
       boards:async()=>opportunityBoards.evidence()});
-  const advisorDaily = new AdvisorDaily(store,now,marketNews);
+  const advisorDaily = new AdvisorDaily(store,now,marketNews,day=>desk.dates.includes(day));
+  const advisorReports=new AdvisorReports({store,bus,notifications,now,calendar:()=>desk.dates,news:marketNews,
+    market:async()=>{
+      const response=await dashboard.market();
+      return response.status===200?response.body as import('./api/protocol.js').MarketDashboardDto:undefined;
+    },
+    funds:()=>new Map(Array.from(accounts).flatMap(([id,account])=>{
+      if(account.trashed||(!account.active&&(account.usageIdentity().id||!localFunds.has(id))))return [];
+      return [[id,{name:registry.nameFor(id),account,selection:()=>{
+        const spec=localFunds.get(id)?.strategy??catalog.find(row=>row.botId===id);
+        if(!spec)throw Error('找不到本机策略');
+        const report=account.workbenchSelection();
+        const {context,observation}=workbenches.read(account,spec,report);
+        return workbenchRows(report,archiveReader(account,spec),new URLSearchParams('brief=1'),observation,context);
+      }}] as const];
+    })),
+  });
   const inspiration=new ThinkingEngine({
     roster:()=>registry.active().filter(b=>b.id==='advisor'),
-    advisorHourly:!!registry.get('advisor'),
+    advisorHourly:!!registry.get('advisor'),tradingDay:day=>desk.dates.includes(day),
     allowed:(id,group,key)=>{
       const bot=registry.get(id);
       if(!bot)return false;
@@ -2580,7 +2609,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
       return capabilityGroups.some(g=>g===group&&resources[g].includes(key));
     },cache:joinPath(publicData,'mechanical-cache'),daily:waves.daily,
     repo:config.repoRoot,store,bus,notifications,now,
-    active:id=>{const p=readProactiveSettings(store);return controls.allowed('suggestions')&&!closingServices&&registry.isHired(id)&&customBots.permits(id,'proactive')&&mayReadUser(id)&&p.enabled&&p.autoAnalysis&&!p.observeOnly&&!store.tasks.findRunning(id);},
+    active:id=>{const p=readProactiveSettings(store);return !closingServices&&registry.isHired(id)&&customBots.permits(id,'proactive')&&mayReadUser(id)&&p.autoAnalysis&&!p.observeOnly&&!store.tasks.findRunning(id);},
     persona:id=>operatingRole(id,'调研分析与反证')??registry.roleText(id),
     brief:async(bot,at)=>{
       const result = await advisorBrief(bot,at);
@@ -2599,8 +2628,16 @@ export function createApp(options: CreateAppOptions): ChivesApp {
   });
   const inspirationService=new BackgroundService(config.repoRoot,'proactive-reasoning',60000,async()=>{
     const settings=readProactiveSettings(store);
-    if(registry.isHired('advisor')&&settings.enabled&&settings.autoAnalysis&&!settings.observeOnly)await advisorDaily.tick(controls.allowed);
-    if(controls.allowed('suggestions'))await inspiration.tick();
+    if(registry.isHired('advisor')&&settings.enabled&&settings.autoAnalysis&&!settings.observeOnly){
+      try{await advisorDaily.tick(controls.allowed);}catch{
+        recordRun(store,'advisor-service',localTime(now()).slice(11)<'09:00'?'morning':'review',
+          {at:now().toISOString(),title:'执行未完成',detail:'公开资料或本机记录暂时不可读，等待重试。'});
+      }
+    }
+    if(registry.isHired('advisor')){
+      try{await advisorReports.tick();}catch{advisorReports.failure();}
+      await inspiration.tick();
+    }
   });
   const ledgerKey=(id:string)=>'fund.hub.ledger/'+remoteMarket?.ownerId+'/'+id;
   const eligibleLedger=(id:string)=>{
@@ -5673,7 +5710,8 @@ export function createApp(options: CreateAppOptions): ChivesApp {
         return;
       }
 
-      if (path === '/api/settings/tasks' && method === 'GET') {
+      const taskLog=/^\/api\/settings\/tasks\/(routine|watch|technical|archive|advisor-service|fund-review)\/([^/]+)\/logs$/.exec(path);
+      if ((path === '/api/settings/tasks'||taskLog) && method === 'GET') {
         const identity = (id: string) => {
           const saved = store.bots.get(id);
           const bot = registry.get(id);
@@ -5702,12 +5740,16 @@ export function createApp(options: CreateAppOptions): ChivesApp {
         const stats=inspiration.status();
         const advisorTasks=registry.get('advisor')?[
           {id:'morning',title:'盘前信息准备',conditionText:'每日 08:30 · 静默准备公开市场与个股资料',lastRunAt:advisorDaily.last('advisor.daily.brief')?.at},
-          {id:'suggestions',title:'整点请示及建议',conditionText:'每日 09:00–18:00 · 每小时最多一条',state:stats.error||`今日已提交 ${stats.sent} 条`},
-          {id:'estimates',title:'持仓与自选股测算',conditionText:'交易日收盘数据就绪后 · 后台测算',state:estimateService.state==='error'?'测算服务异常':auto?'等待或处理测算队列':'自动测算已暂停'},
           {id:'review',title:'服务复盘',conditionText:'每日 18:30 · 静默登记建议与待跟进状态',lastRunAt:advisorDaily.last('advisor.daily.review')?.at},
         ].filter(task=>!controls.read(task.id).deleted).map(task=>({...task,...advisorIdentity,kind:'advisor-service',botId:'advisor',
           ...controls.read(task.id),enabled:controls.read(task.id).enabled!==false,
           conditionText:task.conditionText+(controls.read(task.id).weekdaysOnly?' · 仅周一至周五':'')+(auto?'':' · 主动服务已暂停'),createdAt:advisorDaily.last('advisor.daily.brief')?.at??new Date(0).toISOString()})):[];
+        const lastAdvice=store.db.prepare("SELECT at FROM inspiration_log WHERE bot='advisor' ORDER BY at DESC LIMIT 1").get();
+        const fixedAdvice=registry.get('advisor')?[{...advisorIdentity,kind:'advisor-service',botId:'advisor',
+          id:'suggestions',enabled:true,...(lastAdvice?{lastRunAt:lastAdvice.at}:{}),title:'请示与建议',createdAt:new Date(0).toISOString(),
+          conditionText:'始终开启 · 盘前分析、交易时段整点建议、模拟成交即时通知、盘后总结',
+          state:stats.error||(!proactive.autoAnalysis||proactive.observeOnly?'自动分析权限已暂停，仍汇报模拟成交和盘前盘后情况':
+            !mayReadUser('advisor')?'整点建议等待用户数据库权限':`今日已提交 ${stats.sent} 条整点建议`)}]:[];
         const reviews=Array.from(localFunds).flatMap(([id,fund])=>{
           const pref=reviewSettings(fund);
           if(pref.deleted||accounts.get(id)?.trashed)return [];
@@ -5720,8 +5762,20 @@ export function createApp(options: CreateAppOptions): ChivesApp {
             enabled:pref.enabled!==false,title:pref.title??'每周策略复盘',createdAt:fund.identity.installedAt,
             conditionText:timing+' · '+(reviewEnabled(fund)?status:'已暂停')+(fund.identity.market?.rights.modify===false?' · 仅复盘':' · 验证通过后换版'),lastRunAt:last?.at}];
         });
-        sendJson(response, 200, [...planned,...conditional,...technicalTasks,...advisorTasks,...reviews,
-          ...(archiveTask?[{...archiveMemory.status(),...advisorIdentity}]:[])].sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id)));
+        const rows=[...planned,...conditional,...technicalTasks,...advisorTasks,...fixedAdvice,...reviews,
+          ...(archiveTask?[{...archiveMemory.status(),...advisorIdentity,
+            estimateState:archiveEstimates.state==='error'?'测算队列异常':!proactive.autoAnalysis||proactive.observeOnly?'自动测算等待自动分析权限':
+              !preferences(store).portfolioAccess?'目前只测算自选股，持仓读取未授权':'交易日收盘后自动测算合理股价和后市表现'}]:[])]
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id));
+        if(taskLog){
+          if(fromPublicGateway(request)||request.headers['x-chives-public-auth']||request.headers['x-chives-market-origin'])
+            throw new AppError(403,'local_only','执行日志仅在本机可读。');
+          const kind=taskLog[1]!,id=decodeSegment(taskLog[2]!);
+          if(!rows.some(r=>r.kind===kind&&r.id===id))throw new AppError(404,'task_not_found','找不到这条任务。');
+          response.setHeader('Cache-Control','no-store');
+          sendJson(response,200,taskLogs(store,config.dataDir,kind,id,()=>portfolioEstimates.latestAutomatic()));return;
+        }
+        sendJson(response,200,rows);
         return;
       }
 
@@ -5852,7 +5906,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
       if(path==='/api/settings/reasoning'){
         if(method!=='GET'){methodNotAllowed(response,'GET');return;}
         const p=readProactiveSettings(store);
-        sendJson(response,200,{...inspiration.status(),enabled:p.enabled&&p.autoAnalysis&&!p.observeOnly});return;
+        sendJson(response,200,{...inspiration.status(),enabled:p.autoAnalysis&&!p.observeOnly});return;
       }
       const canRestartWorkbench = Boolean(restartRequestFile) &&
         request.headers['x-chives-public-auth'] === undefined &&
@@ -5882,7 +5936,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
           return;
         }
         const prefs=readProactiveSettings(store),stats=inspiration.status();
-        const enabled=prefs.enabled&&prefs.autoAnalysis&&!prefs.observeOnly;
+        const enabled=prefs.autoAnalysis&&!prefs.observeOnly;
         const condition=conditionFeed.status();
         let journal:ReturnType<SignalHub['status']>|undefined;
         try{journal=signals.status();}
@@ -5932,7 +5986,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
           collaboration:{process:delegations.running?'running':'not_started',description:'组织跨岗位研究，跟踪成果读回与验收。点击查看今日协作。'},
           reasoning:{
             process:inspirationService.state==='running'&&!enabled?'inactive':inspirationService.state,
-            description:`总顾问每日 09:00–18:00 按小时研究并审核请示及建议。研究中 ${stats.researching}，待提交 ${stats.queued}。今日调用工具 ${stats.tools} 次，已提交 ${stats.sent} 条。${stats.error}`
+            description:`总顾问在交易时段整点研究并审核建议，另报盘前、成交与盘后情况。研究中 ${stats.researching}，待提交 ${stats.queued}。今日调用工具 ${stats.tools} 次，已提交 ${stats.sent} 条。${stats.error}`
           }},
         );
         return;
@@ -6888,14 +6942,13 @@ export function createApp(options: CreateAppOptions): ChivesApp {
 
   if (options.startSchedulers ?? config.port !== 0) {
     server.once('listening', () => {
-      if(archiveTask)archiveMemory.start();
+      if(archiveTask)archiveMemory.start(archiveEstimates);
       // Independent of data-sync: a stalled sync must not hide an overdue close.
       deskWatch=setInterval(()=>{void prepareWorkbenches();},60_000);
       deskWatch.unref();
       void prepareWorkbenches();
       dataSync.start();
       if(ideasEnabled&&market&&process.env.CHIVES_DISABLE_IDEA_WATCH!=="1")watchService.start(45000);
-      estimateService.start(5_000);
       boardSchedule.start(5_000);
       waveSchedule.start(15_000);
       managerSchedule.start(16_000);
@@ -7029,11 +7082,10 @@ export function createApp(options: CreateAppOptions): ChivesApp {
     await Promise.all([waveSchedule.stop(),managerSchedule.stop()]);
     await boardSchedule.stop();await opportunityBoards.stop();
     await watchService.stop();
-    await estimateService.stop();
+    await archiveMemory.stop();
     await portfolioEstimates.stop();
     await Promise.all([doctor.stop(), dataSync.stop(), updateService.stop(),inspirationService.stop()]);
     for(const prediction of predictions.values())prediction.abort();
-    archiveMemory?.stop();
     while(inFlight.size)await new Promise(resolve=>setTimeout(resolve,25));
     sse.closeAll();
     routines.stop();

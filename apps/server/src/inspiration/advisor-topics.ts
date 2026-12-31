@@ -24,9 +24,11 @@ export const advisorTopics = [
   ['review', '待补研究依据', '未完成事项出现新证据或新的可执行验证办法。'],
 ] as const;
 
-export function advisorHour(at: Date): number | undefined {
-  const hour = new Date(+at + 8 * 3600_000).getUTCHours();
-  return hour >= 9 && hour <= 18 ? hour : undefined;
+export const advisorHours=[10,11,13,14];
+export function advisorHour(at: Date,tradingDay?:(day:string)=>boolean): number | undefined {
+  const local=new Date(+at+8*3600_000),hour=local.getUTCHours();
+  const open=tradingDay?tradingDay(local.toISOString().slice(0,10)):![0,6].includes(local.getUTCDay());
+  return open&&advisorHours.includes(hour)&&(hour!==11||local.getUTCMinutes()<30)?hour:undefined;
 }
 
 export const advisorFocus = [

@@ -1,3 +1,4 @@
+import {TaskLogs} from './TaskLogs';
 import {useEffect,useState} from 'react';
 import {describeRule,ops} from './IdeaRule';
 import type {Rule} from './IdeaTrial';
@@ -17,6 +18,7 @@ function noteText(n:Watch['notes'][number],r:Rule){
  }catch{return '旧记录缺少可读的指标明细';}
 }
 export function IdeaWatches({trial}:{trial?:string}){
+ const [log,openLog]=useState<Watch|null>(null);
  const [items,set]=useState<Watch[]>([]);
  const [busy,wait]=useState(false);
  const [error,notice]=useState('');
@@ -32,7 +34,9 @@ export function IdeaWatches({trial}:{trial?:string}){
  {trial&&!items.length&&<button disabled={busy} onClick={()=>void send('follow',{trial})}>下次出现告诉我</button>}
  {trial&&<p>收盘后在本机任务管理中记录，暂停期间跳过新信号，恢复后按原到期日补记已有信号的结果。不向外发送。更改规则请另做试算。</p>}
  {error&&<p role="alert">{error}</p>}
- {items.map(w=><details key={w.watch} style={{marginBlock:12,padding:16,borderRadius:12,border:'1px solid #8885'}}>
+ {!trial&&!!items.length&&<strong>观点跟踪</strong>}
+ {log&&<TaskLogs title={log.label} entries={log.notes.map(n=>({at:n.day,title:n.code+' '+n.kind,detail:noteText(n,log.rule)}))} close={()=>openLog(null)}/>}
+ {items.map(w=><div key={w.watch} className="idea-watch-row"><details style={{flex:1,minWidth:0,marginBlock:12,padding:16,borderRadius:12,border:'1px solid #8885'}}>
   <summary style={{cursor:'pointer'}}>{w.label} · {w.enabled?'跟踪中':'已暂停'} · 截至 {w.cursor} · {w.notes.length} 条近期记录</summary>
   <p><button disabled={busy} onClick={()=>void send('watchEdit',{watch:w.watch,label:w.label,enabled:!w.enabled})}>{w.enabled?'暂停':'继续'}</button>{' '}
   <button disabled={busy} onClick={()=>{const label=window.prompt('任务名称',w.label)?.trim();if(label)void send('watchEdit',{watch:w.watch,label,enabled:!!w.enabled});}}>编辑名称</button>{' '}
@@ -40,6 +44,6 @@ export function IdeaWatches({trial}:{trial?:string}){
   <p>固定条件 · {describeRule(w)}</p>
   <button disabled={busy} onClick={()=>void send('watchList')}>刷新跟踪记录</button>
   {w.notes.map((n,i)=><p key={i}>{n.day}&#x3000;{n.code}&#x3000;<b>{n.kind}</b>&#x3000;{noteText(n,w.rule)}</p>)}
- </details>)}
+ </details>{!trial&&<button type="button" aria-label={'查看日志 '+w.label} onClick={()=>openLog(w)}>日志</button>}</div>)}
  </section>;
 }

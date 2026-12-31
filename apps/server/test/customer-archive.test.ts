@@ -123,7 +123,8 @@ it('publishes a fund manager proposal only when the customer confirms it in the 
 it('reuses a live archive, sends changed files, and refreshes after resume or context pressure',async()=>{
   const dir=temp(),driver:HarnessDriver=new FakeDriver();
   const prompts:string[]=[];
-  let live=false,used=100,size=10000;
+  let live=false,used=100;
+  const size=10000;
   let reply="收到。";
   driver.ensureSession=async(_bot,_task,options)=>{
     if(live)options?.onLiveSession?.();
@@ -374,8 +375,19 @@ it('persists individual service edits, pause and deletion across restarts',async
     const url='http://127.0.0.1:'+(app.server.address() as AddressInfo).port+'/api/settings/tasks';
     const list=async()=> (await fetch(url).then(r=>r.json())).filter((r:{kind:string})=>r.kind==='advisor-service');
     if(initial){
-      expect(await list()).toHaveLength(4);
+      app.store.settings.set('advisor.task.suggestions',{enabled:false,deleted:true,title:'旧名'});
+      app.store.settings.set('advisor.task.estimates',{enabled:false,deleted:true});
+      expect(await list()).toHaveLength(3);
+      for(const id of ['estimates','suggestions']){
+        const target=url+'/advisor-service/'+id;
+        for(const method of ['PATCH','DELETE']){
+          const r=await fetch(target,{method,headers:header,...(method==='PATCH'?{body:'{"title":"旧名","enabled":false}'}:{})});
+          expect(r.status).toBe(403);
+        }
+        expect((await fetch(target+'/logs')).status).toBe(id==='estimates'?404:200);
+      }
       for(const {id} of await list()){
+       if(id==='suggestions')continue;
        const target=url+'/advisor-service/'+id;
        for(const patch of [{enabled:false},{title:'任务'+id,weekdaysOnly:true},{enabled:true}]){
          expect((await fetch(target,{method:'PATCH',headers:header,body:JSON.stringify(patch)})).status).toBe(200);
@@ -384,7 +396,10 @@ it('persists individual service edits, pause and deletion across restarts',async
        expect((await fetch(target,{method:'DELETE',headers:header})).status).toBe(200);
       }
     }
-    expect(await list()).toHaveLength(0);
+    expect(await list()).toMatchObject([{id:'suggestions',enabled:true,title:'请示与建议'}]);
+    const archive=await fetch(url+'/archive/ceo-daily/logs');
+    expect(archive.headers.get('cache-control')).toContain('no-store');
+    expect(await archive.json()).toEqual([]);
    }finally{await new Promise<void>(r=>app.server.close(()=>r()));await app.close();}
   }
  }finally{rmSync(dir,{recursive:true,force:true});}

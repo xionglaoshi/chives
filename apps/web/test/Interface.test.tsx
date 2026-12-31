@@ -69,3 +69,36 @@ it('keeps manual anchors intact after searching question titles',async()=>{
   expect(screen.queryByText('备份')).toBeNull();
   expect(screen.getByText('绑定').getAttribute('href')).toContain('manual.html#help-1');
 });
+
+it('groups tasks by type, temporarily reveals matches and opens read-only logs on demand',async()=>{
+  const proto=HTMLDialogElement.prototype;
+  const old=[proto.showModal,proto.close];
+  proto.showModal=function(){this.open=true;};
+  proto.close=function(){this.open=false;};
+  try{
+    const base={botId:'advisor',botName:'总顾问',canEnable:true,enabled:true,conditionText:'说明'};
+    const tasks=[{...base,kind:'technical',id:'a',title:'盯盘样例',sources:[]},
+      {...base,kind:'fund-review',id:'b',title:'自定义复盘名'},
+      {...base,kind:'advisor-service',id:'suggestions',title:'请示与建议'},
+      {...base,kind:'archive',id:'ceo-daily',title:'每日客户档案整理'}];
+    const request=vi.fn(async(input:RequestInfo|URL)=>jsonResponse(String(input).endsWith('/logs')?
+      [{at:'2026-12-31T01:00:00Z',title:'盘前分析',detail:'等待卖出 3 只'}]:String(input).endsWith('/settings/tasks')?tasks:{items:[]}));
+    vi.stubGlobal('fetch',request);
+    const {container}=render(<TaskManagement/>);
+    await screen.findByText(/总顾问：请示与建议/);
+    expect(Array.from(container.querySelectorAll('.routine-manager__heading')).map(b=>b.textContent?.trim())).toEqual(['总顾问常驻任务 2','每周策略复盘 1','盯盘任务 1']);
+    expect(screen.queryByText(/自定义复盘名/)).toBeNull();
+    expect(screen.getAllByRole('switch').every(t=>(t as HTMLInputElement).disabled)).toBe(true);
+    expect(screen.queryByRole('button',{name:/编辑/})).toBeNull();
+    fireEvent.change(screen.getByLabelText('搜索任务'),{target:{value:'自定义复盘名'}});
+    expect(screen.getByText(/总顾问：自定义复盘名/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('搜索任务'),{target:{value:''}});
+    expect(screen.queryByText(/自定义复盘名/)).toBeNull();
+    expect(request.mock.calls.some(([u])=>String(u).endsWith('/logs'))).toBe(false);
+    fireEvent.click(screen.getByRole('button',{name:/查看日志 总顾问：请示与建议/}));
+    fireEvent.click(await screen.findByText(/盘前分析/));
+    expect(await screen.findByText('等待卖出 3 只')).toBeTruthy();
+    fireEvent.click(screen.getByText('关闭'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  }finally{cleanup();[proto.showModal,proto.close]=old as [typeof proto.showModal,typeof proto.close];}
+});

@@ -1,3 +1,4 @@
+import {AwaitingClose} from './portfolio-evidence.js';
 import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {z} from 'zod';
@@ -15,7 +16,7 @@ export const valueAnswer=z.object({...common,low:z.number().finite().positive().
   .refine(v=>v.low===null?v.high===null:v.high!==null&&v.high>=v.low,{message:'合理股价区间无效'});
 export const outlookAnswer=z.object({...common,score:z.number().int().min(-5).max(5).nullable()});
 const result=z.object({asOf:day,at:z.string(),bot:z.enum(['advisor','analyst','mmo','trader']).transform(bot => bot === 'trader' ? 'mmo' : bot),basis:reason,low:z.number().nullable().optional(),high:z.number().nullable().optional(),score:z.number().nullable().optional()});
-const job=z.object({day,stage:z.enum(['queued','working','done','error']),automatic:z.boolean(),attempts:z.number().int(),at:z.string(),error:z.string().optional(),last:result.optional()});
+const job=z.object({day,stage:z.enum(['queued','working','done','error']),automatic:z.boolean(),attempts:z.number().int(),waitingClose:z.boolean().optional(),at:z.string(),error:z.string().optional(),last:result.optional()});
 const row=z.object({value:job.optional(),outlook:job.optional()});
 const ledger=z.object({version:z.literal(1),stocks:z.record(z.string(),row)});
 type Job=z.infer<typeof job>;
@@ -23,6 +24,7 @@ type Ledger=z.infer<typeof ledger>;
 interface Options {
   data:string;now:()=>Date;closedDay:(at:Date)=>string|undefined;autoAllowed:()=>boolean;
   members:()=>Promise<Stock[]>;permitted:(kind:EstimateKind)=>boolean;
+  onResult?:(row:import('../api/protocol.js').TaskLogDto)=>void;
   calculate:(stock:Stock,kind:EstimateKind,day:string)=>Promise<unknown>;
 }
 const valid=(code:string)=>/^\d{6}\.(SH|SZ|BJ)$/.test(code);
@@ -43,7 +45,7 @@ export class PortfolioEstimates {
   private save(){writePrivateJson(this.file,this.read());}
   view(code:string){
     const r=this.read().stocks[code];if(!r)return null;
-    const meta=(j:Job|undefined)=>j?{state:j.stage,day:j.day,asOf:j.last?.asOf,measuredAt:j.last?.at,basis:j.last?.basis,error:j.error}:null;
+    const meta=(j:Job|undefined)=>j?{state:j.waitingClose&&j.day===shanghaiDayKey(this.o.now())?'waiting':j.stage,day:j.day,asOf:j.last?.asOf,measuredAt:j.last?.at,basis:j.last?.basis,error:j.error}:null;
     return {low:r.value?.last?.low??null,high:r.value?.last?.high??null,score:r.outlook?.last?.score??null,value:meta(r.value),outlook:meta(r.outlook)};
   }
   forget(code:string){if(this.read().stocks[code]){delete this.read().stocks[code];this.save();}}
@@ -91,9 +93,29 @@ export class PortfolioEstimates {
         if(this.read().stocks[code]?.[k]!==j)continue;
         if(j.last&&(('low' in v&&v.low===null&&j.last.low!=null)||('score' in v&&v.score===null&&j.last.score!=null)))throw Error('本期依据不足，保留上次结果。'+v.basis);
         j.last={...v,at:this.o.now().toISOString(),bot:estimateRoles[k]};j.stage='done';delete j.error;
-      }catch(e){j.stage='error';j.error=e instanceof z.ZodError?'岗位输出未通过校验，可重试。':String(e instanceof Error?e.message:'测算失败，请重试。').slice(0,180);}
+      }catch(e){
+        // Data availability is checked before dispatch. A late close cannot consume a model retry.
+        if(j.automatic&&e instanceof AwaitingClose){j.waitingClose=true;j.attempts=Math.max(0,j.attempts-1);}
+        j.stage='error';j.error=e instanceof z.ZodError?'岗位输出未通过校验，可重试。':String(e instanceof Error?e.message:'测算失败，请重试。').slice(0,180);}
       j.at=this.o.now().toISOString();this.save();
+      if(j.automatic&&this.read().stocks[code]?.[k]===j){
+        this.o.onResult?.(this.receipt(code,k,j));
+      }
     }
+  }
+  private receipt(code:string,k:EstimateKind,j:Job){
+    const v=j.last;
+    const value=k==='value'?(v?.low==null?'区间待核':v.low+'–'+v.high+' 元'):(v?.score==null?'评分待核':'评分 '+v.score);
+    const name=code+' · '+(k==='value'?'合理股价':'后市预测');
+    if(j.waitingClose)return {at:j.at,title:name+' · 等待收盘行情',detail:j.day+' · '+j.error+' 当日每 15 分钟复查，未调用模型。'};
+    return {at:j.at,title:name+(j.stage==='error'?' · 失败':''),
+      detail:j.day+' · 第 '+j.attempts+' 次 · '+(j.stage==='error'?(j.error??'测算失败'):value+'\n'+v?.basis)};
+  }
+  latestAutomatic(){
+    return Object.entries(this.read().stocks).flatMap(([code,items])=>estimateKinds.flatMap(k=>{
+      const job=items[k];
+      return job?.automatic&&(job.stage==='done'||job.stage==='error')?[this.receipt(code,k,job)]:[];
+    }));
   }
   async idle(){await Promise.all(this.workers.values());}
   async stop(){this.stopped=true;await this.idle();}

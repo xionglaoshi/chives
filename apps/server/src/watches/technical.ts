@@ -1,3 +1,4 @@
+import { recordRun } from '../settings/task-logs.js';
 import { randomUUID } from 'node:crypto';
 import { AppError } from '../errors.js';
 import type { Store } from '../store/index.js';
@@ -149,9 +150,14 @@ export class TechnicalWatches{
     const prior=this.row(code)!;
     if(prior.checked_at&&at.getTime()-Date.parse(prior.checked_at)<(recoveryClose===undefined?50_000:5*60_000))return;
     let stage:keyof typeof checkFailure='fetch';
+    const log=(state:string,bar:string|null)=>{
+      if(state!==prior.state||bar!==prior.bar_time)recordRun(this.o.store,'technical',code,
+        {at:at.toISOString(),title:'行情检查 · '+state,detail:code+(bar?' · 最近 K 线 '+bar:' · 尚无有效 K 线')});
+    };
     const status=(value:string)=>{
       stage='persist';
       this.db.prepare('UPDATE technical_watches SET checked_at=?,state=? WHERE code=?').run(at.toISOString(),value,code);
+      log(value,prior.bar_time);
     };
     try{
       const source=await this.o.bars(code);
@@ -186,6 +192,7 @@ export class TechnicalWatches{
       transaction(this.db,()=>{
         this.db.prepare('UPDATE technical_watches SET bar_time=?,checked_at=?,state=? WHERE code=?')
           .run(last.time,at.toISOString(),ready,code);
+        log(ready,last.time);
         // A new subscription starts at the current market state; never replay a past crossover.
         if(!freshCrossing || stamp(last)<Date.parse(current.created_at))return;
         this.record(code,last.time,last.close,'5分钟已收线',events,at,stamp(last)+(source.timeBasis==='start'?300_000:0),

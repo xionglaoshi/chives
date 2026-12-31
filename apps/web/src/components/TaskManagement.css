@@ -28,3 +28,25 @@
   background: color-mix(in srgb, var(--color-down) 10%, transparent);
 }
 .routine-manager__highlight-note { margin: 0 0 12px; }
+
+.routine-manager__group { margin-bottom:var(--ui-gap); }
+.desk-settings .routine-manager button.routine-manager__heading {
+  display:flex; align-items:center; gap:8px; background:transparent; border:0;
+  padding:6px 0; margin-bottom:4px; color:var(--color-text); font-weight:600;
+}
+.routine-manager__heading span,.task-logs time { font-size:13px; color:var(--color-text-muted); font-weight:400; }
+.desk-settings .routine-manager button.routine-manager__log { width:auto; white-space:nowrap; font-size:13px; }
+.routine-manager .idea-watch-row { display:flex; align-items:center; gap:12px; }
+html[data-font-size=large] .routine-manager .task-editor { width:min(580px,calc(90.9vw - 24px)); max-height:calc(90.9dvh - 24px); }
+html[data-font-size=large] .routine-manager .task-editor :is(form,.task-logs__body) { max-height:calc(90.9dvh - 26px); }
+.task-logs__body { display:flex; flex-direction:column; max-height:calc(100dvh - 26px); }
+.task-logs .task-editor__fields { gap:0; grid-template-columns:minmax(0,1fr); grid-auto-rows:max-content; }
+.task-logs details { border-top:1px solid var(--ui-rule); overflow-wrap:anywhere; }
+.task-logs summary { cursor:pointer; padding:12px 0; font-weight:550; }
+.task-logs time { font-variant-numeric:tabular-nums; margin-right:6px; }
+.task-logs footer { justify-content:flex-end; }
+@media(max-width:600px){
+  .task-logs time { display:inline-block; width:calc(100% - 28px); }
+}
+.task-logs .markdown { padding-bottom:12px; }
+.task-logs .markdown p { white-space:pre-line; }

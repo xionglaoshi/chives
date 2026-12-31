@@ -4,7 +4,17 @@ import { useEffect, useRef, useState } from 'react';
 import type { ManagedTaskDto } from '@chives/server/protocol';
 import { fetchManagedTasks, changeManagedTask } from '../api/client';
 import { BotAvatar } from '../brand/BotAvatar';
+import {TaskLogs} from './TaskLogs';
 import './TaskManagement.css';
+
+const fixed=(task:ManagedTaskDto)=>task.kind==='archive'||task.kind==='advisor-service'&&task.id==='suggestions';
+const groups=['总顾问常驻任务','其他定时任务','每周策略复盘','盯盘任务'] as const;
+function group(task:ManagedTaskDto){
+  if(fixed(task))return groups[0];
+  if(task.kind==='fund-review')return groups[2];
+  if(task.kind==='watch'||task.kind==='technical')return groups[3];
+  return groups[1];
+}
 
 type Condition = Record<string, unknown>;
 type WatchTask = Extract<ManagedTaskDto, { kind: 'watch' }>;
@@ -143,10 +153,19 @@ function TaskEditor({ task, close, save, busy, error }: {
   const [rules, setRules] = useState<WatchTask['rules']>(task.kind === 'watch'
     ? task.rules : { when: [], giveUp: [], market: [], match: 'any' });
   useEffect(() => { const element = dialog.current; element?.showModal(); return () => element?.close(); }, []);
-  if(task.kind==='archive')return <dialog ref={dialog} className="task-editor" aria-labelledby="archive-title" onCancel={close}>
-    <h3 id="archive-title">{task.botName} · {task.title}</h3><p>{task.conditionText}</p>
-    <p>检查持仓、关注和各岗位对话，更新用户属性、近期事项、长期档案与岗位记忆。</p>
-    <p>已整理至 {task.through??'尚无完成记录'} · {task.state}</p><button onClick={close}>完成</button>
+  if(task.kind==='archive'||task.kind==='advisor-service'&&fixed(task))return <dialog ref={dialog} className="task-editor" aria-labelledby="archive-title" onCancel={close}>
+    <header><h3 id="archive-title">{task.botName} · {task.title}</h3><p>{task.conditionText}</p></header>
+    <div className="task-editor__fields">
+      {task.kind==='archive'?<>
+        <p>按日整理对话和已获授权的行为记录，核对记忆与客户属性。离线日期依次补齐。</p>
+        <p>已整理至 {task.through??'尚无完成记录'} · {task.state}</p><p>{task.estimateState}</p>
+      </>:<>
+        <p>交易日 09:00 起汇报大盘关注点和各基金的买卖计划。10、11、13、14 点研究请示及建议，审核通过才发送。</p>
+        <p>基金模拟成交后逐笔通知。15:10 起汇总大盘、各基金交易、净值及盈亏，未结算时等到 15:30，补齐后再报。</p>
+        <p>{task.state}</p>
+      </>}
+      <p>常驻任务，不能关闭、修改或删除。资料访问、模型和提醒仍遵循相应权限。</p>
+    </div><footer><button type="button" onClick={close}>关闭</button></footer>
   </dialog>;
   return <dialog ref={dialog} className="task-editor" aria-labelledby="task-editor-title"
     onCancel={event => { event.preventDefault(); if (!busy) close(); }}>
@@ -195,6 +214,9 @@ export function TaskManagement({onSaved}: {onSaved?: () => void} = {}) {
   const focusedBot = new URLSearchParams(window.location.hash.split('?')[1]).get('bot');
   const firstHighlighted = useRef<HTMLLIElement>(null);
   const [rows, setRows] = useState<ManagedTaskDto[] | null>(null);
+  const [logging,log]=useState<ManagedTaskDto|null>(null);
+  const [expanded,expand]=useState<Record<string,boolean>>({});
+  const [overrides,setOverrides]=useState<Record<string,boolean>>({});
   const [editing, setEditing] = useState<ManagedTaskDto | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
@@ -220,11 +242,13 @@ export function TaskManagement({onSaved}: {onSaved?: () => void} = {}) {
   const [query,search]=useState('');
   const [filter,select]=useState<'all'|'on'|'off'>('all');
   const term=query.trim().toLowerCase();
+  useEffect(()=>setOverrides({}),[term,filter,focusedBot]);
   const found=(rows??[]).filter(task=>!term||
-    [task.botName,task.title,taskCondition(task)].join(' ').toLowerCase().includes(term));
+    [group(task),task.botName,task.title,taskCondition(task)].join(' ').toLowerCase().includes(term));
   const countOn=found.filter(task=>task.enabled).length;
   const filtered=filter==='all'?found:found.filter(task=>task.enabled===(filter==='on'));
-  const firstMatch = focusedBot ? filtered.find(task => task.botId === focusedBot) : undefined;
+  const sections=groups.map(name=>({name,tasks:filtered.filter(t=>group(t)===name)}));
+  const firstMatch = focusedBot ? sections.flatMap(s=>s.tasks).find(task => task.botId === focusedBot) : undefined;
   useEffect(() => {
     if (firstMatch) firstHighlighted.current?.scrollIntoView({ block: 'nearest' });
   }, [firstMatch?.id, focusedBot]);
@@ -241,7 +265,6 @@ export function TaskManagement({onSaved}: {onSaved?: () => void} = {}) {
   }
 
   return <div className="routine-manager">
-    {ideasEnabled&&<IdeaWatches/>}
     {!editing && error && <p role="alert">{error} <button disabled={pending} onClick={() => {
       setError(''); void fetchManagedTasks().then(setRows).catch(error => setError(String(error.message)));
     }}>重试读取</button></p>}
@@ -259,7 +282,20 @@ export function TaskManagement({onSaved}: {onSaved?: () => void} = {}) {
           </button>)}
       </div>
     </div>}
-    {rows && (filtered.length ? <ul aria-label="所有任务" className="routine-manager__list">{filtered.map(task => {
+    {ideasEnabled&&<IdeaWatches/>}
+    {rows && (filtered.length ? sections.map(({name,tasks})=>{
+      if(!tasks.length)return null;
+      const focus=tasks.some(t=>t.botId===focusedBot);
+      const temporary=!!term||filter!=='all'||focus;
+      const open=temporary?(overrides[name]??true):(expanded[name]??(name===groups[0]||name===groups[1]));
+      return <section className="routine-manager__group" key={name}>
+        <button type="button" className="routine-manager__heading" aria-expanded={open}
+          onClick={()=>(temporary?setOverrides:expand)(old=>({...old,[name]:!open}))}>
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+            <path d={open?'m3 6 5 5 5-5':'m6 3 5 5-5 5'}/>
+          </svg>{name} <span>{tasks.length}</span>
+        </button>
+        {open&&<ul aria-label={name} className="routine-manager__list">{tasks.map(task => {
       const title = `${task.botName}：${task.title}`;
       const condition = taskCondition(task);
       return <li key={`${task.kind}:${task.id}`}
@@ -270,15 +306,18 @@ export function TaskManagement({onSaved}: {onSaved?: () => void} = {}) {
           <div className="routine-manager__meta">{condition}{!task.canEnable && ' · Bot 未在岗'}</div></div>
         <div className="routine-manager__controls">
           <input type="checkbox" role="switch" aria-label={`启用 ${title}`} checked={task.enabled}
-            title={task.kind==='archive' ? '出厂任务，始终启用' : !task.canEnable && !task.enabled ? '请先聘用对应 Bot' : undefined}
-            disabled={pending || task.kind==='archive' || (!task.canEnable && !task.enabled)} onChange={event => void change(task, {enabled:event.currentTarget.checked})}/>
-          <button type="button" className="routine-manager__edit" aria-label={task.kind==='archive'?'查看 '+title:'编辑 '+title} title={task.kind==='archive'?'查看任务':'编辑任务'}
+            title={fixed(task) ? '出厂任务，始终启用' : !task.canEnable && !task.enabled ? '请先聘用对应 Bot' : undefined}
+            disabled={pending || fixed(task) || (!task.canEnable && !task.enabled)} onChange={event => void change(task, {enabled:event.currentTarget.checked})}/>
+          <button type="button" className="routine-manager__edit" aria-label={fixed(task)?'查看 '+title:'编辑 '+title} title={fixed(task)?'查看任务':'编辑任务'}
             disabled={pending} onClick={() => {setError('');setEditing(task);}}>
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="m5 15-1 5 5-1L20 8l-4-4L5 15Zm9-9 4 4"/></svg>
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">{fixed(task)?<><circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10v2"/></>:<path d="m5 15-1 5 5-1L20 8l-4-4L5 15Zm9-9 4 4"/>}</svg>
           </button>
+          <button type="button" className="routine-manager__edit routine-manager__log" aria-label={'查看日志 '+title}
+            title="查看执行日志" onClick={()=>log(task)}>日志</button>
         </div>
       </li>;
-    })}</ul> : rows.length?<p role="status">没有匹配的任务。 <button type="button" onClick={()=>{search('');select('all');}}>清空筛选</button></p>:<p>还没有任务。</p>)}
+    })}</ul>}</section>;}) : rows.length?<p role="status">没有匹配的任务。 <button type="button" onClick={()=>{search('');select('all');}}>清空筛选</button></p>:<p>还没有任务。</p>)}
+    {logging&&<TaskLogs title={logging.botName+' · '+logging.title} task={logging} close={()=>log(null)}/>}
     {editing && <TaskEditor key={`${editing.kind}:${editing.id}`} task={editing} busy={pending} error={error}
       close={() => {setEditing(null);setError('');}} save={patch => void change(editing, patch)}/>}
   </div>;

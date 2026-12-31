@@ -499,6 +499,10 @@ export function fetchManagedTasks(signal?: AbortSignal): Promise<ManagedTaskDto[
   return request('/api/settings/tasks', signal ? { signal } : undefined);
 }
 
+export function fetchTaskLogs(task: Pick<ManagedTaskDto,'kind'|'id'>,signal:AbortSignal):Promise<import('@chives/server/protocol').TaskLogDto[]> {
+  return request(`/api/settings/tasks/${task.kind}/${encodeURIComponent(task.id)}/logs`,{signal});
+}
+
 export function changeManagedTask(task: Pick<ManagedTaskDto, 'kind' | 'id'>, patch?: Record<string, unknown>): Promise<{ ok: true }> {
   return request(`/api/settings/tasks/${task.kind}/${encodeURIComponent(task.id)}`,
     patch ? { method: 'PATCH', body: JSON.stringify(patch) } : { method: 'DELETE' });

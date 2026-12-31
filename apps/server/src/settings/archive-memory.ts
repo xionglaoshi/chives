@@ -1,3 +1,4 @@
+import {recordRun} from './task-logs.js';
 import {existsSync,readFileSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {join} from 'node:path';
@@ -30,15 +31,18 @@ export class ArchiveMemory {
   status(){
     const through=this.store.settings.get<string>(key+'through')??null;
     return {kind:'archive' as const,id:'ceo-daily',botId:'advisor',title:'每日客户档案整理',enabled:true,
-      conditionText:'总顾问出厂任务 · 每日启动或跨日后整理，离线日期按序补齐',state:!this.access().enabled?'等待用户数据库权限':this.busy?'整理中':this.store.settings.get<string>(key+'error')||(through===dateAt(this.now().getTime()-DAY)?'已完成，等待下一日':'等待检查'),
+      conditionText:'始终开启 · 每日整理记忆、分析言行并校正客户属性，收盘后测算持仓与自选股',state:!this.access().enabled?'等待用户数据库权限':this.busy?'整理中':this.store.settings.get<string>(key+'error')||(through===dateAt(this.now().getTime()-DAY)?'已完成，等待下一日':'等待检查'),
       through,createdAt:this.store.settings.get<string>(key+'created')??this.now().toISOString()};
   }
-  start(){
+  private closeStage?:Pick<import('./background-services.js').BackgroundService,'start'|'stop'>;
+  start(closeStage?:Pick<import('./background-services.js').BackgroundService,'start'|'stop'>){
+    if(this.timer)return;
+    if(closeStage){this.closeStage=closeStage;closeStage.start(5_000);}
     this.store.settings.delete(key+'enabled');
     if(!this.store.settings.get(key+'created'))this.store.settings.set(key+'created',this.now().toISOString());
     void this.tick();this.timer=setInterval(()=>void this.tick(),30_000);this.timer.unref();
   }
-  stop(){this.stopped=true;if(this.timer)clearInterval(this.timer);}
+  async stop(){this.stopped=true;if(this.timer)clearInterval(this.timer);await this.closeStage?.stop();}
   private async collect(scope:Scope,access:Access):Promise<Input>{
     const {day,after}=scope,begin=midnight(day);
     const messageQuery=`SELECT m.rowid n,m.id,m.role,m.content,m.created_at,m.bot_id,m.task_id FROM messages m
@@ -143,7 +147,10 @@ export class ArchiveMemory {
         this.store.settings.set(key+'cursor',scope);this.store.settings.delete(key+'error');this.resume();
       }
     }catch(error){
-      if(!this.stopped){this.store.settings.set(key+'error',error instanceof Error?error.message.slice(0,180):'整理失败，等待重试');this.nextAttempt=error instanceof Error&&error.message==='宿主缺少有效 API 密钥'
+      if(!this.stopped){
+        recordRun(this.store,'archive','ceo-daily',{at:this.now().toISOString(),title:'档案整理未完成',
+          detail:'整理进度已保留。请检查宿主连接、用户资料权限及模型返回格式，恢复后继续。'});
+        this.store.settings.set(key+'error',error instanceof Error?error.message.slice(0,180):'整理失败，等待重试');this.nextAttempt=error instanceof Error&&error.message==='宿主缺少有效 API 密钥'
           ?Infinity:this.now().getTime()+Math.min(360,5*2**this.failures++)*60_000;}
     }finally{this.busy=false;}
   }

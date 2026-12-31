@@ -2,7 +2,7 @@ import {mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';import {join} from 'node:path';
 import {beforeEach,afterEach,expect,it,vi} from 'vitest';
 import {PortfolioEstimates,type EstimateKind,type Stock} from '../src/dashboard/portfolio-estimates.js';
-import {estimateEvidence} from '../src/dashboard/portfolio-evidence.js';
+import {AwaitingClose,estimateEvidence} from '../src/dashboard/portfolio-evidence.js';
 
 const day='2026-12-04',stock={code:'600519.SH',name:'样本'},code=stock.code;
 let dir:string,clock:Date,enabled:boolean,allow:boolean,members:Stock[];
@@ -48,4 +48,24 @@ it('requires matching fresh closed quotes and disclosed financials; excludes lat
  vi.stubGlobal('fetch',fetch);await expect(estimateEvidence('http://fixture',stock,'outlook',day)).rejects.toThrow('有效数据');
  await expect(estimateEvidence('http://fixture',stock,'outlook',day)).rejects.toThrow('收盘');
  expect(await estimateEvidence('http://fixture',stock,'value',day)).toMatchObject({asOf:day,periods:[{eps_yuan:2}],multiples:{current:{pe_ttm:11}}});
+});
+
+it('waits for late closing data beyond three probes without spending model attempts, even after restart',async()=>{
+ const receipts:{title:string;detail:string}[]=[];
+ let ready=false,probes=0;
+ const service=()=>new PortfolioEstimates({data:dir,now:()=>clock,closedDay:()=>day,
+  autoAllowed:()=>true,permitted:()=>true,members:async()=>members,onResult:r=>receipts.push(r),
+  calculate:async(s,k,d)=>{probes++;if(!ready)throw new AwaitingClose('收盘行情未到');return calc(s,k,d);}});
+ const first=service();
+ for(let i=0;i<4;i++){
+   await first.tick();await first.idle();
+   expect(first.view(code)?.value?.state).toBe('waiting');
+   clock=new Date(+clock+15*60000);
+ }
+ expect(probes).toBe(8);expect(calc).not.toHaveBeenCalled();
+ expect(receipts.at(-1)?.title).toContain('等待收盘行情');
+ const restart=service();ready=true;
+ await restart.tick();await restart.idle();expect(calc).toHaveBeenCalledTimes(2);
+ expect(restart.latestAutomatic().every(row=>row.detail.includes('第 1 次'))).toBe(true);
+ expect(restart.view(code)?.outlook?.state).toBe('done');
 });

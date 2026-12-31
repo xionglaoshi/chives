@@ -6,8 +6,8 @@ import {afterEach,beforeEach,expect,it} from 'vitest';
 import {Store} from '../src/store/index.js';
 import {EventBus} from '../src/events/index.js';
 import {NotificationService} from '../src/notifications/service.js';
-import {ThinkingEngine,type Fact,type Role,type ModelCall} from '../src/inspiration/service.js';
-import {readWatchInbox,watchInboxPage,watchInboxUnread} from '../src/watches/inbox.js';
+import {ThinkingEngine,type Fact,type Role} from '../src/inspiration/service.js';
+import {watchInboxUnread} from '../src/watches/inbox.js';
 
 const root=fileURLToPath(new URL('../../../',import.meta.url));
 let dir:string,store:Store,bus:EventBus,n:NotificationService,now:Date,running:Role[],fact:Fact;
@@ -87,17 +87,21 @@ it('resumes review after advisor interruption without repeating research or send
  expect(store.db.prepare('SELECT phase FROM reasoning_cases WHERE id=?').get(stale.id)?.phase).toBe('archived');
 });
 
-it('delivers one advisor suggestion per Shanghai hour, including rest days, and skips expired hours',()=>{
+it('limits suggestions to trading hours and checks the exchange calendar again at delivery',()=>{
  const e=new ThinkingEngine({store,repo:root,cache:dir,now:()=>now,active:()=>true,persona:()=>'',notifications:n,bus,
-  advisorHourly:true,brief:async()=>({facts:[],context:{}}),call:async()=>{throw Error('offline');}});
- now=new Date('2026-11-28T08:59:00+08:00');
+  advisorHourly:true,tradingDay:day=>day==='2026-11-30',brief:async()=>({facts:[],context:{}}),call:async()=>{throw Error('offline');}});
+ now=new Date('2026-11-28T10:00:00+08:00');
+ expect(e.deliver(candidate(e,'advisor',91),now,10)).toBeUndefined();
+ now=new Date('2026-11-30T11:30:00+08:00');
+ expect(e.deliver(candidate(e,'advisor',92),now,11)).toBeUndefined();
+ now=new Date('2026-11-30T08:59:00+08:00');
  expect(e.deliver(candidate(e,'advisor',50),now,8)).toBeUndefined();
  for(let hour=9;hour<=18;hour++){
-  now=new Date('2026-11-28T'+String(hour).padStart(2,'0')+':01:00+08:00');
-  expect(e.deliver(candidate(e,'advisor',hour),now,hour)?.slot).toBe(hour);
+  now=new Date('2026-11-30T'+String(hour).padStart(2,'0')+':01:00+08:00');
+  expect(e.deliver(candidate(e,'advisor',hour),now,hour)?.slot).toBe([10,11,13,14].includes(hour)?hour:undefined);
   expect(e.deliver(candidate(e,'advisor',hour+50),now,hour)).toBeUndefined();
  }
  expect(e.deliver(candidate(e,'wave_fund',88),now,18)).toBeUndefined();
  expect(e.deliver(candidate(e,'advisor',89),now,17)).toBeUndefined();
- expect(e.status().sent).toBe(10);
+ expect(e.status().sent).toBe(4);
 });

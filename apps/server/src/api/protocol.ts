@@ -602,12 +602,14 @@ export interface ActiveRoutineDto extends RoutineDto {
   botName: string;
 }
 
+export type TaskLogDto={at:string;title:string;detail:string};
+
 export type ManagedTaskDto =
   | {kind:'fund-review';id:string;botId:string;botName:string;botAvatar:BotAvatar;title:string;enabled:boolean;
       canEnable:boolean;conditionText:string;lastRunAt?:string;createdAt:string;weekday:number}
   | {kind:'advisor-service';weekdaysOnly?:boolean;id:string;botId:string;botName:string;botAvatar:BotAvatar;title:string;enabled:boolean;
       canEnable:boolean;conditionText:string;state?:string;lastRunAt?:string;createdAt:string}
-  | {kind:'archive';id:string;botId:string;botName:string;botAvatar:BotAvatar;title:string;enabled:boolean;canEnable:boolean;conditionText:string;state:string;through:string|null;createdAt:string}
+  | {kind:'archive';id:string;botId:string;botName:string;botAvatar:BotAvatar;title:string;enabled:boolean;canEnable:boolean;conditionText:string;state:string;estimateState?:string;through:string|null;createdAt:string}
   | {kind:'technical';id:string;code:string;botId:string;botName:string;botAvatar:BotAvatar;title:string;enabled:boolean;
       canEnable:boolean;conditionText:string;state:string;checkedAt:string|null;sources:string[];pending:string;createdAt:string}
   | (ActiveRoutineDto & { kind: 'routine'; canEnable: boolean })

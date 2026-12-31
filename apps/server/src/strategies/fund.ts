@@ -570,7 +570,7 @@ export function appliedFundRule(directory:string,accountId:string,receipt:string
 
 export class WaveFund {
   onCommitted? : ()=>void;
-  onWorkbenchChanged?:()=>void;
+  onWorkbenchChanged?:(events:readonly SignalDraft[])=>void;
   onResearch?:()=>void;
   private researching?:{phase:'opening'|'close';stocks:{code:string;name:string}[]};
   get currentResearch(){return this.researching;}
@@ -686,7 +686,7 @@ export class WaveFund {
     }finally{rmSync(tmp,{force:true});}
     this.state=s;
     delete this.researching;
-    this.onWorkbenchChanged?.();
+    this.onWorkbenchChanged?.(events);
     // Snapshot this committed ledger before another synchronous write replaces it.
     if(notify==='now')this.onCommitted?.();
   }
