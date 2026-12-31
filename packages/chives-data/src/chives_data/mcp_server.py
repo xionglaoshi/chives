@@ -1,4 +1,4 @@
-"""Stateless MCP forwarding layer: every call goes to the local daemon."""
+"""MCP market forwarding and private, host-side Bot creation."""
 
 from __future__ import annotations
 
@@ -150,6 +150,8 @@ def build_server(
     if home and not desk and not os.environ.get('CHIVES_MCP_ONLY'):
         from . import workbench_tools
         for entry in workbench_tools.tools(agent):
+            if not native and not port and entry['name']!='chives_bot_studio':
+                continue
             if native:
                 if entry['name']!='chives_task_tool':continue
                 entry['inputSchema']['properties'].pop('lease')
@@ -184,6 +186,10 @@ def build_server(
                 return types.ServerResult(_result(data))
             except Exception as error:
                 message="请检查本机工作台、所选宿主及任务是否仍有效。"
+                if request.params.name=="chives_bot_studio":
+                    message="宿主建档未完成。请用原 id 执行 read 核对状态，勿重复提交。"
+                    if isinstance(error,ValueError) and str(error):
+                        message=str(error)[:500]
                 if (request.params.name=="chives_bot" and isinstance(error,urllib.error.HTTPError)
                         and error.code==400 and (request.params.arguments or {}).get("holdings") is True):
                     message="持仓页码无效或上报已更新。请丢弃旧页，仅传 uid、bot 和 holdings=true 从首页重读。"
@@ -213,7 +219,7 @@ def build_server(
 
 
 async def serve(host: str, port: int) -> int:
-    tools = [] if os.getenv('CHIVES_MCP_HERMES_ASSETS')=='1' else fetch_tools(host, port)
+    tools = [] if not port or os.getenv('CHIVES_MCP_HERMES_ASSETS')=='1' else fetch_tools(host, port)
     server = build_server(tools, host=host, port=port)
     init_options = server.create_initialization_options()
     async with stdio_server() as (read_stream, write_stream):

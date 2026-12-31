@@ -1,8 +1,7 @@
-"""Chives tool entry point. Uses the current user's Python and local service."""
+"""Local MCP entry. Only the independent creator can run without a service address."""
 from __future__ import annotations
 
 import os
-import json
 import sys
 from pathlib import Path
 
@@ -39,18 +38,17 @@ if __name__ == "__main__":
             raise SystemExit("未知宿主")
         del sys.argv[index:index+2]
         os.environ["CHIVES_MCP_ASSIST"]=agent
-    if "--port" not in sys.argv:
+    if not any(arg=="--port" or arg.startswith("--port=") for arg in sys.argv):
         location=Path(os.environ.get("CHIVESMCP_HOME", ROOT))/"runtime/instance.json"
-        if not wait_for_instance_file(location):
+        if assisting and not wait_for_instance_file(location):
             raise SystemExit("请先启动本机 Chives，再重新连接。")
-        sys.path.insert(0,str(ROOT))
         from start import load_address
         address=load_address()
-        if not address:
+        if assisting and not address:
             raise SystemExit("无法确认本机工作台身份，请启动后重连")
         os.environ["CHIVES_MCP_WORKBENCH"]=str(location.parents[1])
         if not assisting:
             os.environ["CHIVES_MCP_STUDIO_LOCAL"]="1"
-        port=str(address["gateway"])
-        sys.argv.extend(["--port",port])
+        # Cold start without a service exposes only the independent creator.
+        sys.argv.extend(["--port",str(address["gateway"] if address else 0)])
     raise SystemExit(main())

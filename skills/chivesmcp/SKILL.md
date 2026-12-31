@@ -1,13 +1,21 @@
 ---
 name: chivesmcp
-description: 在用户要求使用 Chives 做股票研究、查询行情、查看本机模拟 Bot 或赛事时，调用用户本机已有工作台和数据站。
+description: 用 Chives 在宿主 Agent 内独立创建、克隆、验证或续建模拟交易 Bot，无需打开网页。也用于 A 股研究、查询行情、查看本机模拟账户、公开市场与比赛。
 ---
+
+## 宿主代建的默认入口
+
+收到创建、克隆、验证或继续创建 Bot 的委托时，直接在本次宿主对话使用本机 `chives_bot_studio`，按下文「在本机协助创建和复盘」执行。无需浏览器、工作台端口或常驻网页服务。仅当用户询问界面操作时才讲网页步骤。不要把代建转交给网页创建页、HTTP 工作室或旧的 `--workshop` 命令。
+
+- 先看工具说明是否含「宿主独立创建」，新调用应返回 `channel=host`。若工具缺失、仍是旧服务版或缺字段，用安装 Chives 的 Python 在安装根目录运行 `python3 scripts/chives_studio.py -`，从标准输入送入同一份 JSON。也可传本机私有请求文件的路径。不要把正文、授权或回执放在命令行。缺少入口时检查安装或构建，勿降级到网页。
+- 从头创建先发 `{"action":"start","mode":"new"}`。在当前私有任务中保留返回的 id、revision 和阶段。续建或响应中断先发 `{"action":"read","id":"原会话ID"}`，修改用最新 revision。旧网页和宿主草稿分开保存，不自动迁移或同时开工。未确定原请求结果前不要重发。
+- busy 为真时只轮询 read，长任务适当延长间隔。客户端退出不终止独立进程。若 read 报中断，从最后完整轮次核对后续做。遇到 committing 或 created 先查原账户与回执，禁止另建一份。策略、模型、规范或摘要变更时以新核验为准，不能沿用旧授权。用户明确取消才用 cancel，带原 id 和最新 revision。
 
 ## 大盘比较
 
 业绩、研究对照和评测按共同交易日查询中证全指全收益指数 H00985，取 market_bars 未复权日收盘。market_quote 的 H00985 是带日期的官方收盘，intraday_reference 是单列的中证全指价格指数 000985.SH。盘中大盘对照取后者同一分钟，缺失就标明缺口。查询成分、估值明确使用中证全指。不得用裸代码 000985 查询指数行情。交易指数由每只 Bot 创建时的策略决定，保留其信号来源和阈值。
 
-先核对工作台连接和可用工具。证券代码、交易日、复权方式不明确时说明采用的口径。优先用本地行情和公告工具，要求真实返回，记录来源和时点。数据缺失或服务离线时明确说明。不要按记忆补价格。
+查询行情和在用账户前，先核对工作台连接和可用工具。证券代码、交易日、复权方式不明确时说明采用的口径。优先用本地行情和公告工具，要求真实返回，记录来源和时点。数据缺失或服务离线时明确说明。不要按记忆补价格。
 
 需要三日行情时可调用 market_bars，传入 code、interval、start、end、adjust 和 limit。指定股票和日期后再查询。用返回值计算首末变化并区分每个交易日的收盘。注意服务可能只返回部分记录。
 
@@ -49,10 +57,12 @@ state.valuation.day 是交易日，phase 为 live 时 close 是盘中标记价�
 - start 指定 mode=material 从材料建 Bot，mode=validate 仅验证三年。传 url 和可选 notes，或在 message 中提交文案。用户选择验证即同意这次三年测试，达到可执行条件后会自动开始。核对 Markdown 原意、假设与实际截止日。若有缺口，用 chat 补充。
 - 盘中材料先核对 capability 的 checks、from、through、available、days 和 scope。仅 canDraft 且本人明确接受 example 展示的全部参数才提交 minuteDraft，带 id 和 revision。否则用 chat 按原意调整。缺数先补齐再 read，不能擅自改成日线。分钟研究凭证仅用于看板，不走 select、accept、confirm。复盘和实时影子核对遵循安装目录 docs/盘中事件研究.md。
 - 验证结束从 report.id 取编号。reports 列出私有历史，report 带 reportId 取本地文件和研究看板，end 带 id、revision 关闭验证会话。用户要求继续创建才用 fork 加 reportId，接续时用返回的新 id 和 revision，从策略调整开始，重新模拟。看板不能直接建账。
-- 从头创建和克隆分别用 mode=new 或 adapt，克隆可在 message 传分享码。chat 只追问缺失规则。后续带 id，修改须带 revision。busy 时用 read 查询，避免重复启动。仅在用户同意试算后用 simulate，digest 取 proposal.digest。可用 detail 查看方案，按用户选择 select 对应 key。研究参考只用于比较。须展示未达标项并得到明确接受，才用 accept 同一 key。展示公开范围、拟用身份和回放结论，再取得用户明确的创建与公开同意后，用 authorization 的 digest、receipt 执行 confirm。接受差距与正式同意是两个动作。取消清除草稿需用户明确要求。新工具不可见时用 node scripts/fund-bot-create.mjs --workshop 请求.json，沿用同一会话。用 --review-status Bot英文ID 核对每周策略复盘，区分已排期和已生效。
+- 从头创建和克隆分别用 mode=new 或 adapt，克隆可在 message 传分享码。chat 只追问缺失规则。后续带 id，修改须带 revision。busy 时用 read 查询，避免重复启动。仅在用户同意试算后用 simulate，digest 取 proposal.digest。可用 detail 查看方案，按用户选择 select 对应 key。研究参考只用于比较。须展示未达标项并得到明确接受，才用 accept 同一 key。展示公开范围、拟用身份和回放结论，再取得用户明确的创建与公开同意后，用 authorization 的 digest、receipt 执行 confirm。接受差距与正式同意是两个动作。取消清除草稿需用户明确要求。
+
+- 已确认使用行业轮动规则时，全新会话可用 rotationDraft，带原 id、revision、years 和已确认的 allocation，再核对生成的 proposal。
 
 ### 正式创建后立即模拟
 
-按 docs/盘中事件研究.md 执行早盘独立核账。在原会话核对提案摘要，morningDraft 提交完整 morning、allocation、原 digest、years=3 及 comparisons。工具缺少这些字段时仍使用同一工作室的 --workshop 文件请求。只有重新生成的 candidate 才能选版，delivery 必须重跑并验证主路径、成交依据与账户。交付前说明实际截止日、参与率敏感性、假设概率使用次数、同窗选参限制和公开范围。等本人同意公开该版后才能 confirm。
+按 docs/盘中事件研究.md 执行早盘独立核账。在原会话核对提案摘要，morningDraft 提交完整 morning、allocation、原 digest、years=3 及 comparisons。只有重新生成的 candidate 才能选版，delivery 必须重跑并验证主路径、成交依据与账户。交付前说明实际截止日、参与率敏感性、假设概率使用次数、同窗选参限制和公开范围。等本人同意公开该版后才能 confirm。
 
-正式新建和克隆成功就要运行实盘模拟。核对 --status、--review-status、公开市场回执，确认账户 running、每周复盘 enabled，未标记 minutePending。跨日成交单独记录，不再作为启动条件。仅在用户要求恢复时用 --resume 指定原暂停实例。行情缺失、信号未到、委托未成交和主动暂停须分别说明，禁止手改账本、补造交易或用研究成绩当作实时成交。
+正式新建和克隆成功就要运行实盘模拟。用 read 核对 created、problem、committing 和本机验收结果。registrationPending 表示工作台尚未接管，marketConfirmed 为真才有市场确认。常驻服务停机时告知待接管或待同步，恢复后用 node scripts/fund-bot-create.mjs 的 --status 和 --review-status 加 Bot 英文 ID 核对账户 running、每周复盘 enabled、未标记 minutePending，并单独核对公开回执。跨日成交单独记录，不再作为启动条件。仅在用户要求恢复时用 --resume 指定原暂停实例。行情缺失、信号未到、委托未成交和主动暂停须分别说明，禁止手改账本、补造交易或用研究成绩当作实时成交。

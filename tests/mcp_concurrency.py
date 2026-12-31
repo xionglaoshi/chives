@@ -62,6 +62,7 @@ async def exercise(home):
         env=dict(os.environ, CHIVESMCP_HOME=str(home)))
     async with stdio_client(server) as streams, ClientSession(*streams) as session:
         await session.initialize()
+        assert "chives_bot_studio" not in [tool.name for tool in (await session.list_tools()).tools]
         slow = [asyncio.create_task(session.call_tool("market_bars", {"index": i})) for i in range(8)]
         try:
             assert await asyncio.to_thread(started.wait, 5)
@@ -78,7 +79,41 @@ async def exercise(home):
         print("same session: answer delivered before four blocked quotes, all eight responses matched")
 
 
+async def cold_studio(home):
+    # Only model discovery is needed to open an empty draft. No inference or publication.
+    (home/"models_cache.json").write_text(json.dumps(dict(models=[
+        dict(slug="test-route",priority=1,visibility="list",supported_reasoning_levels=[dict(effort="xhigh")])
+    ])), encoding="utf8")
+    env=dict(os.environ, CHIVESMCP_HOME=str(home), CHIVESMCP_AGENT="codex", CODEX_HOME=str(home),
+             CHIVESMCP_HUB="http://127.0.0.1:1")
+    server=StdioServerParameters(command=sys.executable,args=["-B",str(ROOT/"scripts/chives_mcp.py")],env=env)
+    async def request(session, **body):
+        result=await session.call_tool("chives_bot_studio", body)
+        assert not result.isError, result.content
+        data=json.loads(result.content[0].text)
+        assert data["channel"]=="host" and "studioUrl" not in data
+        return data
+    async with stdio_client(server) as streams, ClientSession(*streams) as session:
+        await session.initialize()
+        assert [tool.name for tool in (await session.list_tools()).tools]==["chives_bot_studio"]
+        draft=await request(session,action="start",mode="new")
+        assert draft["policy"] and not draft["busy"]
+    async with stdio_client(server) as streams, ClientSession(*streams) as session:
+        await session.initialize()
+        restored=await request(session,action="read",id=draft["id"])
+        assert restored["revision"]==draft["revision"] and restored["id"]==draft["id"]
+        bad=await session.call_tool("chives_bot_studio",dict(action="cancel",id=draft["id"],revision=99))
+        assert bad.isError
+        result=await request(session,action="cancel",id=draft["id"],revision=restored["revision"])
+        assert result["cancelled"]
+    assert not (home/"runtime/instance.json").exists()
+    assert not (home/"user-data/creation-sessions").exists()
+    print("independent host: started, reconnected and cancelled without desktop service")
+
+
 if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as tmp:
+        asyncio.run(cold_studio(Path(tmp)))
     with tempfile.TemporaryDirectory() as tmp, ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as hub:
         home = Path(tmp)
         (home/"runtime").mkdir()

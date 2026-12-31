@@ -4,6 +4,15 @@
 
 一次建立一套可执行策略，独立模拟、核账、确认、安装，再开始下一套。UI 收集用户意见、展示规则和模拟结果。Codex 也可以从命令行提交相同意见。两者都调用[创建工作室](../apps/server/src/bots/creation-studio.ts)，由 [BotWorkshop](../apps/server/src/bots/workshop.ts) 整理要求，由总顾问补问、形成候选规则，后台负责校验、回放和安装。安装后基金 Bot 的策略和模拟历史会进入公开市场。总顾问不参加基金策略复盘。
 
+## 宿主独立创建
+
+宿主默认调用 [本机工具](../packages/chives-data/src/chives_data/workbench_tools.py)。[Python 入口](../scripts/chives_studio.py) 通过标准输入启动[独立进程](../apps/server/src/host-studio.ts)，在本机执行本轮创建请求。宿主与网页共用[建档与核验代码](../apps/server/src/fund-creation.ts)，分别保存会话。宿主不启动 HTTP 监听、后台交易或另一套市场上传队列。应用内创建和旧的网页命令保留原通道。
+
+1. 在安装目录用安装所用 Python 运行 `python3 scripts/chives_studio.py -`，每次输入一条 JSON，与 MCP 工具参数相同。先用 `{"action":"start","mode":"new"}`，核对返回的 `channel` 为 `host`，保存 id 和 revision。其余模式见 [chivesmcp](../skills/chivesmcp/SKILL.md)。材料路径限于已授权的总顾问工作区。
+2. 用 `{"action":"read","id":"上次返回的会话编号"}` 查询，写操作另传最新 revision。并发写入由[本机锁](../apps/server/src/bots/host-job.ts)互斥。长任务先返回 busy，工作进程继续执行。客户端断开后沿用原编号。系统终止工作进程时保留已完成轮次，先查 problem，再重试未完成操作。取消要核对所有者和版本。交付中先查账户，禁止另建。
+3. 先核对 policy，chat 明确条件，获准试算后用 proposal.digest 调用 simulate。select 选版独立重跑。目标差距须另获同意再 accept。核对 verified、workbench、四份文稿及公开范围，取得本人对该版本建档和公开的同意后才传 authorization 中的 digest 和 receipt 给 confirm。独立创建仍需安装好的依赖、本机数据和可用的模型。读取公开链接、克隆和补数可能需要联网。
+4. 本机验收成功后，[登记通知](../apps/server/src/host-registration.ts)只带本机身份、Bot ID 和实例 ID。常驻服务按经营调度核对后接管，停机时下次启动处理。read 返回 registrationPending 和 marketConfirmed。分别核对本机建账、经营接管、服务器确认。会话、回执、实例、用户资料与账本不进入源码。
+
 ## 0.75.0 职责与人格
 
 宿主 Agent 和应用共用[工作室](../apps/server/src/bots/creation-studio.ts)。无论是新建、克隆改造还是从材料验证转入创建，均以定稿独立重跑后的真实规则为准。[文稿生成](../apps/server/src/bots/strategy-publication.ts)先撰写详解，再提炼简介，然后用剔除图表的策略正文和定稿规则编写下表各段，由独立模型调用复核四份稿件。各段采用第一人称，完全根据本策略写，不抄通用岗位介绍。
@@ -56,9 +65,9 @@
 
 ## 0.61.0 创建工作室（入口沿用，执行顺序以上节为准）
 
-设置中的创建页、市场和比赛榜的克隆、宿主的 chives_bot_studio 使用同一个本机服务。支持从当前市场的完整分享码或 Bot ID 加作者 ID 开始。先读固定版本和公开账户，遇到版本差异不套用新版成绩。创建页左边是独立会话，右边核对计划和资料。输入资料可留空，定稿时总顾问生成简介。离开保留会话，重新开始会终止任务并清理该草稿。
+设置中的创建页、市场和比赛榜的克隆、宿主的 chives_bot_studio 当时使用同一个本机服务。现行宿主入口见[宿主独立创建](#宿主独立创建)。支持从当前市场的完整分享码或 Bot ID 加作者 ID 开始。先读固定版本和公开账户，遇到版本差异不套用新版成绩。创建页左边是独立会话，右边核对计划和资料。输入资料可留空，定稿时总顾问生成简介。离开保留会话，重新开始会终止任务并清理该草稿。
 
-本机宿主工具由 scripts/chives_mcp.py 启动，重新连接后可见。也可运行 node scripts/fund-bot-create.mjs --workshop 请求.json。会话编号、revision 和回执仅在本机使用，不放进公开策略。
+本机宿主工具由 scripts/chives_mcp.py 启动，重新连接后可见。原网页会话仍可用 node scripts/fund-bot-create.mjs --workshop 请求.json。会话编号、revision 和回执仅在本机使用，不放进公开策略。
 
 1. start 指定 mode 为 new 或 adapt，后者可用 message 带完整分享码。chat 补充 message。除 start 外带 id，修改时附上一次返回的 revision。profile 的中文 name、带 _fund 的英文 id 和 portrait 可选。总顾问按盈利假设、股票池、信号、买入、退出、仓位、节奏、风险、复盘逐项核对，克隆还要明确改变什么。策略引擎无法表达的条件须改写或暂缓。
 2. 同意测试后，simulate 传 proposal.digest 作为 digest。宿主工具异步启动，read 轮询到 busy 为假。命令行 --plan 的 message 可附 source、profile、years，默认等待试算。UI 也能接续同一编号。Codex 按本机模型目录优先级选择可用的极高档，DeepSeek 使用 Pro 最高思考。不能确认支持时提示切换宿主。

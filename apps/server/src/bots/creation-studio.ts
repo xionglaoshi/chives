@@ -1,3 +1,4 @@
+import {hostSessions,type HostJob} from './host-job.js';
 import {rotationDraft} from './rotation-workshop.js';
 import {planText,selectionPlan} from '../strategies/selection-plan.js';
 import {gapNotice,replayGap,requireCurrentWindow} from '../strategies/fund-continuity.js';
@@ -188,10 +189,10 @@ async function variants(s:Session,c:Options,base:Ready,attempt:number,signal:Abo
 
 export class CreationStudio{
   private live=new Map<string,{session:Session;controller:AbortController}>();
-  private path(id:string){return join(this.data,'creation-sessions',z.uuid().parse(id)+'.json');}
+  private path(id:string){return join(this.data,this.job?hostSessions:'creation-sessions',z.uuid().parse(id)+'.json');}
   private materials:PublicMaterials;
   private reports:StrategyReports;
-  constructor(private data:string){this.materials=new PublicMaterials(data);this.reports=new StrategyReports(data);}
+  constructor(private data:string,private job?:HostJob){this.materials=new PublicMaterials(data);this.reports=new StrategyReports(data);}
   private async intake(s:Session,c:Options,input:Request,signal:AbortSignal){
     const raw=input.message?.trim()??'';
     const paths=input.attachments??[];
@@ -294,7 +295,7 @@ export class CreationStudio{
   }
   private save(s:Session){
     const path=this.path(s.draft.id),tmp=path+'.tmp';
-    mkdirSync(join(this.data,'creation-sessions'),{recursive:true,mode:0o700});
+    mkdirSync(join(this.data,this.job?hostSessions:'creation-sessions'),{recursive:true,mode:0o700});
     writeFileSync(tmp,JSON.stringify(s),{mode:0o600});renameSync(tmp,path);
   }
   private read(id:string,owner:string){
@@ -303,7 +304,10 @@ export class CreationStudio{
     const s:Session|undefined=live??(existsSync(path)?JSON.parse(readFileSync(path,'utf8')):undefined);
     if(!s||s.owner!==owner)throw Error('没有找到此用户的创建会话。');
     if(!live&&s.busy){
-      s.busy=false;s.problem='任务中断，已保留完整轮次。请重试当前操作。';delete s.draft.busy;
+      if(this.job?.active(id))s.status=this.job.progress(id)??s.status;
+      else{
+        s.busy=false;s.problem=s.committing?'交付中断，请先核对原账户和交付回执。':'任务中断，已保留完整轮次。请重试当前操作。';delete s.draft.busy;
+      }
     }
     return s;
   }
@@ -605,6 +609,9 @@ export class CreationStudio{
     }
     const core=new BotWorkshop([]);
     const route=creationRoute.getStore();
+    if(this.job&&input.id&&!['read','detail','cancel','start'].includes(input.action)){
+      this.job.claim(input.id);
+    }
     const model=route?route.host+' / '+route.model+' · '+route.effort:'';
     let s:Session;
     // Cancellation never needs to run a model or produce a new authorization.
@@ -682,6 +689,12 @@ export class CreationStudio{
     }
     if(action==='cancel'){
       if(d.created||s.committing)throw Error('已进入交付，请核对验收结果。');
+      if(this.job&&!this.live.has(id)){
+        if(input.revision!==d.revision)throw Error('请先 read 核对当前会话版本后取消。');
+        if(this.job.active(id))return this.job.cancel(id,d.revision);
+        this.job.claim(id);
+        if(this.read(id,c.owner).draft.revision!==d.revision)throw Error('会话已经更新，请先 read。');
+      }
       this.live.get(id)?.controller.abort();
       for(const v of [d.ready,s.delivery,...s.versions.map(v=>v.value)])if(v)c.discard(v.requestId);
       if(!s.report)for(const key of s.artifacts)rmSync(join(this.data,'creation-history',z.uuid().parse(key)),{recursive:true,force:true});
@@ -702,6 +715,10 @@ export class CreationStudio{
     const controller=new AbortController(),{signal}=controller;
     this.live.set(id,{session:s,controller});s.busy=true;delete s.problem;
     try{this.save(s);}catch(error){this.live.delete(id);throw error;}
+    if(this.job&&input.background){
+      this.job.start(id,d.revision,state(s,c),()=>s.status,
+        ()=>this.handle({action:'cancel',id,revision:d.revision},c));
+    }
     const process=async()=>{
       const revision=d.revision;
       try{
@@ -873,7 +890,7 @@ export class CreationStudio{
       return state(s,c);
     };
     const pending=process();
-    if(input.background){
+    if(input.background&&!this.job){
       void pending.catch(()=>{/* restart already removed this session */});
       return state(s,c);
     }

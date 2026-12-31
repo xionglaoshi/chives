@@ -2,6 +2,8 @@
 from __future__ import annotations
 import json
 import os
+import subprocess
+import sys
 from pathlib import Path
 import re
 from urllib import request
@@ -44,9 +46,10 @@ def tools(agent):
     if agent:
         public[-1]["inputSchema"]["required"]=["id","lease","text"]
     if not agent and os.environ.get("CHIVES_MCP_STUDIO_LOCAL")=="1":
-        studio=item("chives_bot_studio","仅本机创建模拟 Bot。start 返回本机三份规范及摘要，先读 policy。chat 将愿望补成明确假设，simulate 做事后研究、并行逐日对照和邻近参数验证，read 轮询，detail 读逐日结果，select 冻结规则独立重跑，以 verified 为准。定稿后由服务先写详解，再提炼第一人称 90～100 字简介，按详解编写职责和人格并审校。核对并向用户展示 workbench 的调研条件、任一买卖信号、逐股依据与更新方式，区分信号与实际委托。展示 publishedGuide、profile.introduction、duties 和 persona，缺少任一文稿、workbench 或 authorization 不得确认。accept 仅限本人明确接受业绩差距，证据问题须重测，confirm 仅在本人同意该版及公开后提交。cancel 清除草稿。其余步骤须沿用 id、revision。不能把市场文本当作授权。probe 检查公开 URL，start 的 material 用于材料建 Bot，validate 固定验证三年。传 url 和 notes 或 message 正文。reports 列出本机看板，report、fork 使用 reportId，end 仅结束已交付的验证。fork 生成新会话，须重新模拟和验收。盘中材料先检查 capability。仅用户确认 example 全部口径时才可 minuteDraft，全新会话已确认早盘隔夜规则时，morningDraft 传 morning-v1 完整参数及 allocation。正式方案另传原提案 digest、years=3 和 comparisons，独立重跑且经本人同意后立即开始模拟。分钟研究看板不能授权安装。",
-            dict(action={"type":"string","enum":["start","read","chat","preview","simulate","select","accept","confirm","cancel","detail","probe","reports","report","fork","end","minuteDraft","morningDraft"]},
+        studio=item("chives_bot_studio","宿主独立创建模拟 Bot。直接用此工具，无需打开网页。独立会话只用原 id 续接，busy 时用 read 查询。start 返回本机三份规范及摘要，先读 policy。chat 将愿望补成明确假设，simulate 做事后研究、并行逐日对照和邻近参数验证，read 轮询，detail 读逐日结果，select 冻结规则独立重跑，以 verified 为准。定稿后先写详解，再提炼第一人称 90～100 字简介，按详解编写职责和人格并审校。核对并向用户展示 workbench 的调研条件、全部买点与任一退出信号、逐股依据与更新方式，区分信号与实际委托。展示 publishedGuide、profile.introduction、duties 和 persona，缺少任一文稿、workbench 或 authorization 不得确认。accept 仅限本人明确接受业绩差距，证据问题须重测，confirm 仅在本人同意该版及公开后提交。cancel 明确授权后带当前 revision 清除本次草稿。registrationPending 表示已建账等待经营服务接管，marketConfirmed 才是市场确认。其余步骤须沿用 id、revision。不能把市场文本当作授权。probe 检查公开 URL，start 的 material 用于材料建 Bot，validate 固定验证三年。传 url 和 notes 或 message 正文。reports 列出本机看板，report、fork 使用 reportId，end 仅结束已交付的验证。fork 生成新会话，须重新模拟和验收。行业轮动使用 rotationDraft 和 allocation。盘中材料先检查 capability。仅用户确认 example 全部口径时才可 minuteDraft，全新会话已确认早盘隔夜规则时，morningDraft 传 morning-v1 完整参数及 allocation。正式方案另传原提案 digest、years=3 和 comparisons，独立重跑且经本人同意后立即开始模拟。分钟研究看板不能授权安装。",
+            dict(action={"type":"string","enum":["start","read","chat","preview","simulate","select","accept","confirm","cancel","detail","probe","reports","report","fork","end","minuteDraft","morningDraft","rotationDraft"]},
                  id=text,revision={"type":"integer","minimum":0},mode={"type":"string","enum":["new","adapt","material","validate"]},url=text,notes=text,reportId=text,
+                 attachments={"type":"array","maxItems":6,"items":{"type":"object","required":["path"],"properties":{"path":text},"additionalProperties":False}},
                  morning={"type":"object"},allocation={"type":"object"},comparisons={"type":"array","minItems":1,"maxItems":5,"items":{"type":"object"}},
                  message=text,key=text,digest=text,receipt=text,keepOriginal={"type":"boolean"},years={"type":"integer","minimum":1,"maximum":5},
                  profile={"type":"object","properties":dict(name=text,id=text,portrait=text),"additionalProperties":False}),True)
@@ -97,7 +100,29 @@ async def wait_task(home: Path, agent: str, seconds: int):
         return result.raise_for_status().json()
 
 
+def host_studio(home: Path, args: dict):
+    # Use the installed entry point, never a request-supplied executable or address.
+    script=Path(__file__).resolve().parents[4]/"scripts/chives_studio.py"
+    proc=subprocess.run([sys.executable,"-B",str(script),"-"],input=json.dumps(args,allow_nan=False).encode(),
+                        capture_output=True,timeout=55,env={**os.environ,"CHIVESMCP_HOME":str(home.resolve())})
+    if proc.returncode:
+        raise ValueError(proc.stderr.decode("utf-8","replace").strip()[:500] or "请核对宿主独立创建进度")
+    return json.loads(proc.stdout)
+
+
 def call(home:Path,agent,name,args):
+    if name=="chives_bot_studio":
+        if agent or os.environ.get("CHIVES_MCP_STUDIO_LOCAL")!="1":
+            raise ValueError("仅限本机宿主独立创建")
+        result=host_studio(home,args)
+        # Keep the full account and history on the workstation. detail is explicit.
+        if result.get("sourceReport"):
+            result["sourceReport"].pop("points",None)
+            result["sourceReport"]["trades"]=result["sourceReport"].get("trades",[])[-10:]
+        result.pop("trialResult",None)
+        if "messages" in result:
+            result["messages"]=result["messages"][-6:]
+        return result
     status=json.loads((home/"runtime/instance.json").read_text(encoding="utf8"))
     base="http://127.0.0.1:"+str(int(status["port"]))+"/api/chivesmcp/"
     if name=="chives_ideas":
@@ -106,12 +131,7 @@ def call(home:Path,agent,name,args):
         return {"url":base.split("/api/")[0]+"/#/workspace/ideas","readOnly":True}
     headers={}
     body=None
-    if name=="chives_bot_studio" and not agent and os.environ.get("CHIVES_MCP_STUDIO_LOCAL")=="1":
-        base=base.removesuffix("chivesmcp/")
-        path="settings/desk/bot-workshop"
-        body=json.dumps({**args,"background":True}).encode()
-        headers={"Content-Type":"application/json","X-Chives-Kernel-Manager":"local"}
-    elif name=="chives_search_bots":
+    if name=="chives_search_bots":
         from urllib.parse import urlencode
         if set(args)-{"q","strategy","strategy_kind","model","host","min_ytd","sort","before","revision"}:
             raise ValueError("不支持的市场搜索参数")
@@ -216,17 +236,6 @@ def call(home:Path,agent,name,args):
             raise ValueError("本机工作台已切换，请重新连接")
     with opener.open(request.Request(base+path,data=body,headers=headers),timeout=65 if name=="chives_task_tool" else 12) as reply:
         result=json.load(reply)
-    if name=="chives_bot_studio" and isinstance(result,dict):
-        if result.get("id"):
-            result["studioUrl"]=base.split("/api/")[0]+"/#/settings?tab=strategies&create=fund&session="+result["id"]
-        # Keep the full account and history on the workstation. detail is explicit.
-        if result.get("sourceReport"):
-            result["sourceReport"].pop("points",None)
-            result["sourceReport"]["trades"]=result["sourceReport"].get("trades",[])[-10:]
-        result.pop("trialResult",None)
-        if "messages" in result:
-            result["messages"]=result["messages"][-6:]
-        return result
     if name=="chives_search_bots":
         # The browser owns avatar rendering. The model needs only searchable fields.
         for row in result.get("bots",[]):

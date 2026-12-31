@@ -4,6 +4,7 @@ import {randomUUID} from 'node:crypto';
 import {mkdtempSync,rmSync,readFileSync,writeFileSync,existsSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {HostJob,hostSessions} from '../src/bots/host-job.js';
 import {CreationStudio} from '../src/bots/creation-studio.js';
 import {questions} from '../src/bots/workshop.js';
 import type {TrialSummary} from '../src/strategies/creation-history.js';
@@ -17,7 +18,7 @@ const answers=Object.fromEntries(Object.keys(questions).map(k=>[k,'明确使用�
 const plan={execution:{maxSinglePct:10,maxTotalPct:50,maxPositions:5,fixedAllocationPct:10},title:'财务修复',kind:'financial',minimumScore:8,layout};
 const suggestion={name:'修复基金',id:'repair_fund',portrait:'man-01',introduction:'跟踪财务改善。'};
 const from='2023-12-25',through='2026-12-25';
-function fixture(goal=0){
+function fixture(goal=0,host=false){
  const dir=mkdtempSync(join(tmpdir(),'studio-')),studio=new CreationStudio(dir);
  const payload={reply:'设计完成',answers,plan,suggestion,estimate:42,test:{returnPct:goal}};
  const ask=vi.fn(async (message:string)=>publicationReply(message)??(
@@ -42,7 +43,12 @@ function fixture(goal=0){
  type StudioState=Extract<Awaited<ReturnType<CreationStudio['handle']>>,{revision:number}>;
  let d:StudioState;
  async function step(action:string,extra:object={}){
-   d=await studio.handle({id:d?.id,revision:d?.revision,action,...extra},c) as StudioState;return d;
+   const job=host?new HostJob(dir,()=>{}):undefined;
+   try{
+     const engine=job?new CreationStudio(dir,job):studio;
+     d=await engine.handle({id:d?.id,revision:d?.revision,action,...extra},c) as StudioState;
+     return d;
+   }finally{job?.close();}
  }
  const design=async()=>{
    await step('start');
@@ -55,6 +61,31 @@ function fixture(goal=0){
  };
  return {step,design,dir,c,ask,install,clear:()=>rmSync(dir,{recursive:true,force:true})};
 }
+it('resumes independent host turns without leaking into the web studio or installing twice',async()=>{
+ const f=fixture(0,true);
+ try{
+   const s=await f.design();
+   const file=join(f.dir,hostSessions,s.id+'.json');
+   expect(existsSync(file)).toBe(true);
+   await expect(new CreationStudio(f.dir).handle({action:'read',id:s.id},f.c)).rejects.toThrow('此用户');
+   const job=new HostJob(f.dir,()=>{});
+   try{
+     await expect(new CreationStudio(f.dir,job).handle({action:'read',id:s.id},{...f.c,owner:'other'})).rejects.toThrow('此用户');
+   }finally{job.close();}
+   await expect(f.step('cancel',{revision:s.revision-1})).rejects.toThrow('版本');
+   const busy=JSON.parse(readFileSync(file,'utf8'));
+   writeFileSync(file,JSON.stringify({...busy,busy:true}));
+   expect(await f.step('read')).toMatchObject({busy:false,problem:expect.stringContaining('任务中断')});
+   const selected=await f.step('select',{key:'P1'});
+   expect(selected.authorization).toBeTruthy();
+   expect(selected.workbench).toBeTruthy();
+   await f.step('confirm',{...selected.authorization,receipt:'incorrect'});
+   expect(f.install).not.toHaveBeenCalled();
+   expect((await f.step('confirm',selected.authorization)).created).toBe(suggestion.id);
+   await f.step('confirm',selected.authorization);
+   expect(f.install).toHaveBeenCalledTimes(1);
+ }finally{f.clear();}
+});
 it('separates hindsight, runs at most three adjustments, records acceptance and binds delivery to the exact trial',async()=>{
  const f=fixture(500);
  try{
