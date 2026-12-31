@@ -1,5 +1,6 @@
 import {minuteGuide,minuteScope,intradayRule} from '../api/intraday.js';
 import {mechanicalStrategy} from '../api/mechanical.js';
+import {rotationAnswers} from './rotation-answers.js';
 import {isDeepStrictEqual} from 'node:util';
 import type {Trials} from '../ideas/trials.js';
 type Seed=ReturnType<Trials['seed']>;
@@ -45,7 +46,7 @@ const planSchema=z.strictObject({
  execution:executionPolicy,
  title:z.string().trim().min(1).max(60),
  layout:boardLayout,
- kind:z.enum(['native','custom','reference','financial','intraday']),intraday:intradayRule.optional(),minimumScore:z.number().int().min(6).max(9).optional(),
+ kind:z.enum(['native','custom','reference','financial','intraday','rotation']),intraday:intradayRule.optional(),minimumScore:z.number().int().min(6).max(9).optional(),
  parts:z.array(z.strictObject({id:z.string(),weight:z.number().int().min(1).max(100).optional(),
    parameters:z.record(z.string(),z.number()).optional()})).max(8).optional(),
  buy:z.unknown().optional(),sell:z.unknown().optional(),veto:z.array(z.string()).optional(),
@@ -160,6 +161,15 @@ export function compileWorkshop(d:Draft,catalog:FundStrategy[]):FundPackage{
    strategy=fundStrategySchema.parse({...original,...base,sources:original.sources,rules,...(plan.turnaround?{turnaround:plan.turnaround}:{}),
      ...(original.assessment?{assessment:{...original.assessment,thesis:d.answers.thesis,entry:d.answers.entry,invalidation:d.answers.exit}}:{})});
    ruleCases=source.ruleCases;
+ }else if(plan.kind==='rotation'){
+   if(!isDeepStrictEqual(d.answers,rotationAnswers(plan.execution.maxTotalPct)))throw Error('行业轮动规则与执行版本不一致。');
+   if(Object.keys(plan).some(key=>!['execution','kind','title','layout'].includes(key)))
+     throw Error('行业轮动不能混用其他条件。');
+   const metrics={flow:'滞后五日融资强度',percentile:'融资强度分位',ratio:'行业成交份额放大倍数',excess:'十日相对沪深300超额',lead:'龙头分数',quality:'绩优分数',change5:'五日价格变化',disclosure:'财报披露日'};
+   strategy=fundStrategySchema.parse({...base,rules,executor:'rotation',cadence:'daily',reviewFocus:{title:plan.title,metrics},
+     sources:[{title:'申万行业指数',url:'https://www.swsresearch.com/'},{title:'沪深300价格指数',url:'https://www.csindex.com.cn/#/indices/family/detail?indexCode=000300'},
+       {title:'沪市融资融券',url:'https://www.sse.com.cn/market/othersdata/margin/detail/'},
+       {title:'深市融资融券',url:'https://www.szse.cn/market/creditTrade/tradeDetail/index.html'}]});
  }else if(plan.kind==='financial'){
    if(plan.minimumScore===undefined||!plan.execution.fixedAllocationPct||plan.parts||plan.mechanical)
      throw Error('请明确九项评分入场分数与固定仓位，不可混用其他计算规则。');

@@ -221,7 +221,7 @@ def distribution_index(blob, through, advertised=None):
     file = ROOT / "config" / "reviewed-distributions.json"
     if file.is_file():
         verified = file.read_bytes()
-        if hashlib.sha256(verified).hexdigest() != "d7177161b962e847a0ecec771ac3dfd18818edd82a9286e17c875d0290fd6f3e":
+        if hashlib.sha256(verified).hexdigest() != "57f9cee81b4e729e5bd1640b9ea8b06ec6f61df16c6eab7889749a80d9a590b1":
             raise ValueError("已核分派记录摘要不符")
         for term in json.loads(verified):
             gaps = [g for g in pack["missing"] if (g["code"],g["exDate"]) == (term["code"],term["exDate"])]

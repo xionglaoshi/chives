@@ -1455,7 +1455,12 @@ export function createApp(options: CreateAppOptions): ChivesApp {
         preflight:async(dayList:readonly string[])=>{
           dayCount=dayList.length+1;
           if(windows)await windows.prepareTrial(dayList,range.from);
-          else await evidence.prepareDistributions(through,range.from,dayList);},
+          else await evidence.prepareDistributions(through,range.from,dayList);
+          if(spec.executor==='rotation'){
+            const build=(path:string)=>scanner.prepareRotation(range.from,through,path,signal);
+            if(shared)scanner.useRotationSource(await shared.rotationSource([scan,range.from,through,evidence.sessionRisk(through)?.sha256].join('/'),build));
+            else await build(joinPath(temp,'rotation'));
+          } },
         signal,
         earningsOpening:async(ref,day,at,after)=>{
           const old=readEarningsOpeningEvidence(strategyEvidenceDirectory,ref,day,at,after,key);
@@ -1464,7 +1469,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
           return board?{board,origin:'reconstructed'}:undefined;
         },
         load:async day=>{
-          const archived=!spec.nativeParameters&&!spec.mechanical&&!spec.composite&&readStrategyEvidence(strategyEvidenceDirectory,key,day,waves.daily);
+          const archived=spec.executor!=='rotation'&&!spec.nativeParameters&&!spec.mechanical&&!spec.composite&&readStrategyEvidence(strategyEvidenceDirectory,key,day,waves.daily);
           if(archived)return archived;
           const original=key==='zhushenglang'?await wave(day):undefined;
           const cutoff=creationScanCutoff(day,started);

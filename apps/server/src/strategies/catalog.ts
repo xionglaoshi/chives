@@ -1,3 +1,4 @@
+import {rotationBoard, type RotationFrame} from './rotation.js';
 import {intradayRule,minuteExecution} from '../api/intraday.js';
 import {executionPolicy} from '../api/execution.js';
 import { randomUUID } from 'node:crypto';
@@ -18,7 +19,7 @@ import { fundStrategyPython } from './fund-rule-cases.js';
 // Code-backed strategies in the wave service and the shared Python scanner.
 const builtInExecutors = [
   'zhushenglang','turtle','squeeze','pullback','bollinger','spring','gap','nr7','momentum','lowvol',
-  'reversal','ma','volume','dividend','quality','fscore','earnings','sector','cashflow','value',
+  'reversal','ma','volume','dividend','quality','fscore','earnings','sector','cashflow','value','rotation',
 ] as const;
 const nonempty=z.string().trim().min(1);
 export const fundStrategySchema = z.strictObject({
@@ -56,6 +57,12 @@ export const fundStrategySchema = z.strictObject({
     ctx.addIssue({code:'custom',message:'该计算方式尚未声明模型审查证据'});
   if(spec.assessment&&!spec.execution?.fixedAllocationPct)
     ctx.addIssue({code:'custom',message:'模型审查需要明确固定仓位比例'});
+  if(spec.executor==='rotation'||spec.id==='rotation'){
+    const p=spec.execution;
+    if(spec.id==='rotation'||spec.nativeParameters||!p||p.maxPositions!==186||p.maxSinglePct!==10.5||
+       p.maxSectorPct!==30||p.maxTotalPct<30||Object.keys(p).length!==4)
+      ctx.addIssue({code:'custom',message:'行业轮动须采用独立 ID、单行业上限30%、单票10.5%、最多186只，仅总仓上限可调（30～100%）'});
+  }
   const builtIn=builtInExecutors.some(id=>id===spec.id);
   if(spec.intraday){
     if(builtIn||spec.executor||spec.mechanical||spec.composite||spec.nativeParameters||spec.assessment||spec.cadence!=='daily')
@@ -135,6 +142,32 @@ export class FundStrategyScan {
   constructor(private root:string, private daily:string,private catalogFile=join(root,'config','fund-strategies.json'),
     private waveSource?:(day:string)=>Promise<WaveDay|undefined>,private replayValuationPath?:string,private isolateUnavailable=false,
     private sessionRiskFile?:(day:string)=>string|undefined) {}
+  private rotationDirectory?:string;
+  useRotationSource(path:string){this.rotationDirectory=path;}
+  private latestRotation?:{date:string;expires:number;frame:Promise<RotationFrame>};
+  async prepareRotation(from:string,end:string,directory:string,signal?:AbortSignal){
+    await promisify(execFile)(this.python,['-B',join(this.root,'scripts','fund_rotation.py'),
+      '--daily',this.daily,'--from',from,'--through',end,'--out',directory],
+      {timeout:480000,maxBuffer:1024*1024,windowsHide:true,...(signal?{signal}:{})});
+    this.rotationDirectory=directory;
+  }
+  private rotationFrame(day:string){
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(day))throw Error('无效的轮动交易日');
+    const read=(dir:string):RotationFrame=>JSON.parse(gunzipSync(readFileSync(join(dir,day+'.json.gz'))).toString());
+    if(this.rotationDirectory)return Promise.resolve(read(this.rotationDirectory));
+    if(this.latestRotation?.date===day&&this.latestRotation.expires>Date.now())return this.latestRotation.frame;
+    const frame=(async()=>{
+      const dir=mkdtempSync(join(tmpdir(),'chives-rotation-'));
+      try{
+        const scan=new FundStrategyScan(this.root,this.daily);
+        await scan.prepareRotation(day,day,dir);
+        return read(dir);
+      }finally{rmSync(dir,{recursive:true,force:true});}
+    })();
+    this.latestRotation={date:day,expires:Date.now()+3600000,frame};
+    frame.catch(()=>{if(this.latestRotation?.frame===frame)delete this.latestRotation;});
+    return frame;
+  }
   private replayArguments(){
     return this.replayValuationPath?['--replay-valuation',this.replayValuationPath]:[];
   }
@@ -256,6 +289,13 @@ export class FundStrategyScan {
     return parseBoards(stdout);
   }
   async load(id:string,day:string,researchAsOf?:Date,onUsage?:(id:string,started:Date,available:boolean)=>void) {
+    if(id==='rotation'){
+      const frame=await this.rotationFrame(day);
+      const file=researchAsOf&&this.isolateUnavailable?this.sessionRiskFile?.(day):undefined;
+      const result=rotationBoard(day,frame,researchAsOf,file?JSON.parse(readFileSync(file,'utf8')):undefined);
+      onUsage?.(id,new Date(),true);
+      return result;
+    }
     const key=researchAsOf?day+'/'+researchAsOf.toISOString():day;
     let batch=this.batches.get(key);
     const started=new Date();

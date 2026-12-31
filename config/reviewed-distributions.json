@@ -92,5 +92,68 @@
     "knownAt": "2026-09-19T15:59:59.000Z",
     "source": "https://static.cninfo.com.cn/finalpage/2026-09-19/1225572158.PDF",
     "revision": "67282bf8899e574bf608932c4a20e510315465e080886b2cb41163737f66efdd"
+  },
+  {
+    "code": "002104.SZ",
+    "id": "002104.SZ@2025-06-17",
+    "recordDate": "2025-06-16",
+    "exDate": "2025-06-17",
+    "paymentDate": "2025-06-17",
+    "cashPerShare": 0.0804843,
+    "type": "cash-dividend",
+    "knownAt": "2025-06-11T15:59:59.000Z",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-06-11/1223835814.PDF",
+    "revision": "30a2615540b4f5e20053fd9f5d7bea106286d0fe29b86621918d3afdc694dbf9"
+  },
+  {
+    "code": "300628.SZ",
+    "id": "300628.SZ@2025-09-29",
+    "recordDate": "2025-09-26",
+    "exDate": "2025-09-29",
+    "paymentDate": "2025-09-29",
+    "cashPerShare": 0.5,
+    "type": "cash-dividend",
+    "knownAt": "2025-09-22T15:59:59.000Z",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-09-22/1224674876.PDF",
+    "revision": "1280652eebbbd819335539e167a2c35b6673f1254c14d349933fc7be7b3aa049",
+    "cashForReference": 0.4999999
+  },
+  {
+    "code": "600219.SH",
+    "id": "600219.SH@2025-12-12",
+    "recordDate": "2025-12-11",
+    "exDate": "2025-12-12",
+    "paymentDate": "2025-12-12",
+    "cashPerShare": 0.2584,
+    "type": "cash-dividend",
+    "knownAt": "2025-12-05T15:59:59.000Z",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-12-05/1224850617.PDF",
+    "revision": "764f68fe0e89f57688c8b1fe2cd2d4b83b989cb57500da38da799a4619c47788",
+    "cashForReference": 0.2559
+  },
+  {
+    "code": "000960.SZ",
+    "id": "000960.SZ@2026-01-27",
+    "recordDate": "2026-01-26",
+    "exDate": "2026-01-27",
+    "paymentDate": "2026-01-27",
+    "cashPerShare": 0.11,
+    "type": "cash-dividend",
+    "knownAt": "2026-01-20T15:59:59.000Z",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-01-20/1224939904.PDF",
+    "revision": "b447f005c6ff38f674a49314023b9fd1cd12e88ac45d2ab8cd396d5d83e2212c",
+    "cashForReference": 0.1099752
+  },
+  {
+    "code": "601939.SH",
+    "id": "601939.SH@2026-12-14",
+    "recordDate": "2026-12-11",
+    "exDate": "2026-12-14",
+    "paymentDate": "2026-12-14",
+    "cashPerShare": 0.201,
+    "type": "cash-dividend",
+    "knownAt": "2026-12-08T15:59:59.000Z",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-12-08/1225712132.PDF",
+    "revision": "fa69625320f86030423033eb8f7281f9a0d29a07d38aaeac49e394e6cb074090"
   }
 ]

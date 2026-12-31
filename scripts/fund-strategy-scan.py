@@ -96,6 +96,9 @@ if args.research_as_of and (args.research_as_of.utcoffset() is None or args.rese
     parser.error("研究复核须使用收盘结束后至当前之间的带时区时点，独立于实时截止时间")
 catalog = json.loads(args.catalog.read_text(encoding="utf-8"))
 
+# The rotation executor has a separate point-in-time cross-sectional reader.
+catalog = [spec for spec in catalog if spec.get('executor') != 'rotation']
+
 def earnings_composite(spec):
     return any(part.get("source",{}).get("executor")=="earnings"
                for part in spec.get("composite",{}).get("components",()))

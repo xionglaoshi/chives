@@ -8,7 +8,7 @@ import type {FundDay,Position} from './fund.js';
 const cents=(n:number)=>Math.round(n*100);
 const cap=(base:number,pct:number)=>Math.floor(base*Math.round(pct*100)/10000);
 type Reserve={code:string;budget:number;sector?:string|undefined};
-export type Controls={policy:ExecutionPolicy;blocked:string[];usedToday?:number;buysToday?:number};
+export type Controls={rotation?:true;policy:ExecutionPolicy;blocked:string[];usedToday?:number;buysToday?:number};
 export function controls(policy:ExecutionPolicy|undefined,calendar:readonly string[],target:string|undefined,days:readonly FundDay[]):Controls|undefined{
   if(!policy)return;
   const blocked=new Set<string>();
@@ -44,13 +44,14 @@ export function signalIssue(p:ExecutionPolicy,stock:WaveStock,rank:number){
   if(p.minVolumeRatio!=null&&(stock.volumeRatio==null||!Number.isFinite(stock.volumeRatio)||stock.volumeRatio<p.minVolumeRatio))return '量比不足或缺失';
   if(p.maxChangePct!=null&&(stock.change==null||!Number.isFinite(stock.change)||stock.change*100>p.maxChangePct+1e-8))return '信号涨幅超限或缺失';
 }
-export function room(guard:Controls,cash:number,positions:Position[],reserved:Reserve[],code:string,sector?:string){
+export function room(guard:Controls,cash:number,positions:Position[],reserved:Reserve[],code:string,sector?:string,increase=false){
   const p=guard.policy;
   const deny=(reason:string)=>({budget:0,reason});
   if(guard.blocked.includes('*'))return deny('不在买入交易日或缺少交易日历');
   if(guard.blocked.includes(code))return deny('卖出后冷却期');
-  if(positions.some(x=>x.code===code)||reserved.some(x=>x.code===code))return deny('已有持仓或买单');
-  if(positions.length+reserved.length>=p.maxPositions)return deny('持股数上限');
+  const held=positions.findIndex(x=>x.code===code);
+  if(held>=0&&!increase||reserved.some(x=>x.code===code))return deny('已有持仓或买单');
+  if(held<0&&positions.length+reserved.filter(x=>!positions.some(h=>h.code===x.code)).length>=p.maxPositions)return deny('持股数上限');
   if((guard.buysToday??0)+reserved.length>=(p.maxDailyBuys??Infinity))return deny('每日新买数量上限');
   const values=positions.map(x=>cents(x.shares*x.close));
   if(values.some(x=>!Number.isSafeInteger(x)||x<=0))return deny('持仓估值待核');
@@ -61,7 +62,7 @@ export function room(guard:Controls,cash:number,positions:Position[],reserved:Re
   const single=cap(nav,p.maxSinglePct);
   if(values.some(x=>x>single))return deny('已有持仓被动超过单票上限');
   const limits:[number,string][]=[
-    [cents(cash)-pending,'可用现金'],[single,'单票仓位上限'],
+    [cents(cash)-pending,'可用现金'],[single-(values[held]??0),'单票仓位上限'],
     [cap(nav,p.maxTotalPct)-invested-pending,'总仓位上限'],
   ];
   if(p.maxDailyBuyPct)limits.push([cap(nav,p.maxDailyBuyPct)-pending-cents(guard.usedToday??0),'每日买入金额上限']);

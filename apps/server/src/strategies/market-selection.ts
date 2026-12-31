@@ -38,7 +38,8 @@ export function marketScreenReader(){
     const prior=cache.get(account);
     if(prior?.key===key)return prior.value;
     const replay=last.date===report.replayThrough;
-    const board=replay?account.strategySelectionHistory()?.read(last.date):read(last.date);
+    const saved=replay?account.strategySelectionHistory()?.read(last.date):read(last.date);
+    const board=saved?.rotation&&last.rotationScreen?{...saved,...last.rotationScreen}:saved;
     if(!board||board.date!==last.date||board.coverage.status!=='complete'||isResearchBoard(board))return;
     if(!replay&&(!last.snapshot||createHash('sha256').update(JSON.stringify(board)).digest('hex')!==last.snapshot))return;
     const value={date:board.date,board,stocks:publicScreen(board.stocks),

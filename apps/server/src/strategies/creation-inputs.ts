@@ -18,6 +18,16 @@ export class CreationInputs {
   private directory=mkdtempSync(join(tmpdir(),'chives-market-inputs-'));
   private stored=new Map<string,string>();
   private pending=new Map<string,Promise<Buffer>>();
+  private rotation=new Map<string,Promise<string>>();
+  rotationSource(identity:string,build:(dir:string)=>Promise<void>){
+    let task=this.rotation.get(identity);
+    if(!task){
+      const path=join(this.directory,'rotation-'+fingerprint(identity));
+      task=build(path).then(()=>path);
+      this.rotation.set(identity,task);
+    }
+    return task;
+  }
   private bytes=0;
   started?:Date;
   hits=0;

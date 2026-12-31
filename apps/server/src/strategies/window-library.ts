@@ -14,7 +14,9 @@ type Index={schema:string;months:Record<string,Item>;through:string;distribution
 const sha=(v:Buffer|string)=>createHash('sha256').update(v).digest();
 const pending=new Map<string,Promise<Buffer>>();
 export function needsDepth(spec:Pick<FundStrategy,'title'|'rules'|'principle'|'summary'>){
-  return /盘口|竞价|逐笔|打板|封单|委托队列|分时抢|高频|买一|卖一|五档/.test([spec.title,spec.rules,spec.principle,spec.summary].join(' '));
+  // Checking account quantities trade by trade does not require tick-by-tick market data.
+  const text=[spec.title,spec.rules,spec.principle,spec.summary].join(' ').replaceAll('费用和可卖数量逐笔核对','费用和可卖数量核对');
+  return /盘口|竞价|逐笔|打板|封单|委托队列|分时抢|高频|买一|卖一|五档/.test(text);
 }
 function decodeIndex(data:Buffer):Index{
   const obj=JSON.parse(data.toString('utf8')) as Index;

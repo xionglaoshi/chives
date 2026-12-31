@@ -1170,6 +1170,7 @@ export interface FundOrderBasis {
 }
 
 export interface WaveDay {
+  rotation?:import('../strategies/rotation.js').RotationFrame;
   date:string; version:string; generated:string;
   coverage:{valid:number;expected:number;status:string;researchOnly?:boolean;researchAsOf?:string;componentIssues?:string[];
     membershipObservedAt?:string;membershipSourceUpdateThrough?:string;membershipRevision?:string};

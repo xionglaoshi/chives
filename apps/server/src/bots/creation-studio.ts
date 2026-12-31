@@ -1,3 +1,4 @@
+import {rotationDraft} from './rotation-workshop.js';
 import {planText,selectionPlan} from '../strategies/selection-plan.js';
 import {gapNotice,replayGap,requireCurrentWindow} from '../strategies/fund-continuity.js';
 import {bindPublication,evidenceFor,verifyPublication,writePublication,type PublicationReceipt} from './strategy-publication.js';
@@ -41,7 +42,7 @@ type Options=Callbacks&{minute?:ReturnType<typeof minuteService>;previewTest?:Ca
   record?:(id:string,rows:import('../api/protocol.js').StudyReview[])=>void;
   discard:(id:string)=>void;through:string;calendar?:readonly string[];
   run:(v:Ready,y:number,s:AbortSignal,research:boolean,progress:(n:number,total:number)=>void,delivery?:boolean,studyEnd?:string)=>Promise<TrialSummary>};
-const request=z.object({action:z.enum(['morningDraft','minuteDraft','start','read','cancel','chat','preview','simulate','select','accept','confirm','detail','probe','reports','report','fork','end']),
+const request=z.object({action:z.enum(['rotationDraft','morningDraft','minuteDraft','start','read','cancel','chat','preview','simulate','select','accept','confirm','detail','probe','reports','report','fork','end']),
   id:z.uuid().optional(),revision:z.number().int().optional(),mode:z.enum(['new','adapt','material','validate']).optional(),
   url:z.string().trim().max(4096).optional(),reportId:z.uuid().optional(),notes:z.string().trim().max(5000).optional(),
   attachments:z.array(z.object({path:z.string().min(1).max(512)})).max(6).optional(),
@@ -148,6 +149,11 @@ const changes=z.object({label:z.string().max(60),patch:z.strictObject({
   maxHoldingSessions:z.number().optional(),lossCooldownSessions:z.number().optional()})});
 async function variants(s:Session,c:Options,base:Ready,attempt:number,signal:AbortSignal){
   const pkg=base.package,p=pkg.strategy.execution!;
+  if(pkg.strategy.executor==='rotation'){
+    if(attempt||p.maxTotalPct<=30)return [];
+    const cap=Math.max(30,p.maxTotalPct-20);
+    return [{label:'总仓上限 '+cap+'% 对照',value:variant(base,{...p,maxTotalPct:cap},'总仓上限 '+cap+'%')}];
+  }
   const evidence=s.research.slice(-6).map(r=>({label:r.label,cohorts:r.trial.study,stress:r.trial.stress,postTrade:r.trial.outcome,result:r.trial.allowed?metrics(r.trial):r.trial.reason,
     worst:r.trial.daily?.slice(1).map((d,i)=>({date:d.date,delta:(d.equity??0)-(r.trial.daily![i]!.equity??0),fills:d.fills}))
       .sort((a,b)=>a.delta-b.delta).slice(0,4)}));
@@ -648,6 +654,11 @@ export class CreationStudio{
         d.ready?.package.strategy.intraday?.version==='morning-v1'&&d.revision===input.revision&&
         input.digest===digest(d.ready.package)&&!s.intake&&!s.versions.length&&!s.delivery&&!s.committing&&!s.busy;
       if(policy&&recompile){s.policy=policy;invalidate(s);}
+      else if(action==='rotationDraft'&&policy&&input.allocation&&input.revision===d.revision&&d.mode==='new'&&
+         !s.intake&&!d.ready&&!d.seed&&!d.source&&!s.versions.length&&!s.round&&!s.busy&&!s.delivery&&!s.committing){
+        // A previously unsupported draft may be compiled again. Never migrate any proposal or receipt.
+        s.policy=policy;invalidate(s);
+      }
       else if(policy&&s.intake&&s.brief&&!s.versions.length&&!s.round&&!s.delivery&&!s.committing&&!d.ready&&!s.busy){
         s.policy=policy;delete d.plan;delete d.advice;invalidate(s);
       }else{
@@ -695,7 +706,17 @@ export class CreationStudio{
       const revision=d.revision;
       try{
         if(input.profile&&['chat','preview'].includes(action))s.manual=profileSchema.parse({...s.manual,...input.profile,introduction:''});
-        if(action==='morningDraft'){
+        if(action==='rotationDraft'){
+          if(!input.allocation||d.mode!=='new'||s.intake||d.source||d.seed||s.versions.length||s.round||s.delivery||s.committing)
+            throw Error('需要新的独立策略与明确的轮动限额');
+          const next=structuredClone(d);
+          profile(next,s,c);
+          rotationDraft(next,input.allocation);
+          if((await c.preview(next.ready!)).id!==next.profile.id)throw Error('请检查身份是否重复');
+          s.draft=next;invalidate(s);s.goals={...defaults,years:input.years??3,specified:true};
+          say(s,'已按行业轮动执行规则编译，模拟与公开创建分别确认。'+Object.values(next.answers).join('\n\n'));
+          stage(s,1,'行业轮动规则已核对，等待模拟');
+        }else if(action==='morningDraft'){
           const formal=!!input.comparisons||input.archiveOnly;
           if(!input.morning||!input.allocation||!c.minute||d.mode!=='new'||s.intake||d.source||d.seed||
              s.delivery||s.committing||!formal&&(s.versions.length||s.round))throw Error('需要明确的独立早盘规则和仓位');

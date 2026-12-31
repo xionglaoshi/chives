@@ -17,6 +17,14 @@ export function neighbours(winner:Version,original:Ready,versions:Version[]){
   const p=winner.value.package.strategy.execution!,limits=original.package.strategy.execution!;
   const seen=new Set(versions.filter(v=>v.group===winner.group).map(v=>JSON.stringify(v.value.package.strategy.execution)));
   const out:{value:Ready;label:string}[]=[];
+  if(winner.value.package.strategy.executor==='rotation'){
+    for(const cap of [p.maxTotalPct-5,p.maxTotalPct+5]){
+      const next={...p,maxTotalPct:cap};
+      if(cap<30||cap>limits.maxTotalPct||seen.has(JSON.stringify(next)))continue;
+      out.push({value:variant(winner.value,next,'总仓上限 '+cap+'%'),label:winner.key+' 邻域 · 总仓 '+cap+'%'});
+    }
+    return out;
+  }
   const fields=['trailingStopPct','stopLossPct','maxHoldingSessions','maxRank','lossCooldownSessions','fixedAllocationPct'] as const;
   for(const key of fields){
     const n=p[key];

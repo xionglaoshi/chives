@@ -1,4 +1,5 @@
 import {paperPath,drawEvent,type DrawPath} from './liquidity-dice.js';
+import { verifyRotation } from './rotation.js';
 import { verifyFixedClose } from './fund-decisions.js';
 import { carrySecurity, sessionCode } from './security-transition.js';
 import { createHash } from 'node:crypto';
@@ -154,6 +155,9 @@ export async function replayFund(input:ReplayInput) {
   let daily:DatabaseSync|undefined;
   try{
     daily=new DatabaseSync(replayDaily);
+    // This valuation mirror is private to one replay and discarded on success or failure.
+    // All original market databases and persisted evidence retain their durability settings.
+    daily.exec('PRAGMA journal_mode=MEMORY; PRAGMA synchronous=OFF');
     daily.exec(`CREATE TABLE bars (
       code TEXT NOT NULL,date TEXT NOT NULL,close REAL,adj_factor REAL,volume REAL,
       PRIMARY KEY (code,date)
@@ -181,7 +185,7 @@ export async function replayFund(input:ReplayInput) {
     const plainPrices=rule?!(rule.version==='v17'&&rule.metrics.w17_gate):priceScans.has(executor);
     const financial=executor==='fscore'&&!rule;
     const auditable=!!(input.isolateUnavailable&&input.record&&input.plan&&!input.configuration?.composite&&
-      (plainPrices||financial));
+      (plainPrices||financial||executor==='rotation'));
     if(auditable){
       try{
         const panel=join(dirname(dirname(input.daily)),'fund-lab/archive/research-status/daily-risk.npz');
@@ -199,6 +203,9 @@ export async function replayFund(input:ReplayInput) {
     const isolatedOpens=new Set<string>();
     let priorBlocked=new Set<string>();
     for(const [i,day] of days.entries()){
+      // Local daily frames and cached scans can resolve entirely in microtasks. Give the
+      // workbench, the cancellation signal and market timers a turn between sessions.
+      if(i&&input.strictCreation)await new Promise<void>(resolve=>setImmediate(resolve));
       await input.checkpoint?.();
       const previous=account.replaySnapshot().last;
       const heldAtOpen=carrySecurity(previous?.positions??[],previous?.date,day);
@@ -357,6 +364,13 @@ export async function replayFund(input:ReplayInput) {
           }
         }
         for(const [code,reason] of blocked)exclusions.push({date:day,phase:'close',code,reason});
+        if(board.rotation&&blocked.size){
+          const rotation=structuredClone(board.rotation);
+          for(const code of blocked.keys())if(rotation.stocks[code])rotation.stocks[code]!.safe=false;
+          // Never promote a different stock to a leader when a selected constituent cannot be verified.
+          for(const group of Object.values(rotation.sectors))if(group.picks.some(c=>blocked.has(c)))group.picks=[];
+          board={...board,rotation};
+        }
         board={...board,stocks:board.stocks.filter(s=>!blocked.has(s.code)),picks:board.picks.filter(code=>!blocked.has(code))};
         rows=[...prices.values()].filter(row=>row.close!=null&&row.close>0&&row.adj_factor!=null&&row.adj_factor>0);
       }
@@ -436,13 +450,14 @@ export async function replayFund(input:ReplayInput) {
       const needsDecision=board?.stocks.some(s=>s.events.includes('可买入')&&!settled.positions.some(p=>p.code===s.code));
       const policy=input.configuration?.execution;
       const mechanical=policy?.fixedAllocationPct&&!input.configuration?.assessment;
-      const evidenceComplete=!decision?!needsDecision:decisionComplete&&(
+      const evidenceComplete=executor==='rotation'?!!board?.rotation&&!!policy&&decisionComplete&&
+        verifyRotation(previous?.rotation,settled,board,policy):!decision?!needsDecision:decisionComplete&&(
         mechanical?!!board&&verifyFixedClose(decision,settled,board.stocks,policy):
         decision.batches.every(b=>!!b.model&&!!b.receipt?.id&&!!b.receipt.model&&!!b.prompt
           &&b.promptSha256===createHash('sha256').update(b.prompt).digest('hex')&&!b.failure));
       if(input.strictCreation){
         if(inputError||settled.gaps.length)throw Error(day+' '+(inputError||settled.gaps.slice(0,3).join('、')));
-        if(!evidenceComplete)throw Error(day+(mechanical?' 固定仓位预算与订单证据不完整':' 必要的逐日模型决策证据不完整'));
+        if(!evidenceComplete)throw Error(day+(executor==='rotation'?' 轮动状态或订单核验不一致':mechanical?' 固定仓位预算与订单证据不完整':' 必要的逐日模型决策证据不完整'));
       }
       const auditedReconstruction=origin==='reconstructed'&&auditable&&!!coverage&&auditedClose(day,coverage,riskHash,input.verifiedOpeningRisk?.(day))
         &&!inputError&&!settled.gaps.length&&!!rows?.length&&evidenceComplete;

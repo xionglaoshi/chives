@@ -295,7 +295,7 @@ const historicalPack=z.object({
 export function historicalDistributions(payload:unknown,local:Pick<CompanyActionStore,'assess'>,checked?:Buffer){
   const pack=historicalPack.parse(payload);
   if(checked){
-    if(createHash('sha256').update(checked).digest('hex')!=='d7177161b962e847a0ecec771ac3dfd18818edd82a9286e17c875d0290fd6f3e')
+    if(createHash('sha256').update(checked).digest('hex')!=='57f9cee81b4e729e5bd1640b9ea8b06ec6f61df16c6eab7889749a80d9a590b1')
       throw Error('已核分派记录摘要不符');
     const rows=z.array(distributionAction).parse(JSON.parse(checked.toString('utf8')));
     // 一心堂原公告误写派息日。两份更正文件都匹配才采用更正后的实施条款。
