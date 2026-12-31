@@ -11,6 +11,12 @@ import {installWaveFund} from './fixtures/install-wave-fund.js';
 import {roleFixture as fields} from './fixtures/publication.js';
 import {closeServer,listen,repoRoot,testConfig} from './support.js';
 
+it('accepts complete quoted answers without accepting a dangling quote or an incomplete sentence',()=>{
+ const quoted={...fields,communication:'我会回答“'+fields.communication+'”'};
+ checkFundRole(renderFundRole(quoted));
+ expect(()=>renderFundRole({...quoted,communication:'我会回答“'+fields.communication.slice(0,-1)+'”'})).toThrow();
+ expect(()=>renderFundRole({...quoted,communication:fields.communication+'”'})).toThrow();
+});
 it('requires ten distinct paragraphs, complete sentences and both length budgets',()=>{
  const copy=renderFundRole(fields);
  checkFundRole(copy);
