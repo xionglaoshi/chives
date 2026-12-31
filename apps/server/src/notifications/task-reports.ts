@@ -20,14 +20,19 @@ export class TaskReports {
       binding TEXT NOT NULL, state TEXT NOT NULL, updated TEXT NOT NULL, PRIMARY KEY(message,channel));
       CREATE INDEX IF NOT EXISTS task_report_queue ON task_channel_reports(channel,state);`);
     this.unsubscribe=bus.subscribe(event=>{
-      if(event.type==='task.updated'&&event.task.status==='done'&&event.botId==='advisor'){
+      if(event.type==='task.updated'&&['done','failed'].includes(event.task.status)&&event.botId==='advisor'){
         const task=store.tasks.get(event.task.id);
         if(!task||task.botId!=='advisor'||task.delegated||!sources.has(task.origin??''))return;
         const rows=store.messages.listByTask(task.id);
         // Follow-ups in the same segment belong to the user, not to the scheduled run.
         if(rows.some(m=>m.role==='user'))return;
         const final=rows.findLast(m=>m.role==='bot'&&['text','deliverable'].includes(m.kind)&&m.content.trim());
-        if(final)this.enqueue(final.id);
+        if(event.task.status==='done'&&final)this.enqueue(final.id);
+        else if(task.origin==='technical'||task.origin==='alert'){
+          const signal=rows.find(m=>m.kind==='proactive')?.meta?.signal;
+          const summary=typeof signal==='string'?signal:task.title;
+          if(summary)this.post('advisor','watch-fallback/'+task.id,'盯盘触发',summary+'\n本次分析未完成，先报已触发的信号。');
+        }
       }
       if(event.type==='message.created'&&event.botId==='advisor'&&event.message.kind==='notice'){
         const row=store.messages.get(event.message.id);
@@ -82,8 +87,10 @@ export class TaskReports {
   }
   private wake(id:string){
     if(this.stopped||this.active.has(id))return;
-    const p=Promise.resolve().then(()=>this.drain(id)).catch(()=>console.warn('[task-reports] 待核对投递记录',id))
-      .finally(()=>{this.active.delete(id);if(!this.stopped&&this.next(id))this.wake(id);});
+    const p=Promise.resolve().then(()=>this.drain(id)).then(()=>{
+      this.active.delete(id);
+      if(!this.stopped&&this.next(id))this.wake(id);
+    }).catch(()=>{this.active.delete(id);console.warn('[task-reports] 待核对投递记录',id);});
     this.active.set(id,p);
   }
   private next(id:string){

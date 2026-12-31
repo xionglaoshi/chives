@@ -76,3 +76,14 @@ it('routes a watch trigger even without automatic analysis, but not a raw tool n
  }
  await reports.idle();expect(send).toHaveBeenCalledTimes(1);
 });
+it('keeps a confirmed technical signal if analysis fails, without sharing the failure trace',async()=>{
+ const send=vi.spyOn(channels,'sendReport').mockResolvedValue('sent');
+ const botId='advisor',t=store.tasks.create({botId,startedAt:at,origin:'technical',title:'信号'});
+ store.messages.append({id:'signal',botId,taskId:t.id,role:'system',kind:'proactive',meta:{signal:'参考价 11 元'},content:'内部错误信息',createdAt:at});
+ const task=toTaskDto(store.tasks.finish(t.id,'failed',at,'harness_unavailable'));
+ for(let i=0;i<2;i++)bus.publish({type:'task.updated',botId,taskId:t.id,task});
+ await reports.idle();
+ expect(send).toHaveBeenCalledTimes(1);
+ expect(send.mock.calls[0]?.[3]).toContain('参考价 11 元');
+ expect(send.mock.calls[0]?.[3]).not.toContain('内部错误信息');
+});
