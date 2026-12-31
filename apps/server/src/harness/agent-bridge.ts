@@ -33,7 +33,9 @@ export class AgentBridge{
     });
   }
   private seen=new Map<string,number>();
-  constructor(data:string){
+  constructor(data:string|undefined){
+    // Only the service accepting task leases may rotate its on-disk credential.
+    if(!data)return;
     const dir=join(data,'host-runs');
     mkdirSync(dir,{recursive:true,mode:0o700});
     const f=join(dir,'assistant-key');

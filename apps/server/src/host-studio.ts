@@ -37,7 +37,7 @@ export async function runHostStudio(body:Record<string,unknown>,reply:(value:unk
   const job=new HostJob(data,reply);
   let provider:HostDriver|undefined,client:MarketSync|undefined;
   try{
-    const host=provider=new HostDriver(root,data,config.gatewayUrl);
+    const host=provider=new HostDriver(root,data,config.gatewayUrl,'studio');
     const market=client=new MarketSync(data,()=>[],undefined,process.env.CHIVES_MACHINE_SEED);
     const fundUsage=new FundUsage(store.db);
     const modelProvider=new ModelProviderStore(store,data,config.dshHome,host);

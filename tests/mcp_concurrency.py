@@ -80,6 +80,9 @@ async def exercise(home):
 
 
 async def cold_studio(home):
+    service_key=home/"user-data/host-runs/assistant-key"
+    service_key.parent.mkdir(parents=True)
+    service_key.write_bytes(b"owned-by-running-service")
     # Only model discovery is needed to open an empty draft. No inference or publication.
     (home/"models_cache.json").write_text(json.dumps(dict(models=[
         dict(slug="test-route",priority=1,visibility="list",supported_reasoning_levels=[dict(effort="xhigh")])
@@ -108,6 +111,7 @@ async def cold_studio(home):
         assert result["cancelled"]
     assert not (home/"runtime/instance.json").exists()
     assert not (home/"user-data/creation-sessions").exists()
+    assert service_key.read_bytes()==b"owned-by-running-service"
     print("independent host: started, reconnected and cancelled without desktop service")
 
 

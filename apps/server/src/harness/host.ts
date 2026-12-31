@@ -53,8 +53,8 @@ export class HostDriver implements HarnessDriver{
   }
   private last=new Map<string,{at:string,ok:boolean,detail:string}>();
   private closed=false;
-  constructor(private root:string, private data:string,private gateway:string){
-    this.bridge=new AgentBridge(data);
+  constructor(private root:string, private data:string,private gateway:string,mode:'service'|'studio'='service'){
+    this.bridge=new AgentBridge(mode==='service'?data:undefined);
     this.file=join(data,'agent.json');
     const saved=existsSync(this.file)?JSON.parse(readFileSync(this.file,'utf8')).agent:undefined;
     this.choice=process.env.CHIVESMCP_AGENT??saved??cli.find(x=>findBinary(x))??'mcp';
