@@ -1221,7 +1221,8 @@ export class WaveFund {
   workbenchRevision(){
     this.checkLedger();
     const s=this.state;
-    return [s?.id,s?.revision,s?.changed,s?.live?.generated,s?.opening?.date,s?.version,s?.status].join('/');
+    return [s?.id,s?.revision,s?.changed,s?.days.at(-1)?.date,s?.live?.generated,s?.opening?.date,
+      s?.opening?.at,s?.version,s?.status,this.diskStamp].join('/');
   }
   workbenchContext(){
     this.checkLedger();
@@ -1230,16 +1231,18 @@ export class WaveFund {
     return {days:s?.valuations?days.map(d=>withValuation(d,s.valuations)):days,live:s?.live,prior:s?.minuteEnd,transitions:s?.ruleTransitions,minute:s?.live&&this.observedMinute?.day===s.live?this.observedMinute.readings:undefined};
   }
   private observedMinute?:{day:FundDay;readings:import('./morning.js').MorningReadings};
-  workbenchSelection(){
+  workbenchSelection(mode:'summary'|'selection'|'trades'='selection'){
     this.checkLedger();
     const s=this.state,closed=s?.days.at(-1),active=s?.live??(closed&&withValuation(closed,s?.valuations));
     const pending=s?.opening&&s.opening.revision===s.revision&&!s.live?s.opening.orders:active?.pending??[];
     const days=s?.days??[];
+    const ledger=mode==='summary'?[]:s?.live?[...days,s.live]:days;
+    const trades=ledger.flatMap(d=>d.trades).reverse();
     return {id:s?.id,version:s?.version,...(s?.replayThrough?{replayThrough:s.replayThrough}:{}),
       last:active?{date:(closed??active).date,snapshot:closed?.snapshot,
         ...(closed?.rotation&&closed.selectionWatch?{rotationScreen:{stocks:closed.selectionWatch,picks:closed.decision?.candidateCodes??[]}}:{}),
         evidence:closed?.evidence??[],positions:active.positions,pending}:null,
-      trades:[...days.flatMap(d=>d.trades),...s?.live?.trades??[]].reverse()};
+      trades:mode==='trades'?trades.map(orderBasisReader(ledger,s?.opening)):trades};
   }
   workbenchDistributions(){
     this.checkLedger();

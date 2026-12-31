@@ -23,16 +23,17 @@ describe('off-hours workbench preparation',()=>{
   it('coalesces reads, reuses the last matching snapshot on a trading restart and isolates rule versions',async()=>{
     const db=new Map<string,unknown>();
     let time=at('08:40'),version='one',revision=1;
-    const overview=vi.fn(()=>({series:[]}));
+    let settled=prior;
+    const overview=vi.fn(()=>({series:[[settled,1000]]}));
     const report={id:'one',version,last:{date:prior,evidence:[],positions:[],pending:[]},trades:[]};
     const minute={date:day,minute:580,stocks:new Map([['600001.SH',{price:7,gain:4}]])};
     const account={usageIdentity:()=>({id:'owner',version}),running:true,workbenchRevision:()=>revision,
-      workbenchContext:()=>({days:[{date:prior,omissions:[]}],minute}),workbenchSelection:()=>report,
+      workbenchContext:()=>({days:[{date:settled,equity:1000,omissions:[],gaps:[],corporateActions:[]}],minute}),workbenchSelection:()=>report,
       workbenchOverview:overview,workbenchDates:()=>({}),workbenchDistributions:()=>[]} as unknown as WaveFund;
     const spec={id:'test',reviewFocus:{metrics:{}}} as FundStrategy;
-    const create=()=>new WorkbenchPreparation({now:()=>time,repo:'',data:'',daily:()=>'',reader:()=>()=>undefined,changed:vi.fn(),
+    const create=()=>new WorkbenchPreparation({now:()=>time,repo:'',data:'',daily:()=>'',reader:()=>()=>({date:settled,stocks:[]}),changed:vi.fn(),
       settings:{get:<T>(k:string)=>db.get(k) as T,set:(k,v)=>{db.set(k,structuredClone(v));}},
-      desk:{dates,closedDates:()=>[prior]}});
+      desk:{dates,closedDates:()=>[settled]}});
     const w=create();
     await Promise.all([w.prepare(account,spec),w.prepare(account,spec)]);
     expect(overview).toHaveBeenCalledTimes(2);
@@ -54,6 +55,14 @@ describe('off-hours workbench preparation',()=>{
     expect(overview).toHaveBeenCalledTimes(4);
     expect(read().prepared).toContain('12:30');
     time=at('15:10');
+    await restart.prepare(account,spec);
+    await create().prepare(account,spec);
+    expect(overview).toHaveBeenCalledTimes(4);
+    settled=day;
+    await restart.prepare(account,spec); // the calendar advanced, settlement did not
+    expect(overview).toHaveBeenCalledTimes(4);
+    report.last.date=day;
+    await restart.prepare(account,spec);
     await restart.prepare(account,spec);
     expect(overview).toHaveBeenCalledTimes(6);
     expect(restart.read(account,spec,{...report,version:'other'}).context.prepared).toContain('尚无匹配');

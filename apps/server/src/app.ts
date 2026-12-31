@@ -1,7 +1,7 @@
 import {allShare,compareStudy,MARKET_CODE,marketPolicy,seedAllShare} from './strategies/all-share.js';
 import {TradingWatch,checkTradingInputs,type TradingProbe} from './strategies/trading-watch.js';
 import {planText} from './strategies/selection-plan.js';
-import {WorkbenchPreparation} from './strategies/workbench-preparation.js';
+import {WorkbenchPreparation,preparationPeriod} from './strategies/workbench-preparation.js';
 import {localStudy} from './strategies/fund-local-study.js';
 import {marketScreenReader,marketLists,workbenchRows} from './strategies/market-selection.js';
 import {searchInputs,scanIdentity} from './strategies/creation-inputs.js';
@@ -932,7 +932,12 @@ export function createApp(options: CreateAppOptions): ChivesApp {
   // A fill can leave NAV unchanged. Notify the local display separately from market sync.
   function watchAccount(id:string,account:WaveFund){
     account.onWorkbenchChanged=()=>queueMicrotask(()=>{
-      if(accounts.get(id)===account)bus.publish({type:'fund.workbench',botId:id});
+      if(accounts.get(id)!==account)return;
+      bus.publish({type:'fund.workbench',botId:id});
+      // Yield the trading path before checking the committed event. A later
+      // commit supersedes this one, and the independent timer covers missed events.
+      publishPerformance(id,account);
+      if(deskWatch)queueInspection(id,account);
     });
   }
   accounts.forEach((account,id)=>watchAccount(id,account));
@@ -958,13 +963,43 @@ export function createApp(options: CreateAppOptions): ChivesApp {
     settings:store.settings,reader:archiveReader,changed:account=>{
       for(const [botId,value] of accounts)if(account===value)bus.publish({type:'fund.workbench',botId});
     }});
+  let deskWatch:NodeJS.Timeout|undefined;
+  const queuedChecks=new WeakSet<WaveFund>();
+  function queueInspection(id:string,account:WaveFund){
+    if(queuedChecks.has(account))return;
+    queuedChecks.add(account);
+    setImmediate(()=>{
+      queuedChecks.delete(account);
+      if(deskWatch&&accounts.get(id)===account)inspectWorkbench(id,account);
+    }).unref();
+  }
+  function inspectWorkbench(id:string,account:WaveFund,announce=true){
+    const spec=localFunds.get(id)?.strategy??catalog.find(row=>row.botId===id);
+    if(!spec||!registry.isHired(id)||!account.running)return;
+    const key='fund.workbench.health.'+id;
+    try{
+      const view=workbenches.inspect(account,spec);
+      if(!view||!announce)return view;
+      const {issue,dailyIssue}=view.status;
+      // Trading errors are already delivered by the independent supervisor.
+      const message=dailyIssue||((!tradingWatch||preparationPeriod(now(),desk.dates))?issue:'');
+      const previous=store.settings.get<string>(key);
+      if(message||previous&&previous!=='ok'&&!issue)notifications.notifySystem(key,message||'ok',
+        registry.nameFor(id)+' · 工作台数据',message||'数据已重新核对，恢复正常。');
+      return view;
+    }catch{
+      if(announce)notifications.notifySystem(key,'error',registry.nameFor(id)+' · 工作台数据','数据核对失败，将自动重试。');
+    }
+  }
   async function prepareWorkbenches(){
-    for(const [id,account] of accounts){
+    // One slow data source must not hold up the other accounts.
+    await Promise.all([...accounts].map(async ([id,account])=>{
       const spec=localFunds.get(id)?.strategy??catalog.find(row=>row.botId===id);
-      if(!spec)continue;
+      if(!spec||!registry.isHired(id))return;
       try{await workbenches.prepare(account,spec);}
       catch{console.warn('[workbench] 工作台资料暂缺',id);}
-    }
+      if(deskWatch&&accounts.get(id)===account)queueInspection(id,account);
+    }));
   }
   const market=host?new MarketSync(config.dataDir,bot=>(bot?[localFunds.get(bot)]:[...localFunds.values()]).flatMap(fund=>{
     if(!fund)return [];
@@ -987,7 +1022,16 @@ export function createApp(options: CreateAppOptions): ChivesApp {
       experiments:studyHistory(fund.identity.instanceId).slice(-260),...(display?{display}:{}),...(portrait?{portrait}:{}),provider:host.name,model:model??'模型未报告',modelTokens:usage.modelTokens,modelUsage:usage.modelUsage}]:[];
   }),undefined,options.machineSeed):undefined;
   const fundStatus=new Map<string,string>();
-  let lastFundPerformance = new Map<string,FundPerformanceSummary>();
+  const lastFundPerformance = new Map<string,FundPerformanceSummary>();
+  function publishPerformance(id:string,account:WaveFund){
+    if(!registry.isHired(id))return;
+    const previous=lastFundPerformance.get(id),current=account.performanceSummary();
+    if(previous?.fundNetAssetValue===current.fundNetAssetValue&&
+        previous?.fundAnnualizedReturn===current.fundAnnualizedReturn)return;
+    lastFundPerformance.set(id,current);
+    bus.publish({type:'fund.net-values',botId:'advisor',values:{[id]:current.fundNetAssetValue},
+      annualizedReturns:{[id]:current.fundAnnualizedReturn}});
+  }
   const memoryStamp=new Map<string,string>();
   const shadowJobs=new Set<string>();
   let historyRunning=false;
@@ -2046,19 +2090,8 @@ export function createApp(options: CreateAppOptions): ChivesApp {
       console.warn('[fund-operations]',spec.botId,error instanceof Error?error.message:String(error));
     },
    }));
-   const nextPerformance = new Map([...accounts].filter(([id])=>registry.isHired(id))
-     .map(([id,fund])=>[id,fund.performanceSummary()] as const));
-   const changedPerformance = [...nextPerformance].filter(([id,performance])=>{
-     const previous = lastFundPerformance.get(id);
-     return previous?.fundNetAssetValue !== performance.fundNetAssetValue
-       || previous?.fundAnnualizedReturn !== performance.fundAnnualizedReturn;
-   });
-   lastFundPerformance = nextPerformance;
-   if(changedPerformance.length)bus.publish({
-     type:'fund.net-values',botId:'advisor',
-     values:Object.fromEntries(changedPerformance.map(([id,item])=>[id,item.fundNetAssetValue])),
-     annualizedReturns:Object.fromEntries(changedPerformance.map(([id,item])=>[id,item.fundAnnualizedReturn])),
-   });
+   // First observation covers accounts with no new writes after a service restart.
+   for(const [id,account] of accounts)if(!lastFundPerformance.has(id))publishPerformance(id,account);
    signals.consume('fund-notifications.v1',['trade.execution'],event=>{
       const {date,trades}=event.payload as {date:string;trades:{price:number|null;side:string;name:string;shares:number}[]};
       const filled=trades.filter(trade=>trade.price!==null);
@@ -2091,7 +2124,8 @@ export function createApp(options: CreateAppOptions): ChivesApp {
           const check=operating.lastCheck(id);
           const needsHost=!proof.minute&&fundExecutor(spec)!=='rotation'&&(!spec.execution?.fixedAllocationPct||spec.assessment);
           const time=localTime(now()).slice(11);
-          const blocked=proof.blocked||(!enabled?'自动运行或策略已关闭':
+          const view=enabled?inspectWorkbench(id,account):undefined;
+          const blocked=proof.blocked||(enabled&&(!view||view.status.issue)?view?.status.issue||'工作台待核':'')||(!enabled?'自动运行或策略已关闭':
             !proof.minute&&check?.outcome==='failed'?'经营任务执行失败':
             time<'09:30'&&needsHost&&host&&!host.ready?'决策宿主未就绪':'');
           rows.push({...proof,id,name,enabled,blocked,...(busySince?{busySince}:{}),
@@ -2580,7 +2614,6 @@ export function createApp(options: CreateAppOptions): ChivesApp {
     id=>store.settings.get(receiptKey(id))===true,id=>store.settings.set(receiptKey(id),true));
   let nextSessionSync=0,sessionSyncRunning=false;
   const dataSync = new BackgroundService(config.repoRoot, 'data-sync', 60_000, async () => {
-    void prepareWorkbenches();
     market?.sync();
     const historyRoot=joinPath(config.repoRoot,'runtime','research-factors');
     const hasHistory=existsSync(joinPath(historyRoot,'daily.parquet'));
@@ -4700,10 +4733,16 @@ export function createApp(options: CreateAppOptions): ChivesApp {
               throw new AppError(403,'local_only','仅可在本机查看档案。');
             const id=section.slice(6);
             if(view==='pulse'||view==='trend'){
-              const data=workbenches.view(account)?.[view]??account.workbenchOverview(view==='trend',desk.dates);
+              const verified=view==='pulse'&&deskWatch?inspectWorkbench(id,account,false):undefined;
+              const data=verified?.pulse??workbenches.view(account)?.[view]??account.workbenchOverview(view==='trend',desk.dates);
               if(view==='pulse'){
                 const issue=localFunds.get(id)?.strategy.intraday&&account.running?fundStatus.get(id):undefined;
-                sendJson(response,200,issue?{...data,minuteIssue:issue}:data);return;
+                // A successful value check cannot clear a separate stale-quote alarm.
+                const guard=tradingWatch?.status()?.accounts[id];
+                const checks=verified?.status;
+                const dataChecks=guard?.issue&&checks?{...checks,live:guard.label,issue:checks.issue||guard.label}:checks;
+                sendJson(response,200,{...data,...(issue?{minuteIssue:issue}:{}),
+                  ...(dataChecks?{dataChecks}:{})});return;
               }
               const rows=data.series.map(row=>[...row]);
               // Only request missing prices on explicit inspection. Preserve unsettled gaps.
@@ -4731,7 +4770,8 @@ export function createApp(options: CreateAppOptions): ChivesApp {
               const spec=localFunds.get(id)?.strategy??catalog.find(row=>row.botId===id);
               if(!spec)throw new AppError(404,'fund','找不到本机策略。');
               await workbenches.prepare(account,spec);
-              const report=url.searchParams.get('group')==='trades'?account.report(desk.directory):account.workbenchSelection();
+              // Trade evidence enriches individual rows, never the shared screening date.
+              const report=account.workbenchSelection(url.searchParams.get('group')==='trades'?'trades':'selection');
               const {context,observation}=workbenches.read(account,spec,report);
               sendJson(response,200,workbenchRows(report,archiveReader(account,spec),url.searchParams,observation,context));return;
             }
@@ -6849,6 +6889,9 @@ export function createApp(options: CreateAppOptions): ChivesApp {
   if (options.startSchedulers ?? config.port !== 0) {
     server.once('listening', () => {
       if(archiveTask)archiveMemory.start();
+      // Independent of data-sync: a stalled sync must not hide an overdue close.
+      deskWatch=setInterval(()=>{void prepareWorkbenches();},60_000);
+      deskWatch.unref();
       void prepareWorkbenches();
       dataSync.start();
       if(ideasEnabled&&market&&process.env.CHIVES_DISABLE_IDEA_WATCH!=="1")watchService.start(45000);
@@ -6964,6 +7007,8 @@ export function createApp(options: CreateAppOptions): ChivesApp {
   const stopTaskCompletions = subscribeTaskCompletions(bus,store,notifications,id=>registry.isHired(id));
   const close = async (): Promise<void> => {
     tradingWatch?.stop();
+    clearInterval(deskWatch);
+    deskWatch=undefined;
     workbenches.stop();
     evolutionStopped=true;clearInterval(evolutionTimer);
     lab.stop();

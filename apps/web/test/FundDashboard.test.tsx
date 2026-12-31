@@ -11,7 +11,7 @@ const day={date,cash:1010,equity:1010,positions:[],pending:[],gaps:[],review:[]}
 const pulse={initial:1000,days:2,trades:0,last:day,absent:2,status:'running',changes:[],
   fundNetAssetValue:1.01,series:[['2026-12-25',1000,100,0,0,0],[date,1010,104,0,0,1]]};
 const info={instance:'test-instance',uploadable:true,release:'1.0',sync:{uid:'test',ack:1,requested:1}};
-function mock(){
+function mock(checks?:{live:string;events:string;daily:string;issue:string;dailyIssue:string;distributionRevision:string}){
   const requests:string[]=[];
   vi.stubGlobal('fetch',async(input:string,init?:RequestInit)=>{
     const url=new URL(input,'http://localhost');
@@ -25,7 +25,8 @@ function mock(){
       return jsonResponse(info);
     }
     if(view==='trend')return jsonResponse({series:pulse.series,activityDates:['2026-12-25'],reviewDates:[]});
-    if(view==='pulse')return jsonResponse(pulse);
+    if(view==='pulse')return jsonResponse({...pulse,dataChecks:checks});
+    if(view==='distributions')return jsonResponse([]);
     if(view==='review')return jsonResponse(null);
     if(view==='day')return jsonResponse({...day,trades:[]});
     if(view==='selection')return jsonResponse({date,complete:true,counts:{research:1,plans:1,sell:0,exits:0,trades:0,ordered:0,qualified:0},
@@ -285,4 +286,31 @@ it('labels a missing minute and keeps the earlier measured result separate from 
   expect(screen.getByText(/量比 · 1.4 · 满足/)).toBeTruthy();
   expect(screen.getByText(/不计入当前信号/)).toBeTruthy();
   expect(screen.queryByText('买入信号满足')).toBeNull();
+});
+
+it('shows separate checks and refreshes the open dividend tab only on a journal change',async()=>{
+  const checks={live:'10:01 已核对',events:'09:32 已核对',daily:'权益分派待核',issue:'',dailyIssue:'权益分派待核',distributionRevision:'v1'};
+  const requests=mock(checks);
+  render(<FundDashboard bot={bot} select={undefined} diagnostics={null}/>);
+  await screen.findByText(/权益分派待核，详见/);
+  fireEvent.click(screen.getByRole('button',{name:'运行信息'}));
+  const panel=screen.getByLabelText('工作台数据核对');
+  expect(panel.textContent).toContain('10:01 已核对');
+  expect(panel.textContent).toContain('09:32 已核对');
+  expect(panel.textContent).toContain('权益分派待核');
+  expect(requests).not.toContain('distributions');
+  fireEvent.click(screen.getByRole('button',{name:'权益分派'}));
+  await act(async()=>{});
+  vi.useFakeTimers();
+  try{
+    const changed=async()=>{
+      window.dispatchEvent(new CustomEvent('chives:fund-changed',{detail:bot.id}));
+      await act(()=>vi.advanceTimersByTimeAsync(200));
+    };
+    await changed();
+    expect(requests.filter(v=>v==='distributions')).toHaveLength(1);
+    checks.distributionRevision='v2';
+    await changed();
+    expect(requests.filter(v=>v==='distributions')).toHaveLength(2);
+  }finally{vi.useRealTimers();}
 });

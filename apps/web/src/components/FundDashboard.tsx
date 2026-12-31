@@ -14,6 +14,7 @@ type Position=NonNullable<Fund['last']>['positions'][number]&{bought?:string};
 type Day={date:string;equity:number|null;cash:number;gaps:string[];positions:Position[];review:string[]};
 export type Pulse=Pick<Fund,'status'|'initial'|'days'|'drawdown'|'note'|'version'|'fundNetAssetValue'|'fundAnnualizedReturn'|'liveAsOf'>&{
   gap?:{from:string;to:string;count:number;resume?:string};partial?:string;
+  dataChecks?:{distributionRevision:string;live:string;events:string;daily:string;issue:string;dailyIssue:string};
   minutePending?:boolean;minuteIssue?:string;series:Point[];daily:number|null;month:number|null;ytd:number|null;trades:number;through?:string;
   lastHeld?:string;many?:string;peakDate?:string;since?:string;absent:number;changes:string[];
   last:Day&{pending:NonNullable<Fund['last']>['pending'];next?:string;receivable:number}|null;
@@ -28,7 +29,7 @@ const rate=(value:Maybe,base:Maybe)=>value==null||!base?null:Math.abs(value/base
 const status={running:'运行中',new:'待启动',archived:'已归档',paused:'已暂停'};
 
 // A fresh key never paints the preceding Bot, day or filter. Polls keep the current card visible.
-export function useDeskView<T>(path:string,tick=0){
+export function useDeskView<T>(path:string,tick:number|string=0){
   const [result,set]=useState<{path:string;data?:T;error?:string}>();
   const [retry,refresh]=useState(0);
   useEffect(()=>{
@@ -420,8 +421,8 @@ export function History({id,pulse,start,close}:{id:string;pulse:Pulse;start:stri
   </Overlay>;
 }
 const extra=['次日计划','运行信息','权益分派','历史选股与诊断'] as const;
-function Distributions({id}:{id:string}){
-  const {data,waiting}=useDeskView<NonNullable<Fund['corporateActions']>>(funds(id,'distributions'));
+function Distributions({id,revision}:{id:string;revision:string|number}){
+  const {data,waiting}=useDeskView<NonNullable<Fund['corporateActions']>>(funds(id,'distributions'),revision);
   if(!data)return waiting;
   const labels={confirmed:'已确认应收',paid:'已到账','shares-pending':'送转待上市','shares-credited':'送转已到账'};
   return data.length?<>{data.map((r,i)=><article className="fd-entry" key={i}>
@@ -466,6 +467,8 @@ export function FundDashboard({bot,select,diagnostics,report,enter,roster}:Dashb
       {day&&<button className="fd-btn" onClick={()=>inspect('latest')}>历史回看 ↗</button>}</header>
     {!data?waiting:<TrendScope key={bot.id} id={bot.id} pulse={data}>
       {enter&&<Operations bot={bot} data={data} enter={enter} roster={roster} refresh={()=>refresh(v=>v+1)}/>}
+      {(data.dataChecks?.issue||data.dataChecks?.dailyIssue)&&<p className="fd-muted" role="status">
+        {data.dataChecks.issue||data.dataChecks.dailyIssue}，详见「更多信息 → 运行信息」。</p>}
       {data.minuteIssue&&<p className="fd-muted" role="status">{data.minuteIssue}，系统将重试，缺少依据时不成交。</p>}
       {data.status!=='running'&&data.note&&<p className="fd-muted">{data.minutePending?'点击恢复运行即可开始分钟模拟。':data.note}</p>}
       <section className="fd-card fd-main" aria-label="业绩曲线"><Figures data={data}/><Curve bot={bot} data={data} inspect={inspect}/></section>
@@ -479,7 +482,12 @@ export function FundDashboard({bot,select,diagnostics,report,enter,roster}:Dashb
         <article className="fd-entry" key={i}><b>{o.side} · {o.name} {o.code}</b>{select&&<button className="fd-link" aria-label={'引用'+o.name+'计划'} onClick={()=>select(o.name+' '+o.code+' · '+o.reason)}>&#x3000;引用计划</button>}<FundOrderExplanation order={o}/></article>)}</>
         :<p className="fd-muted">暂无待执行委托。</p>)}
       {tab==='运行信息'&&data&&<p className="fd-muted">{data.partial&&data.partial+' 仅覆盖部分交易时段。'}{data.note}&#x3000;{data.days} 个估值日&#x3000;今年累计收益 {pct(data.ytd)}&#x3000;调仓 {data.trades} 笔&#x3000;策略变更 {data.changes.length} 次</p>}
-      {tab==='权益分派'&&<Distributions id={bot.id}/>}
+      {tab==='运行信息'&&data?.dataChecks&&<div className="fd-fine" aria-label="工作台数据核对">
+        <p className="fd-row"><span>净值、持仓与买卖信号</span><span>{data.dataChecks.live}</span></p>
+        <p className="fd-row"><span>委托与调仓记录</span><span>{data.dataChecks.events}</span></p>
+        <p className="fd-row"><span>调研、权益分派与历史资料</span><span>{data.dataChecks.daily}</span></p>
+      </div>}
+      {tab==='权益分派'&&<Distributions id={bot.id} revision={data?.dataChecks?.distributionRevision??data?.days??0}/>}
       {tab==='历史选股与诊断'&&<div className="fund-strategy-detail">{diagnostics}</div>}
     </section>
   </div>;

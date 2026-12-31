@@ -14,7 +14,7 @@ export type HistoryBars=Record<string,Bar[]>;
 export type Projection={research:Row[];plans:Row[];sell:Row[];holding:Row[];planInfo:string};
 export type SignalSource=Facts&{
   prepared?:string;scan?:string;projected?:Projection;previous?:Record<string,PreviousReading>;
-  history?:HistoryBars;collectHistory?:boolean;
+  history?:HistoryBars;collectHistory?:boolean;historyFailed?:boolean;
   earnings?:Earnings|undefined;spec:FundStrategy;daily:string;calendar:readonly string[];now:Date;version:string|undefined;running:boolean};
 type Candidate={code:string;name:string;qualified:boolean;detail:WaveStock};
 type Row={name:string;code:string;category:string;date:string;price?:number|null;signal?:string;reason?:string;
@@ -201,7 +201,10 @@ export function projectSelection(ctx:SignalSource,entries:Candidate[],board:Wave
       const rows=read.all(code,date,count) as Bar[];
       if(ctx.history)ctx.history[key]=rows;
       return rows;
-    }catch{return [];}
+    }catch{
+      if(ctx.collectHistory)ctx.historyFailed=true;
+      return [];
+    }
   }
   try{
     for(const code of codes){
