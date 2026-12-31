@@ -84,6 +84,15 @@ export class WorkbenchPreparation {
       time.slice(11)>='15:00'?'/settling':phase||'/live');
     return [this.revision(a),state.snapshot?.at,clock].join('|');
   }
+  // Reading settings must never initiate projection, settlement or preparation.
+  status(a:WaveFund,spec:FundStrategy){
+    const state=this.states.get(a);
+    if(!state?.checked)return;
+    const {distributionRevision:_,...result}=state.checked.status;
+    return {...result,eventIssue:state.events?.error??'',current:state.checked.key===this.checkKey(a,spec,state),
+      checkedThrough:state.snapshot?.checkedThrough??null,preparedAt:state.snapshot?.at??null,
+      retry:state.retry??null,preparing:!!state.task};
+  }
   // The supervisor samples frequently. Computing the projection is reserved for a new
   // account revision, an expiring minute reading or new daily evidence.
   inspect(a:WaveFund,spec:FundStrategy){

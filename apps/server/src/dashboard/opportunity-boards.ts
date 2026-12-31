@@ -47,6 +47,10 @@ export class OpportunityBoards {
     const s=read<Status>(join(this.folder,'refresh.json'))??{state:'idle'};
     return !this.job&&s.state==='running'?{...s,state:'error',reason:'上次刷新中断，可重新刷新。'}:s;
   }
+  summary(){
+    const {state,finishedAt,lastClose,missing}=this.status();
+    return {state,finishedAt,lastClose,missing:missing?.length??0};
+  }
   private save(s:Status){writePrivateJson(join(this.folder,'refresh.json'),s);}
   view(){
     const status=this.status(),retained:string[]=[],stamps:string[]=[];

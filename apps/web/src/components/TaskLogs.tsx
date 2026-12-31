@@ -16,7 +16,7 @@ function Entry({row}:{row:TaskLogDto}){
   </details>;
 }
 
-type Props={title:string;close:()=>void}&({task:ManagedTaskDto;entries?:never}|{entries:TaskLogDto[];task?:never});
+type Props={title:string;close:()=>void}&({task:Pick<ManagedTaskDto,'kind'|'id'>;entries?:never}|{entries:TaskLogDto[];task?:never});
 export function TaskLogs({task,title,close,entries}:Props){
   const dialog=useRef<HTMLDialogElement>(null);
   const [logs,show]=useState<TaskLogDto[]|null>(null);

@@ -8,7 +8,7 @@ export type TradingProbe = {
 } & (NonNullable<ReturnType<WaveFund['tradingEvidence']>>|{blocked:string;minute?:never});
 type Report = {pid:number;at:number;stage:string;power:string;
   accounts:Record<string,{label:string;issue:boolean}>;
-  events:Array<{key:string;text:string}>};
+  problems?:Record<string,string>;restarts?:number[];events:Array<{key:string;text:string}>};
 type Hooks = {
   collect:(date:string,prior:string|undefined)=>TradingProbe[];
   prior:(date:string)=>string|undefined;

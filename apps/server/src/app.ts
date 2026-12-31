@@ -756,7 +756,14 @@ export function createApp(options: CreateAppOptions): ChivesApp {
   const sessions = new SessionTokenRegistry();
   const opportunityBoards=new OpportunityBoards({root:config.repoRoot,data:config.dataDir,now,
     closedDay:at=>desk.closedDates(at).at(-1),collect:options.collectBoards??localCollector(config.repoRoot)});
-  const boardSchedule=new BackgroundService(config.repoRoot,'opportunity-boards',60_000,async()=>opportunityBoards.start(true));
+  const schedules=new Map<string,BackgroundService>();
+  function schedule(name:string,interval:number|(()=>number),work:()=>Promise<void>){
+    if(schedules.has(name))throw new Error('重复调度 '+name);
+    const service=new BackgroundService(config.repoRoot,name,interval,work);
+    schedules.set(name,service);
+    return service;
+  }
+  const boardSchedule=schedule('opportunity-boards',60_000,async()=>opportunityBoards.start(true));
   const memory = new MemoryService({ dataDir: config.dataDir, now, bus });
   const sse = new SseHub(bus);
   const notifications = new NotificationService({ store, bus, now, browserOpen:()=>sse.browserOpen, hired:id=>registry.isHired(id),botName: id => registry.nameFor(id) });
@@ -1389,7 +1396,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
     if(!account||account.trashed||localFunds.get(t.bot)?.identity.ownerId!==t.author)return undefined;
     return store.settings.get<{trial:string;digest:string}>('ideas.link/'+t.bot+'/'+t.version)??undefined;
   }):undefined;
-  const watchService=new BackgroundService(config.repoRoot,'idea-watch',300000,async()=>{
+  const watchService=schedule('idea-watch',300000,async()=>{
     if(market&&ideaWatches)await Promise.all([ideaWatches.tick(market.uid),publisher?.retry()]);
   });
   const scans=new FundStrategyScan(config.repoRoot,waves.daily,undefined,async date=>{
@@ -1985,7 +1992,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
       }
     }finally{checkingMinutes=false;minuteStarted=0;}
   }
-  const managerSchedule=new BackgroundService(config.repoRoot,'fund-operations',()=>{
+  const managerSchedule=schedule('fund-operations',()=>{
     const stamp=localTime(now()),date=stamp.slice(0,10),time=stamp.slice(11);
     if(time<'09:29'||time>='09:35'||!desk.dates.includes(date))return 60_000;
     const prior=desk.dates.filter(day=>day<date).at(-1);
@@ -2147,7 +2154,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
       return rows;
     },
   }):undefined;
-  const waveSchedule=new BackgroundService(config.repoRoot,'surge-picks',60_000,async()=>{
+  const waveSchedule=schedule('surge-picks',60_000,async()=>{
     const day=desk.closedDates(now()).at(-1);
     if(!day||!center.active().strategies.includes('zhushenglang'))return;
     const board=waves.published(day)??await waves.load(day);
@@ -2410,7 +2417,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
   let memoryLaunch:ReturnType<typeof beginMemoryRefresh>|undefined;
   const archiveTask=registry.get('advisor')?.factory_tasks?.includes('customer_archive_daily');
   // Keep the archive's two stages independent. A slow interview must not block the close queue.
-  const archiveEstimates=new BackgroundService(config.repoRoot,'portfolio-estimates',60_000,async()=>{
+  const archiveEstimates=schedule('portfolio-estimates',60_000,async()=>{
     try{await portfolioEstimates.tick();}
     catch(error){
       recordRun(store,'archive','ceo-daily',{at:now().toISOString(),title:'测算队列未完成',detail:'未读到持仓、自选股或测算记录，等待重试。'});
@@ -2558,7 +2565,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
     if(!closingServices)notifications.notifySystem(key,signature,title,body);
   }
 
-  const doctor = new BackgroundService(config.repoRoot, 'doctor', 5 * 60_000, async () => {
+  const doctor = schedule('doctor', 5 * 60_000, async () => {
     const findings: string[] = [];
     const engines = await Promise.all(ENGINE_PORTS.map(engineProcess));
     engines.forEach((state, index) => {
@@ -2634,7 +2641,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
       return summarize(modelProvider,effectiveModel().model,input,instructions,z.unknown(),role);
     },
   });
-  const inspirationService=new BackgroundService(config.repoRoot,'proactive-reasoning',60000,async()=>{
+  const inspirationService=schedule('proactive-reasoning',60000,async()=>{
     const settings=readProactiveSettings(store);
     if(registry.isHired('advisor')&&settings.enabled&&settings.autoAnalysis&&!settings.observeOnly){
       try{await advisorDaily.tick(controls.allowed);}catch{
@@ -2657,8 +2664,9 @@ export function createApp(options: CreateAppOptions): ChivesApp {
   const receiptKey=(id:string)=>'fund.hub.installed/'+remoteMarket?.ownerId+'/'+id;
   const confirmInstalled=remoteMarket&&installationReceipts(remoteMarket.installed,
     id=>store.settings.get(receiptKey(id))===true,id=>store.settings.set(receiptKey(id),true));
+  let companyCheck:{at:number;ready:boolean;expected:number;verified:number}|null=null;
   let nextSessionSync=0,sessionSyncRunning=false;
-  const dataSync = new BackgroundService(config.repoRoot, 'data-sync', 60_000, async () => {
+  const dataSync = schedule('data-sync', 60_000, async () => {
     market?.sync();
     const historyRoot=joinPath(config.repoRoot,'runtime','research-factors');
     const hasHistory=existsSync(joinPath(historyRoot,'daily.parquet'));
@@ -2750,9 +2758,11 @@ export function createApp(options: CreateAppOptions): ChivesApp {
         const at=now(),coverage=companyActionSync.coverage(companyActionSymbols,at);
         const issues=companyActions.assess(tradingDay,at,companyActionSymbols).issues;
         const ready=coverage.verified===coverage.expected&&!issues.length;
+        companyCheck={at:+at,ready,expected:coverage.expected,verified:coverage.verified};
         signals.publishMany([dataObservation('company-announcements',tradingDay,ready,at,
           `公司行动公告${ready?'已核对':'待核'} · ${coverage.verified}/${coverage.expected} 只`)]);
       }).catch(error=>{
+        companyCheck={at:+now(),ready:false,expected:companyActionSymbols.length,verified:0};
         signals.publishMany([dataObservation('company-announcements',tradingDay,false,now(),'部分公司行动公告待补')]);
         throw error;
       })]:[]),
@@ -2786,12 +2796,11 @@ export function createApp(options: CreateAppOptions): ChivesApp {
     if (failures.length) throw new Error([...new Set(failures)].join('；'));
   });
 
-  const updateService = new BackgroundService(config.repoRoot, 'update-check', 30 * 60_000, async () => {
+  const updateService = schedule('update-check', 30 * 60_000, async () => {
     await checkDailyUpdates(store,updates,now(),systemNotice);
   });
 
   const systemProcesses = (): SystemProcessDto[] => [
-    { id: 'l2', name: 'China A-Share Level-2 Archive', description: 'DuckDB 在线读取 Hugging Face 的 A 股 Level-2 十档行情、逐笔委托与逐笔成交，并派生开盘五档与资金流小表。', process: 'running' },
     { id: 'core', name: 'Chives 核心', description: '承载工作台接口、Bot 会话和任务调度。', process: 'running' },
     { id: 'doctor', name: 'Chives 健康守护', description: doctor.detail || '巡检引擎、用户数据目录、磁盘和配置。发现问题时在工作台通知中给出修复提示。', process: doctor.state },
     { id: 'sync', name: 'Chives 数据同步服务', description: dataSync.detail || '定期刷新动态看板、机会榜单、持仓、关注及市场资讯。', process: dataSync.state },
@@ -2804,6 +2813,8 @@ export function createApp(options: CreateAppOptions): ChivesApp {
   const guardLocalAccess = localAccess(store);
   let hostUpdating = false;
   const restartRequestFile = process.env.CHIVES_SUPERVISOR_RESTART_FILE;
+  // Index and digest checks are independent of market ticks. Share them across settings readers.
+  let historyCheck:{at:number;result:ReturnType<typeof historyEngineStatus>}|undefined;
 
 
   const handle = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
@@ -5943,6 +5954,18 @@ export function createApp(options: CreateAppOptions): ChivesApp {
           methodNotAllowed(response, 'GET');
           return;
         }
+        const stamp=now(),today=localTime(stamp).slice(0,10),guard=tradingWatch?.status();
+        if(!historyCheck||Math.abs(+stamp-historyCheck.at)>=300_000){
+          historyCheck={at:+stamp,result:historyEngineStatus(config.repoRoot,openingEvidenceDir)};
+        }
+        const archiveStatus=archiveTask?archiveMemory.status():null;
+        const entries=publicEntries.view().servers;
+        let marketSync;
+        try{
+          const sync=market?.status();
+          if(sync)marketSync={pending:Number(sync.pending),active:sync.active,problem:!!sync.problem,
+            bots:sync.bots.map(row=>({bot:String(row.bot),seq:Number(row.seq),ack:Number(row.ack)}))};
+        }catch{marketSync=null;}
         const prefs=readProactiveSettings(store),stats=inspiration.status();
         const enabled=prefs.autoAnalysis&&!prefs.observeOnly;
         const condition=conditionFeed.status();
@@ -5966,28 +5989,47 @@ export function createApp(options: CreateAppOptions): ChivesApp {
             ...(options.engineHealth === undefined ? {} : { engineHealth: options.engineHealth }),
           }),
           canRestartWorkbench,
+          snapshot:{at:+stamp,version:ui.version,pid:process.pid,parent:process.ppid,supervised:!!restartRequestFile,
+            guardAt:guard?guard.at*1000:null,guardEnabled:!!tradingWatch,dailyEnabled:!!deskWatch,lab:!!evolutionTimer,
+            sessionDay:desk.dates.includes(today),nextDay:desk.dates.find(day=>day>today)??null,
+            settlement:desk.closedDates(stamp,1).at(-1)??null,doctor:store.settings.get<string>('doctor')??null,
+            historyAt:historyCheck.at,boards:opportunityBoards.summary(),estimates:portfolioEstimates.summary(),lastMinuteCheck,
+            guardEvents:guard?.events.slice(-8).map(x=>x.text)??[],guardProblems:Object.values(guard?.problems??{}),
+            guardRestarts:guard?.restarts?.length??0,
+            entries:{total:entries.length,ready:entries.filter(e=>e.state==='ready').length,
+              failed:entries.filter(e=>e.state==='offline'||e.state==='error').length},
+            billing:billing.status(),watches:{...technical.summary(),conditions:store.watches.countActiveByBot(WATCH_TRADER_ID)},
+            surge:center.active().strategies.includes('zhushenglang'),corp:companyCheck,bridge:condition.state,delivery,
+            archive:archiveStatus?{state:archiveStatus.state,through:archiveStatus.through}:null,
+            advice:{enabled:enabled&&prefs.enabled&&registry.isHired('advisor')&&mayReadUser('advisor'),sent:stats.sent,queued:stats.queued,researching:stats.researching,failed:!!stats.error},
+            reports:{open:!!store.messages.get('advisor-report:open:'+today),close:!!store.messages.get('advisor-report:close:'+today),
+              pending:!!store.settings.get('pending/close:'+today)}},
+          marketSync,schedules:[...schedules.values()].map(service=>service.snapshot()),
           signalHub:{...journal,journalState:journal?'ready':'error',conditionFeed:condition,delivery},
           radarQuotes:radarQuotes.status(),
           compass:compass.snapshot(compassContext())?.status??null,
-          historyEngine:historyEngineStatus(config.repoRoot,openingEvidenceDir),
+          historyEngine:historyCheck.result,
           fundOperations:{process:managerSchedule.state,description:'管理基金经理的交易日运行、模型决策和模拟账本',
-            ...(tradingWatch?{guard:tradingWatch.status()?.stage??'监护待核',power:tradingWatch.status()?.power??'防休眠待核'}:{})},
+            ...(tradingWatch?{guard:guard?.stage??'监护待核',power:guard?.power??'防休眠待核'}:{})},
           fundRuntime:[...accounts].map(([id,fund])=>{
             try {
-              const report=fund.report();
+              const report=fund.runtimeSummary(),local=localFunds.get(id);
+              const spec=local?.strategy??catalog.find(row=>row.botId===id);
+              const workbench=spec&&report.status==='running'?workbenches.status(fund,spec):undefined;
+              const last=local?store.settings.get<{at:string;status:string}>('fund.optimization/'+local.identity.instanceId):undefined;
+              const review=local?{status:last?.status??'waiting',at:last?.at,enabled:reviewEnabled(local)}:undefined;
               const note=report.status==='running'?(fundStatus.get(id)??report.note??''):report.note??'';
               const task=report.status==='running'?operating.lastCheck(id):null;
-              const guard=tradingWatch?.status();
+              const proof=fund.tradingEvidence(today,desk.dates.findLast(day=>day<today));
               let monitor=report.status==='running'?guard?.accounts[id]:undefined;
               if(!monitor&&report.status==='running'&&guard?.stage==='午休'){
-                const today=localTime(now()).slice(0,10);
-                const proof=fund.tradingEvidence(today,desk.dates.findLast(day=>day<today));
                 const at=proof?.observed;
                 const problem=proof?.blocked||proof?.problem;
                 monitor={label:problem||(at?'午休 · 上次核对 '+localTime(new Date(at*1000)).slice(11):'午休 · 暂无上午记录'),
                   issue:!!problem};
               }
-              return {id,status:report.status,note,...(monitor?{monitor}:{}),date:report.last?.date??null,pending:report.last?.pending.length??0,
+              return {id,status:report.status,note,...(monitor?{monitor}:{}),date:report.date,pending:report.pending,
+                workbench,minute:!!spec?.intraday,observed:proof?.observed?proof.observed*1000:undefined,review,
                 task,hasIssue:report.status==='running'&&fundStatus.has(id)};
             } catch { return {id,status:'error',note:'账本读取失败',date:null,pending:0,task:null,hasIssue:true}; }
           }),

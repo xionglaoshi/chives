@@ -503,6 +503,7 @@ export interface SystemProcessDto {
 }
 
 export interface RuntimeBotDto {
+  activity?:BotStatus;
   id: string;
   name: string;
   process: ProcessHealth | 'inactive';
@@ -543,6 +544,11 @@ export interface CompassStatus {
 export type FundTaskCheck = {outcome:'checked'|'failed';at:string};
 
 export interface FundRuntimeStatus {
+  workbench?:{live:string;events:string;daily:string;issue:string;eventIssue:string;dailyIssue:string;
+    checkedThrough:string|null;preparedAt:number|null;retry:number|null;preparing:boolean;current:boolean};
+  minute?:boolean;
+  observed?:number;
+  review?:{status:string;at?:string;enabled:boolean};
   monitor?:{label:string;issue:boolean};
   id:string;
   status:string;
@@ -553,7 +559,26 @@ export interface FundRuntimeStatus {
   hasIssue:boolean;
 }
 
+export interface RuntimeSchedule {
+  name:string; enabled:boolean; process:ProcessHealth; pid:number|null; busySince:number|null;
+  intervalMs:number; nextAt:number|null; startedAt:number|null; completedAt:number|null;
+  failedAt:number|null; recoveredAt:number|null; restarts:number;
+}
 export interface RuntimeSettingsDto {
+  snapshot?:{at:number;version:string;pid:number;parent:number;supervised:boolean;guardAt:number|null;
+    sessionDay:boolean;nextDay:string|null;settlement:string|null;guardEnabled:boolean;dailyEnabled:boolean;
+    archive:{state:string;through:string|null}|null;advice:{enabled:boolean;sent:number;queued:number;researching:number;failed:boolean};
+    guardEvents:string[];guardProblems:string[];guardRestarts:number;lastMinuteCheck:number;
+    boards:{state:string;finishedAt?:string;lastClose?:string;missing:number};
+    estimates:{day:string;working:number;done:number;error:number;queued:number}|null;
+    historyAt:number;
+    billing:{enabled:boolean;busy:boolean;checked:number;failed:boolean};
+    entries:{total:number;ready:number;failed:number};watches:{total:number;checked:string|null;conditions:number};
+    surge:boolean;corp:{at:number;ready:boolean;expected:number;verified:number}|null;
+    delivery:'not_started'|'pending'|'caught_up'|'unavailable';bridge:'waiting'|'ready'|'error';
+    reports:{open:boolean;close:boolean;pending:boolean};doctor:string|null;lab:boolean};
+  schedules?:RuntimeSchedule[];
+  marketSync?:{pending:number;problem:boolean;active:boolean;bots:{bot:string;seq:number;ack:number}[]}|null;
   canRestartWorkbench?: boolean;
   harness: {
     name: string;
@@ -568,7 +593,7 @@ export interface RuntimeSettingsDto {
   fundOperations?: {process:ProcessHealth;description:string;guard?:string;power?:string};
   fundRuntime?: FundRuntimeStatus[];
   collaboration?: {process:ProcessHealth;description:string};
-  reasoning?: {process:ProcessHealth;description:string};
+  reasoning?: {process:ProcessHealth|'inactive';description:string};
   engines: EngineHealthDto[];
 }
 

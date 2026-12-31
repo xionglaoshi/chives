@@ -41,7 +41,9 @@ async function engineHealthDetails(port:number):Promise<EngineHealthDto> {
     const closed=Boolean(data?.session&&data.session!=='open'||data?.trading_state==='closed');
     const readiness=partial.length?'degraded':closed?'standby':'ready';
     const detail=[data?.scheduler?.last_success?'上次策略计算 '+data.scheduler.last_success:'',
-      data?.last_rule_eval_ts?'上次规则评估 '+data.last_rule_eval_ts:'',...partial].filter(Boolean).join(' · ');
+      data?.last_rule_eval_ts?'上次规则评估 '+data.last_rule_eval_ts:'',...partial].filter(Boolean).join(' · ')
+      .replace(/(?:https?:\/\/|[A-Za-z]:[\\/]|\/(?:Users|home|private|tmp)\/)[^\s]+/gi,'[地址已隐藏]')
+      .replace(/(?:bearer\s+|(?:key|token|password|secret)\s*[=:]\s*)[^\s]+/gi,'[凭据已隐藏]').slice(0,480);
     return {port,healthy:true,process:'running',readiness,...(detail?{detail}:{})};
   } catch (error) {
     const cause = error instanceof Error ? error.cause as NodeJS.ErrnoException | undefined : undefined;
@@ -94,13 +96,17 @@ export async function readRuntime(input: RuntimeInput): Promise<RuntimeSettingsD
       bridge,delivery].filter(Boolean).join(' · ');
     if(signalEngine.healthy&&(journal.events===null||journal.bridge==='error'))signalEngine.readiness='degraded';
   }
-  const bots = input.registry.list().map((bot) => ({
+  const bots = input.registry.list().map(bot=>{
+    const activity=input.registry.isHired(bot.id)?input.status(bot.id):undefined;
+    return {
     id: bot.id,
     name: bot.name,
     role: bot.role,
+    ...(activity?{activity}:{}),
     emblem: bot.avatar.emblem,
-    process: input.registry.isHired(bot.id) ? processState(bot, input.status(bot.id), input.monitor) : 'inactive' as const,
-  }));
+    process: activity ? processState(bot, activity, input.monitor) : 'inactive' as const,
+    };
+  });
   return {
     harness: {
       name: input.config.harness === 'host' ? '本机 Agent' : '测试驱动',

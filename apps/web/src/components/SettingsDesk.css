@@ -3,8 +3,8 @@
 .desk-back{color:var(--color-text-muted);text-decoration:none;font-size:12px}.desk-nav h1{margin:15px 8px 12px;font-size:24px;letter-spacing:-.06em}.desk-nav input{width:100%}
 .desk-nav section{margin-top:15px}.desk-settings button,.desk-settings a,.desk-settings input,.desk-settings select,.desk-settings textarea{transition:background .12s,border-color .12s}
 .desk-settings input:not([type=checkbox]):not([type=file]),.desk-settings select,.desk-settings textarea{border:1px solid var(--desk-line);border-radius:7px;padding:8px 11px;background:var(--color-bg);color:var(--desk-ink);max-width:100%;min-height:34px}
-.desk-settings button,.desk-settings .desk-download-link,.desk-upload{border-radius:7px;background:var(--color-bg);border:1px solid var(--desk-line);color:var(--desk-ink);font-size:13px;padding:7px 12px}
-.desk-settings button:hover,.desk-settings .desk-download-link:hover,.desk-upload:hover{background:var(--desk-soft)}.desk-settings button:focus-visible,.desk-settings a:focus-visible{outline:2px solid #6b9181;outline-offset:2px}
+.desk-settings button:not(:where(.rt button)),.desk-settings .desk-download-link,.desk-upload{border-radius:7px;background:var(--color-bg);border:1px solid var(--desk-line);color:var(--desk-ink);font-size:13px;padding:7px 12px}
+.desk-settings button:not(:where(.rt button)):hover,.desk-settings .desk-download-link:hover,.desk-upload:hover{background:var(--desk-soft)}.desk-settings button:focus-visible,.desk-settings a:focus-visible{outline:2px solid #6b9181;outline-offset:2px}
 .desk-nav .desk-group{display:block;font-size:12px;color:var(--color-text-muted);font-weight:600;padding:4px 10px;background:transparent;border:0}
 .desk-nav .desk-nav-item{display:flex;gap:12px;align-items:center;width:100%;border:0;text-align:left;padding:8px 12px;background:transparent;font-size:14px;margin:1px 0}
 .desk-nav .desk-nav-item:hover,.desk-nav .desk-nav-item[aria-current=page]{background:color-mix(in srgb,var(--color-text) 8%,transparent)}.desk-nav-item[aria-current=page]{font-weight:650}
@@ -134,7 +134,7 @@
   --switch-off: #858589;
   width: 44px;
 }
-.desk-settings .desk-content button:disabled:not(.runtime-card__face, .bill-bars button) { opacity: .55; }
+.desk-settings .desk-content button:disabled:not(.bill-bars button) { opacity: .55; }
 .desk-settings .desk-content select { font: inherit; }
 .desk-save-status {
   position: fixed;

@@ -74,6 +74,12 @@ export class TechnicalWatches{
   constructor(private o:TechnicalOptions){}
   private get db(){return this.o.store.db;}
   private row(code:string){return this.db.prepare('SELECT * FROM technical_watches WHERE code=?').get(code) as unknown as Monitor|undefined;}
+  summary(){
+    const row=this.db.prepare(`SELECT COUNT(*) AS total,MAX(checked_at) AS checked
+      FROM technical_watches WHERE removed=0 AND enabled=1 AND (manual=1 OR (?=1 AND (held=1 OR followed=1)))`)
+      .get(Number(this.o.canReadHoldings()));
+    return {total:Number(row?.total??0),checked:row?.checked?String(row.checked):null};
+  }
   list(){
     return (this.db.prepare('SELECT * FROM technical_watches WHERE (removed=0 AND manual=1) OR held=1 OR followed=1 ORDER BY code').all() as unknown as Monitor[])
       .filter(r=>!!r.manual||this.o.canReadHoldings()).map(r=>({id:r.code,code:r.code,botId:'advisor',kind:'technical' as const,title:r.title,

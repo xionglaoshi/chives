@@ -1,184 +1,215 @@
-import { useEffect, useId, useState, type CSSProperties } from 'react';
-import type { RuntimeSettingsDto } from '@chives/server/protocol';
-import { BotAvatar } from '../brand/BotAvatar';
-import { DeskIcon } from './SettingsNav';
+import {useMemo,useState} from 'react';
+import type {FundRuntimeStatus,RuntimeBotDto} from '@chives/server/protocol';
+import {BotAvatar} from '../brand/BotAvatar';
+import {Overlay} from './FundDashboard';
+import {TaskLogs} from './TaskLogs';
+import {services,stages,issue,account,session,nextStage,hm,stamp,marketReceipt,timerEvidence,
+  type Runtime,type Service,type Level} from './runtimeStatus';
+import './RuntimeProcesses.css';
 
-const systems: Record<string, [icon: string, description: string]> = {
-  l2: ['history', 'China A-Share Level-2 Archive：DuckDB 在线读取 Hugging Face 的 A 股 Level-2 十档行情、逐笔委托、逐笔成交，并派生开盘五档与资金流小表。'],
-  core: ['kernels', '这是 Chives 的主服务，负责连接工作台与后台。它接收页面请求，管理会话、账户与任务调度，并把运行结果送回界面。工作台、总顾问、各基金经理和系统设置都通过核心服务工作。'],
-  doctor: ['permissions', '这是 Chives 的健康巡检服务，定期检查引擎、数据目录、磁盘与配置状态。发现异常时，它会在工作台提供诊断和修复线索。本地服务页、工作台通知和本机用户用它排查运行故障。'],
-  sync: ['appearance', '定期刷新动态看板和机会榜单，同步持仓、自选股、市场资讯及公司行动公告，供工作台、总顾问和基金经理使用。公开 Bot 的策略、研究和模拟交易由本机工作台自动同步到官方市场。私人持仓保留在本机。'],
-  updates: ['updates', '这里显示 Chives 版本检查服务的运行状态。请在升级更新页核对当前版本。宿主 Agent 和模型由原应用管理。'],
-};
-const defaultIds:Record<number,string>={18975:'chives-radar',18976:'chives-compass',18977:'chives-signals',18972:'chives-data',18979:'chives-strategy'};
-const engines: Record<string, [name: string, icon: string, description: string]> = {
-  'chives-radar': ['Chives 雷达', 'risk', '这是 Chives 的实时行情服务，会合并相同证券的报价请求，检查报价时间，并为模拟委托优先保留开盘盘口。总顾问盯盘、自选股、持仓视图和基金经理的模拟撮合都使用雷达。'],
-  'chives-compass': ['Chives 罗盘', 'history', '这是 Chives 的市场状态引擎，汇总指数、涨跌家数、成交额、情绪与行业强弱，并区分正常、备用和暂缺的数据。总顾问用它解读大盘，基金经理和工作台用它查看市场背景和业绩基准。'],
-  'chives-signals': ['Chives 信号枢纽', 'tasks', '这是 Chives 的公共事件服务，记录行情变化、盯盘触发、策略信号、委托和模拟成交，并按时间提供查阅和订阅。雷达、策略引擎、经营引擎、总顾问和复盘功能都在这里交换信号。'],
-  'chives-data': ['Chives 数据站', 'backup', '这是 Chives 的投研数据服务，统一提供证券行情、交易日历、财报、行业、估值和公告，并记录来源及可用时间。工作台、总顾问、雷达和基金经理的策略计算共同使用这些数据。'],
-  'chives-strategy': ['Chives 策略引擎', 'capabilities', '这是 Chives 的策略计算服务，按已登记的规则扫描股票、验证条件和排序，生成观察、买入资格与退出信号。基金经理用它运营模拟组合，工作台和总顾问用它查看选股依据和回放结果。'],
-};
-const reasoningDescription = '这是 Chives 的主动分析服务，按市场事件、用户关注和本地资料判断哪些变化值得关注，并组织调查线索、请示或建议。总顾问用它开展主动服务，基金经理用它整理策略内复盘和改进线索。';
-const fundOperationsDescription = '这是 Chives 的基金经理经营服务，按交易日调度策略、预算决策、模拟撮合、估值和复盘，并维护各自的账本。已经激活的基金经理在后台使用它，工作台用它显示账户和任务进度。';
-const collaborationDescription = '这是 Chives 的 Bot 协作服务，记录跨 Bot 的咨询、委派、会议信息和回执，并交给有权限的角色继续处理。总顾问用它委托研究和管理提案，基金经理用它分享策略证据与复盘结论。';
-const advisorDescription = '总顾问是 Chives 面向用户的投资助理，负责盯盘、问答、调研和执行委托，也可协助管理自选股与个人持仓。用户直接与它沟通，通讯渠道和其他 Bot 也通过它转交需要协调的请求。';
-const unknownSystemDescription = '这是 Chives 后台运行环境中的系统组件。本地服务页读取它的进程状态，帮助用户判断相关功能是否可用。组件按当前安装注册给工作台或后台任务使用，具体处理范围随安装版本提供。';
-const unknownEngineDescription = '这是已接入 Chives 的后台引擎，向工作台或 Bot 提供注册的计算和数据能力。本地服务页持续显示它的运行状态，供本机用户判断相关任务是否可用。具体调用范围由安装的组件决定。';
+const views=['运行总览','组件分工','监护与调度','Bot 状态'];
+const monitors=['clock','guard','event','daily','doctor'];
+const flows=[
+  {title:'模拟交易',steps:[['data','取得行情','数据站'],['strategy','判断条件','策略引擎与 Bot'],['operations','模拟撮合','经营引擎'],['ledger','记录与估值','账本与工作台'],['market','公开同步','Bot 市场']]},
+  {title:'盯盘提醒',steps:[['radar','合并报价','雷达'],['signal','记录事件','信号枢纽'],['alerts','匹配规则','盯盘服务'],['reason','按需分析','总顾问'],['push','发送提醒','消息通知']]},
+  {title:'盘后整理',steps:[['sync','补充日线','数据同步服务'],['operations','完成结算','经营引擎'],['daily','核对资料','每日资料监护'],['ledger','更新选股','账本与工作台'],['market','确认上报','Bot 市场']]},
+] as const;
+const logs={reason:{kind:'advisor-service',id:'suggestions'},archive:{kind:'archive',id:'ceo-daily'}} as const;
+const important=(c:Service)=>c.level==='warn'||c.level==='bad'||c.level==='unknown';
+const priority=(c:Service)=>({bad:0,warn:1,unknown:2,good:3,idle:4})[c.level];
+const tools:Record<string,[string,string]>={entry:['public-entry','公网入口'],host:['models','宿主连接'],billing:['billing','用量账单'],update:['updates','升级更新'],push:['messages','消息权限'],alerts:['tasks','任务管理'],collab:['tasks','任务管理'],ideas:['tasks','任务管理'],lab:['tasks','任务管理'],archive:['tasks','任务管理'],reason:['tasks','任务管理'],estimate:['tasks','任务管理'],reports:['tasks','任务管理']};
 
-function fundDescription(bot: RuntimeSettingsDto['bots'][number]) {
-  if (bot.id === 'advisor') return advisorDescription;
-  return bot.id === 'wave_fund'
-    ? '主升浪是专属策略基金经理，观察首板、整理突破与趋势修复，在规则确认后制定模拟计划，移出主升浪池后退出。经营引擎维护它的模拟账户，用户可在工作台追溯信号和交易依据。'
-    : `这是一位专属策略的基金经理。${bot.role}经营引擎按规则管理它的独立模拟账户，用户可在工作台核对信号、持仓和交易依据。`;
+function Badge({state,level}:{state:string;level:Level}){
+  return <span className={'rt-badge rt-'+level}>{state}</span>;
 }
-
-type Trigger = 'hover' | 'focus' | 'click';
-type Tip = { id: string; anchor: HTMLButtonElement; trigger: Trigger; style: CSSProperties };
-type CardInteraction = {
-  tip: Tip | null;
-  show: (id: string, anchor: HTMLButtonElement, trigger: Trigger) => void;
-  hide: (id: string, trigger?: Trigger) => void;
-};
-
-function ProcessCard({ name, description, state, icon, emblem, interaction, labelOverride, bot = false }: {
-  name: string; description: string; state: string; icon?: string | undefined; emblem?: string;
-  bot?: boolean; interaction: CardInteraction; labelOverride?: string | undefined;
-}) {
-  const id = useId();
-  const tip = interaction.tip?.id === id ? interaction.tip : null;
-  const label = state === 'running' ? (bot ? '工作中' : '正常')
-    : state === 'inactive' ? '未激活' : state === 'error' ? '错误' : '未启动';
-  return <div className="runtime-card" onPointerLeave={() => interaction.hide(id, 'hover')}>
-    <button type="button" className="runtime-card__face" aria-describedby={id}
-      onPointerEnter={event => {
-        if (event.pointerType === 'mouse') interaction.show(id, event.currentTarget, 'hover');
-      }}
-      onFocus={event => interaction.show(id, event.currentTarget, 'focus')}
-      onBlur={() => interaction.hide(id)}
-      onClick={event => interaction.show(id, event.currentTarget, 'click')}>
-      <span className="runtime-card__icon" aria-hidden="true">
-        {emblem ? <BotAvatar emblem={emblem} tone="neutral" size={20}/> : <DeskIcon id={icon ?? 'kernels'}/>}
-      </span>
-      <span className="runtime-card__content">
-        <span className="runtime-card__name">{name}</span>
-        <span className={`runtime-card__state runtime-card__state--${state}`}>{labelOverride ?? label}</span>
-      </span>
-    </button>
-    <span className="runtime-card__tooltip" role="tooltip" id={id} hidden={!tip} style={tip?.style}>{description}</span>
+function ServiceRow({item,open,description}:{item:Service;open:()=>void;description?:string}){
+  return <button className="rt-row" onClick={open}><span><strong>{item.title}</strong>
+    <small>{description??item.proof}</small></span><Badge {...item}/><span aria-hidden="true">›</span></button>;
+}
+function Switch({label,values,selected,onSelect}:{label:string;values:string[];selected:number;onSelect:(i:number)=>void}){
+  return <nav className="rt-switch" aria-label={label}>{values.map((v,i)=>
+    <button key={i} aria-pressed={i===selected} onClick={()=>onSelect(i)}>{v}</button>)}</nav>;
+}
+function Metrics({r,items,go,show}:{r:Runtime;items:Service[];go:(i:number)=>void;show:(id:string)=>void}){
+  const all=r.fundRuntime??[],running=all.filter(x=>x.status==='running'),bad=all.filter(issue).length;
+  const times=running.map(f=>hm(f.observed)).filter(Boolean).sort();
+  const range=[...new Set([times[0],times.at(-1)])].join('–');
+  const degraded=items.filter(c=>c.port&&important(c)).length;
+  const m=r.marketSync;
+  return <div className="rt-card rt-metrics">
+    <button onClick={()=>go(2)}><small>交易时段</small><b>{r.fundOperations?.guard??'待核'}</b><small>{nextStage(r)}</small></button>
+    <button onClick={()=>go(3)}><small>基金账户运行中</small><b>{running.length} <span>/ {all.length}</span></b>
+      <small className={bad?'rt-bad':''}>{bad?bad+' 个账户待处理':range?'最近判断 '+range:running.length?'查看账户记录':'暂无运行账户'}</small></button>
+    <button onClick={()=>go(1)}><small>可响应的引擎</small><b>{r.engines.filter(e=>e.healthy).length} <span>/ {r.engines.length}</span></b>
+      <small className={degraded?'rt-warn':''}>{degraded?degraded+' 个引擎待核':'查看资料状态'}</small></button>
+    <button onClick={()=>show('market')}><small>市场同步</small><b>{m?<>{m.pending} <span>项待传</span></>:'—'}</b>
+      <small className={m?.problem?'rt-warn':''}>{m?m.problem?'同步异常':m.bots.filter(b=>b.seq===b.ack).length+'/'+m.bots.length+' 个账户已确认':'暂无回执'}</small></button>
   </div>;
 }
-
-export function RuntimeProcesses({ runtime, error }: { runtime: RuntimeSettingsDto | null; error: string | null }) {
-  const [tip, setTip] = useState<Tip | null>(null);
-  const interaction: CardInteraction = {
-    tip,
-    show(id, anchor, trigger) {
-      const box = anchor.getBoundingClientRect();
-      const { innerWidth, innerHeight } = window;
-      const width = Math.min(Math.max(box.width, 248), 320, innerWidth - 24);
-      const left = Math.min(Math.max(box.left, 12), innerWidth - width - 12);
-      const above = innerHeight - box.bottom < 150 && box.top > innerHeight - box.bottom;
-      setTip(current => current?.id === id && current.trigger !== 'hover' && trigger === 'hover' ? current
-        : { id, anchor, trigger, style: { width, left, ...(above ? { bottom: innerHeight - box.top } : { top: box.bottom }) } });
-    },
-    hide(id, trigger) {
-      setTip(current => current?.id === id && (!trigger || current.trigger === trigger) ? null : current);
-    },
-  };
-
-  useEffect(() => {
-    if (!tip) return;
-    const close = () => setTip(null);
-    const outside = (event: PointerEvent) => {
-      if (event.target instanceof Node && !tip.anchor.parentElement?.contains(event.target)) close();
-    };
-    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') close(); };
-    document.addEventListener('pointerdown', outside);
-    document.addEventListener('keydown', escape);
-    window.addEventListener('scroll', close, true);
-    window.addEventListener('resize', close);
-    return () => {
-      document.removeEventListener('pointerdown', outside);
-      document.removeEventListener('keydown', escape);
-      window.removeEventListener('scroll', close, true);
-      window.removeEventListener('resize', close);
-    };
-  }, [tip]);
-
-  const funds = runtime?.fundRuntime ?? [];
-  const runningFunds = funds.filter(fund => fund.status === 'running');
-  const guard=runtime?.fundOperations?.guard;
-  const power=runtime?.fundOperations?.power;
-  const guardIssue=guard==='监护待核'||guard==='日历待核'||power==='防休眠失败';
-  const fundIssues = funds.filter(fund => fund.hasIssue||fund.monitor?.issue).length;
-  const checkedFunds = runningFunds.filter(fund => fund.task?.outcome === 'checked' && !fund.hasIssue).length;
-  const fundProcess = runtime?.fundOperations?.process;
-  const fundLabel = fundProcess === 'running'
-    ? guardIssue ? power==='防休眠失败'?power:guard
-      : fundIssues ? `${fundIssues} 个账户待处理`
-      : guard ? `${guard} · ${power==='已释放'?'防休眠已释放':power}`
-      : runningFunds.length ? `已核对 ${checkedFunds}/${runningFunds.length} 个账户` : '没有运行中的账户'
-    : undefined;
-
-  return <section className="settings__section runtime-processes" aria-labelledby="settings-runtime">
-    <h2 className="settings__section-title" id="settings-runtime">运行环境</h2>
-    {error && <p role="alert" className="settings__status settings__status--error">{error}</p>}
-    {!runtime && !error && <p role="status">正在读取进程状态…</p>}
-    {runtime && <>
-      <section aria-labelledby="runtime-system">
-        <h3 id="runtime-system">系统进程</h3>
-        <div className="runtime-processes__grid">{(runtime.systems ?? []).map(item => {
-          const [icon, description] = systems[item.id] ?? ['kernels', unknownSystemDescription];
-          return <ProcessCard key={item.id} name={item.name} description={description}
-            state={item.process} icon={icon} interaction={interaction}/>;
-        })}</div>
+function FundFacts({r,f}:{r:Runtime;f:FundRuntimeStatus}){
+  const w=f.workbench,paused=f.status!=='running';
+  const proof=f.monitor?.issue?f.monitor.label:f.hasIssue?f.note:f.monitor?.label;
+  return <dl className="rt-facts">
+    <div><dt>交易判断</dt><dd className={issue(f)?'rt-bad':''}>{proof||(paused?account(f):f.observed?'上次 '+hm(f.observed):'暂无判断记录')}</dd></div>
+    <div><dt>工作台核对</dt><dd className={w?.issue?'rt-warn':''}>{w?.live??'暂无记录'}{w&&!w.current?' · 等待复核':''}</dd></div>
+    <div><dt>账本事件</dt><dd className={w?.eventIssue?'rt-warn':''}>{w?.events??'暂无记录'}</dd></div>
+    <div><dt>每日资料</dt><dd className={w?.dailyIssue?'rt-warn':''}>{w?.daily??'暂无记录'}</dd></div>
+    <div><dt>市场回执</dt><dd>{marketReceipt(r,f.id)}</dd></div>
+  </dl>;
+}
+function BotHeading({bot,fund}:{bot:RuntimeBotDto;fund:FundRuntimeStatus|undefined}){
+  return <span className="rt-head"><span className="rt-name"><BotAvatar size={32} tone="neutral" emblem={bot.emblem}/>
+    <strong>{bot.name}</strong></span><span className="rt-name"><small>会话 · {session(bot)}</small>
+    {fund&&<Badge state={account(fund)} level={issue(fund)?'bad':fund.status==='running'?'good':'idle'}/>}<span aria-hidden="true">›</span></span></span>;
+}
+function BotDetail({r,bot,f,show}:{r:Runtime;bot:RuntimeBotDto;f:FundRuntimeStatus|undefined;show:(id:string)=>void}){
+  const w=f?.workbench,review=f?.review;
+  const reviewText:Record<string,string>={proposed:'已提出草案',reviewed:'已复盘',failed:'上次复盘失败',started:'已发起',waiting:'等待有效模拟记录'};
+  return <div className="rt-detail">
+    <strong>会话 · {session(bot)}{f?'　账户 · '+account(f):''}</strong>
+    <p>{bot.role}</p>
+    {f&&<><FundFacts r={r} f={f}/><h3>最近账户记录</h3>
+      <p>{f.note||'暂无经营说明'}</p><p>账本日期 {f.date??'待核'} · 待执行 {f.pending} 笔</p>
+      {f.observed&&<p>行情与交易判断 · {stamp(f.observed)}</p>}
+      {f.task&&<p>经营检查 · {stamp(f.task.at)} · {f.task.outcome==='checked'?'已核对':'失败'}</p>}
+      {w&&<p>应核至 {r.snapshot?.settlement??'待核'} · 上次资料日期 {w.checkedThrough??'待核'}
+        {w.preparedAt?' · 整理时间 '+stamp(w.preparedAt):''}{w.retry?' · 预计补查 '+stamp(w.retry):''}</p>}
+      {review&&<p>策略复盘 · {review.enabled?reviewText[review.status]??'待核':'已暂停'} {stamp(review.at)}</p>}</>}
+    <h3>相关服务</h3><div className="rt-links">{(f?[['guard','交易监护'],['operations','基金经营'],['event','账本事件'],['daily','每日资料'],['market','市场回执']]:bot.id==='advisor'?[['alerts','盯盘提醒'],['reason','请示与建议'],['archive','客户档案'],['estimate','持仓测算'],['reports','经营汇报']]:[['host','模型连接'],['collab','协作任务']])
+      .map(([id,name])=><button key={id} onClick={()=>show(id!)}>{name} ›</button>)}</div>
+    <div className="rt-links"><a href={'#/bot/'+encodeURIComponent(bot.id)}>打开 Bot 工作台 ↗</a><a href="#/settings?tab=tasks">任务管理 ↗</a></div>
+  </div>;
+}
+function ServiceDetail({r,item,openBot}:{r:Runtime;item:Service;openBot:(id:string)=>void}){
+  const [log,setLog]=useState(false);
+  const {id,job}=item,s=r.snapshot,tool=tools[id],task=id==='archive'||id==='estimate'?logs.archive:id==='reports'||id==='reason'?logs.reason:null;
+  const funds=(r.fundRuntime??[]).filter(f=>id!=='minute'||f.minute);
+  const related=flows.flatMap(flow=>flow.steps.some(([key])=>key===id)?[flow.steps.map(([,label])=>label).join(' → ')]:[]);
+  const scope=['daily','guard','ledger','event','operations','market','clock','minute','lab','strategy','radar','data','corp'].includes(id);
+  const trace=job&&timerEvidence(job,s?.at??Date.now());
+  return <div className="rt-detail">
+    <div className="rt-name"><Badge {...item}/><small>{item.group} · {item.kind}</small></div>
+    <h3>负责什么</h3><p>{item.duty}</p><p>{item.when}</p>
+    <h3>最近结果</h3><p>{item.proof}</p>
+    {job&&trace&&<>{item.proof!==trace.proof&&<p>调度 · {trace.state} · {trace.proof}</p>}
+      {job.enabled&&<p>上次开始 {stamp(job.startedAt)||'暂无'} · 最近检查完成 {stamp(job.completedAt)||'暂无'}<br/>
+      下次预计 {stamp(job.nextAt)||(job.busySince?'本次结束后安排':'待定')} · 间隔 {job.intervalMs/1000} 秒</p>}
+      {job.failedAt&&<p>最近失败 {stamp(job.failedAt)} · {job.recoveredAt&&job.recoveredAt>=job.failedAt?'已恢复 '+stamp(job.recoveredAt):'等待恢复'}</p>}
+      <small>检查完成仅表示这轮调度已结束，业务结果以各项回执为准。</small></>}
+    {(id==='clock'||id==='guard')&&<p>最近监护回执 {stamp(s?.guardAt)||'暂无'} · {r.fundOperations?.power??'防休眠待核'}。防空闲休眠无法阻止合盖休眠或断电。</p>}
+    {id==='history'&&s&&<p>本机索引检查 · {stamp(s.historyAt)}，五分钟内复用。</p>}
+    {(id==='guard'||id==='launcher')&&s&&<details><summary>最近异常和恢复 · 24 小时内监护重启 {s.guardRestarts} 次</summary>
+      {s.guardEvents?.length?[...s.guardEvents].reverse().map((line,i)=><p key={i}>{line}</p>):<p>暂无事件记录。</p>}</details>}
+    {id==='daily'&&<p>应核至 {s?.settlement??'待核'}。未到补查时间时复用已有资料。</p>}
+    {id==='market'&&<p>同序号内容读回 · 尚未核验</p>}
+    {id==='compass'&&r.compass&&<p>资料日期 {r.compass.day??'待核'} · 最近检查 {r.compass.checkedAt}</p>}
+    <h3>影响范围</h3><p>{item.impact}</p>
+    {related.map(line=><small key={line}>{line}</small>)}
+    {scope&&funds.map(f=>{
+      const w=f.workbench;
+      const proof=id==='daily'?(w?.daily??'暂无核对记录')+(w?.retry?'，预计补查 '+stamp(w.retry):''):
+        id==='event'?w?.events:id==='ledger'?w?.live:id==='market'?marketReceipt(r,f.id):id==='operations'?f.note:
+        id==='lab'?stamp(f.review?.at):f.monitor?.label;
+      return <button key={f.id} className="rt-row" onClick={()=>openBot(f.id)}><span><strong>{r.bots.find(b=>b.id===f.id)?.name??f.id}</strong>
+        <small>{proof||account(f)}</small></span><span>›</span></button>;
+    })}
+    <details><summary>技术诊断</summary>
+      <p>{s?'Chives '+s.version+' · 核心 PID '+s.pid+' · 父进程 '+s.parent:'暂无版本回执'}</p>
+      <p>{item.engine??item.timer??item.id}{item.port?' · 本机端口 '+item.port:''}
+        {job?' · 子进程 '+(job.pid??'未启动')+' · 自动重启 '+job.restarts+' 次':''}</p>
+      {item.diagnosis&&<p>{item.diagnosis}</p>}
+    </details>
+    <div className="rt-links">{task&&<button onClick={()=>setLog(true)}>查看执行日志 <span aria-hidden="true">›</span></button>}
+      {tool&&<a href={'#/settings?tab='+tool[0]}>{tool[1]} ↗</a>}
+      {id==='entry'&&<a href="#/settings?tab=channels">通讯频道 ↗</a>}
+      {id==='market'&&<a href="#/bots/market">Bot 市场 ↗</a>}
+      {id==='reason'||id==='reports'||id==='alerts'?<button onClick={()=>openBot('advisor')}>总顾问 ›</button>:null}</div>
+    {log&&task&&<TaskLogs task={task} title={item.title} close={()=>setLog(false)}/>}
+  </div>;
+}
+type Target={kind:'service'|'bot';id:string};
+function Dashboard({r,offline,refresh}:{r:Runtime;offline:boolean;refresh:(()=>void)|undefined}){
+  const [view,go]=useState(0),[flow,setFlow]=useState(0),[step,pick]=useState(2),[tab,setTab]=useState(0);
+  const [query,search]=useState(''),[group,filter]=useState(''),[only,restrict]=useState(false);
+  const [trail,navigate]=useState<Target[]>([]);
+  const items=useMemo(()=>services(r),[r]);
+  const get=(id:string)=>items.find(c=>c.id===id)!;
+  const show=(id:string)=>navigate(t=>[...t,{id,kind:'service'}]);
+  const openBot=(id:string)=>navigate(t=>[...t,{id,kind:'bot'}]);
+  const current=trail.at(-1),item=current?.kind==='service'?get(current.id):undefined;
+  const bot=current?.kind==='bot'?r.bots.find(b=>b.id===current.id):undefined;
+  const problems=items.filter(important).sort((a,b)=>priority(a)-priority(b));
+  const groups=[...new Set(items.map(c=>c.group))];
+  const filtered=items.filter(c=>(!only||important(c))&&(!group||c.group===group)&&
+    [c.id,c.title,c.duty,c.kind,c.when,c.group,c.timer,c.engine,c.state,c.port].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
+  const timers=items.filter(c=>c.job?.enabled);
+  const selected=flows[flow]!,component=get(selected.steps[step]![0]);
+  const row=(c:Service,description?:string)=><ServiceRow key={c.id} item={c} open={()=>show(c.id)} {...(description?{description}:{})}/>;
+  const fund=(id:string)=>r.fundRuntime?.find(f=>f.id===id);
+  return <>
+    <div className="rt-head rt-snapshot"><small>{r.snapshot?'本机 '+r.snapshot.version+'　·　'+stamp(r.snapshot.at)+'　北京时间':'等待本机快照'}</small>
+      <span className="rt-name"><small>{offline?'上次快照':'每 10 秒刷新'}</small>
+        {refresh&&<button className="rt-link" onClick={refresh}>刷新</button>}</span></div>
+    <nav className="rt-nav" aria-label="本地服务视图">{views.map((name,i)=><button key={name} onClick={()=>go(i)} aria-pressed={view===i}>{name}</button>)}</nav>
+    {view===0&&<>
+      <Metrics r={r} items={items} go={go} show={show}/>
+      <section className="rt-card">
+        <div className="rt-head"><h3>后台怎样工作</h3><Switch label="工作流程" values={flows.map(f=>f.title)} selected={flow} onSelect={i=>{setFlow(i);pick(2);}}/></div>
+        <div className="rt-flow">{selected.steps.map(([id,title,owner],i)=>
+          <button key={id} aria-pressed={step===i} onClick={()=>pick(i)}><strong>{title}</strong><small>{owner}</small><Badge {...get(id)}/></button>)}</div>
+        <button className="rt-note rt-head" onClick={()=>show(component.id)}><span><strong>{component.title}　</strong>{component.duty}
+          <small>{component.proof}</small></span><b>查看职责 ›</b></button>
       </section>
-      <section aria-labelledby="runtime-engines">
-        <h3 id="runtime-engines">引擎进程</h3>
-        <div className="runtime-processes__grid">{runtime.engines.map(item => {
-          const id=item.engineId??defaultIds[item.port]??'';
-          const [name, icon, description] = engines[id] ?? [String(item.port), 'kernels', unknownEngineDescription];
-          const state = item.process ?? (item.healthy ? 'running' : 'not_started');
-          const radar = id === 'chives-radar' ? runtime.radarQuotes : null;
-          const compass = id === 'chives-compass' ? runtime.compass : null;
-          const inputs = compass ? Object.values(compass.inputs) : [];
-          const missing = inputs.some(value => value.state === 'stale' || value.state === 'missing');
-          const fallback = inputs.some(value => value.state === 'fallback');
-          const label = state !== 'running' ? undefined
-            : item.readiness==='degraded'?'部分数据待核'
-            : radar ? (radar.fresh === null ? '等待交易时段' : `实时行情 ${radar.fresh}/${radar.tracked}`)
-              : compass ? (missing ? '部分数据待核' : fallback ? '有数据使用备用来源' : '数据齐备') : undefined;
-          return <ProcessCard key={item.port} name={name} description={description+' 本机端口 '+item.port+'。'} icon={icon}
-            state={state} labelOverride={label} interaction={interaction}/>;
-        })}{runtime.reasoning && <ProcessCard name="Chives 启发式思考引擎" icon="models"
-          description={reasoningDescription} state={runtime.reasoning.process} interaction={interaction}/>}
-          {runtime.fundOperations && <ProcessCard name="Chives 经营引擎" description={guard?
-            `${guard} · ${power}。交易监护按策略核对行情和判断时间，异常请查看通知。防空闲休眠无法阻止合盖休眠。${fundOperationsDescription}`:fundOperationsDescription}
-            state={fundProcess === 'running' && (fundIssues||guardIssue) ? 'degraded' : runtime.fundOperations.process}
-            labelOverride={fundLabel} interaction={interaction}/>}
-          {runtime.historyEngine && <ProcessCard name="Chives 历史撮合引擎" icon="history"
-            state={!runtime.historyEngine.installed?'error':'standby'}
-            labelOverride={!runtime.historyEngine.installed?'组件待检查':runtime.historyEngine.through?'按需调用 · 策略研究':'首次使用时同步'}
-            description={`标准模式用首五分钟均价估算，严格模式只认盘口。缺对应数据时不成交。${runtime.historyEngine.through?'本机公共索引截至 '+runtime.historyEngine.through+'。':'公共索引待同步。'}已缓存 ${runtime.historyEngine.bars} 个五分钟月包，使用前校验摘要。本机有 ${runtime.historyEngine.books} 个开盘日期目录，逐笔覆盖待核。开盘风险包${runtime.historyEngine.riskCached?'已校验':'尚无已校验缓存'}，公共分红包${runtime.historyEngine.distributionsCached?'已校验':'尚无已校验缓存'}。压力测试按单边滑点 / 成交量上限分档。
-${runtime.historyEngine.profiles.join('，')}。创建前逐日核对决策和账目。`}
-            interaction={interaction}/>}
-          {runtime.collaboration && <ProcessCard name="Chives 协作引擎" icon="tasks"
-            description={collaborationDescription} state={runtime.collaboration.process} interaction={interaction}/>}</div>
+      <div className="rt-pair"><section className="rt-card">
+        <div className="rt-head"><h3>需要核实</h3><button className="rt-link" onClick={()=>{restrict(true);search('');filter('');go(1);}}>全部 {problems.length} 项 ›</button></div>
+        {problems.slice(0,4).map(c=>row(c))}{!problems.length&&<small>本次检查未报告异常。</small>}
+      </section><section className="rt-card"><div className="rt-head"><h3>基金监护</h3><button className="rt-link" onClick={()=>{setTab(0);go(2);}}>全部监护 ›</button></div>
+        {['guard','event','daily'].map(id=>row(get(id)))}</section></div>
+    </>}
+    {view===1&&<>
+      <div className="rt-filters"><input type="search" aria-label="搜索组件" placeholder="搜索组件、职责或调度名称" value={query} onChange={e=>search(e.target.value)}/>
+        <select aria-label="按职责筛选" value={group} onChange={e=>filter(e.target.value)}><option value="">全部职责</option>{groups.map(g=><option key={g}>{g}</option>)}</select>
+        <button aria-pressed={only} onClick={()=>restrict(!only)}>只看待核</button>
+        <button onClick={()=>{filter('');search('');restrict(false);}}>清除筛选</button></div>
+      <small>{filtered.length?'共 '+filtered.length+' 项':'没有匹配的组件，请更换关键词或清除筛选。'}</small>
+      {groups.map(g=>{const list=filtered.filter(c=>c.group===g);return list.length?<section className="rt-card" key={g}><h3>{g}</h3>
+        {list.map(c=>row(c,c.kind+' · '+c.duty))}</section>:null;})}
+    </>}
+    {view===2&&<>
+      <section className="rt-card"><div className="rt-head"><h3>交易日时间表</h3><small>上海时间 · {r.fundOperations?.guard??'等待回执'} · {r.fundOperations?.power??'防休眠待核'}</small></div>
+        <div className="rt-timeline">{stages.slice(0,6).map(([time,name])=>
+          <div key={time} aria-current={name===r.fundOperations?.guard?'time':undefined}><b>{time}</b><small>{name==='上午'||name==='下午'?name+'交易':name}</small></div>)}</div>
+        <small>{nextStage(r)}。收盘核对至 15:05，每日资料等待结算后整理。</small>
       </section>
-      <section aria-labelledby="runtime-bots">
-        <h3 id="runtime-bots">Bot运行状态</h3>
-        <div className="runtime-processes__grid runtime-processes__bots">{runtime.bots.map(bot => {
-          const fund = funds.find(row => row.id === bot.id);
-          const state = fund?.status === 'error' ? 'error' : fund?.hasIssue||fund?.monitor?.issue ? 'degraded'
-            : fund?.status === 'running' ? 'running' : fund ? 'inactive' : bot.process;
-          const label = fund?.monitor?.issue ? fund.monitor.label : fund?.hasIssue ? fund.note :
-            fund?.monitor ? fund.monitor.label : fund?.status === 'running'
-            ? fund.task ? (fund.note || '经营中') : '等待后台检查'
-            : fund?.status === 'paused' ? '已暂停' : fund?.status === 'archived' ? '已归档' : undefined;
-          return <ProcessCard key={bot.id} name={bot.name} description={fundDescription(bot)}
-            state={state} emblem={bot.emblem} labelOverride={label} interaction={interaction} bot/>;
-        })}</div>
+      <section className="rt-card"><div className="rt-head"><h3>谁在检查，何时执行</h3><Switch label="监护分类" values={['监护职责 '+monitors.length,'定时子进程 '+timers.length]} selected={tab} onSelect={setTab}/></div>
+        <small>{tab===0?'时段控制和交易监护共用启动进程。事件监护等账本变化，每日监护到期后整理。':'子进程负责计时，核心负责执行。检查完成后再安排下一次，未启用的计时器见组件分工。'}</small>
+        {tab===0?monitors.map(id=>{const c=get(id);return row(c,c.when+'　'+c.proof);}):timers.map(c=>{
+          const j=c.job!,state=timerEvidence(j,r.snapshot?.at??Date.now());
+          return row({...c,...state},j.name+' · '+state.proof+(j.nextAt?' 下次预计 '+stamp(j.nextAt).slice(11):''));
+        })}
       </section>
     </>}
+    {view===3&&<>{r.bots.map(b=>{
+      const f=fund(b.id);
+      return <section key={b.id} className="rt-card"><button className="rt-bot" onClick={()=>openBot(b.id)}><BotHeading bot={b} fund={f}/></button>
+        {f?<FundFacts r={r} f={f}/>:b.id==='advisor'?<>
+          <small>会话空闲时，已启用的后台任务仍按各自条件运行。</small>
+          {['alerts','reason','archive','estimate','reports'].map(id=>row(id==='reason'?{...get(id),title:'请示与建议'}:get(id)))}</>:<small>{b.role}</small>}
+      </section>;
+    })}{!r.bots.length&&<small>尚无 Bot 记录。</small>}</>}
+    {current&&<Overlay title={item?.title??bot?.name??'记录已变化'} close={()=>navigate([])}
+      actions={trail.length>1?<button className="rt-link" onClick={()=>navigate(t=>t.slice(0,-1))}>返回上级</button>:null}>
+      {offline&&<p role="alert">连接中断，以下为上次快照。</p>}
+      {item?<ServiceDetail key={item.id} r={r} item={item} openBot={openBot}/>:bot?<BotDetail r={r} bot={bot} f={fund(bot.id)} show={show}/>:<p>当前没有该项运行记录。</p>}
+    </Overlay>}
+  </>;
+}
+
+export function RuntimeProcesses({runtime,error,refresh}:{runtime:Runtime|null;error:string|null;refresh?:()=>void}){
+  return <section className="rt" aria-label="本地服务">
+    {error&&<p className="rt-bad" role="alert">无法获取最新状态。{runtime?'以下保留上次快照。':''}页面可见时自动重试。</p>}
+    {!runtime&&!error&&<p role="status">正在读取本机运行记录…</p>}
+    {!runtime&&error&&refresh&&<button className="rt-link" onClick={refresh}>重试</button>}
+    {runtime&&<Dashboard r={runtime} offline={!!error} refresh={refresh}/>}
   </section>;
 }

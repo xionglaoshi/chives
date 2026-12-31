@@ -39,6 +39,8 @@ export class BillingService{
   private running:Promise<void>|undefined;private timer:ReturnType<typeof setInterval>|undefined;
   private debounce:ReturnType<typeof setTimeout>|undefined;private unsubscribe:(()=>void)|undefined;private checked=0;
   constructor(private root:string,private data:string,private home:string){}
+  private failed=0;
+  status(){return {enabled:!!this.timer,busy:!!this.running,checked:this.checked,failed:this.failed>this.checked};}
   start(bus:EventBus){
     const sync=()=>{void this.sync().catch(()=>console.warn('Chives 用量账单同步失败，将自动重试。'));};
     sync();this.timer=setInterval(sync,30_000);this.timer.unref();
@@ -49,7 +51,7 @@ export class BillingService{
   }
   private sync(rebuild=false){
     return this.running??=run(process.execPath,[join(this.root,'scripts/sync-usage-bill.mjs'),this.data,this.home,...(rebuild?['--rebuild']:[])],{timeout:120_000})
-      .then(()=>{this.checked=Date.now();}).finally(()=>{this.running=undefined;});
+      .then(()=>{this.checked=Date.now();},error=>{this.failed=Date.now();throw error;}).finally(()=>{this.running=undefined;});
   }
   async read(){
     if(Date.now()-this.checked>2_000||this.running)await this.sync();

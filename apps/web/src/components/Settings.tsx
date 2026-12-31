@@ -117,6 +117,7 @@ export function Settings({ creatingFund=false, ceoPortraitId='man-01',onPortrait
   const [systemTestSubmitted,setSystemTestSubmitted]=useState(false);
 
   const [runtime, setRuntime] = useState<RuntimeSettingsDto | null>(null);
+  const refreshRuntime=useRef<()=>void>(()=>{});
   const [runtimeError, setRuntimeError] = useState<string | null>(null);
   const [appearance, setAppearance] = useState<AppearanceSettingsDto>(initialAppearance);
   const [appearanceReady, setAppearanceReady] = useState(false);
@@ -162,6 +163,7 @@ export function Settings({ creatingFund=false, ceoPortraitId='man-01',onPortrait
   const [restartFeedback, setRestartFeedback] = useState<{ error: boolean; text: string } | null>(null);
 
   async function forceRestart() {
+    if(!window.confirm(english?'Restart now? This may interrupt conversations and running tasks.':'强制重启可能中断当前会话与正在执行的任务，交易判断也会短暂暂停。确认重启？'))return;
     setRestarting(true);
     setRestartFeedback(null);
     try {
@@ -180,7 +182,7 @@ export function Settings({ creatingFund=false, ceoPortraitId='man-01',onPortrait
     const controller = new AbortController();
     let pending = false;
     const refresh = async () => {
-      if (pending) return;
+      if (pending||document.hidden||controller.signal.aborted) return;
       pending = true;
       try {
         const value = await fetchRuntimeSettings(controller.signal);
@@ -193,8 +195,10 @@ export function Settings({ creatingFund=false, ceoPortraitId='man-01',onPortrait
       } finally { pending = false; }
     };
     void refresh();
+    refreshRuntime.current=refresh;
+    document.addEventListener('visibilitychange',refresh);
     const timer = window.setInterval(() => void refresh(), 10_000);
-    return () => { window.clearInterval(timer); controller.abort(); };
+    return () => { document.removeEventListener('visibilitychange',refresh);window.clearInterval(timer); controller.abort(); };
   }, [page]);
 
 
@@ -272,6 +276,7 @@ export function Settings({ creatingFund=false, ceoPortraitId='man-01',onPortrait
     <section className="desk-content" key={page} data-page={page}><div className="desk-page">{page!=='history'&&<header className="desk-header">
       {page === 'kernels' ? <div className="desk-kernel-heading">
       <h2>{english?(settingsEnglish[item[0]!]?.[0]??item[1]):item[1]}</h2>
+      <details className="runtime-tools"><summary>{english?'Maintenance':'维护操作'}</summary>
       <div className="desk-kernel-actions">
       <button type="button" className="desk-restart" disabled={creatingLink} onClick={()=>void createShortcut()}>
         {creatingLink?(english?'Creating…':'正在创建…'):(english?'Create desktop shortcut':'创建桌面快捷方式')}
@@ -280,7 +285,7 @@ export function Settings({ creatingFund=false, ceoPortraitId='man-01',onPortrait
         onClick={() => void forceRestart()}>
         {restarting ? (english ? 'Restarting…' : '正在重启…') : (english ? 'Force restart' : '强制重启')}
       </button>}
-      </div>
+      </div></details>
     </div> : <h2>{english?(settingsEnglish[item[0]!]?.[0]??item[1]):item[1]}</h2>}<p>{english?(settingsEnglish[item[0]!]?.[1]??item[2]):item[2]}</p></header>}
     {deskError&&<p role="alert">{deskError}</p>}
     {page==='account'&&<PublicIdentitySync profile={uid=>prefs&&<ProfileCard uid={uid} p={prefs} save={save}/>}/>}
@@ -397,7 +402,7 @@ export function Settings({ creatingFund=false, ceoPortraitId='man-01',onPortrait
         {page === 'kernels' && <>
           {shortcutNote&&<p role={shortcutNote.error?'alert':'status'}>{shortcutNote.text}</p>}
           {restartFeedback && <p role={restartFeedback.error ? 'alert' : 'status'}>{restartFeedback.text}</p>}
-          <RuntimeProcesses runtime={runtime} error={runtimeError}/>
+          <RuntimeProcesses runtime={runtime} error={runtimeError} refresh={()=>refreshRuntime.current()}/>
         </>}
         {page==='appearance'&&<section className="settings__section" aria-labelledby="settings-appearance">
           <h2 className="settings__section-title" id="settings-appearance">

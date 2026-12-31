@@ -1094,6 +1094,19 @@ export class WaveFund {
     }
     return {initial,last,note:state?.note,closed:closed?.date,plannedOpening:opening};
   }
+  // Match the opening preview without traversing historical valuations or order evidence.
+  runtimeSummary(){
+    this.checkLedger();
+    const s=this.state,last=s?.live??s?.days.at(-1);
+    const opening=s?.opening&&s.opening.revision===s.revision&&!s.live?s.opening:undefined;
+    let pending=last?.pending.length??0;
+    if(opening){
+      const preview=last?{...last,pending:[...last.pending],omissions:[...last.omissions],evidence:[...last.evidence],review:[...last.review]}:blank(opening.reference);
+      applyOpening(preview,opening);
+      pending=preview.pending.length;
+    }
+    return {status:s?.status??'new',note:s?.note,date:last?.date??opening?.reference??null,pending};
+  }
   report(names:Readonly<Record<string,string>>={}){
     this.checkLedger();
     const s=this.state,days=(s?.days??[]).map(day=>withValuation(day,s?.valuations));

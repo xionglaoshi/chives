@@ -126,6 +126,18 @@ export class PortfolioEstimates {
     return {at:j.at,title:name+(j.stage==='error'?' · 失败':''),
       detail:j.day+' · 第 '+j.attempts+' 次 · '+(j.stage==='error'?(j.error??'测算失败'):value+'\n'+v?.basis)};
   }
+  // The worker owns loading the ledger. A settings visit never starts a worker or reads stock details.
+  summary(){
+    if(!this.db)return null;
+    const counts={working:0,done:0,queued:0,error:0,day:''};
+    for(const items of Object.values(this.db.stocks))for(const kind of estimateKinds){
+      const j=items[kind];
+      if(!j?.automatic||j.day<counts.day)continue;
+      if(j.day>counts.day)Object.assign(counts,{day:j.day,working:0,done:0,queued:0,error:0});
+      counts[j.stage]++;
+    }
+    return counts;
+  }
   latestAutomatic(){
     return Object.entries(this.read().stocks).flatMap(([code,items])=>estimateKinds.flatMap(k=>{
       const job=items[k];
