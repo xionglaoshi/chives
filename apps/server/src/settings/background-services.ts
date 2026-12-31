@@ -10,6 +10,20 @@ export class BackgroundService {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private pending: Promise<void> | undefined;
   private started = false;
+  busySince = 0;
+  private requestedAt=0;
+
+  /** Ask the timer to advance its next tick. A pending operation remains single-flight. */
+  wake() {
+    if(!this.started||this.busySince||!this.child?.connected)return;
+    if(this.requestedAt&&Date.now()-this.requestedAt>15_000){
+      // Only the timer child is disposable. No account work is performed there.
+      this.child.kill('SIGKILL');
+      return;
+    }
+    this.requestedAt ||= Date.now();
+    this.child.send('wake',()=>{});
+  }
 
   constructor(
     private readonly root: string,
@@ -29,15 +43,18 @@ export class BackgroundService {
       join(this.root, 'scripts/background-service.cjs'), this.name, String(this.nextInterval()), String(delay),
     ], { stdio: ['ignore', 'ignore', 'inherit', 'ipc'], windowsHide: true });
     this.child = child;
+    this.requestedAt=0;
     child.on('message', message => {
       if (this.child !== child || !this.started) return;
       if (message === 'ready' && this.state === 'not_started') this.state = 'running';
       if (message !== 'tick') return;
+      this.requestedAt=0;
       const previous = this.pending;
       this.pending = Promise.resolve(previous).then(async () => {
         if (this.child !== child || !this.started) return;
         try {
-          await this.work();
+          this.busySince=Date.now()/1000;
+          try{await this.work();}finally{this.busySince=0;}
           if (this.child === child) {
             this.state = 'running';
             this.detail = '';

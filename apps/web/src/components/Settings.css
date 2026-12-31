@@ -370,6 +370,7 @@
   background: currentColor;
 }
 .runtime-card__state--running { color: var(--color-down); }
+.runtime-processes .runtime-card__state--degraded { color: var(--ui-danger); }
 .runtime-card__state--inactive, .runtime-card__state--error { color: var(--color-up); }
 .runtime-card__tooltip {
   position: fixed;

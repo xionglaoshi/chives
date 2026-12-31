@@ -1,4 +1,5 @@
 import {allShare,compareStudy,MARKET_CODE,marketPolicy,seedAllShare} from './strategies/all-share.js';
+import {TradingWatch,checkTradingInputs,type TradingProbe} from './strategies/trading-watch.js';
 import {planText} from './strategies/selection-plan.js';
 import {WorkbenchPreparation} from './strategies/workbench-preparation.js';
 import {localStudy} from './strategies/fund-local-study.js';
@@ -1898,9 +1899,11 @@ export function createApp(options: CreateAppOptions): ChivesApp {
   }
 
   let checkingMinutes=false;
+  let minuteStarted=0;
   async function observeMinuteAccounts(){
     if(checkingMinutes)return;
     checkingMinutes=true;
+    minuteStarted=Date.now()/1000;
     try{
       for(const [id,fund] of localFunds){
         if(fund.strategy.intraday?.version!=='morning-v1')continue;
@@ -1916,7 +1919,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
           }
         }catch(e){fundStatus.set(id,e instanceof Error?e.message:'分钟行情暂缺，将自动重试');}
       }
-    }finally{checkingMinutes=false;}
+    }finally{checkingMinutes=false;minuteStarted=0;}
   }
   const managerSchedule=new BackgroundService(config.repoRoot,'fund-operations',()=>{
     const stamp=localTime(now()),date=stamp.slice(0,10),time=stamp.slice(11);
@@ -2067,6 +2070,37 @@ export function createApp(options: CreateAppOptions): ChivesApp {
    });
    await reviewFundSettlements();
   });
+  const tradingWatch=process.env.CHIVES_TRADING_GUARD?new TradingWatch(process.env.CHIVES_TRADING_GUARD,{
+    prior:date=>desk.dates.findLast(day=>day<date),
+    cursor:()=>store.settings.get<string>('fund.trading-guard'),
+    alert:(key,text)=>notifications.notifySystem('fund.trading-guard',key,'模拟交易监护',text),
+    wake:()=>managerSchedule.wake(),
+    testInputs:(date,prior,minute)=>checkTradingInputs(config.repoRoot,config.gatewayUrl,date,prior,minute),
+    collect:(date,prior)=>{
+      const rows:TradingProbe[]=[];
+      const active=center.active().strategies;
+      for(const spec of operating.currentRules()){
+        const id=spec.botId,account=accounts.get(id);
+        if(!account||!registry.isHired(id))continue;
+        const name=registry.nameFor(id)??id;
+        try{
+          const proof=account.tradingEvidence(date,prior);
+          if(!proof)continue;
+          const enabled=account.running&&automaticEnabled(spec)&&active.includes(spec.id);
+          const busySince=proof.minute?minuteStarted:managerSchedule.busySince;
+          const check=operating.lastCheck(id);
+          const needsHost=!proof.minute&&fundExecutor(spec)!=='rotation'&&(!spec.execution?.fixedAllocationPct||spec.assessment);
+          const time=localTime(now()).slice(11);
+          const blocked=proof.blocked||(!enabled?'自动运行或策略已关闭':
+            !proof.minute&&check?.outcome==='failed'?'经营任务执行失败':
+            time<'09:30'&&needsHost&&host&&!host.ready?'决策宿主未就绪':'');
+          rows.push({...proof,id,name,enabled,blocked,...(busySince?{busySince}:{}),
+            ...(!proof.minute?{checked:check?Date.parse(check.at)/1000:0}:{})});
+        }catch{rows.push({id,name,enabled:false,blocked:'账户或策略未通过核验'});}
+      }
+      return rows;
+    },
+  }):undefined;
   const waveSchedule=new BackgroundService(config.repoRoot,'surge-picks',60_000,async()=>{
     const day=desk.closedDates(now()).at(-1);
     if(!day||!center.active().strategies.includes('zhushenglang'))return;
@@ -5834,13 +5868,24 @@ export function createApp(options: CreateAppOptions): ChivesApp {
           radarQuotes:radarQuotes.status(),
           compass:compass.snapshot(compassContext())?.status??null,
           historyEngine:historyEngineStatus(config.repoRoot,openingEvidenceDir),
-          fundOperations:{process:managerSchedule.state,description:'管理基金经理的交易日运行、模型决策和模拟账本'},
+          fundOperations:{process:managerSchedule.state,description:'管理基金经理的交易日运行、模型决策和模拟账本',
+            ...(tradingWatch?{guard:tradingWatch.status()?.stage??'监护待核',power:tradingWatch.status()?.power??'防休眠待核'}:{})},
           fundRuntime:[...accounts].map(([id,fund])=>{
             try {
               const report=fund.report();
               const note=report.status==='running'?(fundStatus.get(id)??report.note??''):report.note??'';
               const task=report.status==='running'?operating.lastCheck(id):null;
-              return {id,status:report.status,note,date:report.last?.date??null,pending:report.last?.pending.length??0,
+              const guard=tradingWatch?.status();
+              let monitor=report.status==='running'?guard?.accounts[id]:undefined;
+              if(!monitor&&report.status==='running'&&guard?.stage==='午休'){
+                const today=localTime(now()).slice(0,10);
+                const proof=fund.tradingEvidence(today,desk.dates.findLast(day=>day<today));
+                const at=proof?.observed;
+                const problem=proof?.blocked||proof?.problem;
+                monitor={label:problem||(at?'午休 · 上次核对 '+localTime(new Date(at*1000)).slice(11):'午休 · 暂无上午记录'),
+                  issue:!!problem};
+              }
+              return {id,status:report.status,note,...(monitor?{monitor}:{}),date:report.last?.date??null,pending:report.last?.pending.length??0,
                 task,hasIssue:report.status==='running'&&fundStatus.has(id)};
             } catch { return {id,status:'error',note:'账本读取失败',date:null,pending:0,task:null,hasIssue:true}; }
           }),
@@ -6811,6 +6856,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
       boardSchedule.start(5_000);
       waveSchedule.start(15_000);
       managerSchedule.start(16_000);
+      tradingWatch?.start();
       evolutionTimer=setInterval(runEvolution,15*60_000);
       evolutionTimer.unref();
       runEvolution();
@@ -6917,6 +6963,7 @@ export function createApp(options: CreateAppOptions): ChivesApp {
   let closed = false;
   const stopTaskCompletions = subscribeTaskCompletions(bus,store,notifications,id=>registry.isHired(id));
   const close = async (): Promise<void> => {
+    tradingWatch?.stop();
     workbenches.stop();
     evolutionStopped=true;clearInterval(evolutionTimer);
     lab.stop();

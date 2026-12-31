@@ -828,6 +828,29 @@ export class WaveFund {
     if(review?.checks.some(item=>item.label==='数据覆盖'&&item.state==='待核'))
       return review.date+' 选股数据不足，未完成全市场考察';
   }
+  /** Read-only proof of the last committed live check, not the scheduler's wake-up. */
+  private minuteProof?:{date:string;at:number;partial:boolean};
+  tradingEvidence(date:string,prior:string|undefined) {
+    this.checkLedger();
+    const s=this.state;
+    if(!s||s.status!=='running'||this.trashed)return;
+    const close=s.days.at(-1),live=s.live?.date===date?s.live:undefined;
+    const minute=this.config?.intraday,check=this.lastCheck;
+    const proof=minute&&this.minuteProof?.date===date?this.minuteProof:undefined;
+    const observed=proof?.at??(live?Date.parse(live.generated)/1000:0);
+    const settled=close?.date===date;
+    const blocked=this.minutePending?'分钟账户待核':
+      !settled&&(!prior||!close||close.date!==prior)?'上一交易日尚未核对':
+      minute&&(!close?.minuteMatch||!this.config?.execution)?'缺少分钟期末依据或执行规则':
+      s.closeRetry?.target===date?'开盘决策未完成':
+      check?.phase==='等待模型'&&check.date===prior?'等待模型决策':'';
+    return {observed,settled,blocked,minute:!!minute,lastEntry:minute?.last??0,
+      opening:!minute&&this.hasOpeningOrders(prior,date),
+      risk:!!(live??close)?.positions.length||!!live?.pending.length,
+      problem:proof?.partial?'分钟初筛或个股行情覆盖不足':
+        !minute&&check?.date===date&&check.phase==='盘中行情待核'?'持仓报价未通过核对':
+        !minute&&check?.date===date&&check.phase==='等待开盘行情'?'等待有效开盘盘口':''};
+  }
   get minutePending(){return !!this.state?.minutePending;}
   async minuteClock(calendar:readonly string[],enabled:()=>boolean,gateway:import('../dashboard/gateway.js').GatewayOptions){
     const s=this.state,r=this.config?.intraday,limits=this.config?.execution;
@@ -839,7 +862,8 @@ export class WaveFund {
     const {observeMinute}=await import('./minute-operation.js');
     const result=await observeMinute({repo:this.root,directory:this.directory,accountId:s.id,calendar,
       rule:r,limits,last,gateway,enabled:active,...(s.minuteEnd?{opening:s.minuteEnd}:{}),
-      ...(s.live?{liveDate:s.live.date}:{})});
+      ...(s.live?{liveDate:s.live.date}:{}),
+      onShadow:(date,at)=>{if(active())this.minuteProof={date,at,partial:false};}});
     if(!result||!active())return;
     this.checkLedger();
     const {day,end,frame,live,note}=result;
@@ -860,6 +884,7 @@ export class WaveFund {
       if(this.publishSignals)signals.push(...this.settlementSignals(next,day));
     }
     this.save(next,signals);
+    this.minuteProof={date:day.date,at:Date.parse(day.generated)/1000,partial:'partial' in result&&!!result.partial};
     return true;
   }
   get running(){return this.active&&!this.minutePending&&this.state?.status==='running'&&!this.trashed;}

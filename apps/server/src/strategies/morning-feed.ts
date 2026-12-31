@@ -55,6 +55,11 @@ function trained(repo:string,date:string,prior:string){
   return {model:latest,sourceDay};
 }
 
+// Preflight verifies the model without populating the live session cache.
+export function checkMorningModel(repo:string,date:string,prior:string){
+  trained(repo,date,prior);
+}
+
 // Preview only. Do not seed the execution cache with a potentially incomplete closing batch.
 export function referencePreview(repo:string,date:string,prior:string){
   return cached(['preview',repo,date,prior].join('|'),300000,()=>collect<Record<string,Partial<Ref>&{missingLimit?:string;missingBar?:string|null}>>(repo,'preview',date,[prior]));

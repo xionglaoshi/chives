@@ -462,6 +462,8 @@ def run(args: argparse.Namespace) -> int:
         gateway.start()
         url = f"http://127.0.0.1:{port}"
         temp = RUNTIME/"instance.tmp"
+        from scripts.trading_guard import TradingGuard
+        guard = TradingGuard(RUNTIME) if HOME == ROOT else None
         server = None
         try:
             sock.close()
@@ -469,6 +471,8 @@ def run(args: argparse.Namespace) -> int:
             while not stopping:
                 start = time.monotonic()
                 env = {**environment(port, gateway.port),**engines.env,**identity_environment(),"CHIVES_SUPERVISOR_PIPE":"1"}
+                if guard:
+                    env["CHIVES_TRADING_GUARD"] = str(RUNTIME)
                 engines.tick()
                 if os.name=="nt":
                     with (HOME/"logs/service.log").open("ab") as log:
@@ -491,6 +495,11 @@ def run(args: argparse.Namespace) -> int:
                         restart.unlink(missing_ok=True)
                         requested = True
                         stop_workbench(server,12)
+                        ADDRESS.unlink(missing_ok=True)
+                        break
+                    if ready and guard and guard.tick(server.pid):
+                        requested = True
+                        stop_workbench(server, 15)
                         ADDRESS.unlink(missing_ok=True)
                         break
                     if not ready:
@@ -520,6 +529,8 @@ def run(args: argparse.Namespace) -> int:
                             return 1
                         time.sleep(1)
         finally:
+            if guard:
+                guard.close()
             if server and server.poll() is None:
                 stop_workbench(server,8)
             engines.stop()

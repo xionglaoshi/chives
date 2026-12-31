@@ -4,6 +4,13 @@
  * `@chives/server/protocol` without pulling server code into its bundle.
  */
 
+type RotationSector={name:string;alert:string;price:number;above:boolean;weak:boolean;fading:boolean;
+  rising:boolean;excess:number|null;share:number|null;ratio:number|null;picks:string[]};
+type RotationEquity={name:string;sector:string;price:number;change:number|null;safe:boolean;lead:number|null;quality:number|null;
+  disclosure:number;flow:number|null;percentile:number|null;change5:number|null;flowExit:boolean};
+export type RotationFrame={day:string;market:number;market5:number;complete:boolean;count:number;missing:string[];
+  riskHash:string;factorDay:string;financingDay:string|null;sectors:Record<string,RotationSector>;stocks:Record<string,RotationEquity>};
+
 export type BotStatus = 'idle' | 'starting' | 'working' | 'awaiting_approval' | 'error';
 
 export const fundCreationLimits = {
@@ -536,6 +543,7 @@ export interface CompassStatus {
 export type FundTaskCheck = {outcome:'checked'|'failed';at:string};
 
 export interface FundRuntimeStatus {
+  monitor?:{label:string;issue:boolean};
   id:string;
   status:string;
   note:string;
@@ -557,7 +565,7 @@ export interface RuntimeSettingsDto {
   radarQuotes?: RadarQuoteStatus|null;
   compass?: CompassStatus|null;
   historyEngine?: {installed:boolean;riskCached?:boolean;distributionsCached?:boolean;through?:string;bars:number;books:number;profiles:string[]};
-  fundOperations?: {process:ProcessHealth;description:string};
+  fundOperations?: {process:ProcessHealth;description:string;guard?:string;power?:string};
   fundRuntime?: FundRuntimeStatus[];
   collaboration?: {process:ProcessHealth;description:string};
   reasoning?: {process:ProcessHealth;description:string};
@@ -1170,7 +1178,7 @@ export interface FundOrderBasis {
 }
 
 export interface WaveDay {
-  rotation?:import('../strategies/rotation.js').RotationFrame;
+  rotation?:RotationFrame;
   date:string; version:string; generated:string;
   coverage:{valid:number;expected:number;status:string;researchOnly?:boolean;researchAsOf?:string;componentIssues?:string[];
     membershipObservedAt?:string;membershipSourceUpdateThrough?:string;membershipRevision?:string};

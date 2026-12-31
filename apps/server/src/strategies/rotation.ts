@@ -7,12 +7,9 @@ import type {FundDecision,Allocation} from './fund-decisions.js';
 import {room} from './fund-limits.js';
 import {sessionCode} from './security-transition.js';
 
-type Sector={name:string;alert:string;price:number;above:boolean;weak:boolean;fading:boolean;
-  rising:boolean;excess:number|null;share:number|null;ratio:number|null;picks:string[]};
-type Equity={name:string;sector:string;price:number;change:number|null;safe:boolean;lead:number|null;quality:number|null;
-  disclosure:number;flow:number|null;percentile:number|null;change5:number|null;flowExit:boolean};
-export type RotationFrame={day:string;market:number;market5:number;complete:boolean;count:number;missing:string[];
-  riskHash:string;factorDay:string;financingDay:string|null;sectors:Record<string,Sector>;stocks:Record<string,Equity>};
+import type {RotationFrame} from '../api/protocol.js';
+export type {RotationFrame} from '../api/protocol.js';
+type Sector=RotationFrame['sectors'][string];
 type Slot={code:string;weight:number;sub:boolean;filled:boolean};
 type Episode={source:string;signal:string;guard:number;age:number;base:number;index:number;peak:number;peakRatio:number;
   started:boolean;confirmed:boolean;second:number;weak:boolean;streak:number;target:number;

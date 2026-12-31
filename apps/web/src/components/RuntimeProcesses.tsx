@@ -107,11 +107,16 @@ export function RuntimeProcesses({ runtime, error }: { runtime: RuntimeSettingsD
 
   const funds = runtime?.fundRuntime ?? [];
   const runningFunds = funds.filter(fund => fund.status === 'running');
-  const fundIssues = funds.filter(fund => fund.hasIssue).length;
+  const guard=runtime?.fundOperations?.guard;
+  const power=runtime?.fundOperations?.power;
+  const guardIssue=guard==='监护待核'||guard==='日历待核'||power==='防休眠失败';
+  const fundIssues = funds.filter(fund => fund.hasIssue||fund.monitor?.issue).length;
   const checkedFunds = runningFunds.filter(fund => fund.task?.outcome === 'checked' && !fund.hasIssue).length;
   const fundProcess = runtime?.fundOperations?.process;
   const fundLabel = fundProcess === 'running'
-    ? fundIssues ? `${fundIssues} 个账户待处理`
+    ? guardIssue ? power==='防休眠失败'?power:guard
+      : fundIssues ? `${fundIssues} 个账户待处理`
+      : guard ? `${guard} · ${power==='已释放'?'防休眠已释放':power}`
       : runningFunds.length ? `已核对 ${checkedFunds}/${runningFunds.length} 个账户` : '没有运行中的账户'
     : undefined;
 
@@ -147,8 +152,9 @@ export function RuntimeProcesses({ runtime, error }: { runtime: RuntimeSettingsD
             state={state} labelOverride={label} interaction={interaction}/>;
         })}{runtime.reasoning && <ProcessCard name="Chives 启发式思考引擎" icon="models"
           description={reasoningDescription} state={runtime.reasoning.process} interaction={interaction}/>}
-          {runtime.fundOperations && <ProcessCard name="Chives 经营引擎" description={fundOperationsDescription}
-            state={fundProcess === 'running' && fundIssues ? 'degraded' : runtime.fundOperations.process}
+          {runtime.fundOperations && <ProcessCard name="Chives 经营引擎" description={guard?
+            `${guard} · ${power}。交易监护按策略核对行情和判断时间，异常请查看通知。防空闲休眠无法阻止合盖休眠。${fundOperationsDescription}`:fundOperationsDescription}
+            state={fundProcess === 'running' && (fundIssues||guardIssue) ? 'degraded' : runtime.fundOperations.process}
             labelOverride={fundLabel} interaction={interaction}/>}
           {runtime.historyEngine && <ProcessCard name="Chives 历史撮合引擎" icon="history"
             state={!runtime.historyEngine.installed?'error':'standby'}
@@ -163,9 +169,10 @@ ${runtime.historyEngine.profiles.join('，')}。创建前逐日核对决策和�
         <h3 id="runtime-bots">Bot运行状态</h3>
         <div className="runtime-processes__grid runtime-processes__bots">{runtime.bots.map(bot => {
           const fund = funds.find(row => row.id === bot.id);
-          const state = fund?.status === 'error' ? 'error' : fund?.hasIssue ? 'degraded'
+          const state = fund?.status === 'error' ? 'error' : fund?.hasIssue||fund?.monitor?.issue ? 'degraded'
             : fund?.status === 'running' ? 'running' : fund ? 'inactive' : bot.process;
-          const label = fund?.hasIssue ? fund.note : fund?.status === 'running'
+          const label = fund?.monitor?.issue ? fund.monitor.label : fund?.hasIssue ? fund.note :
+            fund?.monitor ? fund.monitor.label : fund?.status === 'running'
             ? fund.task ? (fund.note || '经营中') : '等待后台检查'
             : fund?.status === 'paused' ? '已暂停' : fund?.status === 'archived' ? '已归档' : undefined;
           return <ProcessCard key={bot.id} name={bot.name} description={fundDescription(bot)}

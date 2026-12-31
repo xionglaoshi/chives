@@ -210,5 +210,6 @@ export async function liveSession(s:MinuteSession){
         gap:100*(q.open/q.prev-1),cap:q.price*ref.total/1e8,up:q.up});
     }
   }
-  return {day,frame:selection,end,note,live:at<900,readings};
+  return {day,frame:selection,end,note,live:at<900,readings,
+    partial:scan&&at>=rule.start&&!decisions.includes(at)&&!events.some(e=>e.action==='signal')};
 }

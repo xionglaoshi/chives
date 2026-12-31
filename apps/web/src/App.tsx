@@ -491,7 +491,7 @@ export function App(): ReactElement {
   const openNotification = useCallback(
     async (notification: Pick<NotificationDto, 'id' | 'botId' | 'taskId' | 'readAt'|'messageId'|'title'|'body'>, messageId=notification.messageId??undefined, requireRead = false): Promise<void> => {
       if (notification.taskId.startsWith('system:updates.')) window.location.hash='/settings?tab=updates';
-      else if (notification.taskId === 'system:doctor') window.location.hash='/settings?tab=kernels';
+      else if (notification.taskId === 'system:doctor'||notification.taskId === 'system:fund.trading-guard') window.location.hash='/settings?tab=kernels';
       else if(notification.taskId.startsWith('archive:'))window.location.hash='/settings?tab=history';
       else if(notification.taskId.startsWith('system:surge.'))openConversationTarget({botId:'advisor',draft:'请解读这条策略提醒并说明投资机会和风险：'+notification.title+' '+notification.body});
       else if(notification.taskId.startsWith('system:'))window.location.hash='/settings';

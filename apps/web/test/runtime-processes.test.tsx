@@ -56,3 +56,20 @@ it('reports matching inputs without claiming complete coverage',()=>{
   expect(detail).toContain('9 个开盘日期目录');
   expect(detail).toContain('标准 0.05% / 1%');
 });
+
+it('shows a committed minute check independently of daily tasks and highlights overdue evidence',()=>{
+  const data:RuntimeSettingsDto={...runtime,
+    fundOperations:{process:'running',description:'',guard:'上午',power:'防空闲休眠'},
+    fundRuntime:[{id:'sector_fund',status:'running',task:null,pending:0,date:null,note:'',hasIssue:false,
+      monitor:{label:'09:58 分钟已核对',issue:false}}]};
+  const view=render(<RuntimeProcesses runtime={data} error={null}/>);
+  expect(screen.getByText('09:58 分钟已核对')).toBeTruthy();
+  const guard=screen.getByText('上午 · 防空闲休眠');
+  fireEvent.click(guard);
+  expect(screen.getByRole('tooltip').textContent).toContain('合盖');
+  fireEvent.keyDown(guard,{key:'Escape'});
+  view.rerender(<RuntimeProcesses runtime={{...data,fundRuntime:[{...data.fundRuntime![0]!,
+    monitor:{label:'行情待核',issue:true}}]}} error={null}/>);
+  expect(screen.getByText('行情待核').className).toContain('degraded');
+  expect(screen.getByText('1 个账户待处理')).toBeTruthy();
+});

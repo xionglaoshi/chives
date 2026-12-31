@@ -49,7 +49,7 @@ async function startingAccount(repo:string,last:FundDay,carry?:MinuteAccount){
 // The only clock is the service clock. Never transfer a research or verification account.
 export async function observeMinute(input:{repo:string;directory:string;accountId:string;calendar:readonly string[];
   rule:MorningRule;limits:ExecutionPolicy;last:FundDay;opening?:MinuteAccount;gateway:GatewayOptions;
-  enabled:()=>boolean;liveDate?:string}){
+  enabled:()=>boolean;liveDate?:string;onShadow?:(date:string,stamp:number)=>void}){
   const {repo,directory,accountId,calendar,rule,last,gateway,enabled}=input;
   const root=join(repo,'runtime','intraday-live'),file=join(root,'index.json');
   const slot=minuteSlot(new Date());
@@ -87,7 +87,10 @@ export async function observeMinute(input:{repo:string;directory:string;accountI
   if(!enabled())return;
   const {checkpoint}=advanceShadow(dir,tape,at,depth,calendar,rule,limits,new Date(),opening);
   if(checkpoint.events.some(e=>e.gap))throw Error('实时盘口缺口，保持待核');
-  if(at!==900)return;
+  if(at!==900){
+    input.onShadow?.(date,Date.parse(date+'T00:00:00+08:00')/1000+at*60);
+    return;
+  }
   if(!indexClose||!Number.isFinite(indexClose)||indexClose<=0)throw Error('缺少沪深300真实收盘点位');
   const end=checkpoint.account;
   const equity=Math.round(100*(end.cash+Object.values(end.positions).reduce((s,p)=>s+p.shares*p.mark,0)))/100;
