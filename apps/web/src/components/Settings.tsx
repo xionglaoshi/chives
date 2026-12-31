@@ -179,26 +179,37 @@ export function Settings({ creatingFund=false, ceoPortraitId='man-01',onPortrait
 
   useEffect(() => {
     if (page !== 'kernels') return;
-    const controller = new AbortController();
-    let pending = false;
+    let pending:AbortController|undefined;
+    let disposed=false;
     const refresh = async () => {
-      if (pending||document.hidden||controller.signal.aborted) return;
-      pending = true;
+      if (pending||document.hidden||disposed) return;
+      const request=new AbortController();
+      pending=request;
+      // An unresolved connection must not block every subsequent polling interval.
+      const timeout=window.setTimeout(()=>request.abort(),8_000);
       try {
-        const value = await fetchRuntimeSettings(controller.signal);
-        if (!controller.signal.aborted) {
+        const value=await fetchRuntimeSettings(request.signal);
+        if (!disposed&&!request.signal.aborted) {
           setRuntime(value);
           setRuntimeError(null);
         }
       } catch (error) {
-        if (!controller.signal.aborted) setRuntimeError(errorText(error));
-      } finally { pending = false; }
+        if (!disposed) setRuntimeError(errorText(error));
+      } finally {
+        window.clearTimeout(timeout);
+        pending=undefined;
+      }
     };
     void refresh();
     refreshRuntime.current=refresh;
     document.addEventListener('visibilitychange',refresh);
     const timer = window.setInterval(() => void refresh(), 10_000);
-    return () => { document.removeEventListener('visibilitychange',refresh);window.clearInterval(timer); controller.abort(); };
+    return () => {
+      disposed=true;
+      document.removeEventListener('visibilitychange',refresh);
+      window.clearInterval(timer);
+      pending?.abort();
+    };
   }, [page]);
 
 
