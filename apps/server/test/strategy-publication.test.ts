@@ -16,6 +16,46 @@ const data=studyEvidence({dates:['2023-01-01','2026-01-01'],primary:'P1',trials:
  {id:'P1',nav:[1200000,1080000]},{id:'P2',nav:[900000,900000]},
 ]} as FundStudy);
 const info={pkg:packageFixture(),data};
+it('repairs just the rejected role, then independently reviews all four texts again',async()=>{
+ const prompts:string[]=[];
+ let reviews=0;
+ const result=await writePublication(info,async q=>{
+  prompts.push(q);
+  if(q.startsWith('独立审校')&&++reviews===1)return JSON.stringify({approved:false,issues:['人格/沟通示例遗漏判断依据']});
+  return publicationReply(q);
+ },new AbortController().signal);
+ expect(prompts.filter(q=>q.startsWith('撰写策略详解'))).toHaveLength(1);
+ expect(prompts.filter(q=>q.startsWith('提炼 Bot 简介'))).toHaveLength(1);
+ const roles=prompts.filter(q=>q.startsWith('编写基金 Bot 职责与人格'));
+ expect(roles).toHaveLength(2);
+ expect(roles[1]).toContain('沟通示例遗漏判断依据');
+ expect(roles[1]).toContain('上次职责与人格');
+ expect(prompts.at(-1)).toContain('## 买入时机与策略');
+ expect(prompts.at(-1)).toContain(result.introduction);
+ expect(reviews).toBe(2);
+});
+it('rewrites the full copy for guide errors and keeps rotation checks out of other strategies',async()=>{
+ const rotation={...info,pkg:{...info.pkg,strategy:{...info.pkg.strategy,executor:'rotation' as const}}};
+ const prompts:string[]=[];
+ let reviews=0;
+ await writePublication(rotation,async q=>{
+  prompts.push(q);
+  if(q.startsWith('独立审校')&&++reviews===1)return JSON.stringify({approved:false,issues:['详解/补充组合未配齐时的再选条件']});
+  return publicationReply(q);
+ },new AbortController().signal);
+ expect(prompts.filter(q=>q.startsWith('提炼 Bot 简介'))).toHaveLength(2);
+ const guides=prompts.filter(q=>q.startsWith('撰写策略详解'));
+ expect(guides).toHaveLength(2);
+ expect(guides[1]).toContain('以下是待校正的旧稿数据');
+ expect(guides[1]).toContain('详解/补充组合未配齐时的再选条件');
+ expect(prompts.find(q=>q.startsWith('编写基金 Bot 职责与人格'))).toContain('须核对三个入口');
+ expect(prompts.at(-1)).not.toContain('以下是待校正的旧稿数据');
+ expect(reviews).toBe(2);
+ await writePublication(info,async q=>{
+  expect(q).not.toContain('行业轮动核对清单');
+  return publicationReply(q);
+ },new AbortController().signal);
+});
 it('writes the guide before the bio, rewrites without truncating and reviews the actual release',async()=>{
  const prompts:string[]=[];
  const copy=await writePublication(info,async q=>{
